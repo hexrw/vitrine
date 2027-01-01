@@ -4,13 +4,14 @@
 import type { HostedSession } from '@shared/types';
 import { useEffect, useRef, useState } from 'react';
 import { type RowMenuControl, useRowMenu } from '@/components/row-menu';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { automaticTitle } from '@/lib/hosted';
 import { groupChoices } from '@/lib/session-groups';
 import { teamChoices } from '@/lib/team';
 import { projectKey } from '@/lib/terminal-list';
-import { RenameField } from './rename-field';
 import { type ChoiceThere, offerRowMenu } from './row-menu-ask';
 import type { SessionListProps } from './session-list';
 import { SessionRowMenu } from './session-menu';
@@ -86,6 +87,67 @@ export function ListMenu({
 }
 
 /**
+ * A session's name in a dialog. Save alone saves it, and the keyboard's own key: a row's field
+ * saves as one leaves it (rename-field.tsx), but here that is the cross or a tap beside the dialog,
+ * which leave everything as it was. An empty name brings back the one it had by itself.
+ */
+function RenameDialog({
+  session,
+  onSave,
+  onClose,
+}: {
+  session: HostedSession;
+  onSave: (title: string | null) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(session.title ?? '');
+  const field = useRef<HTMLInputElement>(null);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="gap-3"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          field.current?.focus();
+          field.current?.select();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{TERMINAL.rename}</DialogTitle>
+        </DialogHeader>
+        <form
+          className="grid gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (name !== (session.title ?? '')) onSave(name.trim() || null);
+            onClose();
+          }}
+        >
+          <Input
+            ref={field}
+            aria-label={TERMINAL.rename}
+            value={name}
+            placeholder={automaticTitle(session)}
+            enterKeyHint="done"
+            onChange={(event) => setName(event.target.value)}
+            className="h-11"
+          />
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" className="h-11 flex-1" onClick={onClose}>
+              {TERMINAL.cancel}
+            </Button>
+            <Button type="submit" className="h-11 flex-1">
+              {TERMINAL.saveName}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
  * The rows' menu where no list is drawn, on a phone's other pages: the Map asks for it. The name a
  * row edits in place is edited in a dialog then.
  */
@@ -95,23 +157,14 @@ export function SessionMenuAlone(props: SessionListProps) {
   return (
     <>
       <ListMenu {...props} {...asked} startRename={setNamed} />
-      <Dialog open={named !== null} onOpenChange={(open) => !open && setNamed(null)}>
-        <DialogContent aria-describedby={undefined} className="gap-3">
-          <DialogHeader>
-            <DialogTitle>{TERMINAL.rename}</DialogTitle>
-          </DialogHeader>
-          {named && (
-            <RenameField
-              title={named.title ?? ''}
-              placeholder={automaticTitle(named)}
-              onDone={(title) => {
-                if (title !== null) props.actions.rename(named, title.trim() || null);
-                setNamed(null);
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      {named && (
+        <RenameDialog
+          key={named.id}
+          session={named}
+          onSave={(title) => props.actions.rename(named, title)}
+          onClose={() => setNamed(null)}
+        />
+      )}
     </>
   );
 }
