@@ -4,6 +4,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 ## Unreleased
 
+- **Vitrine no longer writes into your `CLAUDE.md`.** A hook tells each session what it needs to know when it starts: a session Vitrine runs about half of what it read before, one you start elsewhere three sentences, a subagent two. The update takes out the block that older versions wrote, and nothing else in the file, once the hook answers; a copy of the file stays beside it. A changed setting reaches the next session without an install. Settings, **Sessions**: **Instructions for Claude**, and now **Sessions started outside Vitrine**. `vitrine instructions` shows the text and its size, and `vitrine instructions --as-block` puts it back into the file.
 - Vitrine has a licence: source available, free for non-commercial use ([PolyForm Noncommercial 1.0.0](LICENSE)). Faults and ideas go to the repository's issues on GitHub.
 - **The guide has a page for each thing you can do**, and "I want to …" lists them, each line leading to the steps. New are: Vitrine away from home, moving a session to another computer, leaving a session to work alone, keeping costs down, getting going again when something is stuck, every keyboard shortcut, and what the commands do that you see sessions run. The README is shorter and leads there.
 - **The guide is on the web**, at https://vitrine.hexrw.com, with a search, beside this changelog. It is the same guide the app shows.

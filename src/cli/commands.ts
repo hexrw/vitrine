@@ -14,6 +14,7 @@ import { DAEMON } from './daemon.ts';
 import { GUIDE } from './guide.ts';
 import { HOOK } from './hook.ts';
 import { ICON } from './icon.ts';
+import { INSTRUCTIONS } from './instructions.ts';
 import { LIMITS } from './limits.ts';
 import { LONG } from './long.ts';
 import { asksMailHelp, MAIL, mailHelp } from './mail.ts';
@@ -54,7 +55,7 @@ export const ORDER = [
   'update', 'uninstall',
   'settings', 'settings get', 'settings set', 'settings reset',
   'connections', 'connections add', 'connections test', 'connections remove', 'connections move',
-  'hooks', 'hook', 'mcp',
+  'hooks', 'hook', 'instructions', 'mcp',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
   'classify', 'compact', 'compact path', 'wake', 'wake-check', 'remind', 'routine', 'suggest',
@@ -69,7 +70,7 @@ export const ORDER = [
 ];
 // biome-ignore format: a list
 export const COMMANDS: CommandSpec[] = [
-  ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
+  ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...INSTRUCTIONS, ...SLOT,
   ...SESSION, ...DAEMON, sessionMoveCommand, ...LONG, ...NEXT, ...TEAM, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
   ...GUIDE, ...PRESENCE, ...LIMITS, ...USAGE, ...SYSTEM, ...WORKTREES,
   ...accessCommands(() => COMMANDS),

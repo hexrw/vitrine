@@ -82,8 +82,8 @@ vitrine doctor              # checks the install
 | `--no-service` | Everything except the server and the session daemon |
 | `--no-sessions` | Everything except the session daemon |
 | `--restart-sessions` | Restarts the session daemon even when nothing requires it, so it runs the new build; its running sessions end and come back sleeping. `vitrine daemon restart --when-idle` waits until nothing works |
-| `--no-instructions` | No Vitrine block in `~/.claude/CLAUDE.md`, now and after updates: turns the setting **Instructions for Claude** off, and takes out a block that is there. With `--uninstall` it leaves that block |
-| `--no-hooks` | Leaves `~/.claude/settings.json` and the `ask_owner` entry alone: no Vitrine hooks or rules added, updated or removed |
+| `--no-instructions` | Sessions are told nothing when they start, now and after updates: turns the setting **Instructions for Claude** off, and takes out a block an older version left in `~/.claude/CLAUDE.md`. With `--uninstall` it leaves that block |
+| `--no-hooks` | Leaves `~/.claude/settings.json` and the `ask_owner` entry alone: no Vitrine hooks or rules added, updated or removed. Sessions are then told nothing of Vitrine, except by a block that an older version left in `~/.claude/CLAUDE.md`, which stays |
 | `--desktop` | Also builds the desktop app, a window of its own for the page ([docs/desktop.md](docs/desktop.md)); needs Rust. Remembered for the next updates |
 | `--dry-run` | Changes nothing and asks nothing; prints a `would change:` line for each change, and how to go on |
 | `--plan` | The same, and first says which kind of install this is: a checkout at a commit, or a release with its version |
@@ -130,7 +130,7 @@ Outside this folder, and only after you say yes. The install prints this list wi
 |---|---|---|
 | The `vitrine` command | `~/.local/bin/vitrine`, a link to `dist/vitrine` (`VITRINE_BIN_DIR` moves it) | You and your sessions run it |
 | Skills | One link per folder of `skills/` in `~/.claude/skills` | They teach Claude Code how to publish, record, ask and keep the card |
-| Instructions | A marked block in `~/.claude/CLAUDE.md`, from `instructions.md`: about a dozen short rules (look in Vitrine before saying something is missing, show the work on the session's page, keep its card, ask, verify); the lines about the vault, the mailboxes, the heavy slot, improvements and the question tool only while each is on, written again when one is switched. **Instructions for Claude** (Settings, Sessions) makes it short (only what Vitrine's own features need) or takes it out, at any time | Every Claude Code session on this machine reads it; the skills it names carry the detail |
+| Instructions | Nothing in your `CLAUDE.md`. A hook tells each session when it starts: one Vitrine runs about a dozen short rules (look in Vitrine before saying something is missing, show the work on the session's page, keep its card, ask, verify), at most 2,400 characters; one you start elsewhere three sentences; a subagent two. Settings, Sessions: **Instructions for Claude** and **Sessions started outside Vitrine**. `vitrine instructions` prints them. An update takes out the block that older versions wrote in `~/.claude/CLAUDE.md`, and nothing else in that file, and keeps a copy beside it | The skills the text names carry the detail |
 | Hooks and allow rules | `~/.claude/settings.json`, copied first to `settings.json.vitrine-backup` | Listed below. Everything else in the file stays as it was |
 | The `ask_owner` tool | A user-scope MCP server named `vitrine` in `~/.claude.json` (`claude mcp add --scope user`) | Sessions ask you questions on the board ([docs/questions.md](docs/questions.md)) |
 | Two background services | launchd agents `com.vitrine.server` and `com.vitrine.sessions` in `~/Library/LaunchAgents` (macOS); systemd user units `vitrine.service` and `vitrine-sessions.service` in `~/.config/systemd/user`, or under `XDG_CONFIG_HOME` when that is set (Linux) | The web app at `http://localhost:4747` (it opens on Sessions; the board is Everything, `/everything`), listening on `127.0.0.1:4747` only ([On a server](#on-a-server)), and the terminals of the sessions Vitrine runs |
@@ -142,7 +142,8 @@ Hooks in `settings.json`. The command hooks run `~/.local/bin/vitrine hook <name
 
 | Hook | What it is for |
 |---|---|
-| `SessionStart` | The session's card, also after compaction, with its handoff; for a long-living session its charter and playbook, in an answer of their own ([docs/long-living.md](docs/long-living.md)) |
+| `SessionStart` | What Vitrine tells the session, by where it was started (**Instructions for Claude**), and its card, both again after compaction, with its handoff; for a long-living session its charter and playbook ([docs/long-living.md](docs/long-living.md)). Each is an answer of its own |
+| `SubagentStart` | Two sentences for a subagent: look in Vitrine before saying that something is missing |
 | `UserPromptSubmit` | Your answers waiting for the next prompt, the task-type classifier, compaction reminders |
 | `PostToolUse` | On Bash, file edits and MCP tools: reminders to record changes outside version control and how the work was confirmed, an icon, compaction reminders |
 | `PostToolUseFailure` | On Bash: the same command failing again and again ([docs/improvements.md](docs/improvements.md)) |

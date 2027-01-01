@@ -60,6 +60,7 @@ tests/inbox.test.ts
 tests/install-plan.test.ts
 tests/install-release.test.ts
 tests/install-script.test.ts
+tests/instructions-cli.test.ts
 tests/keep-awake.test.ts
 tests/kept-answer.test.ts
 tests/lifecycle.test.ts

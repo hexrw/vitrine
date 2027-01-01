@@ -16,7 +16,7 @@ Read this file, then the one recipe in `docs/dev/` that fits the change. What us
 | `src/shared/` | Used by server and page alike: `types.ts` (the API's contract), `settings-registry.ts` (every setting) |
 | `web/src/` | The page: `router.tsx`, `routes/` (thin), `features/<area>/`, `components/` (shared pieces; `ui/` is stock shadcn), `lib/` (pure logic with its tests, the glossaries), `api/`, `styles/app.css` (the look's tokens) |
 | `tests/`, `tests/e2e/` | Tests of `src/` with their fakes; Playwright specs, the seeded store and its server |
-| `skills/`, `instructions.md`, `instructions-short.md` | Installed into users' Claude Code. Skills for working on this repository are in `.claude/skills/` |
+| `skills/`, `instructions*.md` | Skills linked into users' Claude Code, and what a hook tells each session. Skills for working on this repository are in `.claude/skills/` |
 | `guide/` | The user guide, which people, the helper and the master read. `docs/` is for developers and is never shown in the app |
 | `capture/`, `desktop/`, `ios/` | The recorder behind `vitrine shot` and `record`; the desktop app's and the iPhone app's shells |
 | `install.sh`, `get.sh`, `deploy`, `ansible/`, `scripts/` | Install from a checkout or a release, the one line that fetches a release, deploy, the pinned Bun, the binary, `scripts/release` |

@@ -64,12 +64,7 @@ esac`,
     for (const dir of ['dist', 'web/dist', 'src/hooks', 'skills/demo']) {
       mkdirSync(join(at, dir), { recursive: true });
     }
-    for (const file of [
-      'install.sh',
-      'src/hooks/instructions.ts',
-      'instructions.md',
-      'instructions-short.md',
-    ]) {
+    for (const file of ['install.sh', 'src/hooks/instructions.ts']) {
       copyFileSync(join(REPO, file), join(at, file));
     }
     writeFileSync(join(at, 'web/dist/index.html'), '');
@@ -144,7 +139,8 @@ describe('install.sh in a release', () => {
     // The program finds the data without the variable.
     expect(readlinkSync(join(at, 'data'))).toBe(m.data);
     expect(JSON.parse(readFileSync(join(m.data, 'config.json'), 'utf8')).port).toBe(4747);
-    expect(readFileSync(m.memory, 'utf8')).toContain('<!-- vitrine:start');
+    // The hooks tell sessions of Vitrine: no install writes into the person's own file.
+    expect(existsSync(m.memory)).toBe(false);
     expect(m.reached()).not.toContain('bun');
   });
 

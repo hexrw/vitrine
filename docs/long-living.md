@@ -75,7 +75,7 @@ Word lists miss things, in both directions. Add a case to `tests/long-memory.tes
 
 ## How it comes back
 
-Claude Code passes at most 10,000 characters of each hook's answer on whole, so SessionStart runs two commands: `session-start` brings the card and the state, `long-start` the charter and the playbook. `installHooks` writes both into one group (`also` in `HOOKS`), and `vitrine doctor` misses the hook until both are there.
+Claude Code passes at most 10,000 characters of each hook's answer on whole, so SessionStart runs three commands: `session-start` brings the card and the state, `long-start` the charter and the playbook, `instructions` what Vitrine tells every session. `installHooks` writes them into one group (`also` in `HOOKS`), and `vitrine doctor` misses the hook until all are there.
 
 | When | What returns |
 |---|---|

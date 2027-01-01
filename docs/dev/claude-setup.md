@@ -4,7 +4,8 @@ An install writes into its owner's own Claude Code setup. An update changes what
 
 | Piece | Source | Written by | Pinned by |
 |---|---|---|---|
-| The block in `~/.claude/CLAUDE.md` | `instructions.md` (the `full` form), `instructions-short.md` (`short`) | `src/hooks/instructions.ts` | `tests/instructions.test.ts`, SHA-256 sums of `full` included |
+| What a session is told when it starts | `instructions.md` (the `full` form), `instructions-short.md`, `instructions-outside.md`, `instructions-subagent.md` | nobody: a hook gives it ([architecture.md](../architecture.md#what-a-session-is-told)) | `tests/instructions.test.ts`, the limits and SHA-256 sums of `full` included; `tests/instructions-note.test.ts` |
+| The block older versions wrote in `~/.claude/CLAUDE.md` | `src/hooks/instructions.ts` | taken out by `src/hooks/instructions-move.ts` | `tests/instructions-block.test.ts` |
 | Command hooks in `settings.json` | `HOOKS`, `SLOT_HOOKS` in `src/hooks/settings.ts`; what they do: `src/cli/hook.ts`, `slot-hook.ts`, `src/hooks/` | `installHooks` | `tests/hook-settings.test.ts`, `tests/hook.test.ts` |
 | `http` hooks of the chat view | `CHAT_HOOKS` in `src/hooks/chat-hooks.ts` | `installChatHooks` | `tests/chat-hooks.test.ts` |
 | Allow rules | `ALLOW_RULES` in `src/hooks/settings.ts` | `installHooks` | `tests/hook-settings.test.ts` |
@@ -13,10 +14,10 @@ An install writes into its owner's own Claude Code setup. An update changes what
 
 ## An instruction line
 
-1. Say it once and short: every session of every user reads it on every turn. A habit needed only now and then belongs in a skill.
-2. Write it in `instructions.md`, and in `instructions-short.md` when Vitrine's own features need it. A line for an optional feature stands between `<!-- if vault -->` and `<!-- end vault -->` (the names: `BlockFlags` in `src/hooks/instructions.ts`).
+1. Say it once and short, as something the owner asks: every session of every user reads it on every turn, as a hook's words and not as the owner's own. A habit needed only now and then belongs in a skill.
+2. Write it in `instructions.md`, and in `instructions-short.md` when Vitrine's own features need it. A line for an optional feature stands between `<!-- if vault -->` and `<!-- end vault -->` (the names: `TextFlags` in `src/core/instructions/compose.ts`).
 3. No product, person or habit of one machine in it.
-4. Run `tests/instructions.test.ts`. The two sums fail, as they should: read the whole difference in the text, then put the new sums in. Never raise the size limits beside them to make room; shorten something.
+4. Run `tests/instructions.test.ts`. The two sums fail, as they should: read the whole difference in the text, then put the new sums in. Never raise the limits (`TEXT_MAX`) to make room; shorten something. `scripts/pinned-bun src/cli/main.ts instructions` prints the text with its size.
 
 ## An allow rule
 
@@ -24,7 +25,7 @@ A rule matches any arguments. Before adding one, ask whether some argument could
 
 ## A hook
 
-1. Its event in `HOOKS`, its handler in `EVENTS` of `src/cli/hook.ts`, its rules as plain functions in `src/hooks/`.
+1. Its event in `HOOKS` (a second command of an event in `also`, when its answer needs room of its own), its handler in `EVENTS` of `src/cli/hook.ts`, its rules as plain functions in `src/hooks/`.
 2. It never fails and never waits long: Claude Code stands still meanwhile. Errors go to `<data>/hooks/errors.log`, the exit is 0.
 3. What it says goes into a session's context: a line, once per session where it can (`claim` in `src/hooks/state.ts`).
 4. `pre-tool` runs before every Bash command, for the never-run list and the heavy slot both, so `src/cli/main.ts` loads only `slot-hook.ts` for it. Import nothing heavy there.
@@ -42,6 +43,7 @@ A rule matches any arguments. Before adding one, ask whether some argument could
 
 ```sh
 scripts/pinned-bun test tests/instructions.test.ts
+scripts/pinned-bun test tests/instructions-note.test.ts
 scripts/pinned-bun test tests/install-plan.test.ts
 scripts/pinned-bun test tests/hook-settings.test.ts  # runs the command
 ```

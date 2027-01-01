@@ -1046,8 +1046,19 @@ test('instructions for Claude: full, short or off, in Sessions; the choice is ke
   expect((await read()).instructions).toBe('short');
   await page.reload();
   await expect(form.getByRole('radio', { name: 'Short', exact: true })).toBeChecked();
+  // What a session started elsewhere is told is a choice of its own, under the first.
+  const outside = main.getByRole('radiogroup', {
+    name: 'Sessions started outside Vitrine',
+    exact: true,
+  });
+  await expect(outside.getByRole('radio')).toHaveText(['Pointer', 'Full', 'Off']);
+  await expect(outside.getByRole('radio', { name: 'Pointer', exact: true })).toBeChecked();
+  await choose(page, 'Sessions started outside Vitrine', 'Off');
+  await expect(outside.getByRole('radio', { name: 'Off', exact: true })).toBeChecked();
+  expect((await read()).instructionsOutside).toBe('off');
   await resetAll(page.request);
   expect((await read()).instructions).toBe('full');
+  expect((await read()).instructionsOutside).toBe('pointer');
 });
 
 test('voice input: three ways, the page says where the audio goes; languages added as tags', async ({

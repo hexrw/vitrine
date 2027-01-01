@@ -35,8 +35,8 @@ Only with the install owner's agreement, from the install's own checkout. The st
 |---|---|
 | `src/server/`, `src/cli/`, `src/hooks/`, `web/` | the deploy |
 | `src/daemon/` and what it imports | the daemon's restart, which the owner decides |
-| `skills/`, `guide/` | the pull |
-| `instructions.md`, `install.sh` | the install |
+| `skills/`, `guide/`, `instructions*.md` | the pull; the instructions in each session that starts after it |
+| `install.sh` | the install |
 | `desktop/` | the install, where the app was asked for |
 
 ## Back

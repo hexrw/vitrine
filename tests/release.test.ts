@@ -22,6 +22,7 @@ import { CliError } from '../src/cli/args.ts';
 import { uninstall } from '../src/cli/uninstall.ts';
 import { type UpdateIo, update } from '../src/cli/update.ts';
 import { sdkApart, sdkFile, sdkFrom, sdkLine } from '../src/core/agent/sdk-module.ts';
+import { TEXT_FILES } from '../src/core/instructions/compose.ts';
 import {
   digits,
   INSTALL_LINE,
@@ -156,9 +157,11 @@ describe('the archives', () => {
     for (const path of ARCHIVED) expect(existsSync(join(ROOT, path))).toBe(true);
     const script = read('install.sh');
     expect(script).toContain('src/hooks/instructions.ts');
-    for (const path of ['src/hooks/instructions.ts', 'skills', 'instructions.md'] as const) {
+    for (const path of ['src/hooks/instructions.ts', 'skills'] as const) {
       expect(ARCHIVED).toContain(path);
     }
+    // And what the program reads when a session starts.
+    for (const file of Object.values(TEXT_FILES)) expect(ARCHIVED).toContain(file);
     // What the archive brings of src/ runs alone: it takes nothing from the rest.
     expect(read('src/hooks/instructions.ts')).not.toMatch(/from '\.\.?\//);
   });

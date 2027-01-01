@@ -29,10 +29,11 @@ const FAULT = [
   /\bknown to hang\b/,
   /\(vitrine hooks install\)/,
   /\bchmod [67]00\b/,
-  // The page open to the network; the daemon and the binary of two versions; the block in CLAUDE.md.
+  // The page open to the network; the daemon and the binary of two versions; what is
+  // left in CLAUDE.md of a block whose markers somebody changed.
   /^THE PAGE HAS NO PASSWORD\b/,
   /\bspeaks protocol \d/,
-  /\bthe setting \(instructions\) is\b/,
+  /\bwere changed by hand\b/,
   // What is on and did not work the last time: the computer kept awake, Composio, the audit, the
   // file with the accounts' limits.
   /^could not hold\b/,

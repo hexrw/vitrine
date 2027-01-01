@@ -14,7 +14,9 @@
 #
 #   ./install.sh                 build when the sources changed since the last build (packages,
 #                                the UI and the vitrine binary), link the command and skills,
-#                                add the Claude instructions and hooks, run the always-on server
+#                                add the hooks, which tell sessions of Vitrine, and take out of
+#                                ~/.claude/CLAUDE.md the block an older version wrote there, run
+#                                the always-on server
 #   ./install.sh --no-build      use what is already built (dist/, web/dist/)
 #   ./install.sh --rebuild       build even when the sources did not change
 #   ./install.sh --no-service    everything except the server and the session daemon
@@ -24,12 +26,13 @@
 #                                it runs the newly built code (running sessions end and come
 #                                back sleeping)
 #   ./install.sh --no-instructions
-#                                no Vitrine block in ~/.claude/CLAUDE.md, now and after
-#                                updates: turns the setting "Instructions for Claude" off
-#                                and takes a block there out (with --uninstall: leaves the
-#                                block that is there)
+#                                tell sessions nothing when they start, now and after updates:
+#                                turns the setting "Instructions for Claude" off and takes out
+#                                a block an older version wrote in ~/.claude/CLAUDE.md (with
+#                                --uninstall: leaves the block that is there)
 #   ./install.sh --no-hooks      leave ~/.claude/settings.json alone (no Vitrine hooks
-#                                added, updated or removed)
+#                                added, updated or removed), nor the block of an older version
+#                                in ~/.claude/CLAUDE.md: without the hooks sessions read it there
 #   ./install.sh --desktop       the desktop app too: a window of its own for the page, built here
 #                                with Rust (docs/desktop.md); kept for the next updates, which build
 #                                it again only when desktop/ or the version changed
@@ -133,7 +136,6 @@ SPLIST=$HOME/Library/LaunchAgents/$SLABEL.plist
 SUNIT=$UNITS/vitrine-sessions.service
 MEMORY=$CLAUDE_DIR/CLAUDE.md
 SETTINGS=$CLAUDE_DIR/settings.json
-# The block's markers are in src/hooks/instructions.ts (BLOCK_START, BLOCK_END).
 
 UNINSTALL=
 BUILD=auto
@@ -341,77 +343,62 @@ setting() {
   fi
 }
 
-# block add|remove <what>: the marked block in Claude's instructions, in the form the setting
-# "Instructions for Claude" names (full, from instructions.md; short, from instructions-short.md;
-# off, which takes a block there out), with
-# the parts it marks for a setting kept only while the setting is on (src/hooks/instructions.ts):
-# the vault's sentences while the vault is on, the mailboxes' sentence while they and the vault
-# are on, the heavy slot's line while the slot is on (its
-# config's "enabled"), the improvements' line while improvements are on and the ask_owner tool's
-# words while the question tool is on, the Composio apps' sentence while Composio is on. Without a
-# store yet, each setting's default.
+# What an older install wrote into Claude's instructions: a marked block, which the hooks carry now.
+# block look|remove [copy]: prints none, whole or changed (markers somebody edited: left alone), and
+# with remove takes a whole one out, and nothing else in the file; copy: keeps the file as it was
+# beside it first (src/hooks/instructions.ts).
 block() {
-  form=off
-  vault=false
-  mailboxes=false
-  improvements=true
-  questions=true
-  composio=false
-  talk=true
-  if [ "$1" = add ]; then
-    form=$(setting instructions full)
-    vault=$(setting vault false)
-    mailboxes=$(setting mailboxes false)
-    improvements=$(setting improvements true)
-    questions=$(setting questionTool true)
-    composio=$(setting composio false)
-    talk=$(setting masterTalk true)
-    [ "$(setting master true)" = true ] || talk=false
-  fi
   # shellcheck disable=SC2016 # JavaScript, not shell
-  out=$(cd / && BUN_BE_BUN=$AS_BUN FORM=$form MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
-    QUESTIONS=$questions MAILBOXES=$mailboxes COMPOSIO=$composio TALK=$talk DRY=$DRY "$BUN" -e '
-    const fs = require("node:fs");
-    const { FORM, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, COMPOSIO } =
-      process.env;
-    const { DRY, TALK } = process.env;
-    const { blockSources, formText } = require(`${ROOT}/src/hooks/instructions.ts`);
-    let text = "";
-    try {
-      text = fs.readFileSync(path, "utf8");
-    } catch {}
-    // The heavy slot is off until its config says on (src/core/slot-config.ts).
-    let slot = false;
-    try {
-      slot = JSON.parse(fs.readFileSync(`${DATA}/slot/config.json`, "utf8"))?.enabled === true;
-    } catch {}
-    const flags = {
-      vault: VAULT === "true",
-      mailboxes: VAULT === "true" && MAILBOXES === "true",
-      slot,
-      improvements: IMPROVEMENTS !== "false",
-      questionTool: QUESTIONS !== "false",
-      composio: COMPOSIO === "true",
-      masterTalk: TALK !== "false",
-    };
-    const next = formText(text, FORM, blockSources(ROOT), flags);
-    if (next.did) {
-      if (!DRY) fs.writeFileSync(path, next.text);
-      console.log(next.did);
-    }
+  (cd / && BUN_BE_BUN=$AS_BUN MEMORY=$MEMORY ROOT=$ROOT DO=$1 COPY=${2:-} DRY=$DRY "$BUN" -e '
+    const { MEMORY, ROOT, DO, COPY, DRY } = process.env;
+    const { blockIn, takeOutBlock } = require(`${ROOT}/src/hooks/instructions.ts`);
+    const edit = { copy: COPY === "copy", dryRun: DRY !== "" };
+    console.log(DO === "remove" ? takeOutBlock(MEMORY, edit).state : blockIn(MEMORY));
   ')
-  case $out in
-    added) change "$2" "a Vitrine block added to $MEMORY, in its $form form: it tells every Claude Code session on this machine how to use Vitrine (Settings, Sessions, \"Instructions for Claude\": full, short or off)" ;;
-    updated) change "$2" "the Vitrine block in $MEMORY updated, in its $form form" ;;
-    removed) change "$2" "remove the Vitrine block from $MEMORY" ;;
+}
+# remove_block <what> [copy]: takes the block out, with a line that says so.
+remove_block() {
+  case $(block remove "${2:-}") in
+    whole) change "$1" "remove the Vitrine block from $MEMORY, and nothing else in it${2:+ (a copy of the file is kept beside it)}" ;;
+    changed) hand_block ;;
+  esac
+}
+# Of a block whose markers are no longer as they were written nobody can say where it ends.
+hand_block() {
+  if [ -n "$PLAN" ]; then
+    echo "plan: leave $MEMORY alone: the markers of the Vitrine block in it were changed by hand"
+  else
+    echo "note: $MEMORY is left alone: the markers of the Vitrine block in it were changed by hand. Take out by hand what is left of it" >&2
+  fi
+}
+
+# What the hooks install does with an old block, before it can be asked: a plan and a dry run come
+# before the build, and the command that is there may be an older one.
+block_plan() {
+  [ ! -e "$DATA/instructions/as-block" ] || return 0
+  case $(block look) in
+    whole) change "the Vitrine block taken out of $MEMORY" \
+      "take the Vitrine block out of $MEMORY, and nothing else in it, once the hooks answer: they tell sessions the same when they start (a copy of the file is kept beside it)" ;;
+    changed) hand_block ;;
   esac
 }
 
+# --no-hooks: nothing carries the instructions into a session but a block that is there.
+without_hooks() {
+  echo "left $SETTINGS alone (--no-hooks)"
+  if [ "$(block look)" != none ]; then
+    echo "kept the Vitrine block in $MEMORY: without the hooks sessions read their instructions there"
+  elif [ -n "$INSTRUCTIONS" ]; then
+    echo "sessions are told nothing of Vitrine unless its hooks are installed (vitrine hooks install), or the text is in $MEMORY (vitrine instructions --as-block)"
+  fi
+}
+
 # --no-instructions: no block, and the setting "Instructions for Claude" off in this install's
-# store, so an update without the flag writes none either. Set inside a Claude Code session it is
-# refused (only the owner changes it), which is said and stops nothing.
+# store, so that the hooks tell no session anything, now and after an update without the flag. Set
+# inside a Claude Code session it is refused (only the owner changes it), which is said and stops
+# nothing.
 no_instructions() {
-  block remove "Vitrine block removed from $MEMORY (--no-instructions)"
+  remove_block "Vitrine block removed from $MEMORY (--no-instructions)" copy
   [ -x "$BINARY" ] || return 0
   [ "$(setting instructions full)" != off ] || return 0
   if [ -n "$DRY" ]; then
@@ -419,7 +406,7 @@ no_instructions() {
   elif out=$(VITRINE_HOME=$DATA "$BINARY" settings set instructions off 2>&1); then
     run_change "the setting \"Instructions for Claude\": off (--no-instructions)"
   else
-    echo "note: the setting \"Instructions for Claude\" is not off, so an update without --no-instructions writes the block: $out" >&2
+    echo "note: the setting \"Instructions for Claude\" is not off, so the hooks still tell sessions what it says: $out" >&2
   fi
 }
 
@@ -439,6 +426,8 @@ hooks() {
   # A settings file it cannot read is left alone, so it is not in the plan (the run says why).
   if [ -n "$PLAN" ]; then
     out=$("$BINARY" hooks "$action" --plan --settings "$SETTINGS" --bin "$BIN_DIR/vitrine" 2>/dev/null) || out=
+    # The old block has a line of its own (block_plan).
+    out=$(printf '%s\n' "$out" | sed '/^instructions/d')
     [ -z "$out" ] || {
       echo "plan: in Claude Code's settings ($SETTINGS) and its user-scope MCP servers:"
       printf '%s\n' "$out" | sed 's/^/plan:   /'
@@ -450,6 +439,12 @@ hooks() {
     if printf '%s\n' "$out" | grep -q '^changed'; then change "$what"; fi
     # The ask_owner tool goes in through the claude command: said when that could not be done.
     printf '%s\n' "$out" | sed -n 's/^vitrine: \(ask_owner not \)/note: \1/p' >&2
+    # The block an older version wrote, which goes once the hooks answer, or why it stays.
+    if [ -z "$DRY" ]; then
+      block_out=$(printf '%s\n' "$out" | sed -n 's/^instructions: //p')
+      [ -z "$block_out" ] || change "$block_out"
+      printf '%s\n' "$out" | sed -n 's/^instructions kept: /note: /p' >&2
+    fi
   else
     echo "note: Vitrine hooks not changed: $out" >&2
   fi
@@ -982,7 +977,7 @@ uninstall_steps() {
     remove_link "$link" "$skill"
   done
   [ -z "$names" ] || echo "plan: remove the skill links in $CLAUDE_DIR/skills: $names"
-  [ -z "$INSTRUCTIONS" ] || block remove "Vitrine block removed from $MEMORY"
+  [ -z "$INSTRUCTIONS" ] || remove_block "Vitrine block removed from $MEMORY"
   [ -z "$HOOKS" ] || hooks uninstall "Vitrine hooks removed from $SETTINGS"
   leftovers
 }
@@ -1008,7 +1003,10 @@ if [ -n "$UNINSTALL" ]; then
   else
     echo "  this folder: $ROOT"
   fi
-  [ -n "$INSTRUCTIONS" ] || echo "  the Vitrine block in $MEMORY (--no-instructions)"
+  [ -n "$INSTRUCTIONS" ] || [ "$(block look)" = none ] || echo "  the Vitrine block in $MEMORY (--no-instructions)"
+  for copy in "$MEMORY".vitrine-backup*; do
+    [ ! -f "$copy" ] || echo "  a copy of your CLAUDE.md from when Vitrine took its block out: $copy"
+  done
   [ -n "$HOOKS" ] || echo "  Vitrine's hooks and allow rules in $SETTINGS, and the ask_owner tool (--no-hooks)"
   [ -n "$SERVICE" ] || echo "  the server and the session daemon, and remote access if it is on (--no-service)"
   [ -z "$SERVICE" ] || [ -n "$SESSIONS" ] || echo "  the session daemon (--no-sessions)"
@@ -1170,24 +1168,22 @@ for skill in "$ROOT"/skills/*/; do
 done
 [ -z "$names" ] || echo "plan: skills, linked into $CLAUDE_DIR/skills: $names"
 
-# the block in the global Claude instructions
+# the hooks in Claude Code's settings: what Vitrine tells each session, the session's card, the
+# task-type classifier, reminders to record changes made outside version control; the heavy slot's
+# two while "Coordinate heavy commands" is on (vitrine hooks install reads the setting, and takes
+# them out once it is off). Once they are in and answer, the same command takes the block an older
+# version wrote out of the global Claude instructions, so sessions always have the one or the other.
 if [ -n "$BEHIND" ]; then
-  echo "the Vitrine block and the hooks are not compared here: that reads the settings, which would move the database's schema before its copy is made"
-elif [ -n "$INSTRUCTIONS" ]; then
-  block add "Vitrine block in $MEMORY"
+  echo "the hooks are not compared here: that reads the settings, which would move the database's schema before its copy is made"
+  [ -z "$HOOKS" ] || [ -z "$INSTRUCTIONS" ] || block_plan
 else
-  no_instructions
-fi
-
-# the hooks in Claude Code's settings: the session's card, the task-type classifier, reminders
-# to record changes made outside version control; the heavy slot's two while "Coordinate heavy
-# commands" is on (vitrine hooks install reads the setting, and takes them out once it is off)
-if [ -n "$BEHIND" ]; then
-  :
-elif [ -n "$HOOKS" ]; then
-  hooks install "Vitrine hooks in $SETTINGS"
-else
-  echo "left $SETTINGS alone (--no-hooks)"
+  [ -n "$INSTRUCTIONS" ] || no_instructions
+  if [ -n "$HOOKS" ]; then
+    [ -z "$DRY" ] || [ -z "$INSTRUCTIONS" ] || block_plan
+    hooks install "Vitrine hooks in $SETTINGS"
+  else
+    without_hooks
+  fi
 fi
 
 # the always-on server: (re)started when its unit, the binary or the settings changed, or when

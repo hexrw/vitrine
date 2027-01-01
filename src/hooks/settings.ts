@@ -40,13 +40,15 @@ export interface HookSpec {
   matcher: string | null;
   /** The argument of `vitrine hook`. */
   arg: HookArg;
-  /** A second command of the same event, for an answer of its own beside the first. */
-  also?: HookArg;
+  /** More commands of the same event, each for an answer of its own beside the first. */
+  also?: readonly HookArg[];
 }
 
 export type HookArg =
   | 'session-start'
   | 'long-start'
+  | 'instructions'
+  | 'subagent-start'
   | 'prompt'
   | 'post-tool'
   | 'post-tool-failure'
@@ -57,9 +59,17 @@ export type HookArg =
 
 /** The hooks Vitrine installs. */
 export const HOOKS: readonly HookSpec[] = [
-  // long-start: a long-living session's charter and playbook (src/hooks/long.ts), in an answer of
-  // their own, since Claude Code passes at most 10,000 characters of each hook's on whole.
-  { event: 'SessionStart', matcher: null, arg: 'session-start', also: 'long-start' },
+  // long-start: a long-living session's charter and playbook (src/hooks/long.ts); instructions: what
+  // Vitrine tells every session (src/hooks/instructions-note.ts). Each in an answer of its own,
+  // since Claude Code passes at most 10,000 characters of each hook's on whole.
+  {
+    event: 'SessionStart',
+    matcher: null,
+    arg: 'session-start',
+    also: ['long-start', 'instructions'],
+  },
+  // Two sentences for a subagent, which starts with a context of its own.
+  { event: 'SubagentStart', matcher: null, arg: 'subagent-start' },
   { event: 'UserPromptSubmit', matcher: null, arg: 'prompt' },
   {
     event: 'PostToolUse',
@@ -235,7 +245,7 @@ const TIMEOUT = 10;
 /** True for a command Vitrine installed: `<path>/vitrine hook <event>`. */
 export const isVitrineCommand = (command: unknown): boolean =>
   typeof command === 'string' &&
-  /(^|[/\s'"])vitrine['"]? hook (session-start|long-start|prompt|post-tool-failure|post-tool|pre-compact|stop|pre-tool|session-end)\b/.test(
+  /(^|[/\s'"])vitrine['"]? hook (session-start|long-start|instructions|subagent-start|prompt|post-tool-failure|post-tool|pre-compact|stop|pre-tool|session-end)\b/.test(
     command,
   );
 
@@ -256,7 +266,8 @@ interface Group {
   hooks: Handler[];
 }
 
-const argsOf = (spec: HookSpec): HookArg[] => (spec.also ? [spec.arg, spec.also] : [spec.arg]);
+/** Every command of an event, in the order they are written. */
+export const argsOf = (spec: HookSpec): HookArg[] => [spec.arg, ...(spec.also ?? [])];
 
 function desiredGroup(spec: HookSpec, bin: string): Group {
   const hooks = argsOf(spec).map(
@@ -615,6 +626,16 @@ export function wholeHooks(text: string): string[] {
     })
     .map((spec) => spec.event);
 }
+
+/** Whether the settings hold the commands that carry Vitrine's instructions into a session. */
+export const instructionsHooked = (text: string): boolean => {
+  const whole = wholeHooks(text);
+  return ['SessionStart', 'SubagentStart'].every((event) => whole.includes(event));
+};
+
+/** Whether these settings turn every hook off (`disableAllHooks`). */
+export const allHooksOff = (text: string): boolean =>
+  text.trim() !== '' && read(text).disableAllHooks === true;
 
 /** Which of Vitrine's allow rules (`among`: those an install writes) the settings hold. */
 export function installedRules(text: string, among: readonly string[] = ALLOW_RULES): string[] {

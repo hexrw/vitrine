@@ -92,7 +92,7 @@ The rule is not left to the agent alone. When a session asks the owner (`vitrine
 
 | Where | How |
 |---|---|
-| `instructions.md` (the block installed into every Claude Code session) | The first rule, in bold: run `vitrine access` before saying something is missing, say you looked, and pass the rule on in every brief for a subagent; the vault's own line is folded into it. The short form (`instructions-short.md`) opens with the same rule, whatever is on |
+| `instructions.md` and the three shorter texts (what every Claude Code session is told when it starts: [architecture.md](architecture.md#what-a-session-is-told)) | The first rule, in bold: run `vitrine access` before saying something is missing, and say you looked; the vault's own line is folded into it. The short form opens with the same rule, whatever is on; the pointer for a session started elsewhere and the two sentences for a subagent are mostly this rule, so nobody has to pass it on |
 | The `vitrine-ask` skill | Before asking for a login or a tool, run `vitrine access` |
 | The master agent's and the helper's system prompts | `ACCESS_RULE`, with what to do with it: put it in any prompt written for a session, check a session ran it before saying it lacks something |
 | A routine's session | Its prompt, then `ACCESS_RULE` (`routineSessionPrompt`, `src/core/routines.ts`) |

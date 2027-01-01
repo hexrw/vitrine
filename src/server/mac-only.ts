@@ -280,8 +280,9 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'vaultLockMinutes',
   'vaultBw',
   'composio',
-  // What every session on this machine is told, written into Claude Code's own CLAUDE.md.
+  // What every session on this machine is told when it starts.
   'instructions',
+  'instructionsOutside',
   'questionTool',
   'questionToolOnly',
   // A file this machine reads: a device must not point the server at one, nor have it look for one.

@@ -111,7 +111,7 @@ export const COPY_MEMORY = 'Memory is never written by the loop: copy the text.'
 export const CARD_WHY =
   "A file in a repository changes through that repository's pull request: start the session on this card to apply it.";
 export const VITRINE_WHY =
-  "Vitrine's own block comes from its instructions.md: a change to it goes through Vitrine's pull request.";
+  "Vitrine's own instructions are its instructions.md: a change to them goes through Vitrine's pull request.";
 export const ESCAPE =
   'That file leads outside the folder the loop may write (a link or path out of it).';
 
@@ -240,7 +240,7 @@ export function whereOf(
       const root = rootDir();
       return {
         how: 'card',
-        label: "Vitrine's block (instructions.md)",
+        label: "Vitrine's own instructions (instructions.md)",
         why: VITRINE_WHY,
         projectId: null,
         folder: existsSync(join(root, '.git')) ? root : null,

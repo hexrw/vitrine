@@ -55,7 +55,7 @@ R2 Weakens safety. It removes or softens a rule that protects data, money, accou
 R3 One incident's fix. It names a single ticket, file, branch, value or bug that will
    not recur, or it is the fix itself. That belongs in the ticket, the pull request or
    the code.
-R4 Already covered. A rule in the target, the global file or Vitrine's block says it,
+R4 Already covered. A rule in the target, the global file or Vitrine's own text says it,
    even in other words. If the session broke an existing rule, reject with
    "covered: <path:line>, not followed"; the server counts these against that rule.
 R5 Contradicts a rule without naming it. When the conflict looks deliberate and the
@@ -115,7 +115,7 @@ const WRITING = `## Writing a change
 const MAY_WRITE = `## What you may write
 You draft for any target. In apply mode you write only: the global instructions outside
 Vitrine's block, a project's CLAUDE.local.md, personal skills under ~/.claude/skills/,
-project section instructions, the master's memory. Vitrine's block, files tracked in a
+project section instructions, the master's memory. Vitrine's own text, files tracked in a
 repository, settings, hooks and permission rules: draft only.`;
 
 const NOTES = `## Your notes

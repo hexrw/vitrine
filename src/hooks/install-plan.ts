@@ -8,6 +8,7 @@ import { parse } from 'jsonc-parser';
 import { CHAT_HOOKS, installedChatHooks } from './chat-hooks.ts';
 import {
   ALLOW_RULES,
+  argsOf,
   hookSpecs,
   installedHooks,
   installedRules,
@@ -25,6 +26,10 @@ function hooksOf(text: string): Record<string, unknown> {
   return isObject(root) && isObject(root.hooks) ? root.hooks : {};
 }
 
+/** "a", "a and b", "a, b and c". */
+const listed = (names: readonly string[]): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
 /** Every event Vitrine may write, worded for a person: the command hooks with what they run. */
 function hookWords(
   bin: string,
@@ -36,7 +41,7 @@ function hookWords(
     const on = spec.matcher ? ` on ${spec.matcher}` : '';
     words.set(
       spec.event,
-      `hook ${spec.event}${on}: runs ${bin} hook ${spec.arg}${spec.also ? ` and hook ${spec.also}` : ''}`,
+      `hook ${spec.event}${on}: runs ${bin} ${listed(argsOf(spec).map((arg) => `hook ${arg}`))}`,
     );
   }
   for (const spec of CHAT_HOOKS) {

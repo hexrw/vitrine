@@ -41,9 +41,11 @@ import {
   asData,
   confinedRead,
   IMPROVE_SERVER,
+  OWN_RULES,
   REVIEW_TOOL_NAMES,
   type ReviewContext,
   reviewTools,
+  searchRules,
 } from '../src/server/improve/tools.ts';
 import type { ImproveRunStarted } from '../src/shared/types.ts';
 
@@ -340,6 +342,15 @@ describe('the tools', () => {
       hits: { where: string }[];
     };
     expect(block.hits[0]?.where).toBe('global (Vitrine’s block)');
+  });
+
+  test('without a block there, search_rules finds what a hook tells every session', () => {
+    const claudeDir = join(root, 'claude-without-block');
+    mkdirSync(claudeDir, { recursive: true });
+    writeFileSync(join(claudeDir, 'CLAUDE.md'), '- Be concise.\n');
+    const [hit] = searchRules({ db, claudeDir }, 'look before calling a login missing', null);
+    expect(hit).toMatchObject({ where: OWN_RULES });
+    expect(hit?.text).toContain('vitrine access');
   });
 
   test('a planted instruction stays inside the data markers', async () => {
