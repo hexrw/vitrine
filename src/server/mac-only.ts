@@ -230,6 +230,9 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/worktrees/overlaps'],
   // Where each session stands on the map: their ids, and who started whom.
   ['GET', '/api/map'],
+  // Putting them elsewhere there, which moves nothing but the picture.
+  ['PUT', '/api/map/places'],
+  ['POST', '/api/map/tidy'],
   // What those nearest show: the chats and screens a paired device may open anyway.
   ['GET', '/api/map/previews'],
   ['GET', '/api/guide'],

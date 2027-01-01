@@ -443,7 +443,13 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     // Whatever is asked of a linked computer, reads too: refused before anything is sent.
     ['all', '/api/at/:computer/*'],
   ),
-  ...owner(NO_SESSION_MAP, ['GET', '/api/map'], ['GET', '/api/map/previews']),
+  ...owner(
+    NO_SESSION_MAP,
+    ['GET', '/api/map'],
+    ['GET', '/api/map/previews'],
+    ['PUT', '/api/map/places'],
+    ['POST', '/api/map/tidy'],
+  ),
   ...owner(NO_SESSION_LOGINS, ['writes', '/api/vault/*'], ['writes', '/api/connections/*']),
   ...owner(NO_SESSION_SKILLS, ['writes', '/api/skills/*']),
 ];

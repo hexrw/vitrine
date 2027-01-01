@@ -11,15 +11,16 @@ import { createHosted, type HostedRow, updateHosted } from '../src/core/hosted.t
 import { keepPlaces, mapView, readPlaces, wantedNow } from '../src/core/map/places.ts';
 import { recordSend } from '../src/core/session-sends.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
-import { createTeam, takeOut } from '../src/core/teams.ts';
+import { createTeam, dissolveTeam, takeOut } from '../src/core/teams.ts';
 import { computerMay, relayMay } from '../src/server/computer-may.ts';
 import { macOnlyRoute } from '../src/server/mac-only.ts';
 import { MapKeeper } from '../src/server/map-keeper.ts';
 import { mapRoutes } from '../src/server/map-routes.ts';
 import { ownerOnlyRoutes } from '../src/server/owner-only.ts';
 import { NO_SESSION_MAP } from '../src/server/owner-table.ts';
+import type { MapPlaces } from '../src/shared/map-layout.ts';
 import { ON_MAP_MS } from '../src/shared/map-regions.ts';
-import type { ComputerLevel, LinkedSession, MapResponse } from '../src/shared/types.ts';
+import type { ComputerLevel, LinkedSession, MapResponse, MapTidied } from '../src/shared/types.ts';
 import { LOOPBACK } from './device-request.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-map-')));
@@ -54,6 +55,10 @@ function session(title: string, cwd: string, patch: Partial<HostedRow> = {}): Ho
 
 const keep = (live: ReadonlyMap<string, unknown> = NOBODY, now = NOW) =>
   keepPlaces(db, wantedNow(db, { live, linked: [], now }), now);
+/** The keeper as the server has it, at this file's hour. */
+let told = 0;
+const keeper = new MapKeeper({ db, notify: () => told++, live: () => NOBODY, now: () => NOW });
+const keeperOf = () => keeper;
 const regionOf = (row: HostedRow) =>
   readPlaces(db).nodes.find((p) => p.key === `s:${row.id}`)?.region ?? null;
 const placeOf = (row: HostedRow) => readPlaces(db).nodes.find((p) => p.key === `s:${row.id}`);
@@ -177,7 +182,7 @@ describe('a place once given', () => {
 
 describe('GET /api/map', () => {
   const app = new Hono();
-  mapRoutes(app, db);
+  mapRoutes(app, db, keeperOf);
 
   test('gives the places and who started whom, and writes nothing', async () => {
     const [cart, tax, docs] = [
@@ -221,9 +226,181 @@ describe('GET /api/map', () => {
   test('a Claude Code session is refused, in words', async () => {
     const guarded = new Hono();
     ownerOnlyRoutes(guarded, async () => ({ sessionId: 's-1', cwd: null, pid: 1 }));
-    mapRoutes(guarded, db);
+    mapRoutes(guarded, db, keeperOf);
     const res = await guarded.fetch(new Request('http://localhost/api/map'), LOOPBACK);
     expect([res.status, await res.json()]).toEqual([403, { error: NO_SESSION_MAP }]);
+  });
+});
+
+describe('what the owner puts elsewhere', () => {
+  const app = new Hono();
+  mapRoutes(app, db, keeperOf);
+  const send = (method: string, path: string, body?: unknown, to = app) =>
+    to.fetch(
+      new Request(`http://localhost${path}`, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+      LOOPBACK,
+    );
+  const put = (body: unknown) => send('PUT', '/api/map/places', body);
+  const regionAt = (key: string) => readPlaces(db).regions.find((r) => r.key === key);
+
+  test('a session and a region stay where they were put, as others come and go', async () => {
+    const [cart, tax] = [session('Cart', '/srv/shop'), session('Tax', '/srv/shop')];
+    session('Docs', '/srv/docs');
+    keep();
+    const before = told;
+    const res = await put({ node: `s:${cart.id}`, col: 0, row: 1 });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as MapResponse).places).toEqual(readPlaces(db));
+    expect((await put({ region: 'f:shop', x: 2399.6, y: -47 })).status).toBe(200);
+    expect(told - before).toBe(2);
+    session('New', '/srv/shop');
+    keep();
+    expect(placeOf(cart)).toMatchObject({ col: 0, row: 1, by: 'person' });
+    expect(placeOf(tax)).toMatchObject({ col: 1, row: 0 });
+    expect(regionAt('f:shop')).toMatchObject({ x: 2400, y: -48, by: 'person' });
+  });
+
+  test('of two pages the later one wins, and keeps what the other moved besides', async () => {
+    const [cart, tax] = [session('Cart', '/srv/shop'), session('Tax', '/srv/shop')];
+    keep();
+    await put({ node: `s:${cart.id}`, col: 0, row: 1 });
+    await put({ region: 'f:shop', x: 480, y: 480 });
+    await put({ node: `s:${cart.id}`, col: 1, row: 1 });
+    expect(placeOf(cart)).toMatchObject({ col: 1, row: 1 });
+    expect(placeOf(tax)).toMatchObject({ col: 1, row: 0 });
+    expect(regionAt('f:shop')).toMatchObject({ x: 480, y: 480 });
+  });
+
+  test('what cannot be is refused in words, and nothing is written', async () => {
+    const cart = session('Cart', '/srv/shop');
+    session('Docs', '/srv/docs');
+    keep();
+    const before = readPlaces(db);
+    const docs = regionAt('f:docs');
+    const said = async (body: unknown) => {
+      const res = await put(body);
+      return [res.status, ((await res.json()) as { error: string }).error];
+    };
+    expect(await said({ region: 'f:shop', x: docs?.x, y: docs?.y })).toEqual([
+      409,
+      'There is no room there: another group is in the way.',
+    ]);
+    const gone = [404, 'That is not on the map any more.'];
+    expect(await said({ region: 'f:none', x: 0, y: 0 })).toEqual(gone);
+    expect(await said({ node: 's:none', col: 0, row: 0 })).toEqual(gone);
+    expect(await said({ node: `s:${cart.id}`, col: 9, row: 0 })).toEqual(gone);
+    const on = { regions: before.regions.map((r) => ({ ...r, x: 0, y: 0 })), nodes: [] };
+    expect((await said({ places: on }))[0]).toBe(409);
+    const key = `s:${cart.id}`;
+    for (const body of [
+      undefined,
+      [],
+      {},
+      { node: key },
+      { node: key, col: '1', row: 0 },
+      { node: key, col: 0.5, row: 0 },
+      { region: 'f:shop', x: 1 },
+      { region: 'f:shop', x: null, y: 1 },
+      { region: 'x'.repeat(501), x: 1, y: 1 },
+      { places: { regions: [] } },
+      { places: { regions: [{ key: 'f:shop' }], nodes: [] } },
+      { places: { regions: [], nodes: Array.from({ length: 5001 }, () => ({})) } },
+    ]) {
+      expect((await put(body)).status).toBe(400);
+    }
+    expect(readPlaces(db)).toEqual(before);
+  });
+
+  test('a session at rest finds its place again, until it is archived', async () => {
+    const [cart, tax] = [session('Cart', '/srv/shop'), session('Tax', '/srv/shop')];
+    keep();
+    await put({ node: `s:${cart.id}`, col: 1, row: 1 });
+    const asleep = { state: 'sleeping' as const, sleptAt: NOW - 3 * ON_MAP_MS };
+    for (const s of [cart, tax]) updateHosted(db, s.id, asleep);
+    keep();
+    expect([placeOf(cart)?.col, placeOf(tax)]).toEqual([1, undefined]);
+    session('New', '/srv/shop');
+    keep();
+    updateHosted(db, cart.id, { state: 'running' });
+    keep();
+    expect(placeOf(cart)).toMatchObject({ col: 1, row: 1 });
+    updateHosted(db, cart.id, { archivedAt: NOW });
+    keep();
+    expect(placeOf(cart)).toBeUndefined();
+  });
+
+  test('tidied up, all is laid out anew; undone, all is where it was, with who came since', async () => {
+    const [cart, tax] = [session('Cart', '/srv/shop'), session('Tax', '/srv/shop')];
+    const old = session('Old', '/srv/shop');
+    session('Docs', '/srv/docs');
+    keep();
+    await put({ node: `s:${old.id}`, col: 1, row: 1 });
+    await put({ node: `s:${cart.id}`, col: 0, row: 1 });
+    await put({ region: 'f:shop', x: 4800, y: 480 });
+    updateHosted(db, old.id, { state: 'sleeping', sleptAt: NOW - 3 * ON_MAP_MS });
+    keep();
+    const before = readPlaces(db);
+    const res = await send('POST', '/api/map/tidy');
+    const tidied = (await res.json()) as MapTidied;
+    expect(tidied.before).toEqual(before);
+    expect(tidied.map.places).toEqual(readPlaces(db));
+    expect(placeOf(cart)).toMatchObject({ col: 0, row: 0 });
+    expect(placeOf(old)).toBeUndefined();
+    expect(readPlaces(db).regions.some((r) => r.by || r.x >= 4800)).toBe(false);
+    const late = session('Late', '/srv/docs');
+    keep();
+    expect((await put({ places: tidied.before })).status).toBe(200);
+    for (const s of [cart, tax, old]) {
+      expect(placeOf(s)).toEqual(before.nodes.find((p) => p.key === `s:${s.id}`));
+    }
+    expect(regionAt('f:shop')).toEqual(before.regions.find((r) => r.key === 'f:shop'));
+    expect(placeOf(late)?.region).toBe('f:docs');
+  });
+
+  test('an ended team leaves no empty region behind, a project’s waits for its next session', async () => {
+    const [cart, docs] = [session('Cart', '/srv/shop'), session('Docs', '/srv/docs')];
+    const team = createTeam(
+      db,
+      { name: 'Checkout', lead: cart.id, members: [] },
+      { by: 'owner', move: true, most: 12 },
+    );
+    keep();
+    await put({ region: `t:${team}`, x: 2400, y: 0 });
+    await put({ region: 'f:docs', x: 2400, y: 2400 });
+    updateHosted(db, docs.id, { archivedAt: NOW });
+    dissolveTeam(db, team, 'owner', NOW);
+    keep();
+    expect(readPlaces(db).regions.map((r) => r.key)).toEqual(['f:docs', 'f:shop']);
+    expect(regionAt('f:docs')).toMatchObject({ x: 2400, y: 2400 });
+  });
+
+  test('a paired device may; a linked computer never, at any level; a session is refused in words', async () => {
+    const cart = session('Cart', '/srv/shop');
+    keep();
+    const before: MapPlaces = readPlaces(db);
+    const guarded = new Hono();
+    ownerOnlyRoutes(guarded, async () => ({ sessionId: 's-1', cwd: null, pid: 1 }));
+    mapRoutes(guarded, db, keeperOf);
+    const levels: ComputerLevel[] = ['look', 'work', 'host'];
+    for (const [method, path, body] of [
+      ['PUT', '/api/map/places', { node: `s:${cart.id}`, col: 1, row: 0 }],
+      ['POST', '/api/map/tidy', undefined],
+    ] as const) {
+      expect(macOnlyRoute(method, path)).toBe(false);
+      for (const level of levels) {
+        expect([relayMay(level, method, path), computerMay(level, method, path)]).toEqual([
+          false,
+          false,
+        ]);
+      }
+      const res = await send(method, path, body, guarded);
+      expect([res.status, await res.json()]).toEqual([403, { error: NO_SESSION_MAP }]);
+    }
+    expect(readPlaces(db)).toEqual(before);
   });
 });
 
