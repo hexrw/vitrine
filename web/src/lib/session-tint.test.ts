@@ -273,6 +273,58 @@ describe('the edge of a long-living session', () => {
     expect(rule('entry-card')).toContain('0 0 0 1.5px var(--gold)');
   });
 
+  describe('beside the edge of what waits, neither over the other', () => {
+    /** What `selector` sets in a card's rule, and where the block stands in it. */
+    const block = (name: string, selector: string) => {
+      const from = rule(name).indexOf(`&${selector} {`);
+      expect(from).toBeGreaterThan(-1);
+      const text = rule(name).slice(from);
+      return { from, text: text.slice(text.indexOf('{') + 1, text.indexOf('}')) };
+    };
+    const LONG = '[data-long="true"]';
+    const NEEDS = '[data-needs="true"]';
+
+    test('in the Sessions list the orange line lies inside the gold one', () => {
+      const long = block('session-card', LONG);
+      const lines =
+        /inset 0 0 0 ([\d.]+)px var\(--gold\),\s*inset 0 0 0 ([\d.]+)px var\(--session-ring\);/;
+      const [, gold, both] = (lines.exec(long.text) ?? []).map(Number);
+      expect(gold).toBeGreaterThanOrEqual(1);
+      expect((both ?? 0) - (gold ?? 0)).toBeGreaterThanOrEqual(1);
+      // The waiting one only names the colour of that second line, and says so last.
+      const needs = block('session-card', NEEDS);
+      expect(needs.text.trim()).toStartWith(
+        '--session-ring: color-mix(in srgb, var(--mark-waiting)',
+      );
+      expect(needs.text).not.toContain('box-shadow');
+      expect(needs.from).toBeGreaterThan(long.from);
+    });
+
+    test('on Everything the border is orange and the gold line lies round it', () => {
+      const needs = block('entry-card', NEEDS);
+      expect(needs.text).toContain('border-color: color-mix(in srgb, var(--mark-waiting)');
+      expect(needs.from).toBeGreaterThan(block('entry-card', LONG).from);
+      const both = block('entry-card', LONG + NEEDS).text;
+      expect(both.trim()).toBe('box-shadow: 0 0 0 1.5px var(--gold);');
+    });
+
+    for (const { scheme, at, cards } of THEMES) {
+      test(`${scheme}: the two lines are told apart on every card`, () => {
+        for (const name of ['session-card', 'entry-card']) {
+          const share = /var\(--mark-waiting\) (\d+)%, transparent/.exec(block(name, NEEDS).text);
+          const close = cards
+            .map(([card, ground]) => {
+              const orange = over(at('--mark-waiting'), Number(share?.[1]) / 100, ground);
+              return [card, contrast(at('--gold'), orange)] as const;
+            })
+            .filter(([, ratio]) => !(ratio >= 1.7))
+            .map(([card, ratio]) => `${name}, ${card}: ${ratio.toFixed(2)}`);
+          expect(close).toEqual([]);
+        }
+      });
+    }
+  });
+
   test('is never there without the mark that says it in a word', () => {
     const files = [
       'features/terminal/session-list.tsx',
