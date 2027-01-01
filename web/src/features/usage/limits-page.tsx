@@ -1,6 +1,6 @@
 // The Plan limits screen, `/usage/limits` (docs/usage.md, "The screen"): how every Claude
-// subscription known on this computer stands. On top all of them in one line, with Read now; then a
-// card each, the active one first: its state in a word with its mark, the 5-hour window and the week
+// subscription known on this computer stands. On top which of them can be used now, by name, and all
+// of them in one line, with Read now; then a card each, the active one first: its state in a word with its mark, the 5-hour window and the week
 // with a full-width bar and their resets, each model's week, what they come to at this rate, and
 // where the figures come from and how old they are. Made for a phone first: one column until two
 // cards fit side by side.
@@ -42,6 +42,7 @@ import {
   type Subscription,
   subscriptionsOf,
   togetherLines,
+  usableLines,
 } from '@/lib/plan-limits';
 import { cn } from '@/lib/utils';
 import { LIMIT_INK } from './limits-ink';
@@ -136,7 +137,9 @@ export function LimitsPage(): ReactNode {
 function Limits({ data }: { data: PlanLimitsResponse }) {
   const words = USAGE.limits;
   const all = subscriptionsOf(data);
+  const usable = usableLines(data);
   const overview = overviewLine(data);
+  const together = togetherLines(data);
   const asked = askedLine(data);
   const from = fromLine(data);
   const held = heldNote(data);
@@ -144,16 +147,21 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
   return (
     <div data-plan-limits={data.reason ?? 'known'} className="@container/limits grid gap-3">
       <div className="grid gap-1 px-3">
+        {usable.length > 0 && (
+          <div data-limits-usable="" className="break-words font-semibold text-base">
+            {usable.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
+        )}
         {overview && (
-          <p data-limits-overview="" className="font-semibold text-base">
+          <p
+            data-limits-overview=""
+            className={usable.length > 0 ? 'text-sm' : 'font-semibold text-base'}
+          >
             {overview}
           </p>
         )}
-        {togetherLines(data).map((line) => (
-          <p key={line} data-plan-limits-together="" className="text-muted-foreground text-sm">
-            {line}
-          </p>
-        ))}
         {missing && <p className="text-sm">{missing}</p>}
         {asked && (
           <p id="limits-asked" className="text-muted-foreground text-xs">
@@ -162,6 +170,15 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
         )}
       </div>
       {all.length > 0 && <Cards all={all} />}
+      {together.length > 0 && (
+        <div className={GROUP_NOTE}>
+          {together.map((line) => (
+            <p key={line} data-plan-limits-together="">
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
       {held && (
         <p className={GROUP_NOTE} data-plan-held="">
           {held}
@@ -284,15 +301,15 @@ function Card({
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="min-w-0 text-muted-foreground text-xs" data-limit-source="">
+      <div className="flex items-center gap-x-3">
+        <p className="min-w-0 grow text-muted-foreground text-xs" data-limit-source="">
           {s.source}
         </p>
         {onForget && (
           <Button
             variant="ghost"
             size="xs"
-            className="-my-1 ml-auto pointer-coarse:h-11"
+            className="-my-1 -mr-2 shrink-0 pointer-coarse:-my-3 pointer-coarse:h-11"
             aria-label={words.forgetLabel(s.name)}
             onClick={onForget}
           >

@@ -10,6 +10,7 @@ import {
   overviewWords,
   stateWhy,
   stateWord,
+  usableWords,
 } from '@shared/limit-state';
 import { hasReset, UNKNOWN_ACCOUNT, usedNow } from '@shared/plan-accounts';
 import { paceWords, rateWords, togetherWords } from '@shared/plan-forecast';
@@ -362,6 +363,10 @@ export function overviewLine(r: PlanLimitsResponse, locale?: string): string | n
   });
   return overview.subscriptions > 0 ? overviewWords(overview, timeAt(r.now, locale)) : null;
 }
+
+/** Which of them can be used now and which comes back first, by name; none when overviewLine says it all. */
+export const usableLines = (r: PlanLimitsResponse, locale?: string): string[] =>
+  usableWords(subscriptionsOf(r, locale), timeAt(r.now, locale));
 
 /**
  * What stands over the cards when something is missing: the last read failed, or why the account

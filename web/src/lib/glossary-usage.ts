@@ -150,7 +150,7 @@ export const USAGE = {
     reading: 'Reading…',
     /** Under the summary: the last time Claude Code was asked, and the next it may be. */
     asked: (at: string, again: string | null) =>
-      `Claude Code was last asked at ${at}${again ? `; it can be asked again from ${again}` : ''}.`,
+      `Asked Claude Code at ${at}${again ? `; again from ${again}` : ''}`,
     loading: 'Reading the limits',
     failed: 'The limits could not be loaded',
     /** Where the other subscriptions come from. */

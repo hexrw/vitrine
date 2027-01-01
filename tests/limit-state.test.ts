@@ -8,6 +8,7 @@ import {
   stateWhy,
   stateWord,
   usableNow,
+  usableWords,
 } from '../src/shared/limit-state.ts';
 import { forecastOf } from '../src/shared/plan-forecast.ts';
 import type { PlanLimitWindow } from '../src/shared/types.ts';
@@ -202,6 +203,37 @@ describe('all of them', () => {
     expect(overviewWords(limitsOverviewOf(all, 1, o), time)).toBe(
       '3 subscriptions · 1 usable now · 2 not known now · week 30% together · next reset 14:30',
     );
+  });
+
+  test('which of several can be used now and which comes back first, by name', () => {
+    const named = (name: string, windows: PlanLimitWindow[] | null, age?: number) => ({
+      name,
+      state: limitStateOf(windows && account(`${name}@example.com`, windows, age), o),
+    });
+    const fine = [five(20), week(20)];
+    const spent = (hours: number) => [five(100, { resetsAt: NOW + hours * HOUR }), week(40)];
+    const words = (...all: ReturnType<typeof named>[]) => usableWords(all, time).join(' / ');
+    expect(words(named('ada', spent(3)), named('ben', fine))).toBe(
+      'Usable now: ben / ada again from 15:00',
+    );
+    // The first to come back is named, whatever its place.
+    expect(words(named('ada', spent(3)), named('ben', spent(1)))).toBe(
+      'None usable now / ben again from 13:00',
+    );
+    expect(words(named('ada', spent(3)), named('ben', null))).toBe(
+      'None known to be usable now / ada again from 15:00',
+    );
+    expect(words(named('ada', fine), named('ben', fine, 2 * DAY))).toBe('Usable now: ada');
+    expect(words(named('ada', [five(100, { resetsAt: null })]), named('ben', fine))).toBe(
+      'Usable now: ben',
+    );
+    const many = ['ben', 'cleo', 'dan', 'eve'].map((name) => named(name, fine));
+    expect(words(named('ada', spent(3)), ...many.slice(0, 3))).toContain('ben, cleo, dan /');
+    expect(words(named('ada', spent(3)), ...many)).toContain('ben, cleo, 2 more /');
+    // Nothing to add to the overview: one, all of them, or none known.
+    expect(words(named('ada', spent(3)))).toBe('');
+    expect(words(named('ada', fine), named('ben', fine))).toBe('');
+    expect(words(named('ada', null), named('ben', null))).toBe('');
   });
 
   test('one subscription', () => {

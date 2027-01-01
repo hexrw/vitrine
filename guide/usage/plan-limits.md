@@ -10,7 +10,7 @@ keywords: [plan limits, limits, subscriptions, subscription status, usable now, 
 
 Open it from **Usage** (the line **Plan limits** under the spend), from the palette ("Plan limits", "subscriptions"), from the percent in the sidebar when it shows, or from the Inbox's warning. On a phone: **More**, **Usage**, **Plan limits**.
 
-The line on top takes them all together: "2 subscriptions · 1 usable now · week 43% together · next reset 15:00". Under it is a card for each, the one Claude Code is logged in as first and marked **active now**.
+While one of several cannot be used, the page begins with those you can use now and the one that comes back first: "Usable now: st…@shop.example", "an…@example.com again from 15:00". The line under them takes them all together: "2 subscriptions · 1 usable now · week 43% together · next reset 15:00". Under it is a card for each, the one Claude Code is logged in as first and marked **active now**.
 
 ## What the word on a card means
 
@@ -32,7 +32,7 @@ When two windows disagree, the worse one counts, and the line under the word nam
 
 The mark on each bar shows where an even use would stand by now: a bar past its mark runs ahead. Under it stands what the window comes to at this rate: "At this rate spent at 14:20, 50 min before it resets", or that it lasts to the reset. For the week it also says how many points you are ahead of or behind an even pace. Nothing is said early in a window, or from a reading more than an hour old (a day for the week).
 
-With more than one subscription, a line on top says the same for all of them together. The percent in the sidebar shows the percent once a window is near its limit, or once half of it is used and it runs out before its reset.
+With more than one subscription, a line under the cards says the same for all of them together. The percent in the sidebar shows the percent once a window is near its limit, or once half of it is used and it runs out before its reset.
 
 In a terminal, `vitrine limits` prints a line for each subscription with its word, its shares and its resets, and `vitrine usage` when each window runs out at this rate. A session is told in one line when use runs ahead, so that it spends less (**Tell sessions when use runs ahead**, on).
 

@@ -224,6 +224,40 @@ export function stateWhy(s: LimitState): string | null {
   }
 }
 
+/** At most this many are named before "2 more". */
+const NAMED = 3;
+
+/**
+ * Which of several can be used now and which comes back first, by name, a line each: "Usable now:
+ * st…@shop.example", "an…@example.com again from 15:00". None with fewer than two, when all of them
+ * can be used, and when nothing is known of any: the overview then says all there is.
+ */
+export function usableWords(
+  all: readonly { name: string; state: LimitState }[],
+  time: (at: number) => string,
+): string[] {
+  const usable = all.filter((a) => usableNow(a.state) === true);
+  const spent = all.filter((a) => a.state.name === 'spent');
+  if (all.length < 2 || usable.length === all.length || usable.length + spent.length === 0) {
+    return [];
+  }
+  const more = usable.length > NAMED ? usable.length - NAMED + 1 : 0;
+  const names = usable.slice(0, usable.length - more).map((a) => a.name);
+  const said =
+    names.length > 0
+      ? `Usable now: ${[...names, ...(more > 0 ? [`${more} more`] : [])].join(', ')}`
+      : spent.length === all.length
+        ? 'None usable now'
+        : 'None known to be usable now';
+  let first: { name: string; until: number } | null = null;
+  for (const { name, state } of spent) {
+    if (state.until !== null && (first === null || state.until < first.until)) {
+      first = { name, until: state.until };
+    }
+  }
+  return first ? [said, `${first.name} again from ${time(first.until)}`] : [said];
+}
+
 /** "2 subscriptions · 1 usable now · week 43% together · next reset 15:00". */
 export function overviewWords(o: LimitsOverview, time: (at: number) => string): string {
   const one = o.subscriptions === 1;

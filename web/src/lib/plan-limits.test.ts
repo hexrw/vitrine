@@ -363,10 +363,8 @@ describe('several accounts', () => {
   });
 
   test('when it was asked, and where the others come from', () => {
-    expect(askedLine(response())).toBe(
-      'Claude Code was last asked at 11:47; it can be asked again from 11:52.',
-    );
-    expect(askedLine(response({ nextReadAt: NOW }))).toBe('Claude Code was last asked at 11:47.');
+    expect(askedLine(response())).toBe('Asked Claude Code at 11:47; again from 11:52');
+    expect(askedLine(response({ nextReadAt: NOW }))).toBe('Asked Claude Code at 11:47');
     expect(askedLine(response({ checkedAt: null }))).toBeNull();
     const words = USAGE.limits.from;
     const path = '~/switcher/usage.json';

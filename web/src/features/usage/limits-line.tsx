@@ -1,6 +1,6 @@
 // The plan's limits on the Usage page: one line that leads to their own screen (limits-page.tsx),
-// with every subscription in a few figures and, at its right, how the active one stands. Nothing of
-// the screen is drawn a second time here.
+// with every subscription in a few figures and, at its right, how the active one stands; the figures
+// go under both where the line is narrow. Nothing of the screen is drawn a second time here.
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
@@ -20,7 +20,7 @@ export function LimitsLine({ className }: { className?: string }): ReactNode {
   const shown = data ? { ...data, now } : null;
   const active = shown ? subscriptionsOf(shown).find((s) => s.active) : undefined;
   return (
-    <div className={cn(GROUP, className)}>
+    <div className={cn(GROUP, '@container/limits-line', className)}>
       <Link
         to="/usage/limits"
         data-limits-line={data ? (data.reason ?? 'known') : 'loading'}
@@ -28,18 +28,18 @@ export function LimitsLine({ className }: { className?: string }): ReactNode {
       >
         <span className="flex min-w-0 grow flex-wrap items-baseline gap-x-3">
           <span className="font-semibold">{USAGE.limits.title}</span>
+          {active && (
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 @min-[44rem]/limits-line:order-last">
+              <StateShape shape={active.shape} />
+              <span className={LIMIT_INK[active.tone]}>{active.word}</span>
+            </span>
+          )}
           {shown && (
-            <span className="min-w-0 text-muted-foreground">
+            <span className="min-w-0 basis-full text-muted-foreground @min-[44rem]/limits-line:basis-auto">
               {overviewLine(shown) ?? limitsState(shown)}
             </span>
           )}
         </span>
-        {active && (
-          <span className="flex shrink-0 items-center gap-1.5">
-            <StateShape shape={active.shape} />
-            <span className={LIMIT_INK[active.tone]}>{active.word}</span>
-          </span>
-        )}
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </Link>
     </div>

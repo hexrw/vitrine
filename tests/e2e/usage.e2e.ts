@@ -565,6 +565,11 @@ test('every subscription on a phone: the active one first, its word and its rese
   await expect(page.locator('[data-limits-overview]')).toHaveText(
     /^3 subscriptions · 1 usable now · 1 not known now · week 43% together · next reset /,
   );
+  // Which one to use now and when the other is back stand first, by name.
+  await expect(page.locator('[data-limits-usable] p')).toHaveText([
+    'Usable now: be…@example.com',
+    /^an…@example\.com again from .*\d/,
+  ]);
   const cards = page.locator('[data-limit-account]');
   await expect(cards.locator('[data-limit-state]')).toHaveText([
     /^Spent until /,
@@ -594,7 +599,7 @@ test('every subscription on a phone: the active one first, its word and its rese
     'Read just now by Claude Code',
   );
   await expect(readNow).toBeDisabled();
-  await expect(page.getByText(/it can be asked again from /)).toBeVisible();
+  await expect(page.getByText(/; again from /)).toBeVisible();
   expect(asked).toBe(1);
 
   // Back leads to Usage.
