@@ -39,6 +39,7 @@ import { AUDIT_SWEEP_MS } from '../core/prompt-audit.ts';
 import { sweepReadMarks } from '../core/read-marks.ts';
 import { allowedCall, grantFor, spendAllow } from '../core/refusals.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
+import { settleReviews } from '../core/reviews.ts';
 import { secret } from '../core/secrets.ts';
 import { pictureFile } from '../core/session-picture.ts';
 import { liveSignature, readLive, syncLive } from '../core/sessions.ts';
@@ -558,6 +559,8 @@ export function serve({
   const improve = new Reviewer(improving);
   // The monthly prompt audit (src/server/improve/audit.ts): asked every ten minutes, so the first
   // time is ten minutes after the start; it closes an audit a stopped server left open.
+  // Comments the server before this one was sending when it stopped (reviews.ts).
+  settleReviews(db);
   const audit = new PromptAudit(improving);
   const auditing = setInterval(() => {
     try {

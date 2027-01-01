@@ -1659,7 +1659,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   line-height: 1.125rem;
   tab-size: 4;
 }
-.diff-line {
+.diff-lines .diff-line {
   display: grid;
   grid-template-columns: calc(var(--diff-digits) * 1ch + 1.25rem) 2ch minmax(0, 1fr);
   padding-right: 0.75rem;
@@ -1669,13 +1669,13 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   grid-template-columns: 2ch minmax(0, 1fr);
   padding-left: 0.625rem;
 }
-.diff-line[data-kind="add"] {
+.diff-lines .diff-line[data-kind="add"] {
   background: color-mix(in srgb, var(--busy) 13%, transparent);
 }
-.diff-line[data-kind="del"] {
+.diff-lines .diff-line[data-kind="del"] {
   background: color-mix(in srgb, var(--destructive) 11%, transparent);
 }
-.diff-line[data-kind="gap"] {
+.diff-lines .diff-line[data-kind="gap"] {
   color: var(--muted-foreground);
 }
 .diff-n {
@@ -1687,7 +1687,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 .diff-sign {
   color: var(--muted-foreground);
 }
-.diff-line code {
+.diff-lines .diff-line code {
   font: inherit;
 }
 .diff-lines[data-wrap] {
@@ -1712,6 +1712,71 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   --diff-hunk-content--: var(--muted);
   --diff-hunk-lineNumber--: var(--muted);
   --diff-hunk-content-color--: var(--muted-foreground);
+}
+
+/*
+ * Lines that take a comment: the ones taken are tinted over whatever the diff says of them, and a
+ * mouse finds a plus where the number ends. A finger taps anywhere on the line.
+ */
+.diff-host tr[data-taken] > td {
+  background-image: linear-gradient(var(--accent-selection), var(--accent-selection));
+}
+.diff-host
+  tr[data-taken]
+  :is([data-line-num], [data-line-old-num], [data-line-new-num], .diff-line-num > div) {
+  color: var(--foreground);
+}
+/* A long line goes on under itself between words, as in the chat's diffs. */
+.diff-host :is(.diff-line-content-item, .diff-line-hunk-content > *) {
+  /* biome-ignore lint/complexity/noImportantStyles: the viewer sets it on the element */
+  word-break: normal !important;
+  overflow-wrap: anywhere;
+}
+/* Side by side: where the version before ends, whose long lines are cut there. Beside the empty
+ * ground of a line that one side lacks, the viewer's own line would be lost. */
+.diff-host .diff-tailwindcss-wrapper .diff-split-line {
+  --diff-border--: var(--fill-strong);
+  width: 1px;
+  flex-shrink: 0;
+}
+.diff-host [data-takes] :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num) {
+  cursor: pointer;
+}
+/* They are pressed now, so they read as well as any: the viewer pales those of unchanged lines. */
+.diff-host
+  [data-takes]
+  :is([data-line-num], [data-line-old-num], [data-line-new-num], .diff-line-num > div) {
+  /* biome-ignore lint/complexity/noImportantStyles: the viewer sets it on the element */
+  opacity: 1 !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  .diff-host
+    [data-takes]
+    tr[data-state="diff"]:hover
+    > :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num)::after {
+    content: "+";
+    position: absolute;
+    /* Beside the number, which stands at the first row of a line that goes on under itself. */
+    top: 0.125rem;
+    right: 0;
+    display: grid;
+    width: 1rem;
+    height: 1rem;
+    place-items: center;
+    border-radius: 0.25rem;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 0.8125rem;
+    line-height: 1;
+    /* Past the number, over the sign, which the ground says too. */
+    transform: translateX(100%);
+  }
+}
+@media (pointer: coarse) {
+  .diff-host [data-takes] tr[data-state="diff"] {
+    cursor: pointer;
+    -webkit-tap-highlight-color: var(--accent-selection);
+  }
 }
 
 /*

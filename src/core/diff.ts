@@ -55,10 +55,18 @@ const BASE_NAMES = ['main', 'master', 'staging', 'develop', 'dev', 'trunk'];
 
 // ----------------------------------------------------------------- running
 
-/** The code of a command that was not run, as git's own when it cannot go on. */
-const UNREAD = 128;
+/** The code of a command that was not run: none of git's own. */
+const UNREAD = -1;
+const READS_FILES: ReadonlySet<string> = new Set(['diff', 'update-index', 'read-tree']);
 
-interface GitResult {
+/** The command among git's arguments, past the settings before it. */
+function commandOf(args: readonly string[]): string {
+  let i = 0;
+  while (args[i] === '-c') i += 2;
+  return args[i] ?? '';
+}
+
+export interface GitResult {
   code: number;
   out: Buffer;
   truncated: boolean;
@@ -67,10 +75,15 @@ interface GitResult {
 export async function git(
   cwd: string,
   args: string[],
-  { maxBytes = MAX_OUTPUT, input }: { maxBytes?: number; input?: string } = {},
+  {
+    maxBytes = MAX_OUTPUT,
+    input,
+    env: more,
+  }: { maxBytes?: number; input?: string; env?: Record<string, string> } = {},
 ): Promise<GitResult> {
-  // `git diff` may read the working tree, whose files go through filters.
-  const env = args[0] === 'diff' ? await gitTreeEnv(cwd) : gitReadEnv();
+  // These may read the working tree, whose files go through filters, or write an index.
+  const own = READS_FILES.has(commandOf(args)) ? await gitTreeEnv(cwd) : gitReadEnv();
+  const env = own && { ...own, ...more };
   if (env === null) return { code: UNREAD, out: Buffer.alloc(0), truncated: false };
   const proc = Bun.spawn(gitRead(['-c', 'core.quotePath=false', ...args]), {
     cwd,
@@ -215,6 +228,10 @@ export interface Plan {
   /** The folder whose working tree holds uncommitted changes of the branch, when it does. */
   worktree: string | null;
   uncommitted: DiffFile[];
+  /** New files past the first MAX_UNTRACKED, which are not listed. */
+  unlisted: string[];
+  /** The folder that holds the session's files as they stand now, changes or not; null: only commits do. */
+  checkout: string | null;
 }
 
 const unavailable = (
@@ -235,6 +252,8 @@ const unavailable = (
   files: [],
   worktree: null,
   uncommitted: [],
+  unlisted: [],
+  checkout: null,
 });
 
 /** Committed changes between fixed commits never change: kept for the next request. */
@@ -295,11 +314,15 @@ async function baseCandidates(top: string, branch: string, preferred: string[]):
 const shortRef = (ref: string) => ref.replace(/^refs\/(?:heads|remotes)\//, '');
 
 /** The files changed between two commits (or a commit and the working tree). */
-async function diffFiles(top: string, range: string[]): Promise<DiffFile[] | null> {
+export async function diffFiles(
+  top: string,
+  range: string[],
+  env?: Record<string, string>,
+): Promise<DiffFile[] | null> {
   const opts = ['-z', '-M', '--no-ext-diff', '--no-textconv', SUBMODULES_SHUT, ...range];
   const [names, nums] = await Promise.all([
-    git(top, ['diff', '--name-status', ...opts]),
-    git(top, ['diff', '--numstat', ...opts]),
+    git(top, ['diff', '--name-status', ...opts], { env }),
+    git(top, ['diff', '--numstat', ...opts], { env }),
   ]);
   if (names.code !== 0 || nums.code !== 0) return null;
   return parseDiff(names.out.toString('utf8'), nums.out.toString('utf8'));
@@ -346,7 +369,8 @@ function knownCommits(db: Db, sessionId: string): KnownCommit[] {
   return [...seen.values()];
 }
 
-async function existing(top: string, shas: string[]): Promise<string[]> {
+/** Those of `shas` that are commits the repository has, in full. */
+export async function existing(top: string, shas: string[]): Promise<string[]> {
   if (shas.length === 0) return [];
   const r = await git(top, ['cat-file', '--batch-check=%(objectname) %(objecttype)'], {
     input: `${shas.map((s) => `${s}^{commit}`).join('\n')}\n`,
@@ -398,19 +422,18 @@ async function commitsDiff(top: string, branch: string | null, shas: string[]): 
 async function uncommittedOf(
   folder: string,
   branch: string,
-): Promise<{ top: string; files: DiffFile[] } | null> {
+): Promise<{ top: string; files: DiffFile[]; unlisted: string[] } | null> {
   const top = await toplevel(folder);
   if (!top) return null;
   const head = await ok(top, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   if (head !== branch) return null;
   const files = (await diffFiles(top, ['HEAD'])) ?? [];
   const others = await git(top, ['ls-files', '--others', '--exclude-standard', '-z']);
+  let unlisted: string[] = [];
   if (others.code === 0) {
-    for (const path of others.out
-      .toString('utf8')
-      .split('\0')
-      .filter(Boolean)
-      .slice(0, MAX_UNTRACKED)) {
+    const paths = others.out.toString('utf8').split('\0').filter(Boolean);
+    unlisted = paths.slice(MAX_UNTRACKED);
+    for (const path of paths.slice(0, MAX_UNTRACKED)) {
       files.push({
         path,
         oldPath: null,
@@ -421,7 +444,7 @@ async function uncommittedOf(
       });
     }
   }
-  return { top, files };
+  return { top, files, unlisted };
 }
 
 /** Uncommitted changes to the files the session edited in a repository other than its folder's. */
@@ -546,7 +569,12 @@ async function elsewherePlan(r: Elsewhere): Promise<Plan> {
   const committed = r.shas.length > 0 ? await commitsPlan(r.top, null, r.shas) : null;
   const base = committed?.state === 'ready' ? committed : ready(r.top, null);
   const uncommitted = await editedChanges(r.top, [...new Set(r.edited)]);
-  return { ...base, worktree: uncommitted.length > 0 ? r.top : null, uncommitted };
+  return {
+    ...base,
+    worktree: uncommitted.length > 0 ? r.top : null,
+    uncommitted,
+    checkout: r.top,
+  };
 }
 
 /**
@@ -585,7 +613,7 @@ export async function planDiffs(db: Db, sessionId: string): Promise<Plan[]> {
 }
 
 /** The plan shown on its own: the first repository with changes, else the first. */
-function lead(plans: Plan[]): Plan {
+export function lead(plans: Plan[]): Plan {
   return (
     plans.find((p) => p.state === 'ready' && (p.files.length > 0 || p.uncommitted.length > 0)) ??
     plans.find((p) => p.state === 'ready') ??
@@ -656,7 +684,15 @@ async function planFolder(
     : null;
   const local = folder && branch && existsSync(folder) ? await uncommittedOf(folder, branch) : null;
   const withLocal = (plan: Plan): Plan =>
-    local ? { ...plan, worktree: local.top, uncommitted: local.files } : plan;
+    local
+      ? {
+          ...plan,
+          worktree: local.top,
+          uncommitted: local.files,
+          unlisted: local.unlisted,
+          checkout: local.top,
+        }
+      : plan;
   if (!branch || !tip || BASE_NAMES.includes(branch)) {
     return withLocal(await commitsPlan(top, branch, shas));
   }
@@ -702,13 +738,14 @@ async function planFolder(
   return withLocal(plan);
 }
 
-const shown = (path: string | null) => {
+/** A folder as the page shows it. */
+export const shown = (path: string | null) => {
   const home = homedir();
   return path && home && path.startsWith(`${home}/`) ? `~/${path.slice(home.length + 1)}` : path;
 };
 
 /** One repository's entry of the response. */
-function repositoryOf(plan: Plan): DiffRepository {
+export function repositoryOf(plan: Plan): DiffRepository {
   let added = 0;
   let removed = 0;
   for (const f of plan.files) {
@@ -752,7 +789,7 @@ export function safePath(path: string): boolean {
 }
 
 /** Cuts a diff at `max` bytes, on a line boundary. */
-function capped(
+export function capped(
   out: Buffer,
   max: number,
   truncated: boolean,

@@ -40,6 +40,9 @@ export const LIVE_KEYS = [
   'computers',
   'system',
   'map',
+  'review',
+  'review-brief',
+  'review-diff',
 ] as const;
 
 /**
@@ -75,6 +78,9 @@ const SESSION_KEYS: readonly string[] = [
   'decisions',
   'usage',
   'spend',
+  'review',
+  'review-brief',
+  'review-diff',
 ];
 
 const strings = (value: unknown): string[] | null =>
@@ -136,7 +142,7 @@ export function isStale(
 /**
  * Answers large enough to be asked again at most every LARGE_MS when the server names the sessions
  * that changed: the board, a session with its items and records, its activity and spend, the usage
- * pages, To do, a team with what each member last wrote. A busy session's transcript changes every
+ * pages, To do, a team with what each member last wrote, and what git is asked about a review. A busy session's transcript changes every
  * second or two. The small answers are asked at once; an unchanged answer costs a 304 with no body.
  * Changes that name no session are gathered into rounds that ask for everything
  * (lib/change-rounds.ts).
@@ -152,6 +158,9 @@ const LARGE_KEYS: readonly string[] = [
   'days',
   'todo',
   'team',
+  // Small, but git is asked for them.
+  'review',
+  'review-diff',
 ];
 export const LARGE_MS = 10_000;
 

@@ -127,6 +127,8 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   'team_messages.from_hosted_id': unlink('what it wrote stays with who got it', 'hosted'),
   // Its place on the map (src/core/map/places.ts).
   'map_places.hosted_id': gone('hosted'),
+  // The owner's comments on its changes (src/core/reviews.ts), and what they looked at (reviews/).
+  'reviews.session_id': gone(),
   // What it was branched from. Its own branches keep its id as their parent (parent_id), which
   // then reads as a session Vitrine does not have.
   'session_links.session_id': gone(),
@@ -482,7 +484,11 @@ export function sessionFiles(sessions: readonly string[], hosted: readonly strin
   return [
     ...sessions
       .filter(usable)
-      .flatMap((id) => [inside(join(home, 'files'), id), inside(join(home, 'hooks'), id)]),
+      .flatMap((id) => [
+        inside(join(home, 'files'), id),
+        inside(join(home, 'hooks'), id),
+        inside(join(home, 'reviews'), id),
+      ]),
     ...hosted
       .filter(usable)
       .flatMap((id) => [inside(join(home, 'attachments'), id), inside(screens, `${id}.screen`)]),

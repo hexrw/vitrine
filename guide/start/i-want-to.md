@@ -37,6 +37,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - write one message to several: [From the Map](../sessions/the-map.md#send-one-message-to-several)
 - know what happened while I was gone: [The Inbox](../todo/the-inbox.md)
 - see what one did, with pictures: [What it made](../sessions/see-what-a-session-made.md)
+- comment on the lines it changed: [Comment on changes](../sessions/comment-on-changes.md)
 - try another way without losing this one: [Branch](../sessions/branch-a-session.md)
 - take back a prompt: [Go back](../sessions/rewind-a-session.md)
 - put back the files it changed: [Restore files](../sessions/rewind-a-session.md#restore-files-too)

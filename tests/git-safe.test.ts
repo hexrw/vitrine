@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git } from '../src/core/diff.ts';
-import { configEntries, filtersOff, gitRead, gitTreeEnv } from '../src/core/git.ts';
+import { configEntries, filtersOff, gitRead, gitTreeEnv, hooksOff } from '../src/core/git.ts';
 import { uncommitted } from '../src/core/lifecycle.ts';
 import { gitTracked } from '../src/server/improve/apply.ts';
 import { child } from './run-cli.ts';
@@ -149,6 +149,30 @@ describe('the filters put out of use', () => {
       ['filter.x.process', ''],
       ['filter.x.required', 'false'],
     ]);
+  });
+
+  test('hooks a configuration names go, whoever set them', () => {
+    expect(
+      hooksOff([
+        { scope: 'global', key: 'hook.lint.command', value: 'lint' },
+        { scope: 'local', key: 'hook.a.b.command', value: './x' },
+        { scope: 'local', key: 'hook.a.b.event', value: 'post-index-change' },
+      ]),
+    ).toEqual([
+      ['hook.lint.enabled', 'false'],
+      ['hook.a.b.enabled', 'false'],
+    ]);
+  });
+
+  test('they go in beside the filters', async () => {
+    await plain('config', 'hook.x.command', `touch '${MARK}'`);
+    await plain('config', 'filter.y.clean', './y');
+    const env = (await gitTreeEnv(REPO)) ?? {};
+    const all = Object.keys(env)
+      .filter((k) => k.startsWith('GIT_CONFIG_KEY_'))
+      .map((k) => `${env[k]}=${env[k.replace('KEY', 'VALUE')]}`);
+    expect(all).toContain('hook.x.enabled=false');
+    expect(all).toContain('filter.y.clean=');
   });
 
   test('one of the owner’s that the repository changed is the owner’s again', () => {

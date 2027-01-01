@@ -77,7 +77,9 @@ export const diffQuery = (id: string, commits: number) =>
 
 /**
  * One file's diff, at the diff's head: the same head always gives the same text. `repository`
- * names which of the session's repositories it is in (null: the one the diff shows first).
+ * names which of the session's repositories it is in (null: the one the diff shows first). `since`:
+ * only what changed in it since that review, `tree` being what the repository held when its files
+ * were listed (api/review.ts).
  */
 export const fileDiffQuery = (
   id: string,
@@ -85,13 +87,23 @@ export const fileDiffQuery = (
   uncommitted: boolean,
   head: string | null,
   repository: string | null = null,
+  since: { review: string; tree: string | null } | null = null,
 ) =>
   queryOptions({
-    queryKey: ['file-diff', id, repository, head, path, uncommitted],
-    staleTime: uncommitted ? 30_000 : Number.POSITIVE_INFINITY,
+    queryKey: [
+      'file-diff',
+      id,
+      repository,
+      head,
+      path,
+      uncommitted,
+      ...(since ? [since.review, since.tree] : []),
+    ],
+    staleTime: uncommitted || (since && !since.tree) ? 30_000 : Number.POSITIVE_INFINITY,
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({ path });
       if (uncommitted) params.set('uncommitted', '1');
+      if (since) params.set('since', since.review);
       if (repository) params.set('repository', repository);
       return api<FileDiffResponse>(`${sessionPath(id)}/diff/file?${params}`, { signal });
     },

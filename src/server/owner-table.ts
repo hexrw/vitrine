@@ -169,6 +169,10 @@ export const NO_SESSION_LONG = refusal(
   'makes a session long-living, changes its charter, its playbook and its bounds, and pauses it here',
   'propose a change with vitrine charter propose, and keep your own notes with vitrine lesson and your own steps with vitrine next',
 );
+export const NO_SESSION_REVIEWS = refusal(
+  'reads and writes the comments on a session’s changes, and sends them',
+  'to review another session’s work in your own name, use vitrine session review',
+);
 export const NO_SESSION_WORKTREES = refusal(
   'removes a worktree, makes one again or sets a project’s setup command',
   'ask them to, on the project’s page; vitrine worktrees shows which can go',
@@ -315,6 +319,15 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/sessions/:id/long/next/:item'],
     ['POST', '/api/sessions/:id/long/pause'],
     ['POST', '/api/sessions/:id/long/bounds'],
+  ),
+  // The owner's words about its changes: it gets them when they are sent.
+  ...owner(
+    NO_SESSION_REVIEWS,
+    ['GET', '/api/sessions/:id/review'],
+    ['POST', '/api/sessions/:id/review/comments'],
+    ['PATCH', '/api/sessions/:id/review/comments/:comment'],
+    ['DELETE', '/api/sessions/:id/review/comments/:comment'],
+    ['POST', `${ONE}/review/send`],
   ),
   ...owner(
     NO_SESSION_SENDS,

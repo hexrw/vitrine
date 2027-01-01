@@ -562,6 +562,7 @@ export interface TimelineEntry {
 //   GET /api/sessions/:id/usage                    -> SessionUsageResponse
 //   GET /api/sessions/:id/diff                     -> DiffResponse
 //   GET /api/sessions/:id/diff/file?path=P[&uncommitted=1][&repository=R] -> FileDiffResponse (400 without path)
+//     both take &since=REVIEW: only what changed since that review was written ("comments on changes" below)
 //   GET /api/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&by=day|project|workItem[&limit=N][&offset=M] -> UsageRollupResponse
 //   GET /api/usage/history?from=YYYY-MM-DD&to=YYYY-MM-DD -> UsageHistoryResponse (at most 400 days)
 //   GET /api/sessions/:id/spend                    -> SessionSpendResponse (removed: true for a session
@@ -1417,6 +1418,13 @@ export interface DiffRepository {
    * another repository: to the files the session edited there.
    */
   uncommitted: DiffFile[];
+  /**
+   * With ?since: `files` is what changed in this repository since the review,
+   * committed or not, and `uncommitted` is empty. Absent for a repository the
+   * review did not see: its entry is all of its changes. `tree`: what it holds
+   * now, in one hash, which a change of any file changes.
+   */
+  since?: { at: number; leftOut: number; tree?: string };
 }
 
 export interface FileDiffResponse {
@@ -1441,6 +1449,100 @@ export interface FileDiffResponse {
   /** Cut at 256 KB, on a line boundary. */
   truncated: boolean;
   now: number;
+}
+
+// ------------------------------------------------- comments on changes
+//
+// The owner's comments on what a session changed (docs/reviews.md). The owner's alone, a paired
+// device's too; never a Claude Code session's or a linked computer's, read or written.
+//
+//   GET    /api/sessions/:id/review[?brief=1]          -> ReviewResponse (brief: every comment's
+//          `since` is unknown, and git is not asked)
+//   POST   /api/sessions/:id/review/comments           ReviewCommentRequest -> ReviewResponse
+//   PATCH  /api/sessions/:id/review/comments/:comment  { text } -> ReviewResponse
+//   DELETE /api/sessions/:id/review/comments/:comment  -> ReviewResponse
+//   POST   /api/hosted-sessions/:id/review/send        { review } -> ReviewResponse
+//          (the terminal token; 409 with the reason when it cannot be sent: the comments stay. A
+//          review is sent once: asked again, the answer is the same)
+
+/**
+ * Which diff a comment was written on: the branch's committed changes, those not committed yet, one
+ * of the session's own commits (`commit`), or what changed since the last review.
+ */
+export type ReviewPlace = 'committed' | 'uncommitted' | 'commit' | 'since';
+
+/**
+ * What became of a comment's lines: changed, something within three lines of them changed
+ * (`beside`), the same, the file is gone, or git could not say. Of lines that had been removed,
+ * `changed` means that they are back.
+ */
+export type ReviewSince = 'changed' | 'beside' | 'same' | 'gone' | 'unknown';
+
+export interface ReviewComment {
+  id: string;
+  /** As DiffRepository.repository names it. */
+  repository: string;
+  path: string;
+  place: ReviewPlace;
+  sha: string | null;
+  /** new: the lines as they are in that version; old: the ones it removed. */
+  side: 'new' | 'old';
+  /** Null: the whole file. */
+  from: number | null;
+  to: number | null;
+  /** The lines as they were read. */
+  lines: string;
+  text: string;
+  createdAt: number;
+  since: ReviewSince;
+  /** Where the first of them stands in the file now; null when they changed. */
+  lineNow: number | null;
+}
+
+export interface Review {
+  id: string;
+  /** sending: being typed now, or cut off while it was. */
+  state: 'draft' | 'sending' | 'sent';
+  /** Why the last try to send it failed. */
+  why: string | null;
+  createdAt: number;
+  sentAt: number | null;
+  /** Whether "since this review" can be shown. */
+  compares: boolean;
+  comments: ReviewComment[];
+}
+
+export interface ReviewResponse {
+  sessionId: string;
+  /** The record of the session Vitrine runs, which a review is sent to; null when it runs elsewhere. */
+  hostedId: string | null;
+  /** Comments not sent yet; null when there are none. */
+  draft: Review | null;
+  /** The newest one sent. */
+  last: Review | null;
+  /** How many were sent before that one. */
+  earlier: number;
+  /** Why nothing can be sent to this session, in words; null when it can. */
+  cannotSend: string | null;
+  now: number;
+}
+
+export interface ReviewCommentRequest {
+  /** As the diff names it; null: the repository the diff shows on its own. */
+  repository: string | null;
+  path: string;
+  place: ReviewPlace;
+  /** For `commit`. */
+  sha?: string | null;
+  /** For `since`: the review compared with. */
+  since?: string | null;
+  side: 'new' | 'old';
+  /** Both null: the whole file. */
+  from: number | null;
+  to: number | null;
+  /** The lines as the page shows them: found again when they have moved. */
+  seen?: string;
+  text: string;
 }
 
 // ------------------------------------------------------------------ days

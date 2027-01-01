@@ -237,6 +237,7 @@ A Claude Code session has a shell and the `vitrine` command, and may be steered 
 | `desktop/key` | The key the server proves itself to the desktop app with (0600, `src/server/desktop-key.ts`; [desktop.md](desktop.md), "Security") |
 | `terminals/` | The daemon's socket, pid file, terminal token, SSH agent link and saved screens (see [sessions.md](sessions.md)) |
 | `hooks/<session-id>/` | What the hooks remember per session; `hooks/errors.log` |
+| `reviews/<session-id>/objects/` | What the owner looked at when they commented on the session's changes, as git objects ([reviews.md](reviews.md)). In no backup |
 | `icons/` | The icon sets fetched: each set's names and its drawings in a file per first character ([icons.md](icons.md)) |
 | `worktrees/changing.json` | The names of the files that worktrees with a live session change, for the hook. A cache: safe to delete ([worktrees.md](worktrees.md)) |
 | `slot/` | The heavy slot: `config.json` (on or off, what counts as heavy) and `slot.db`, its state, a SQLite file of its own ([slot.md](slot.md)) |

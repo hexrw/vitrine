@@ -33,6 +33,11 @@ const PRIVATE: readonly { table: string; columns: readonly string[]; why: string
     columns: ['question', 'answer'],
     why: 'what the owner asked about a session and the answer are theirs; Ask on the session’s page shows them',
   },
+  {
+    table: 'review_comments',
+    columns: ['text', 'lines'],
+    why: 'a comment on a session’s changes is its writer’s, and the session gets it once it is sent',
+  },
 ];
 export const isPrivateColumn = (table: string, column: string) =>
   PRIVATE.some((p) => p.table === table && p.columns.includes(column));
