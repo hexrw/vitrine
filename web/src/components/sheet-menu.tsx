@@ -156,7 +156,7 @@ function SheetItem<Id extends string>({
   onChoose: () => void;
 }) {
   const off = Boolean(entry.disabled);
-  const below = entry.disabled || entry.note;
+  const below = entry.disabled || entry.note || entry.about;
   const danger = entry.group === 'danger' || entry.group === 'erase';
   return (
     <Button

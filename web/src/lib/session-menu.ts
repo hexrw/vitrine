@@ -279,6 +279,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           id: 'keepAwake',
           label: LIFECYCLE.keepAwake,
           group: 'state',
+          about: LIFECYCLE.keepAwakeAbout,
           checked: s.keepAwake === true,
         },
     // An older server has no such switch.

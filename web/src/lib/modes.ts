@@ -160,6 +160,7 @@ export const PALETTE = {
   // Settings' Remote access, and Pair a device there: in both modes, as the group is.
   'remote-access': 'both',
   'remote-pair': 'both',
+  'keep-mac-awake': 'both',
   // Settings' Computers, and the two halves of linking there (left out on a paired device).
   computers: 'both',
   'computer-link': 'both',
@@ -581,7 +582,7 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
 export const SIMPLE_SETTINGS: Readonly<
   Partial<Record<SettingGroupId, readonly (keyof AppSettings)[]>>
 > = {
-  sessions: ['sessionDefaultView', 'systemNotifications', 'sessionSleepAfterHours'],
+  sessions: ['sessionDefaultView', 'systemNotifications', 'sessionSleepAfterHours', 'keepMacAwake'],
 };
 
 /** Whether a setting of a group that shows stands on the page here, nothing being searched. */

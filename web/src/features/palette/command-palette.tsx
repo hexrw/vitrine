@@ -16,6 +16,7 @@ import {
   ChevronsUpDown,
   CircleDot,
   CloudDownload,
+  Coffee,
   Columns3,
   Database,
   FileText,
@@ -132,6 +133,7 @@ import {
 } from '@/lib/glossary-reminders';
 import { REMOTE_PALETTE } from '@/lib/glossary-remote';
 import { ROUTINES } from '@/lib/glossary-routines';
+import { KEEP_MAC_AWAKE_PALETTE } from '@/lib/glossary-settings';
 import { AFTER_SLEEP, LONG, LONG_PALETTE_WORDS, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
 import {
   ADD_MAILBOX,
@@ -597,6 +599,13 @@ export default function CommandPalette({
       icon: Smartphone,
       run: then(() => void navigate({ to: '/settings', search: entry.search })),
     })),
+    {
+      id: KEEP_MAC_AWAKE_PALETTE.id,
+      label: KEEP_MAC_AWAKE_PALETTE.label,
+      words: KEEP_MAC_AWAKE_PALETTE.words,
+      icon: Coffee,
+      run: then(() => void navigate({ to: '/settings', search: KEEP_MAC_AWAKE_PALETTE.search })),
+    },
     // Settings' Computers, and the two halves of linking there (docs/computers.md), which a paired
     // device cannot do.
     ...Object.values(COMPUTERS_PALETTE)

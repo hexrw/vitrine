@@ -1077,7 +1077,7 @@ test('voice input: three ways, the page says where the audio goes; languages add
   expect((await read()).voiceInput).toBe('browser');
 });
 
-test('keep this Mac awake: its two rows in Sessions and the line under them, with the fake hold', async ({
+test('keep this Mac awake: its explanation, its conditions, when it ends and the line, with the fake hold', async ({
   page,
 }) => {
   await resetAll(page.request);
@@ -1094,10 +1094,10 @@ test('keep this Mac awake: its two rows in Sessions and the line under them, wit
   await chooser.click();
   await expect(page.getByRole('option')).toHaveText([
     'Off',
-    'While a session is working',
-    'While remote access is on',
-    'While a session works or remote access is on',
+    'While sessions work',
     'Always',
+    'While sessions work or remote access is on',
+    'While remote access is on',
   ]);
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
@@ -1105,11 +1105,38 @@ test('keep this Mac awake: its two rows in Sessions and the line under them, wit
   await page.getByRole('option', { name: 'Always', exact: true }).click();
   await saved;
   // The e2e server's fake hold (VITRINE_AWAKE_BIN) on its fake mains power (VITRINE_PMSET_BIN).
-  await expect(line).toHaveText('Keeping the Mac awake: always.');
+  await expect(line).toHaveText('Awake: always.');
   const read = async () =>
     ((await (await page.request.get('/api/settings/keep-awake')).json()) as KeepAwakeResponse)
       .keepAwake;
   expect(await read()).toMatchObject({ choice: 'always', holding: true, why: 'always' });
+
+  // The "i" says what it does, does not and costs, and what it does now; Escape closes it.
+  const about = main.getByRole('button', { name: 'About Keep this Mac awake', exact: true });
+  await about.click();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toContainText('the Mac does not go to sleep by itself');
+  await expect(tip).toContainText('closed lid');
+  await expect(tip).toContainText('Awake: always.');
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+
+  // The floor counts only on battery.
+  const floor = main.getByRole('textbox', { name: 'Let it sleep under' });
+  await expect(floor).toBeDisabled();
+  await main.getByRole('switch', { name: 'Keep this Mac awake on battery too' }).click();
+  await expect(floor).toBeEnabled();
+  await expect(floor).toHaveValue('20');
+
+  // For two hours: the line says when it ends, and No end takes that back.
+  const until = main.getByRole('combobox', { name: 'Keep it awake until', exact: true });
+  await until.click();
+  await page.getByRole('option', { name: 'For 2 hours', exact: true }).click();
+  await expect(line).toContainText('Awake: always; ends ');
+  await expect(until).toContainText('Until ');
+  await until.click();
+  await page.getByRole('option', { name: 'No end', exact: true }).click();
+  await expect(line).toHaveText('Awake: always.');
   await resetAll(page.request);
   await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   expect(await read()).toMatchObject({ holding: false, why: 'off', pid: null });

@@ -954,6 +954,9 @@ export const LIFECYCLE = {
   // Keep awake: one session never put to sleep for being idle; not Keep this Mac awake (KEEP_MAC_AWAKE).
   keepAwake: 'Keep awake',
   keepAwakeOn: 'Kept awake: never put to sleep for being idle',
+  /** Over Keep awake in its menu: what it does, and that it is not the Mac's own sleep. */
+  keepAwakeAbout:
+    'Vitrine never puts this session to sleep for being idle, so it stays loaded and takes memory. The Mac itself still sleeps: Keep this Mac awake, in Settings, Sessions, holds that off.',
   /** The mark on its row and bar, its tooltip and its name for a screen reader. */
   keptAwakeMark: (hours: number) =>
     `Kept awake: not put to sleep after ${hours} h idle, as others are. Keep awake in its menu turns it off.`,
