@@ -26,7 +26,7 @@ For a whole minute, all of this:
 
 ## What happens then
 
-Each session keeps its conversation. Those with a live prompt cache come back by themselves, as many as **Resume after a forced restart** (`sessionEagerResume`) says; the others sleep until you open them. The Inbox says when it was done, how many came back and what is new in the daemon.
+Each session keeps its conversation. Those with a live prompt cache come back by themselves, as many as **Resume after a forced restart** (`sessionEagerResume`) says, and wait for you: nothing is sent to them. The others sleep until you open them. The Inbox says when it was done, how many came back and what is new in the daemon.
 
 If no quiet minute comes in time, nothing is restarted and the Inbox says so once, with what was in the way. Turn on **Restart anyway at the latest moment** (`daemonRestartAnyway`) to have it restarted then all the same, which cuts off the turns of the sessions that work.
 

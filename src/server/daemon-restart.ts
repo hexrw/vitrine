@@ -162,12 +162,12 @@ export class DaemonRestart {
     await this.#look(now, daemon);
     this.#quiet = settled ? quietSince(this.#quiet, this.#waits, now) : null;
     if (daemon && this.#quiet !== null && now - this.#quiet >= SETTLE_MS) {
-      return this.#go(request, daemon, now);
+      return this.#go(request, daemon, now, false);
     }
     if (now >= request.until) {
       const anyway = request.by === 'owner' && getSettings(this.#db).daemonRestartAnyway === true;
       if (anyway && daemon && now - request.until < ANYWAY_LATE_MS) {
-        return this.#go(request, daemon, now);
+        return this.#go(request, daemon, now, true);
       }
       return this.#expire(request, now);
     }
@@ -228,6 +228,18 @@ export class DaemonRestart {
     return withBoardFacts(this.#db, running);
   }
 
+  /** What the list itself says of each. */
+  #quietOf(running: HostedSession[]): QuietSession[] {
+    const moving = underWay(this.#db);
+    return running.map((s) => ({
+      name: nameOf(s),
+      status: s.status,
+      startedAt: s.startedAt,
+      typedAt: Math.max(s.inputAt ?? 0, s.promptedAt ?? 0) || null,
+      moving: s.claudeSessionId !== null && moving.has(s.claudeSessionId),
+    }));
+  }
+
   /** What a restart waits for now. What costs more to read is read only when nothing else waits. */
   async #look(now: number, daemon: Hello | null): Promise<void> {
     const facts = {
@@ -238,17 +250,7 @@ export class DaemonRestart {
     let waits: DaemonWait[];
     try {
       const running = daemon ? await this.#sessions() : null;
-      const moving = underWay(this.#db);
-      const sessions =
-        running?.map(
-          (s): QuietSession => ({
-            name: nameOf(s),
-            status: s.status,
-            startedAt: s.startedAt,
-            typedAt: Math.max(s.inputAt ?? 0, s.promptedAt ?? 0) || null,
-            moving: s.claudeSessionId !== null && moving.has(s.claudeSessionId),
-          }),
-        ) ?? null;
+      const sessions = running && this.#quietOf(running);
       waits = waitsFor({ ...facts, sessions }, now);
       if (waits.length === 0 && running && sessions) {
         const ends = this.#daemon.looseEnds();
@@ -268,11 +270,25 @@ export class DaemonRestart {
     this.#lookedAt = now;
   }
 
-  async #go(request: DaemonRestartRequest, daemon: Hello, now: number): Promise<boolean> {
-    const running = (await this.#sessions().catch(() => [])).map((s) => ({
-      id: s.id,
-      busy: s.status === 'busy',
-    }));
+  /** `anyway`: also while something works, which the owner alone asks for. */
+  async #go(
+    request: DaemonRestartRequest,
+    daemon: Hello,
+    now: number,
+    anyway: boolean,
+  ): Promise<boolean> {
+    const listed = await this.#sessions().catch(() => null);
+    if (!anyway) {
+      // The look read each session's screen, which takes a while: one may have begun a turn since.
+      const sessions = listed && this.#quietOf(listed);
+      const waits = waitsFor({ sessions, routines: 0, dueAt: null, critical: false }, now);
+      if (waits.length > 0) {
+        this.#waits = waits;
+        this.#quiet = null;
+        return this.#reword(request, now);
+      }
+    }
+    const running = (listed ?? []).map((s) => ({ id: s.id, busy: s.status === 'busy' }));
     if (!beginRestart(this.#db, request, now)) return true;
     this.#going = true;
     this.#notify();

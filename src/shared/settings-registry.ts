@@ -737,7 +737,7 @@ const DEFINITIONS: {
     type: 'number',
     label: 'Resume after a forced restart',
     description:
-      'When the computer restarted or Vitrine’s session daemon was cut off (not stopped on purpose), this many of the sessions that were running resume by themselves, one at a time: those cut off while working first, and only while their prompt cache is alive. 0: none.',
+      'When the computer restarted, Vitrine’s session daemon was cut off (not stopped on purpose), or it was restarted at a quiet moment you or a session asked for, this many of the sessions that were running resume by themselves, one at a time: those cut off while working first, and only while their prompt cache is alive. Resuming sends them nothing. 0: none.',
     default: 3,
     min: 0,
     max: 10,

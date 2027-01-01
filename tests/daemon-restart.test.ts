@@ -414,6 +414,29 @@ describe('the wait', () => {
     expect(daemon.restarts).toEqual([]);
   });
 
+  test('a session that begins to work at the last moment holds it, and so does a list gone by then', async () => {
+    for (const late of ['busy', 'unread'] as const) {
+      const { daemon, ticks } = waiting();
+      const shop = runs(`Shop ${late}`, late === 'busy' ? A : B);
+      daemon.sessions = [shop];
+      made(owner);
+      await ticks(NOW, NOW + 45 * SEC);
+      // The look finds nothing; while it reads what the sessions hold, one starts a turn.
+      const error = console.error;
+      console.error = () => {};
+      daemon.looseEnds = () => async () => {
+        if (late === 'busy') daemon.sessions = [{ ...shop, status: 'busy' }];
+        else daemon.list = () => Promise.reject(new Error('gone'));
+        return { draft: '', background: null };
+      };
+      await ticks(NOW + MIN, NOW + 3 * MIN);
+      console.error = error;
+      expect([late, daemon.restarts]).toEqual([late, []]);
+      expect(daemonRestart(db).request?.goingAt).toBeUndefined();
+      cancelRestart(db, owner, NOW);
+    }
+  });
+
   test('a critical load holds it', async () => {
     const { daemon, ticks } = waiting(new FakeDaemon(), true);
     made(owner);
@@ -461,6 +484,19 @@ describe('the wait', () => {
     await ticks(NOW, NOW + 6 * MIN);
     expect(daemon.restarts).toEqual([100]);
     expect(notices()[0]?.title).toBe('The session daemon was restarted at 03:10');
+  });
+
+  test('what a session asked for never goes while another session works, whatever is set', async () => {
+    setSettings(db, { daemonRestartAnyway: true });
+    const { daemon, ticks } = waiting();
+    const [shop, docs] = [runs('Shop', A), runs('Docs', B)];
+    for (const status of ['busy', 'waiting'] as const) {
+      daemon.sessions = [shop, { ...docs, status }];
+      made(sessionA, 5 * MIN);
+      await ticks(NOW, NOW + 16 * MIN);
+      expect([status, daemon.restarts]).toEqual([status, []]);
+      expect(daemonRestart(db)).toMatchObject({ request: null, last: { how: 'expired' } });
+    }
   });
 
   test('Restart anyway does not go long after its moment, as after a night asleep', async () => {
