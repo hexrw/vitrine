@@ -56,6 +56,13 @@ function gh(stdout: string, code = 0, stderr = '') {
   );
   chmodSync(file, 0o755);
 }
+/** A PATH with git alone: the folder git is in may hold a gh as well. */
+function gitOnly(): string {
+  const dir = join(cli.home, 'git-only');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\nexec '${Bun.which('git')}' "$@"\n`, { mode: 0o755 });
+  return dir;
+}
 
 beforeAll(async () => {
   mkdirSync(work, { recursive: true });
@@ -149,8 +156,7 @@ describe('a pull request', () => {
     const out = await wake(['--when-pr', '12', 'Deploy']);
     expect(out.code).toBe(1);
     expect(out.err).toContain('refused, for it cannot be looked at: gh: gh auth login first');
-    rmSync(join(bin, 'gh'));
-    const none = await wake(['--when-pr', '12', 'Deploy'], { PATH: '/usr/bin:/bin' });
+    const none = await wake(['--when-pr', '12', 'Deploy'], { PATH: gitOnly() });
     expect(none.err).toContain('the GitHub CLI (gh) is not installed');
     expect((await wake(['--when-pr', '--web', 'x'])).code).not.toBe(0);
     expect(openWakes(db, null)).toEqual([]);
