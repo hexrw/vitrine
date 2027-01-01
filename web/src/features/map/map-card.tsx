@@ -8,7 +8,7 @@ import { IconMark } from '@/components/icon-mark';
 import { StateShape } from '@/components/state-shape';
 import { cardTint } from '@/features/terminal/session-card';
 import { MAP } from '@/lib/glossary-map';
-import type { MapNode } from '@/lib/map/scene';
+import { type MapNode, relationsInWords, type Scene } from '@/lib/map/scene';
 import { shortAgo } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import type { Said } from './use-said';
@@ -46,6 +46,8 @@ const same = (a: MapCardProps, b: MapCardProps): boolean =>
   a.node.color === b.node.color &&
   a.node.mark.icon?.name === b.node.mark.icon?.name &&
   a.onOpen === b.onOpen;
+
+const NO_FACTS: readonly string[] = [];
 
 const TONE: Record<Said['tone'], string> = {
   plain: 'text-muted-foreground',
@@ -135,3 +137,51 @@ export const MapCard = memo(function MapCard({
     </div>
   );
 }, same);
+
+interface PlacedProps
+  extends Pick<MapCardProps, 'node' | 'step' | 'near' | 'now' | 'dim' | 'chosen' | 'onOpen'> {
+  scene: Scene;
+  said: (node: MapNode) => Said | null;
+}
+
+/** A card with what it says: asked again only when something of it changed, not as the map moves. */
+const Placed = memo(function Placed({ scene, said, ...card }: PlacedProps): ReactNode {
+  const { node, near } = card;
+  const facts = near
+    ? [
+        node.lead ? MAP.lead : null,
+        node.project,
+        ...(node.session?.tickets ?? []).slice(0, 2),
+        ...relationsInWords(scene, node.key),
+      ].filter((fact): fact is string => !!fact)
+    : NO_FACTS;
+  return <MapCard {...card} said={said(node)} facts={facts} />;
+});
+
+/** The sessions near enough to be cards. */
+export const MapCards = memo(function MapCards({
+  keys,
+  lit,
+  focus,
+  ...rest
+}: Omit<PlacedProps, 'node' | 'dim' | 'chosen'> & {
+  keys: readonly string[];
+  /** Those not dimmed; null: none is. */
+  lit: ReadonlySet<string> | null;
+  focus: string | null;
+}): ReactNode {
+  return keys.map((key) => {
+    const node = rest.scene.node.get(key);
+    return (
+      node && (
+        <Placed
+          key={key}
+          {...rest}
+          node={node}
+          dim={lit !== null && !lit.has(key)}
+          chosen={focus === key}
+        />
+      )
+    );
+  });
+});

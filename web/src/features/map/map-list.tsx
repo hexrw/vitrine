@@ -48,7 +48,8 @@ const NodeLink = memo(
     a.onFocus === b.onFocus,
 );
 
-export function MapList({
+/** Every session's sentence is written again when one of them changed, never as the map moves. */
+export const MapList = memo(function MapList({
   scene,
   focus,
   said,
@@ -105,4 +106,4 @@ export function MapList({
       ))}
     </nav>
   );
-}
+});

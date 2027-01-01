@@ -501,7 +501,9 @@ export function AppSidebar({
   rail: number;
   onWidth: (px: number | null) => void;
 }) {
-  const location = useLocation();
+  // Only what the column shows of the address: pages keep more in it, as one moves about in them.
+  const path = useLocation({ select: (l) => l.pathname });
+  const unread = useLocation({ select: (l) => !!(l.search as { unread?: unknown }).unread });
   const { setOpenMobile, openMobile, isMobile } = useSidebar();
   const settings = useQuery(settingsQuery).data?.settings;
   const saveSetting = useSaveSetting();
@@ -509,10 +511,8 @@ export function AppSidebar({
   const [roomRef, room, pagesBox] = useHeight();
   const [slotAsked, setSlotAsked] = useState(false);
 
-  const search = location.search as Record<string, unknown>;
-  const path = location.pathname;
   const active: Record<Page, boolean> = {
-    board: path === '/everything' && !search.unread,
+    board: path === '/everything' && !unread,
     unread: false,
     inbox: path === '/inbox',
     todo: path === '/todo',

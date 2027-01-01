@@ -17,8 +17,9 @@ export interface MapView {
   cards: readonly string[];
 }
 
-const PASS_MS = 100;
-const FRESH = 12;
+const PASS_MS = 60;
+/** So many new cards in one pass while the map moves; a dozen at once is a frame one sees missing. */
+const FRESH = 6;
 /** Cards are ready this far outside the window, in px. */
 const MARGIN = 160;
 

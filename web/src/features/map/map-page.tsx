@@ -3,7 +3,7 @@
 // card. This file holds what is chosen, searched and shown, the bar and the keys; the drawing and
 // the hands are map-stage.tsx, where each session stands is the server's (src/core/map/places.ts).
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { Maximize, Minus, Network, Plus, Search, Waypoints, X } from 'lucide-react';
 import {
   type ReactNode,
@@ -42,19 +42,12 @@ import { MAP } from '@/lib/glossary-map';
 import { centred, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
 import { MID_FROM } from '@/lib/map/levels';
 import { bundled, linesFor, type Relation, SWITCHED } from '@/lib/map/lines';
-import {
-  found,
-  linesOf,
-  type MapNode,
-  nextWaiting,
-  regionsMoved,
-  relationsInWords,
-  sceneOf,
-} from '@/lib/map/scene';
+import { found, linesOf, type MapNode, nextWaiting, regionsMoved, sceneOf } from '@/lib/map/scene';
 import { type Arrow, neighbour } from '@/lib/map/view';
+import { parseMapSearch } from '@/lib/route-search';
 import { nextStop } from '@/lib/zoom';
 import { MapCamera } from './map-camera';
-import { MapCard } from './map-card';
+import { MapCards } from './map-card';
 import { MapList } from './map-list';
 import { EdgeChips, RegionInView, TileLabel, ZoomNumber } from './map-overlay';
 import { type Hit, MapStage } from './map-stage';
@@ -63,7 +56,8 @@ import { useSaid } from './use-said';
 
 /** From here on Enter opens the session in focus; further out it goes closer first. */
 const OPENS_FROM = 0.77;
-const NO_FACTS: readonly string[] = [];
+/** The address is written so often at most: a browser refuses a page that does it all the time. */
+const ADDRESS_MS = 500;
 
 const still = (): boolean => {
   const { motion } = document.documentElement.dataset;
@@ -79,8 +73,11 @@ const anchorOf = (key: string): HTMLElement | null =>
 export function MapPage(): ReactNode {
   useDocumentTitle(MAP_PAGE);
   const now = useNow();
-  const search = useSearch({ from: '/map' });
   const navigate = useNavigate();
+  // Where the address looks counts once, when the page opens; after that the address follows.
+  const router = useRouter();
+  const [at] = useState(() => parseMapSearch(router.state.location.search).at);
+  const to = useSearch({ from: '/map', select: (search) => search.to });
   const save = useSaveSetting();
   const list = useQuery(hostedSessionsQuery);
   const places = useQuery(mapQuery);
@@ -105,7 +102,6 @@ export function MapPage(): ReactNode {
   // ------------------------------------------------------------ where one looks
 
   const placed = useRef(false);
-  const { at, to } = search;
   useLayoutEffect(() => {
     camera.bound(scene.bounds);
     if (placed.current || !ready || camera.size.width === 0) return;
@@ -114,20 +110,29 @@ export function MapPage(): ReactNode {
   }, [camera, scene.bounds, ready, at]);
 
   // The address keeps the view, so Back from a session returns to it.
-  useEffect(
-    () =>
-      camera.follow((cam, moving) => {
-        if (moving || !placed.current || camera.size.width === 0) return;
-        const here = toAddress(cam, camera.size);
-        void navigate({
-          to: '/map',
-          search: (was) => (was.at === here ? was : { ...was, at: here }),
-          replace: true,
-          resetScroll: false,
-        });
-      }),
-    [camera, navigate],
-  );
+  useEffect(() => {
+    let timer: number | undefined;
+    let last = 0;
+    const keep = () => {
+      last = performance.now();
+      const here = toAddress(camera.now, camera.size);
+      void navigate({
+        to: '/map',
+        search: (was) => (was.at === here ? was : { ...was, at: here }),
+        replace: true,
+        resetScroll: false,
+      });
+    };
+    const unfollow = camera.follow((_cam, moving) => {
+      window.clearTimeout(timer);
+      if (moving || !placed.current || camera.size.width === 0) return;
+      timer = window.setTimeout(keep, Math.max(0, last + ADDRESS_MS - performance.now()));
+    });
+    return () => {
+      window.clearTimeout(timer);
+      unfollow();
+    };
+  }, [camera, navigate]);
 
   const byHand = useRef(false);
   /** The focus goes to a session's link in the list; the map follows only as far as it must. */
@@ -330,35 +335,6 @@ export function MapPage(): ReactNode {
   // --------------------------------------------------------------------- the page
 
   const labelled = view.level === 'far' ? scene.node.get(near ?? '') : undefined;
-  const cards = view.cards.flatMap((key) => {
-    const node = scene.node.get(key);
-    if (!node) return [];
-    const close = view.level === 'near';
-    return (
-      <MapCard
-        key={key}
-        node={node}
-        step={view.step}
-        near={close}
-        said={said(node)}
-        facts={
-          close
-            ? [
-                node.lead ? MAP.lead : null,
-                node.project,
-                ...(node.session?.tickets ?? []).slice(0, 2),
-                ...relationsInWords(scene, key),
-              ].filter((f): f is string => !!f)
-            : NO_FACTS
-        }
-        now={now}
-        dim={lit !== null && !lit.has(key)}
-        chosen={focus === key}
-        onOpen={open}
-      />
-    );
-  });
-
   return (
     <PageFrame
       crumb={MAP_PAGE}
@@ -472,7 +448,19 @@ export function MapPage(): ReactNode {
         scene={scene}
         view={view}
         drawing={drawing}
-        cards={cards}
+        cards={
+          <MapCards
+            keys={view.cards}
+            scene={scene}
+            step={view.step}
+            near={view.level === 'near'}
+            said={said}
+            now={now}
+            lit={lit}
+            focus={focus}
+            onOpen={open}
+          />
+        }
         onPress={onPress}
         onEnter={onEnter}
         onMenu={menuFor}
