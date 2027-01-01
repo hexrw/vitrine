@@ -117,7 +117,7 @@ describe('an install from a release', () => {
     const said: string[] = [];
     const ran: string[][] = [];
     const code = await uninstall(
-      { root, data, yes: true, deleteData: false, browsers: null },
+      { root, data, yes: true, deleteData: false },
       {
         terminal: false,
         ask: async () => '',

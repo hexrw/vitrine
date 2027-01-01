@@ -131,7 +131,7 @@ if (options.dryRun) {
 }
 if (!mayRunHeavy()) {
   stop(
-    'this builds the page and a program for each platform, so it needs the heavy slot, which this session does not hold: vitrine slot acquire, then run it again',
+    'this builds the page and a program for each platform, so it needs the heavy slot, which this session does not hold: vitrine slot acquire, then scripts/release again',
     2,
   );
 }
