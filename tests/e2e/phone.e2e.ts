@@ -789,8 +789,10 @@ test('Settings on a phone: fields 44 px tall; Remote access, each record opens b
     const box = await one.boundingBox();
     if (!box) throw new Error('a record has no box');
     expect(box.height).toBeGreaterThanOrEqual(44);
-    // The middle of each is its own.
+    // The middle of each is its own, wherever the sections that load above it have pushed it: brought
+    // to the middle of the window and measured at the same moment, clear of the bar at the bottom.
     const own = await one.evaluate((el) => {
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
       const b = el.getBoundingClientRect();
       const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
       return hit !== null && el.contains(hit);
