@@ -158,13 +158,15 @@ test('search goes to a session, Enter opens it, and Back returns to the same pla
   const field = page.getByRole('textbox', { name: 'Search the map' });
   await expect(field).toBeFocused();
   // It has a row of its own: in the map it would hide the region in the corner.
-  const bottom = await page.getByRole('search').evaluate((el) => el.getBoundingClientRect().bottom);
+  // Not the search of the Sessions list beside it, which comes a moment after the map.
+  const search = page.getByRole('main').getByRole('search');
+  const bottom = await search.evaluate((el) => el.getBoundingClientRect().bottom);
   const top = await stage(page).evaluate((el) => el.getBoundingClientRect().top);
   expect(top).toBeGreaterThanOrEqual(bottom);
   await field.fill('no session has this name');
   await expect(page.getByText('Nothing found')).toBeVisible();
   await field.fill(target.title ?? '');
-  await expect(page.getByRole('search').getByText(/^\d+ sessions?$/)).toBeVisible();
+  await expect(search.getByText(/^\d+ sessions?$/)).toBeVisible();
   await field.press('Enter');
   await expect(field).toHaveCount(0);
   await expect(stage(page)).toHaveAttribute('data-map-stage', 'near');
