@@ -356,7 +356,7 @@ export class SdkDaemonFake {
       case 'sdkHold': {
         if (why) return { ok: false, why };
         const requestId = String(params.requestId);
-        if (!s.held.some((r) => r.requestId === requestId && r.kind === 'elicitation')) {
+        if (!s.held.some((r) => r.requestId === requestId && r.kind !== 'tool')) {
           return { ok: false, why: 'This request is not held any more.' };
         }
         this.holds.push({ requestId, attached: from.data.session === s.session.id });
