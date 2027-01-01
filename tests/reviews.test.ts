@@ -233,9 +233,7 @@ describe('a session on a branch', () => {
     expect(text).toContain(
       '1. src/total.ts, lines 5 to 6\n```\nline 5 by the session\nline 6\n```\nRound last.',
     );
-    expect(text).toContain(
-      '2. src/total.ts, line 10 as it was before, which you removed\n```\nline 10',
-    );
+    expect(text).toContain('2. src/total.ts, line 10 as it was before your change\n```\nline 10');
     expect(claimReview(db, BRANCH, draft?.id ?? '')).toBeNull();
     const r = await review();
     expect(r).toMatchObject({ draft: null, last: { id: draft?.id, state: 'sent' } });
@@ -262,6 +260,7 @@ describe('a session on a branch', () => {
       ['src/total.ts', 'modified'],
     ]);
     expect(d).toMatchObject({ uncommitted: [], since: { leftOut: 0 } });
+    expect(d.since?.tree).toMatch(/^[0-9a-f]{40,64}$/);
     const f = (await since(BRANCH, id, 'src/total.ts')) as FileDiffResponse;
     expect(f.diff).toContain('-line 5 by the session\n');
     expect(f.diff).toContain('+line 5 rounded last\n');

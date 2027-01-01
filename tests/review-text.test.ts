@@ -41,7 +41,7 @@ describe('the prompt', () => {
     ]);
     expect(text).toStartWith('I read your changes and have 3 comments on them.');
     expect(text).toContain(
-      '1. ~/Work/shop: src/cart/total.ts, line 4 as it was before, which you removed\n```\ncheck(items);\n```\nKeep this check.',
+      '1. ~/Work/shop: src/cart/total.ts, line 4 as it was before your change\n```\ncheck(items);\n```\nKeep this check.',
     );
     expect(text).toContain('2. ~/Work/shop: src/cart/total.ts, line 1 in commit abcdef012\n');
     expect(text).toContain('3. ~/Work/docs: cart.md, the whole file\nRound after the subtraction.');

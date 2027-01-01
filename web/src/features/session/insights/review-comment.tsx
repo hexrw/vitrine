@@ -1,0 +1,185 @@
+// One comment on a session's changes (docs/reviews.md): among the lines of a diff, and in a list
+// with its file and the lines it is on. Its words can be changed until it is sent; after that it
+// says what became of its lines.
+import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { type Shape, StateShape } from '@/components/state-shape';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { toastUndo } from '@/features/todo/undo';
+import { escapes, modEnter } from '@/lib/composing';
+import { splitPath } from '@/lib/diff';
+import { REVIEW, sinceWords, whereWords } from '@/lib/glossary-review';
+import { againOf, type ShownComment } from '@/lib/review';
+import { cn } from '@/lib/utils';
+import { useReview } from './review-tools';
+
+/** A comment whose lines changed has most likely been acted on; the words beside it say which. */
+const SHAPE: Record<ShownComment['comment']['since'], Shape> = {
+  changed: 'done',
+  beside: 'elsewhere',
+  same: 'idle',
+  gone: 'asleep',
+  unknown: 'asleep',
+};
+
+/** A finger's size for the small buttons. */
+const TOUCH = 'pointer-coarse:min-h-11';
+
+const QUOTED = 4;
+
+/** The lines it is on, as they were read: the first few. */
+function Quote({ lines }: { lines: string }) {
+  const all = lines.split('\n');
+  const more = all.length - QUOTED;
+  return (
+    <pre className="overflow-x-auto rounded-md bg-(--code-bg) px-2 py-1.5 font-mono text-xs leading-5">
+      {all.slice(0, QUOTED).join('\n')}
+      {more > 0 && <span className="text-muted-foreground">{`\n${REVIEW.moreLines(more)}`}</span>}
+    </pre>
+  );
+}
+
+function Editor({ comment, onDone }: { comment: ShownComment['comment']; onDone: () => void }) {
+  const { edit } = useReview().writes;
+  const [text, setText] = useState(comment.text);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const ready = text.trim() !== '' && !edit.isPending;
+  const save = () => {
+    if (!ready) return;
+    if (text.trim() === comment.text) return onDone();
+    edit.mutate({ id: comment.id, text }, { onSuccess: onDone });
+  };
+  return (
+    <form
+      className="grid gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+      onKeyDown={(event) => {
+        if (modEnter(event.nativeEvent)) {
+          event.preventDefault();
+          save();
+        } else if (escapes(event.nativeEvent)) {
+          event.preventDefault();
+          event.stopPropagation();
+          onDone();
+        }
+      }}
+    >
+      <Textarea
+        ref={box}
+        value={text}
+        rows={2}
+        aria-label={REVIEW.composer}
+        className="max-h-60"
+        onChange={(event) => setText(event.target.value)}
+      />
+      {edit.error && (
+        <p role="alert" className="text-destructive text-xs">
+          {REVIEW.notSaved}: {edit.error.message}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={!ready} className={TOUCH}>
+          {REVIEW.save}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDone} className={TOUCH}>
+          {REVIEW.cancel}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function CommentCard({
+  shown: { comment, draft },
+  place,
+}: {
+  shown: ShownComment;
+  /** lines: under them in the diff; file: over a file's diff; list: with its file. */
+  place: 'lines' | 'file' | 'list';
+}) {
+  const { writes, review, target, reached, reveal } = useReview();
+  const [editing, setEditing] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  const wanted = place !== 'list' && target === comment.id;
+  useEffect(() => {
+    if (!wanted) return;
+    ref.current?.scrollIntoView({ block: 'center' });
+    ref.current?.focus({ preventScroll: true });
+    reached();
+  }, [wanted, reached]);
+
+  const where = whereWords(comment);
+  const changed = comment.since !== 'same';
+  const { dir, name } = splitPath(comment.path);
+  const remove = () =>
+    writes.remove.mutate(comment.id, {
+      onSuccess: () =>
+        toastUndo(REVIEW.removed, () =>
+          writes.add.mutate(againOf(comment, review?.last?.id ?? null), {
+            onError: (error) => toast.error(REVIEW.notSaved, { description: error.message }),
+          }),
+        ),
+      onError: (error) => toast.error(REVIEW.notRemoved, { description: error.message }),
+    });
+
+  return (
+    <article
+      ref={ref}
+      tabIndex={-1}
+      data-review-comment={comment.id}
+      aria-label={`${REVIEW.comment}, ${place === 'list' ? `${comment.path}, ` : ''}${where}`}
+      className={cn(
+        'grid gap-1.5 whitespace-normal font-sans text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        place === 'lines' && 'border-y bg-card px-3 py-2',
+        place === 'file' && 'rounded-lg border bg-card px-3 py-2',
+        place === 'list' && 'px-3 py-2.5',
+      )}
+    >
+      <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        {!draft && <StateShape shape={SHAPE[comment.since]} />}
+        {place === 'list' ? (
+          <button
+            type="button"
+            title={REVIEW.goTo}
+            onClick={() => reveal(comment)}
+            className="min-w-0 truncate rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="text-muted-foreground">{dir}</span>
+            {name}
+            <span className="text-muted-foreground">, {where.toLowerCase()}</span>
+          </button>
+        ) : (
+          <span className="font-semibold">{where}</span>
+        )}
+        {(!draft || changed) && comment.since !== 'unknown' && (
+          <span className="text-muted-foreground text-xs">{sinceWords(comment)}</span>
+        )}
+        {draft && !editing && (
+          <span className="-mr-1.5 ml-auto flex">
+            <Button size="sm" variant="ghost" onClick={() => setEditing(true)} className={TOUCH}>
+              {REVIEW.edit}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={writes.remove.isPending} onClick={remove}>
+              {REVIEW.remove}
+            </Button>
+          </span>
+        )}
+      </div>
+      {place !== 'lines' && comment.from !== null && <Quote lines={comment.lines} />}
+      {editing && draft ? (
+        <Editor comment={comment} onDone={() => setEditing(false)} />
+      ) : (
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.text}</p>
+      )}
+    </article>
+  );
+}

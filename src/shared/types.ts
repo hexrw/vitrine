@@ -1421,9 +1421,10 @@ export interface DiffRepository {
   /**
    * With ?since: `files` is what changed in this repository since the review,
    * committed or not, and `uncommitted` is empty. Absent for a repository the
-   * review did not see: its entry is all of its changes.
+   * review did not see: its entry is all of its changes. `tree`: what it holds
+   * now, in one hash, which a change of any file changes.
    */
-  since?: { at: number; leftOut: number };
+  since?: { at: number; leftOut: number; tree?: string };
 }
 
 export interface FileDiffResponse {
@@ -1455,7 +1456,8 @@ export interface FileDiffResponse {
 // The owner's comments on what a session changed (docs/reviews.md). The owner's alone, a paired
 // device's too; never a Claude Code session's or a linked computer's, read or written.
 //
-//   GET    /api/sessions/:id/review                    -> ReviewResponse
+//   GET    /api/sessions/:id/review[?brief=1]          -> ReviewResponse (brief: every comment's
+//          `since` is unknown, and git is not asked)
 //   POST   /api/sessions/:id/review/comments           ReviewCommentRequest -> ReviewResponse
 //   PATCH  /api/sessions/:id/review/comments/:comment  { text } -> ReviewResponse
 //   DELETE /api/sessions/:id/review/comments/:comment  -> ReviewResponse

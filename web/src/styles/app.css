@@ -1715,6 +1715,44 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 }
 
 /*
+ * Lines that take a comment: the ones taken are tinted over whatever the diff says of them, and a
+ * mouse finds a plus where the number ends. A finger taps anywhere on the line.
+ */
+.diff-host tr[data-taken] > td {
+  background-image: linear-gradient(var(--accent-selection), var(--accent-selection));
+}
+.diff-host [data-takes] :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num) {
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .diff-host
+    [data-takes]
+    tr[data-state="diff"]:hover
+    > :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num)::after {
+    content: "+";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    display: grid;
+    width: 1rem;
+    height: 1rem;
+    place-items: center;
+    border-radius: 0.25rem;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 0.8125rem;
+    line-height: 1;
+    transform: translate(50%, -50%);
+  }
+}
+@media (pointer: coarse) {
+  .diff-host [data-takes] tr[data-state="diff"] {
+    cursor: pointer;
+    -webkit-tap-highlight-color: var(--accent-selection);
+  }
+}
+
+/*
  * The diff viewer's syntax colours in the code theme's kinds (lib/code.ts THEME, the --code-*
  * tokens), so a diff reads like every other block, light and dark. Its own colours come as
  * highlight.js classes, light and dark, which these outrank (the doubled attribute: their

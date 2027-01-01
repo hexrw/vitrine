@@ -38,8 +38,9 @@ function where(c: SaidComment, several: boolean): string {
   const path = plain(c.path).replace(/\n/g, ' ');
   const file = several ? `${plain(c.repository)}: ${path}` : path;
   const at = `${file}, ${linesWord(c.from, c.to)}`;
-  const commit = c.place === 'commit' && c.sha ? ` in commit ${c.sha.slice(0, 9)}` : '';
-  return c.side === 'old' ? `${at} as it was before${commit}, which you removed` : `${at}${commit}`;
+  const commit = c.place === 'commit' && c.sha ? `commit ${c.sha.slice(0, 9)}` : null;
+  if (c.side === 'old') return `${at} as it was before ${commit ?? 'your change'}`;
+  return commit ? `${at} in ${commit}` : at;
 }
 
 /** The lines in a fence no run of backticks in them can close, cut at `max` characters. */

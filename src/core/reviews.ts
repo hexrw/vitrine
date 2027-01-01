@@ -95,7 +95,12 @@ const commentsOf = (db: Db, reviewId: string): CommentRow[] =>
 // -------------------------------------------------------------------- read
 
 /** The session's review as it stands: the comments not sent, the last sent ones, what became of them. */
-export async function readReview(db: Db, sessionId: string): Promise<ReviewResponse> {
+/** `brief`: without what became of each comment's lines, which asks git. */
+export async function readReview(
+  db: Db,
+  sessionId: string,
+  { brief = false }: { brief?: boolean } = {},
+): Promise<ReviewResponse> {
   const sent = db
     .select()
     .from(t.reviews)
@@ -111,7 +116,7 @@ export async function readReview(db: Db, sessionId: string): Promise<ReviewRespo
       .get();
   const rows = [open, sent[0]].filter((r): r is ReviewRow => r !== undefined);
   const comments = new Map(rows.map((r) => [r.id, commentsOf(db, r.id)]));
-  const stands = await standing(db, sessionId, [...comments.values()].flat());
+  const stands = await standing(db, sessionId, brief ? [] : [...comments.values()].flat());
   const shape = (row: ReviewRow | undefined): Review | null =>
     row
       ? {
@@ -608,7 +613,11 @@ export async function diffSince(
       }
       const now = await takeSnapshot(plan, scratch);
       const files = now && (await filesSince(then, now, env));
-      const since = { at: review.createdAt, leftOut: Math.max(then.leftOut, now?.leftOut ?? 0) };
+      const since = {
+        at: review.createdAt,
+        leftOut: Math.max(then.leftOut, now?.leftOut ?? 0),
+        ...(now ? { tree: now.tree } : {}),
+      };
       const none = { added: 0, removed: 0, filesTotal: 0, files: [], uncommitted: [] };
       out.push(
         files

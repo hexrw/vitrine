@@ -104,7 +104,7 @@ export function reviewRoutes(
         await act(session.id);
         notify(session.id);
       }
-      return readReview(db, session.id);
+      return readReview(db, session.id, { brief: !act && c.req.query('brief') === '1' });
     });
 
   app.get('/api/sessions/:id/review', (c) => answer(c));

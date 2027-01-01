@@ -1,16 +1,24 @@
-import type { DiffFile, DiffRepository } from '@shared/types';
+import type { DiffFile, DiffRepository, DiffResponse } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, GitBranch, GitCommitHorizontal } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { ChevronRight, GitBranch, GitCommitHorizontal, MessageSquare } from 'lucide-react';
+import { lazy, type ReactNode, Suspense, useMemo, useState } from 'react';
 import { diffQuery, fileDiffQuery } from '@/api/page-queries';
+import { diffSinceQuery } from '@/api/review';
 import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useStored } from '@/hooks/use-stored';
 import { loadDiffViewer } from '@/lazy';
-import { FILE_STATUS, repositoriesOf, splitPath, unavailableText } from '@/lib/diff';
+import { diffPieces, FILE_STATUS, repositoriesOf, splitPath, unavailableText } from '@/lib/diff';
+import { REVIEW } from '@/lib/glossary-review';
+import { fileKey, type Section, type Side, sectionOf, shownLines, spotOf } from '@/lib/review';
 import { cn } from '@/lib/utils';
+import type { OnTake, PieceNotes } from './diff-viewer';
 import { OpenFile } from './open-file';
 import { Chips, RowError, RowLoading } from './parts';
+import { LastReview, ReviewBar } from './review-bar';
+import { CommentCard } from './review-comment';
+import { ReviewComposer } from './review-composer';
+import { ReviewProvider, useReview, useReviewTools } from './review-tools';
 
 type DiffMode = 'unified' | 'split';
 
@@ -26,25 +34,120 @@ const STATUS_CLASS: Record<string, string> = {
 
 const n = (value: number) => value.toLocaleString('en-US');
 
-/** One file's diff, fetched when it is opened. */
-function FileDiff({
-  sessionId,
-  file,
-  uncommitted,
-  head,
-  repository,
-  mode,
-}: {
+/** Which list a file is in, and how its diff is asked for. */
+interface ListOf {
   sessionId: string;
-  file: DiffFile;
-  uncommitted: boolean;
-  head: string | null;
+  section: Section;
+  /** As the file endpoint takes it; null for the repository the diff shows first on its own. */
   repository: string | null;
-  mode: DiffMode;
-}) {
-  const { data, error, refetch } = useQuery(
-    fileDiffQuery(sessionId, file.path, uncommitted, head, repository),
+  /** The repository's folder, as shown. */
+  folder: string | null;
+  head: string | null;
+  /** The review it is compared with (`since`), and what the repository held then. */
+  since: string | null;
+  tree: string | null;
+}
+
+const fileQuery = (list: ListOf, path: string) =>
+  fileDiffQuery(
+    list.sessionId,
+    path,
+    list.section === 'uncommitted',
+    list.head,
+    list.repository,
+    list.since ? { review: list.since, tree: list.tree } : null,
   );
+
+/** The comments on a file that stand in this list. */
+function useFileComments(list: ListOf, file: DiffFile, elsewhere: boolean) {
+  const { comments } = useReview();
+  const { section, folder } = list;
+  return comments.filter(({ comment }) => {
+    if (comment.repository !== folder || comment.path !== file.path) return false;
+    if (section === 'since') return true;
+    const has = {
+      committed: section === 'committed' || elsewhere,
+      uncommitted: section === 'uncommitted' || elsewhere,
+    };
+    return sectionOf(comment.place, has) === section;
+  });
+}
+
+/** What a file's diff says, when it has lines; why not otherwise. */
+function FileDiff({
+  list,
+  file,
+  mode,
+  elsewhere,
+}: {
+  list: ListOf;
+  file: DiffFile;
+  mode: DiffMode;
+  /** The file is in the other list of its repository too. */
+  elsewhere: boolean;
+}) {
+  const { data, error, refetch } = useQuery(fileQuery(list, file.path));
+  const comments = useFileComments(list, file, elsewhere);
+  const { composing, compose } = useReview();
+  const key = fileKey(list.repository, list.section, file.path);
+  const text = data?.diff ?? '';
+  const pieces = useMemo(
+    () => diffPieces(text).map((p) => ({ sha: p.sha, lines: shownLines(p.diff) })),
+    [text],
+  );
+  const mine = composing?.file === key ? composing : null;
+
+  const notes = pieces.map((piece, i): PieceNotes => {
+    const own = mine?.piece === i ? mine : null;
+    return {
+      lines: piece.lines,
+      under: { old: {}, new: {} },
+      taken: own?.lines ?? (pieces.length === 1 && mine ? mine.lines : null),
+      first: own?.first ?? null,
+    };
+  });
+  const under = new Map<string, ReactNode[]>();
+  const put = (piece: number, side: Side, line: number, what: ReactNode) => {
+    const at = `${piece} ${side} ${line}`;
+    under.set(at, [...(under.get(at) ?? []), what]);
+  };
+  // Those whose lines this diff does not show stand over it, with the lines they are on.
+  const over = comments.filter((shown) => {
+    const spot = spotOf(shown.comment, list.section, pieces);
+    if (!spot) return true;
+    const card = <CommentCard key={shown.comment.id} shown={shown} place="lines" />;
+    put(spot.piece, spot.side, spot.line, card);
+    return false;
+  });
+  if (mine && mine.piece !== null && mine.at) {
+    const lines = pieces[mine.piece]?.lines ?? [];
+    put(mine.piece, mine.at.side, mine.at.to, <ReviewComposer key="composer" lines={lines} />);
+  }
+  for (const [at, what] of under) {
+    const [piece = '', side, line = ''] = at.split(' ');
+    const note = notes[Number(piece)];
+    if (note) (note.under[side as Side] as Record<string, ReactNode>)[line] = what;
+  }
+
+  const onTake: OnTake = (piece, { first, lines, touch }) => {
+    const sha = pieces[piece]?.sha ?? null;
+    compose({
+      file: key,
+      on: {
+        repository: list.repository,
+        path: file.path,
+        place: sha ? 'commit' : list.section,
+        sha,
+        since: list.since,
+      },
+      piece,
+      first,
+      lines,
+      at: lines,
+      focus: !touch,
+    });
+  };
+
   if (!data) {
     return error ? (
       <RowError what="this file's diff" error={error} onRetry={() => void refetch()} />
@@ -52,68 +155,71 @@ function FileDiff({
       <RowLoading lines={4} label="Loading the diff" />
     );
   }
-  if (data.state === 'unavailable') {
-    return (
-      <p className="text-muted-foreground text-sm">
-        {data.reason ? unavailableText(data.reason) : 'This diff cannot be shown.'}
-      </p>
-    );
-  }
-  if (data.binary || !data.diff) {
-    return (
-      <p className="text-muted-foreground text-sm">
-        {data.binary
-          ? 'A binary file: there are no lines to compare.'
-          : 'No lines changed: the file was renamed, copied or changed mode only.'}
-      </p>
-    );
-  }
+  const plain = (words: string) => <p className="text-muted-foreground text-sm">{words}</p>;
   return (
-    <div className="grid gap-2">
-      {data.truncated && (
-        <p className="text-muted-foreground text-xs">
-          This diff is long; it is cut after its first 256 KB.
-        </p>
+    <div className="grid min-w-0 gap-2">
+      {mine?.piece === null && (
+        <div className="overflow-clip rounded-lg border [&>form]:border-y-0">
+          <ReviewComposer lines={pieces.length === 1 ? (pieces[0]?.lines ?? []) : []} />
+        </div>
       )}
-      <Suspense fallback={<RowLoading lines={4} label="Loading the diff viewer" />}>
-        <DiffViewer text={data.diff} path={file.path} oldPath={file.oldPath} mode={mode} />
-      </Suspense>
+      {over.map((shown) => (
+        <CommentCard key={shown.comment.id} shown={shown} place="file" />
+      ))}
+      {data.state === 'unavailable' ? (
+        plain(data.reason ? unavailableText(data.reason) : 'This diff cannot be shown.')
+      ) : data.binary || !data.diff ? (
+        plain(
+          data.binary
+            ? 'A binary file: there are no lines to compare.'
+            : 'No lines changed: the file was renamed, copied or changed mode only.',
+        )
+      ) : (
+        <>
+          {data.truncated && (
+            <p className="text-muted-foreground text-xs">
+              This diff is long; it is cut after its first 256 KB.
+            </p>
+          )}
+          <Suspense fallback={<RowLoading lines={4} label="Loading the diff viewer" />}>
+            <DiffViewer
+              text={data.diff}
+              path={file.path}
+              oldPath={file.oldPath}
+              mode={mode}
+              notes={notes}
+              onTake={onTake}
+            />
+          </Suspense>
+        </>
+      )}
     </div>
   );
 }
 
 function FileRow({
-  sessionId,
+  list,
   file,
-  uncommitted,
-  head,
-  repository,
-  folder,
   mode,
-  open,
-  onOpen,
+  elsewhere,
 }: {
-  sessionId: string;
+  list: ListOf;
   file: DiffFile;
-  uncommitted: boolean;
-  head: string | null;
-  repository: string | null;
-  /** The repository's folder, as shown. */
-  folder: string | null;
   mode: DiffMode;
-  open: boolean;
-  onOpen: (open: boolean) => void;
+  elsewhere: boolean;
 }) {
   const queryClient = useQueryClient();
+  const { openFiles, setFile, compose } = useReview();
+  const comments = useFileComments(list, file, elsewhere).length;
+  const key = fileKey(list.repository, list.section, file.path);
+  const open = openFiles.has(key);
   const status = FILE_STATUS[file.status] ?? { letter: '?', word: file.status };
   const { dir, name } = splitPath(file.path);
   // As the pointer comes, the diff and the viewer start loading, so opening shows them.
   const warm = () => {
     void loadDiffViewer();
     if (!file.binary) {
-      void queryClient.prefetchQuery(
-        fileDiffQuery(sessionId, file.path, uncommitted, head, repository),
-      );
+      void queryClient.prefetchQuery(fileQuery(list, file.path));
     }
   };
   return (
@@ -121,7 +227,7 @@ function FileRow({
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => onOpen(!open)}
+        onClick={() => setFile(key, !open)}
         onPointerEnter={warm}
         onFocus={warm}
         className="group/file flex min-h-(--row-h) w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
@@ -147,6 +253,16 @@ function FileRow({
           <span className="text-muted-foreground">{dir}</span>
           {name}
         </span>
+        {comments > 0 && (
+          <span
+            title={REVIEW.count(comments)}
+            className="flex shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums"
+          >
+            <MessageSquare aria-hidden="true" className="size-3.5" />
+            <span aria-hidden="true">{comments}</span>
+            <span className="sr-only">{REVIEW.count(comments)}</span>
+          </span>
+        )}
         <span className="shrink-0 text-xs tabular-nums">
           {file.binary ? (
             <span className="text-muted-foreground">binary</span>
@@ -162,15 +278,35 @@ function FileRow({
       </button>
       {open && (
         <div className="pt-1 pb-3 pl-2 sm:pl-7">
-          <OpenFile sessionId={sessionId} file={file} folder={folder} />
-          <FileDiff
-            sessionId={sessionId}
-            file={file}
-            uncommitted={uncommitted}
-            head={head}
-            repository={repository}
-            mode={mode}
-          />
+          <div className="-ml-2.5 flex flex-wrap gap-1 pb-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="pointer-coarse:min-h-11"
+              aria-label={REVIEW.commentOn(file.path)}
+              onClick={() =>
+                compose({
+                  file: key,
+                  on: {
+                    repository: list.repository,
+                    path: file.path,
+                    place: list.section,
+                    sha: null,
+                    since: list.since,
+                  },
+                  piece: null,
+                  first: null,
+                  lines: null,
+                  at: null,
+                  focus: true,
+                })
+              }
+            >
+              {REVIEW.comment}
+            </Button>
+            <OpenFile sessionId={list.sessionId} file={file} folder={list.folder} />
+          </div>
+          <FileDiff list={list} file={file} mode={mode} elsewhere={elsewhere} />
         </div>
       )}
     </li>
@@ -178,47 +314,32 @@ function FileRow({
 }
 
 function FileList({
-  sessionId,
+  list,
   files,
-  uncommitted,
-  head,
-  repository,
-  folder,
+  others,
   mode,
 }: {
-  sessionId: string;
+  list: ListOf;
   files: readonly DiffFile[];
-  uncommitted: boolean;
-  head: string | null;
-  repository: string | null;
-  folder: string | null;
+  /** The other list of the same repository. */
+  others: readonly DiffFile[];
   mode: DiffMode;
 }) {
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const { openFiles } = useReview();
   const [all, setAll] = useState(false);
-  const shown = all ? files : files.slice(0, SHOWN);
-  const toggle = (path: string, next: boolean) =>
-    setOpen((old) => {
-      const set = new Set(old);
-      if (next) set.add(path);
-      else set.delete(path);
-      return set;
-    });
+  const isOpen = (f: DiffFile) => openFiles.has(fileKey(list.repository, list.section, f.path));
+  // One that was opened from a comment is shown wherever it stands in the list.
+  const shown = files.filter((f, i) => all || i < SHOWN || isOpen(f));
   return (
     <>
       <ul className="-mx-2 grid">
         {shown.map((file) => (
           <FileRow
             key={file.path}
-            sessionId={sessionId}
+            list={list}
             file={file}
-            uncommitted={uncommitted}
-            head={head}
-            repository={repository}
-            folder={folder}
             mode={mode}
-            open={open.has(file.path)}
-            onOpen={(next) => toggle(file.path, next)}
+            elsewhere={others.some((f) => f.path === file.path)}
           />
         ))}
       </ul>
@@ -275,6 +396,7 @@ function RepositoryChanges({
   repository,
   mode,
   withWhere,
+  since,
 }: {
   sessionId: string;
   diff: DiffRepository;
@@ -283,6 +405,8 @@ function RepositoryChanges({
   mode: DiffMode;
   /** Whether to say where the changes are (the page says it above for a single repository). */
   withWhere: boolean;
+  /** The review these are compared with, when they are. */
+  since: string | null;
 }) {
   const label = `${sessionId}-${diff.repository ?? 'repository'}-uncommitted`;
   if (diff.state === 'unavailable') {
@@ -292,43 +416,58 @@ function RepositoryChanges({
       </p>
     );
   }
+  // A repository the review did not see is shown whole, as it is without one.
+  const compared = diff.since ? since : null;
+  const leftOut = diff.since?.leftOut ?? 0;
+  const left = leftOut > 0 && (
+    <p className="text-muted-foreground text-xs">{REVIEW.leftOut(leftOut)}</p>
+  );
   if (diff.files.length === 0 && diff.uncommitted.length === 0) {
-    return <p className="text-muted-foreground text-sm">No changes on record here.</p>;
+    return (
+      <>
+        <p className="text-muted-foreground text-sm">
+          {compared ? REVIEW.nothingSince : 'No changes on record here.'}
+        </p>
+        {left}
+      </>
+    );
   }
+  const list: ListOf = {
+    sessionId,
+    section: compared ? 'since' : 'committed',
+    repository,
+    folder: diff.repository,
+    head: diff.headSha,
+    since: compared,
+    tree: diff.since?.tree ?? null,
+  };
   return (
     <>
       {withWhere && <Where diff={diff} showRepository={false} />}
+      {left}
       {diff.files.length > 0 && (
-        <section aria-label="Committed changes" className="grid gap-1">
+        <section
+          aria-label={compared ? REVIEW.since : 'Committed changes'}
+          className="grid grid-cols-[minmax(0,1fr)] gap-1"
+        >
           {diff.filesTotal > diff.files.length && (
             <p className="text-muted-foreground text-xs">
               The first {n(diff.files.length)} of {n(diff.filesTotal)} files.
             </p>
           )}
-          <FileList
-            sessionId={sessionId}
-            files={diff.files}
-            uncommitted={false}
-            head={diff.headSha}
-            repository={repository}
-            folder={diff.repository}
-            mode={mode}
-          />
+          <FileList list={list} files={diff.files} others={diff.uncommitted} mode={mode} />
         </section>
       )}
       {diff.uncommitted.length > 0 && (
-        <section aria-labelledby={label} className="grid gap-1">
+        <section aria-labelledby={label} className="grid grid-cols-[minmax(0,1fr)] gap-1">
           <h4 id={label} className="font-semibold text-sm">
             Not committed yet{' '}
             <span className="font-normal text-muted-foreground">{diff.uncommitted.length}</span>
           </h4>
           <FileList
-            sessionId={sessionId}
+            list={{ ...list, section: 'uncommitted' }}
             files={diff.uncommitted}
-            uncommitted
-            head={diff.headSha}
-            repository={repository}
-            folder={diff.repository}
+            others={diff.files}
             mode={mode}
           />
         </section>
@@ -346,22 +485,69 @@ const folderName = (path: string | null) =>
  * commits), the files with lines added and removed, and each file's diff on
  * demand, unified or side by side. Changes not committed yet come last. A
  * session that worked in several repositories gets each under its own heading.
+ * Lines take the owner's comments, which one button sends to the session; then
+ * only what changed since can be shown (docs/reviews.md).
  */
 export function ChangesBody({ sessionId, commits }: { sessionId: string; commits: number }) {
-  const { data, error, refetch } = useQuery(diffQuery(sessionId, commits));
+  const [view, setView] = useState<'all' | 'since'>('all');
+  const [asked, setAsked] = useState<string | null>(null);
+  const since = view === 'since' ? asked : null;
+  const whole = useQuery({ ...diffQuery(sessionId, commits), enabled: since === null });
+  const compared = useQuery({ ...diffSinceQuery(sessionId, since ?? ''), enabled: since !== null });
+  const { data, error, refetch } = since === null ? whole : compared;
+  const repositories = data ? repositoriesOf(data) : [];
+  const tools = useReviewTools(sessionId, repositories, repositories.length > 1);
+  const last = tools.review?.last;
+  // Another review was sent while the changes since the one before it were shown.
+  const newest = last?.compares ? last.id : null;
+  if (asked !== newest) setAsked(newest);
+  if (view === 'since' && newest === null) setView('all');
+  return (
+    <ReviewProvider value={tools}>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+        <LastReview />
+        {newest && (
+          <Chips
+            label={REVIEW.view}
+            value={view}
+            options={[
+              { value: 'all', label: REVIEW.all },
+              { value: 'since', label: REVIEW.since },
+            ]}
+            onChange={(next) => {
+              tools.close();
+              setView(next);
+            }}
+          />
+        )}
+        {data ? (
+          <Changes sessionId={sessionId} data={data} since={since} />
+        ) : error ? (
+          <RowError what="the changes" error={error} onRetry={() => void refetch()} />
+        ) : (
+          <RowLoading lines={4} label="Asking git for the changes" />
+        )}
+        <ReviewBar />
+      </div>
+    </ReviewProvider>
+  );
+}
+
+function Changes({
+  sessionId,
+  data,
+  since,
+}: {
+  sessionId: string;
+  data: DiffResponse;
+  since: string | null;
+}) {
   const mobile = useIsMobile();
   const [stored, setMode] = useStored<DiffMode>('vitrine.diff-mode', (raw) =>
     raw === 'split' ? 'split' : 'unified',
   );
   // Side by side needs the width; a phone always reads it unified.
   const mode: DiffMode = mobile ? 'unified' : stored;
-  if (!data) {
-    return error ? (
-      <RowError what="the changes" error={error} onRetry={() => void refetch()} />
-    ) : (
-      <RowLoading lines={4} label="Asking git for the changes" />
-    );
-  }
   const repositories = repositoriesOf(data);
   const ready = repositories.filter((r) => r.state === 'ready');
   if (ready.length === 0) {
@@ -372,7 +558,11 @@ export function ChangesBody({ sessionId, commits }: { sessionId: string; commits
     );
   }
   if (ready.every((r) => r.files.length === 0 && r.uncommitted.length === 0)) {
-    return <p className="text-muted-foreground">No code changes on record for this session.</p>;
+    return (
+      <p className="text-muted-foreground">
+        {since ? REVIEW.nothingSince : 'No code changes on record for this session.'}
+      </p>
+    );
   }
   const several = repositories.length > 1;
   const modeChips = !mobile && (
@@ -400,6 +590,7 @@ export function ChangesBody({ sessionId, commits }: { sessionId: string; commits
           repository={null}
           mode={mode}
           withWhere={false}
+          since={since}
         />
       </div>
     );
@@ -430,6 +621,7 @@ export function ChangesBody({ sessionId, commits }: { sessionId: string; commits
               repository={repo.repository}
               mode={mode}
               withWhere
+              since={since}
             />
           </section>
         );

@@ -79,6 +79,30 @@ export function chunkDiff(diff: string, maxLines: number): string[] {
   return pieces.map((piece) => [...header, ...piece].join('\n'));
 }
 
+/** Lines per piece: each piece is prepared and shown in a task of its own, so none runs long. */
+const PIECE_LINES = 240;
+
+export interface DiffPiece {
+  key: string;
+  /** The commit it belongs to, shown above its first piece (commits mode). */
+  sha: string | null;
+  subject: string | null;
+  first: boolean;
+  diff: string;
+}
+
+/** One file's diff in the pieces the viewer draws one after another. */
+export const diffPieces = (text: string): DiffPiece[] =>
+  splitCommits(text).flatMap((part, p) =>
+    chunkDiff(part.diff, PIECE_LINES).map((diff, i) => ({
+      key: `${p}:${i}`,
+      sha: part.sha,
+      subject: part.subject,
+      first: i === 0,
+      diff,
+    })),
+  );
+
 /** "app/[slug]/page.tsx" → its folder "app/[slug]/" and its name "page.tsx". */
 export function splitPath(path: string): { dir: string; name: string } {
   const at = path.lastIndexOf('/');
