@@ -166,6 +166,7 @@ export const PALETTE = {
   worktrees: 'advanced',
   guide: 'both',
   settings: 'both',
+  notifications: 'both',
   // Settings' Remote access, and Pair a device there: in both modes, as the group is.
   'remote-access': 'both',
   'remote-pair': 'both',

@@ -11,7 +11,6 @@ import {
   hostedFor,
   hostedLook,
   hostedTitle,
-  noticesBetween,
   SHORT_NAME,
   screenAsk,
   shortName,
@@ -308,50 +307,5 @@ describe('folderSuggestions', () => {
   test('narrowed to what is typed, ~ or not', () => {
     expect(folderSuggestions([], board, [], 'CAT')).toEqual(['/Users/me/Work/catalog']);
     expect(folderSuggestions([], board, [], '~/Work/sh')).toEqual(['/Users/me/Work/shop']);
-  });
-});
-
-describe('noticesBetween', () => {
-  test('a session that starts waiting, or ends a turn, is news; anything else is not', () => {
-    const before = [
-      hosted({ id: 'a', status: 'busy' }),
-      hosted({ id: 'b', status: 'busy', title: 'Shop' }),
-      hosted({ id: 'c', status: 'idle' }),
-      hosted({ id: 'd', status: 'waiting' }),
-    ];
-    const after = [
-      hosted({ id: 'a', status: 'waiting', waitingFor: 'permission to run Bash' }),
-      hosted({ id: 'b', status: 'idle', title: 'Shop' }),
-      hosted({ id: 'c', status: 'busy' }),
-      hosted({ id: 'd', status: 'waiting' }),
-      hosted({ id: 'e', status: 'waiting' }),
-    ];
-    expect(noticesBetween(before, after)).toEqual([
-      { id: 'a', kind: 'waiting', title: 'shop needs you', body: 'permission to run Bash' },
-      { id: 'b', kind: 'finished', title: 'Shop finished its turn', body: '~/Work/shop' },
-    ]);
-  });
-
-  test('the folder trust dialog showing is news too, once', () => {
-    const starting = hosted({ id: 'f' });
-    const asking = hosted({ id: 'f', dialog: 'trust' });
-    expect(noticesBetween([starting], [asking])).toEqual([
-      { id: 'f', kind: 'waiting', title: 'shop needs you', body: 'Asks to trust this folder' },
-    ]);
-    expect(noticesBetween([asking], [asking])).toEqual([]);
-  });
-
-  test('a login shell waiting is news, with its line', () => {
-    const waits = hosted({ id: 'g', dialog: 'shell', dialogText: 'Continue? [y/N]' });
-    expect(noticesBetween([hosted({ id: 'g' })], [waits])).toEqual([
-      { id: 'g', kind: 'waiting', title: 'shop needs you', body: '“Continue? [y/N]”' },
-    ]);
-  });
-
-  test('the first look and a session that stopped running say nothing', () => {
-    expect(noticesBetween(null, [hosted({ status: 'waiting' })])).toEqual([]);
-    expect(
-      noticesBetween([hosted({ status: 'busy' })], [hosted({ state: 'exited', status: null })]),
-    ).toEqual([]);
   });
 });

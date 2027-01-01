@@ -235,49 +235,6 @@ export function folderSuggestions(
     .map(([path]) => path);
 }
 
-export interface Notice {
-  id: string;
-  kind: 'waiting' | 'finished';
-  title: string;
-  body: string;
-}
-
-/**
- * What changed between two looks at the list that the owner would want to hear about: a
- * session that started waiting on them (a question, or the folder trust dialog), or one that
- * went from working to idle (its turn ended). A session seen for the first time is no news.
- */
-export function noticesBetween(
-  before: readonly HostedSession[] | null,
-  after: readonly HostedSession[],
-): Notice[] {
-  if (!before) return [];
-  const old = new Map(before.map((s) => [s.id, s]));
-  const notices: Notice[] = [];
-  for (const s of after) {
-    const was = old.get(s.id);
-    if (!was || s.state !== 'running') continue;
-    const title = hostedTitle(s);
-    const look = hostedLook(s);
-    if (look.needsYou && !hostedLook(was).needsYou) {
-      notices.push({
-        id: s.id,
-        kind: 'waiting',
-        title: TERMINAL.needsYouNotice(title),
-        body: waitingWords(s) ?? (s.status === 'waiting' ? shortPath(s.cwd) : look.label),
-      });
-    } else if (s.status === 'idle' && was.status === 'busy') {
-      notices.push({
-        id: s.id,
-        kind: 'finished',
-        title: TERMINAL.finishedNotice(title),
-        body: shortPath(s.cwd),
-      });
-    }
-  }
-  return notices;
-}
-
 // The hosted sessions this page has seen in the list since it loaded. An id that leaves the list
 // was removed; an id it never held was not found (the page cannot say it ever existed).
 const seen = new Set<string>();

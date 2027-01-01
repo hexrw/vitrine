@@ -13,6 +13,7 @@ import { stayHidden } from '@/lib/reconnect';
 import { ApiError, ownWrites } from './client';
 import { draftsHeard } from './draft-news';
 import { after, eventStream } from './event-stream';
+import { noticeOffered } from './notice-news';
 import { holdStream } from './page-shown';
 import { marksHeard, sendOldMarks } from './read-marks';
 
@@ -158,6 +159,8 @@ export function useLiveUpdates(): void {
       also: {
         read: (event) => marksHeard(String(event.data)),
         draft: (event) => draftsHeard(String(event.data)),
+        // A system notification that a page with notifications on may show.
+        notice: (event) => noticeOffered(String(event.data)),
         // A change between the page's first answers and the stream's opening reached nobody. Asked
         // for beside the rounds, so that the next change does not wait for one. A stream opened
         // again asks for all of it anyway.
@@ -190,7 +193,7 @@ export function useLiveUpdates(): void {
       // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows.
       look: () => askAgain(queryClient),
       hurry: () => stream.hurry(),
-      // The browser's notifications (features/terminal/notifier.tsx) are raised from its changes.
+      // The browser's notifications (features/terminal/notifier.tsx) are offered over it.
       hiddenFor: () => stayHidden({ notifies: notificationsShown() }),
     });
     return () => {
