@@ -350,7 +350,7 @@ export class RoutineRunner {
         `${r.name} is finished`,
         why === 'runs'
           ? `It had its ${maxRuns} ${maxRuns === 1 ? 'run' : 'runs'}. Nothing more runs unless you give it more, with Edit on its page.`
-          : `Its end, ${whenText(until ?? now, timePrefs(getSettings(this.#db)))}, has passed. Nothing more runs unless you give it a later one, with Edit on its page.`,
+          : `Its end, ${whenText(until ?? now, timePrefs(getSettings(this.#db)), now)}, has passed. Nothing more runs unless you give it a later one, with Edit on its page.`,
         `routine-over:${r.id}:${now}`,
         { routineId: r.id },
       );
@@ -700,7 +700,7 @@ export class RoutineRunner {
       });
       const made = await this.#daemon.create({
         cwd: r.cwd,
-        title: runTitle(r, run.dueAt, prefs),
+        title: runTitle(r, run.dueAt, prefs, this.#now()),
         prompt: text,
         ...(r.model ? { model: r.model } : {}),
         ...(named ? { startOptions: options } : {}),
