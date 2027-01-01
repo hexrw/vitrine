@@ -83,6 +83,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - **Start fresh from the handoff.** When a conversation has grown too long, a new session can take over from the handoff it wrote, in the same folder and with the same model and start options. It is in the session's menu beside **Compact** and on its page. The old session stays as it is, and the two link to each other.
 - **A resting session's row shows what it said last**, the first sentence of it. Settings, **Sessions**, turns it off.
 - **"May have stopped before the end"** marks a session whose last message says what it does next and then nothing came. **Keep going** tells it to go on. Vitrine never presses it by itself; Settings, **Sessions**, turns the mark off.
+- **Runs in** in New session's **Start options** is there from the start: **The Agent SDK**, a session without a terminal, is greyed out until you turn it on, and the line under it leads to the setting.
 
 ## 0.3.1
 

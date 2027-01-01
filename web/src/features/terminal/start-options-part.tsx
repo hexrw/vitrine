@@ -3,10 +3,12 @@
 // own: closed by default, one line of what will apply (prefilled with the defaults in Settings, Sessions),
 // changeable for this one session. The
 // options and their words come from src/shared/start-options.ts; what it sends is the whole
-// record (web/src/lib/start-options.ts), checked again by the server and the daemon. While the
-// setting sdkSessions is on, its first row says what the session runs in. The model is a create's
-// own field, for this start only: no setting holds a default and a wake names none.
+// record (web/src/lib/start-options.ts), checked again by the server and the daemon. Its first row
+// says what the session runs in; while the setting sdkSessions is off it stands at a terminal, with
+// the way to Settings under it. The model is a create's own field, for this start only: no setting
+// holds a default and a wake names none.
 import { SESSION_MODELS } from '@shared/sdk-control';
+import { settingOf } from '@shared/settings-registry';
 import {
   CLAUDE_DEFAULT,
   FOLDER_PATTERN,
@@ -15,6 +17,7 @@ import {
 } from '@shared/start-options';
 import type { HostedBacking, HostedStartOptions } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { folderStartQuery, startOptionsQuery } from '@/api/hosted';
@@ -35,7 +38,7 @@ import { isPairedDevice } from '@/features/remote/caller';
 import { WordsEditor } from '@/features/settings/words-editor';
 import { useSettled } from '@/hooks/use-settled';
 import { ONLY_ON_MAC } from '@/lib/glossary';
-import { LONG, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
+import { LONG, RUNS_IN, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
 import { longRequest, purposeOf } from '@/lib/long-start';
 import {
   backingRequest,
@@ -73,7 +76,8 @@ const ROW_LIST = 'min-w-56 [&_[data-radix-select-viewport]]:min-w-0';
 /** The part's state: what is chosen for this session, and the record a create sends. */
 export function useStartOptions() {
   const settings = useQuery(settingsQuery).data?.settings;
-  const sdkOn = settings?.sdkSessions === true;
+  // Null until the settings are read: no row then, which would say off for a moment.
+  const sdkOn = settings ? settings.sdkSessions === true : null;
   const longByDefault = settings?.longDefault === true;
   // With the setting on, asked each time the dialog opens: an answer from before says it is off.
   const staleTime = sdkOn ? 0 : startOptionsQuery.staleTime;
@@ -147,6 +151,8 @@ export function useFolderWhy(
 }
 
 const PERMISSIONS = PERMISSION_OPTION;
+/** The setting that offers the Agent SDK, as Settings finds it. */
+const SDK_SETTING = settingOf('sdkSessions')?.label ?? '';
 /** The options the part holds: those without a button of their own. */
 const REST = START_OPTIONS.filter((o) => o.key !== PERMISSIONS.key);
 
@@ -402,6 +408,18 @@ export function StartOptionsPart({
                   ))}
                 </SelectContent>
               </Select>
+              {runsIn.off && (
+                <p className="text-muted-foreground text-xs" data-testid="start-runs-in-off">
+                  {RUNS_IN.isOff}{' '}
+                  <Link
+                    to="/settings"
+                    search={{ q: SDK_SETTING }}
+                    className="rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+                  >
+                    {RUNS_IN.turnOn}
+                  </Link>
+                </p>
+              )}
               {runsIn.note && (
                 <p className="text-muted-foreground text-xs" data-testid="start-runs-in-note">
                   {runsIn.note}

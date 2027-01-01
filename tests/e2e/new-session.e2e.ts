@@ -1028,7 +1028,21 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     expect(Math.abs((over?.width ?? 0) - (under?.width ?? 999))).toBeLessThanOrEqual(1);
     expect(under?.y ?? 0).toBeGreaterThanOrEqual((over?.y ?? 9999) + (over?.height ?? 0));
     await dialog.getByTestId('start-options').click();
-    await expect(dialog.getByTestId('start-runs-in')).toHaveCount(0);
+    // What it runs in: the Agent SDK stands in the list though it is off, with the way to turn it on.
+    const runsIn = dialog.getByRole('combobox', { name: 'Runs in' });
+    await expect(runsIn).toContainText('A terminal');
+    await runsIn.click();
+    await expect(page.getByRole('option', { name: 'The Agent SDK' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+    const off = dialog.getByTestId('start-runs-in-off');
+    await expect(off).toHaveText('The Agent SDK is off: turn on in Settings');
+    await expect(off.getByRole('link', { name: 'turn on in Settings' })).toHaveAttribute(
+      'href',
+      /^\/settings\?q=Sessions/,
+    );
     await expect(dialog.getByRole('combobox', { name: 'Effort' })).toContainText(
       'Claude Code’s own default',
     );
@@ -1057,6 +1071,7 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await dialog.getByRole('button', { name: 'Start session' }).click();
     const body = (await sent).postDataJSON() as HostedSessionCreate;
     expect(body.startOptions).toEqual({ permissionMode: 'plan' });
+    expect(body.backing).toBe('terminal');
     expect(body.model).toBe('sonnet');
     await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
     // What the daemon's claude (the fake) was started with: the model, then the mode, no more.

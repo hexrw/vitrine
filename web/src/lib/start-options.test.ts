@@ -10,6 +10,7 @@ import {
   START_OPTIONS,
 } from '@shared/start-options';
 import type { StartOptionsResponse } from '@shared/types';
+import { RUNS_IN } from './glossary-terminal';
 import {
   backingRequest,
   backingRow,
@@ -71,14 +72,26 @@ describe('the Runs in row', () => {
   };
   const can: StartOptionsResponse = { ...plain, sdk: { applies: true, startBacking: 'chat' } };
 
-  test('no row while the setting is off, or the server says nothing of the Agent SDK', () => {
-    expect(backingRow(null, false, can)).toBeNull();
-    expect(
-      backingRow('chat', false, { ...plain, sdk: { applies: false, why: SDK_OFF } }),
-    ).toBeNull();
+  test('no row until the settings are read, or while the server says nothing of the Agent SDK', () => {
+    expect(backingRow(null, null, can)).toBeNull();
+    expect(backingRow(null, false, plain)).toBeNull();
     expect(backingRow(null, true, plain)).toBeNull();
     expect(backingRow(null, true, null)).toBeNull();
     expect(backingRow(null, true, undefined)).toBeNull();
+  });
+
+  test('the setting off: a terminal, the Agent SDK in view but disabled, and where it is turned on', () => {
+    const off: StartOptionsResponse = { ...plain, sdk: { applies: false, why: SDK_OFF } };
+    for (const info of [off, can]) {
+      for (const chosen of [null, 'chat', 'terminal'] as const) {
+        const row = backingRow(chosen, false, info);
+        expect(row).toMatchObject({ value: 'terminal', note: null, off: true });
+        expect(row?.choices.map((c) => c.disabled)).toEqual([false, true]);
+        expect(backingRequest(row)).toEqual({ backing: 'terminal' });
+        expect(startPart(null, info, row).summary).toBe('Effort: default');
+      }
+    }
+    expect(`${RUNS_IN.isOff} ${RUNS_IN.turnOn}`).toBe('The Agent SDK is off: turn on in Settings');
   });
 
   test('while it does not apply: a terminal, the other choice disabled, and why', () => {
@@ -91,6 +104,7 @@ describe('the Runs in row', () => {
           { value: 'chat', label: 'The Agent SDK', disabled: true },
         ],
         note: RESTART_FIRST,
+        off: false,
       });
       expect(backingRequest(row)).toEqual({ backing: 'terminal' });
     }
@@ -104,7 +118,7 @@ describe('the Runs in row', () => {
     // Named, since a create that names no kind is started as the default says: the Agent SDK here.
     expect(backingRequest(backingRow('terminal', true, can))).toEqual({ backing: 'terminal' });
     expect(backingRow(null, true, { ...plain, sdk: { applies: true } })?.value).toBe('terminal');
-    // No row: the setting is off, or an older server that may not know the word.
+    // No row: an older server, which may not know the word.
     expect(backingRequest(null)).toEqual({});
   });
 

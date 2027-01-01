@@ -543,7 +543,7 @@ export const TERMINAL = {
   // option's own words)
   startOptions: 'Start options',
   startOptionsAbout: 'Change how Claude Code starts for this session',
-  /** The part's first row, while the setting sdkSessions is on: a terminal or the Agent SDK. */
+  /** The part's first row: a terminal or the Agent SDK, which the setting sdkSessions turns on. */
   startRunsIn: 'Runs in',
   /** The row of the model, for either kind; its choices are SESSION_MODELS. */
   startModel: 'Model',
@@ -687,6 +687,9 @@ export const RUNS_IN = {
   /** The same Claude session goes on in the other kind (lib/kind-switch.ts). */
   withoutTerminal: 'Continue without a terminal',
   inTerminal: 'Continue in a terminal',
+  /** Under New session's row while the setting sdkSessions is off: a line, its end the way there. */
+  isOff: 'The Agent SDK is off:',
+  turnOn: 'turn on in Settings',
   /** Why the first cannot be chosen while the setting sdkSessions is off. */
   off: 'Off: turn on Sessions through the Agent SDK in Settings, Sessions',
   /** A server without the route. */
