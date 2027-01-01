@@ -19,11 +19,14 @@ import { type AgentTool, ToolRefusal } from '../../core/agent/driver.ts';
 import type { Db } from '../../core/db.ts';
 import { sectionHash } from '../../core/improve-apply.ts';
 import { closingEvidence } from '../../core/improve-close.ts';
+import { composeInstructions } from '../../core/instructions/compose.ts';
 import { likeness, wordsOf } from '../../core/likeness.ts';
 import { HOST } from '../../core/paths.ts';
 import { listSections } from '../../core/project-sections.ts';
 import * as t from '../../core/schema.ts';
+import { getSettings } from '../../core/settings.ts';
 import { parseSkillFile, realOrNull, within } from '../../core/skills.ts';
+import { readConfig } from '../../core/slot-config.ts';
 import { ownerRejections } from '../../core/suggestion-decide.ts';
 import {
   BATCH_MAX,
@@ -289,7 +292,10 @@ interface RuleHit {
   score: number;
 }
 
-/** The files search_rules looks through: label and text. */
+/** Where search_rules found a rule of Vitrine's own text (src/core/instructions/compose.ts). */
+export const OWN_RULES = 'Vitrine’s own instructions';
+
+/** What search_rules looks through: label and text. */
 function ruleSources(ctx: Pick<ReviewContext, 'db' | 'claudeDir'>, project: string | null) {
   const sources: TargetText[] = [];
   const add = (label: string, read: () => string | null) => {
@@ -301,6 +307,11 @@ function ruleSources(ctx: Pick<ReviewContext, 'db' | 'claudeDir'>, project: stri
     }
   };
   add('global', () => confinedRead(ctx.claudeDir, 'CLAUDE.md'));
+  // What a hook tells every session, unless a block of it stands in that file.
+  if (!sources.some((source) => source.text.includes(VITRINE_START))) {
+    const slot = readConfig().enabled;
+    add(OWN_RULES, () => composeInstructions('hosted', getSettings(ctx.db), { slot }).text || null);
+  }
   const skills = (root: string) => {
     for (const name of dirNames(root)) {
       add(`skill:${name}`, () => {
@@ -723,7 +734,7 @@ export function reviewTools(ctx: ReviewContext): AgentTool[] {
     },
     {
       name: 'search_rules',
-      description: `The ${SEARCH_HITS} rules that share the most words with the query, across the global instructions (Vitrine's block marked), personal skills' descriptions and, with project (its id), that project's CLAUDE.md, CLAUDE.local.md, .claude/rules/, skills and sections; each with where it is and its line. For R4 (already covered) and duplicates.`,
+      description: `The ${SEARCH_HITS} rules that share the most words with the query, across the global instructions, Vitrine's own (marked), personal skills' descriptions and, with project (its id), that project's CLAUDE.md, CLAUDE.local.md, .claude/rules/, skills and sections; each with where it is and its line. For R4 (already covered) and duplicates.`,
       readOnly: true,
       input: {
         query: z.string().min(1).max(200),
