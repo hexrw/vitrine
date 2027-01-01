@@ -120,7 +120,7 @@ function Files({ shown }: { shown: Extract<SdkFilesPreview, { can: true }> }) {
         className={cn(GROUP, 'max-h-[min(16rem,40dvh)] overflow-y-auto')}
       >
         {shown.files.map((file) => (
-          <li key={file} className={cn(PAGE_ROW, 'break-all font-mono text-xs')}>
+          <li key={file} className={cn(PAGE_ROW, 'break-all py-1.5 font-mono text-xs')}>
             {file}
           </li>
         ))}
