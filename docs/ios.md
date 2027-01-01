@@ -6,14 +6,14 @@ Vitrine on an iPhone or iPad, as an app. How to, step by step, and what to do wh
 
 A small native shell for iPhone and iPad: one screen that is Apple's web view (WKWebView) showing the Vitrine that runs on your Mac, reached over your private network at its HTTPS address ([remote.md](remote.md)). It holds no server, no store and no copy of any session; everything you see is the Mac's page, with the pairing cookie the page sets. It needs remote access on and the device paired, as the browser does.
 
-What it adds over Safari: its own icon and name, a first screen that asks for the Mac's address, links to other sites opened in the system browser, and a native "Cannot reach your Mac" screen that tries again by itself.
+What it adds over Safari: its own icon and name, a first screen that asks for the Mac's address, links to other sites opened in the system browser, a native "Cannot reach your Mac" screen that tries again by itself, and notifications while it is open.
 
 ## Layout
 
 | Path | Holds |
 |---|---|
-| `ios/VitrineKit/` | A Swift package, Foundation only: every rule as pure code, tested on the Mac with `swift test`. The address rules (`ServerAddress.swift`), the navigation rule (`NavigationRule.swift`), what opens at start, the retry timing, why a load failed, the user agent (`Screens.swift`), every word the native screens show (`Words.swift`) |
-| `ios/App/` | The app: the SwiftUI app and its two native screens (`Screens.swift`), the scanner of the address's QR code (`AddressScanner.swift`), what is shown and the retry (`AppModel.swift`), the web view and its delegates (`WebController.swift`), `Info.plist`, the asset catalog (icon, accent colour, launch colour), `Settings.bundle` |
+| `ios/VitrineKit/` | A Swift package, Foundation only: every rule as pure code, tested on the Mac with `swift test`. The address rules (`ServerAddress.swift`), the navigation rule (`NavigationRule.swift`), what opens at start, the retry timing, why a load failed, the user agent (`Screens.swift`), what the page may ask and what it hears (`NativeMessage.swift`), every word the native screens show (`Words.swift`) |
+| `ios/App/` | The app: the SwiftUI app and its two native screens (`Screens.swift`), the scanner of the address's QR code (`AddressScanner.swift`), what is shown and the retry (`AppModel.swift`), the web view, its delegates and its one message handler (`WebController.swift`), the system's notifications (`Notices.swift`), `Info.plist`, the asset catalog (icon, accent colour, launch colour), `Settings.bundle` |
 | `ios/project.yml` | XcodeGen's description of the project: one app target `Vitrine` for iPhone and iPad, iOS 17.0 and later, Swift 6, depending on the local package |
 | `ios/Config.xcconfig` | The placeholder bundle identifier `app.vitrine.ios`; includes `ios/Local.xcconfig` when it exists |
 
@@ -41,7 +41,49 @@ A new window (`target=_blank`, `window.open`) follows the main frame's rule; on 
 
 **Cannot reach your Mac.** Shown when the main frame fails to load: no network, the name not found, a timeout, a refused or lost connection, a certificate problem, or the private network's proxy answering 502, 503 or 504 for a Vitrine that does not. It says why in one line, what to check (the phone's VPN app is on; the Mac is awake; Remote access is on in the Mac's Settings), Try again and Change address. It tries again by itself after 3, 6 and 12 seconds, then every 20, only while the app is in front. A certificate problem is never bypassed: the app has no authentication-challenge handler, so WebKit's own check stands and the load fails.
 
+**Notifications.** The page hears of each over its live updates ([notifications.md](notifications.md#by-which-way)) and has the app show it, with the system's own `UNUserNotificationCenter`:
+
+- **The right to** is asked for when the person turns on Notifications in this app in Settings, never at the first start. The phone asks once; after a No only its Settings app changes it, and the page says so.
+- **The picture** is fetched by the app from the Mac and attached. It asks as the web view does, with the pairing cookie read from the web view's own store (`WKWebsiteDataStore`), through a session that keeps nothing on disk and follows no redirect. Without an answer in 4 seconds the notification comes without it.
+- **The session** is the thread, so that its notifications stack. The identifier is the session and the kind, so that a newer one takes the older one's place.
+- **In front,** the app shows a banner unless the page says that the session on the screen is the one it is about.
+- **A tap** opens its page. One that starts the app waits until the page says that it listens; one from another Mac than the app is now for opens the app alone.
+- **Left,** the app asks the phone for the time it gives an app that was left (`beginBackgroundTask`, about half a minute at most), and the web view is told not to rest meanwhile (`inactiveSchedulingPolicy`). The phone decides how much of that the page gets. What was answered while the app stood still is taken back as the page shows again.
+- **Not there:** anything while the app is closed or stopped, which takes Apple's push service and the paid developer programme; time-sensitive ones, which take an entitlement; buttons to answer.
+
 **Changing the address.** Change address on that screen, or in the Settings app, Vitrine: "Mac's address" (the same defaults key, read with the same rules when the app next comes to the front) and "Ask for the address again at next start". Changing the address clears nothing else; Forget this device stays the page's own action.
+
+## What the page and the app say to each other
+
+The whole contract. The page's side is `web/src/lib/phone-shell.ts`, the app's `ios/VitrineKit/Sources/VitrineKit/NativeMessage.swift`; a test of the page's compares the names and the limits of both. In a browser, and in an app from before, there is none of it and the page does without.
+
+**That the app is there.** Before the page's own scripts the app runs one line in the main frame: `window.__VITRINE_NATIVE__ = { version: 1, can: ['notify'] }`. A new ability is a new word in `can`.
+
+**From the page,** by the one message handler, `window.webkit.messageHandlers.vitrineNative.postMessage(…)`:
+
+| Message | The app |
+|---|---|
+| `{kind: 'notify', id, title, subtitle, body, thread, replaces, urgent, sound, picture, where, onScreen}` | shows a notification |
+| `{kind: 'permission', ask}` | answers how the phone stands to them; with `ask: true` after the phone has asked the person, if it still may. The first one also says that the page listens |
+| `{kind: 'clear', id}` | takes back the notification with that `id`, if it still shows |
+
+| Part of `notify` | Type and most UTF-16 units |
+|---|---|
+| `id`, `thread`, `replaces` | text, 1 to 300: the notification's own, the session's, the word a newer one replaces it by |
+| `title` | text, 1 to 200 |
+| `subtitle`, `body` | text, up to 200 and 1000, may be empty |
+| `urgent`, `sound`, `onScreen` | true or false: it waits for an answer; with the phone's sound; the page shows that very session |
+| `picture` | a path of 500 at most, of the form `/api/sessions/<id>/icon.png`, or null |
+| `where` | a path of 500 at most: where a tap goes |
+
+**From the app,** by one event on the window, `vitrine-native`, whose `detail` is:
+
+| `detail` | When |
+|---|---|
+| `{kind: 'permission', state}`, `state` being `allowed`, `denied` or `not-asked` | after each `permission` |
+| `{kind: 'opened', where}` | a notification was tapped; the page goes there |
+
+**What the app refuses.** It hears only the main frame of a page on the saved origin (scheme, host and port, as WebKit gives them, not as the message says), so neither another site nor a frame or a sandboxed file inside the page. A message with a part missing, of another type or too long is dropped whole, and so is one of another kind. A path that leads off the origin (`//host`, `\`, a space, a control character) is none. Nothing in a message is run as a script, and the only address the app itself asks for is a session's picture. The page checks what it hears the same way: a place that is not a path of its own is not gone to.
 
 ## Build it
 
@@ -59,6 +101,13 @@ open ios/Vitrine.xcodeproj             # or build from the command line, below
 cd ios && xcodebuild -project Vitrine.xcodeproj -target Vitrine -configuration Debug -sdk iphoneos \
   SYMROOT=$PWD/build/Products OBJROOT=$PWD/build/Intermediates \
   CODE_SIGNING_ALLOWED=NO EXCLUDED_SOURCE_FILE_NAMES=Assets.xcassets build
+```
+
+For the simulator, with its platform installed and no signing:
+
+```sh
+cd ios && xcodegen generate && xcodebuild -project Vitrine.xcodeproj -scheme Vitrine \
+  -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
 ```
 
 Where Xcode accepts the device destination and only `actool` fails, the same two settings work with `-scheme Vitrine -destination 'generic/platform=iOS'` too. Neither command compiles the UI tests.
@@ -102,6 +151,18 @@ The simulator has no camera, so the scan is tried by hand on a real phone, with 
 
 Also worth a look: Cancel closes the camera, and going to the home screen while it is open and coming back shows the address screen, not a frozen picture.
 
+## Try the notifications on a phone
+
+With the phone paired and a session that works on the Mac. The simulator does for all but step 5.
+
+1. **Settings**, **Notifications**: **Notifications in this app** is off, and the phone has asked nothing so far. Turn it on: the phone asks. Allow. The line says "On: the phone lets Vitrine notify."
+2. **Send a test notification**: a banner with the newest session's picture at its right. Tap it: the session's page opens.
+3. Have a session ask something while another page is open on the phone: a banner. Have it ask again with its page open: none.
+4. Answer on the Mac: the notification goes from the phone's list.
+5. Go to the home screen and have a session ask at once: it still comes. After a minute or so none do. Open the app again: the page is up to date, and what was answered is gone from the list.
+6. Close the app, tap a notification that is still in the list: the app starts and opens that session.
+7. The phone's Settings app, Vitrine, Notifications off, and back in the app: the line says so.
+
 ## Not built
 
-Notifications, Face ID, the share sheet, downloads of files from the page and the app's own pairing (the page's pairing screen is used). The server does not yet read ` VitrineApp/` in the user agent.
+Notifications while the app is closed (Apple's push service), buttons on them, Face ID, the share sheet, downloads of files from the page and the app's own pairing (the page's pairing screen is used). The server does not yet read ` VitrineApp/` in the user agent.

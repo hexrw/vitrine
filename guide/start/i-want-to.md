@@ -66,6 +66,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 
 - reach it from my phone, anywhere: [Away from home](../remote/away-from-home.md)
 - pair a phone: [Pair a device](../remote/pair-a-device.md)
+- get notifications on my iPhone: [The iPhone app](../iphone/the-iphone-app.md#notifications)
 - know what works on the phone: [Paired devices](../remote/what-a-paired-device-can-do.md)
 - shut out a lost phone: [Revoke a device](../remote/revoke-a-device.md)
 - see the sessions of my other computer: [Link computers](../remote/link-two-computers.md)

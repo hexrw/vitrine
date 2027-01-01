@@ -114,7 +114,7 @@ The app loads the server's pages, the same as a browser. Three things join the t
 - **From the app to the server:** `GET /api/desktop/status` for the menu bar item and the notifications, and a few words back (a button pressed, work claimed, its outcome): `src/server/desktop-routes.ts`.
 - **Proof:** what the app acts on carries an HMAC made with a key in the data folder (`desktop-key.ts`), so another program answering on the port cannot make it open anything.
 
-The iPhone app has no bridge: it is a web view with the pairing cookie ([ios.md](ios.md)).
+The iPhone app is a web view with the pairing cookie, and a small bridge for notifications alone: one message handler for the page of its own Mac, one event back (`web/src/lib/phone-shell.ts`, `ios/VitrineKit/`; the whole contract is in [ios.md](ios.md#what-the-page-and-the-app-say-to-each-other)).
 
 ## How a request is checked
 

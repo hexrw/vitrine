@@ -19,7 +19,7 @@ Your sessions run on your Mac. Your phone, or another computer, can show and ans
 ## While you are away
 
 - Open the address, or the [iPhone app](../iphone/the-iphone-app.md). **To do** lists what waits on you; **Sessions** has every session ([Vitrine on a phone](vitrine-on-a-phone.md)).
-- The phone gets no notifications, so look at **To do** and the **Inbox** now and then.
+- The phone gets no notifications, but in the iPhone app while it is open ([how](../iphone/the-iphone-app.md#notifications)). So look at **To do** and the **Inbox** now and then.
 - You can start, answer, prompt and stop sessions. A few things only the Mac does ([What a paired device can and cannot do](what-a-paired-device-can-do.md)).
 - To let sessions go on without you: [Leave a session to work alone](../sessions/leave-a-session-to-work-alone.md).
 

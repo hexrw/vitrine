@@ -26,6 +26,6 @@ The box you are writing in is never replaced. If the text changes on another dev
 - How the Sessions list is grouped, ordered, filtered and folded.
 - Which view a session opens on, once you have switched it.
 - The width of the sidebar, and a choice under **Only in this browser** in Settings, **Mode**.
-- **Browser notifications**.
+- **Browser notifications**, and in the iPhone app **Notifications in this app**.
 
 Related: [Send a message](../chat/send-a-message.md), [Vitrine on a phone](vitrine-on-a-phone.md).
