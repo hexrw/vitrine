@@ -2,9 +2,10 @@
 // names, the lines, a tile for every session that is no card in the page, and last what waits for
 // the person. Names and marks keep their size at every zoom. Nothing here measures the page. What a
 // line joins and which are drawn is lib/map/lines.ts; the colours are map-paint.ts.
-import { REGION_HEAD, REGION_PAD, type Rect } from '@shared/map-layout';
+import { REGION_HEAD, type Rect } from '@shared/map-layout';
 import type { Camera } from '@/lib/map/camera';
 import { rectInWindow, seenOf, toWindow } from '@/lib/map/camera';
+import { HEAD_DOT, HEAD_WAITS, headOf } from '@/lib/map/head';
 import type { Bundle, MapLine, Relation } from '@/lib/map/lines';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
 import { edgeToward, inflate, seen, stripOf } from '@/lib/map/view';
@@ -44,8 +45,6 @@ const PALE = { waits: 0.8, rest: 0.4 };
 const NAMED_FROM = 56;
 /** A tile narrower than this is its mark alone. */
 const TILE_FROM = 24;
-/** A name cut to fewer letters than this says nothing: its number makes room. */
-const SHORT_NAME = 5;
 const DASHED: ReadonlySet<Relation> = new Set(['files']);
 const DOTTED: ReadonlySet<Relation> = new Set(['branch']);
 
@@ -166,8 +165,25 @@ function head(
   const large = strip ? 0 : NAME_NEAR_PX * zoom;
   const size = Math.round(Math.max(10, Math.min(NAME_PX, room * 0.95), large));
   const y = top + room / 2;
-  const pad = Math.max(3, REGION_PAD * Math.min(1, zoom));
-  let [x, end] = [left + pad, right - pad];
+  const fonts = {
+    name: `${r.kind === 'team' ? 600 : 500} ${size}px ${paint.font}`,
+    facts: `400 12px ${paint.font}`,
+    waits: `600 ${size}px ${paint.font}`,
+  };
+  const { dot, name, facts, waits } = headOf(
+    r,
+    { left, right, zoom, paused },
+    {
+      wide: (text, as) => {
+        ctx.font = fonts[as];
+        return ctx.measureText(text).width;
+      },
+      cut: (text, width) => {
+        ctx.font = fonts.name;
+        return cut(ctx, text, width);
+      },
+    },
+  );
   // A line that passes under the words is not read as a part of them. Never over the region's edge
   // or the tiles under its head.
   const tall = Math.min(size * 1.4, room - 2);
@@ -180,47 +196,28 @@ function head(
   };
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  if (r.waits > 0) {
-    ctx.font = `600 ${size}px ${paint.font}`;
-    const words = String(r.waits);
-    end -= ctx.measureText(words).width;
-    clear(end - 15, right - pad);
+  if (waits) {
+    clear(waits.mark - 6, waits.end);
+    ctx.font = fonts.waits;
     ctx.fillStyle = paint.waitingInk;
-    ctx.fillText(words, end, y);
-    end -= 9;
-    mark(ctx, paint, 'waiting', { x: end, y }, 8);
-    end -= 10;
+    ctx.fillText(waits.text, waits.x, y);
+    mark(ctx, paint, 'waiting', { x: waits.mark, y }, HEAD_WAITS);
   }
-  const roomy = zoom >= 0.28;
-  const marked = r.kind === 'team' || roomy;
-  const start = x;
-  if (marked) x += 14;
-  let facts = roomy ? [r.paused ? paused : null, String(r.count)].filter(Boolean).join(' · ') : '';
-  ctx.font = `400 12px ${paint.font}`;
-  const factsWide = facts ? ctx.measureText(facts).width + 10 : 0;
-  ctx.font = `${r.kind === 'team' ? 600 : 500} ${size}px ${paint.font}`;
-  let name = cut(ctx, r.name, Math.max(0, end - x - factsWide));
-  // With a corner of the region in the window the name has the room alone: the number beside it
-  // ran into what waits.
-  if (facts && name !== r.name && name.length < SHORT_NAME) {
-    facts = '';
-    name = cut(ctx, r.name, Math.max(0, end - x));
-  }
-  const after = x + ctx.measureText(name).width + 8;
-  clear(start, facts ? after + factsWide - 10 : after - 8);
+  if (dot !== null || name.text) clear(dot ?? name.x, facts ? facts.end : name.end);
+  ctx.font = fonts.name;
   ctx.fillStyle = paint.ink;
-  ctx.fillText(name, x, y);
-  if (marked) {
+  ctx.fillText(name.text, name.x, y);
+  if (dot !== null) {
     // Its colour, as the list's heading has its icon.
     ctx.beginPath();
-    ctx.roundRect(start, y - 4, 8, 8, r.kind === 'computer' ? 1 : 3);
+    ctx.roundRect(dot, y - HEAD_DOT / 2, HEAD_DOT, HEAD_DOT, r.kind === 'computer' ? 1 : 3);
     ctx.fillStyle = paint.icon[r.color] ?? paint.soft;
     ctx.fill();
   }
   if (!facts) return;
-  ctx.font = `400 12px ${paint.font}`;
+  ctx.font = fonts.facts;
   ctx.fillStyle = paint.soft;
-  ctx.fillText(facts, after, y);
+  ctx.fillText(facts.text, facts.x, y);
 }
 
 /** In a tile's upper corner; of one that is its mark alone, round that mark. */

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { NO_PLACES, nodeRect, place, regionSize } from '@shared/map-layout';
 import { nodeKey, teamRegion } from '@shared/map-regions';
 import type {
   ComputersResponse,
@@ -208,6 +209,65 @@ describe('who is on the map', () => {
     const away = scene([], { computers: computers('away') });
     expect(away.nodes[0]).toMatchObject({ waits: false, faint: true, shape: 'asleep' });
     expect(away.regions[0]?.lastSeenAt).toBe(NOW - HOUR);
+
+    // Nobody in it: no region, unless a person put it there, which then says the same of it.
+    const empty = { ...computers('away') };
+    empty.computers = empty.computers.map((c) => ({ ...c, sessions: [] }));
+    expect(scene([], { computers: empty }).regions).toEqual([]);
+    const kept = scene([], {
+      computers: empty,
+      map: {
+        places: {
+          regions: [{ key: 'c:c1', x: 0, y: 0, cols: 2, rows: 1, by: 'person' }],
+          nodes: [],
+        },
+        starters: {},
+      },
+    });
+    expect(kept.regions[0]).toMatchObject({
+      name: 'Studio',
+      count: 0,
+      waits: 0,
+      lastSeenAt: NOW - HOUR,
+      rect: { x: 0, y: 0, ...regionSize(2, 1) },
+    });
+  });
+
+  test("a linked computer's new sessions stand where the server will put them", () => {
+    const linked = (key: string, updatedAt: number) =>
+      ({
+        key,
+        title: key,
+        state: 'running',
+        status: 'busy',
+        updatedAt,
+        path: '/',
+      }) as LinkedSession;
+    const computers = {
+      self: { name: 'Desk' },
+      computers: [
+        {
+          id: 'c1',
+          name: 'Studio',
+          state: 'connected',
+          url: 'https://studio.example',
+          sessions: [linked('h:1', NOW), linked('h:2', NOW - HOUR), linked('h:3', NOW - 2 * HOUR)],
+        },
+      ],
+    } as unknown as ComputersResponse;
+    // As src/core/map/places.ts asks for them: by their keys, since all else of them changes.
+    const wanted = ['h:1', 'h:2', 'h:3'].map((key) => ({
+      key: `c:c1/${key}`,
+      region: 'c:c1',
+      since: 0,
+    }));
+    const { regions, nodes } = place(NO_PLACES, wanted);
+    const s = scene([], { computers });
+    expect(s.regions).toHaveLength(1);
+    for (const n of nodes) {
+      const region = regions[0];
+      expect(region && s.node.get(n.key)?.rect).toEqual(region && nodeRect(region, n));
+    }
   });
 });
 

@@ -196,6 +196,26 @@ describe('what changes later', () => {
   });
 });
 
+test('regions of no session, of one and of many keep their distance, as the empty one fills', () => {
+  const kept: MapPlaces = {
+    regions: [{ key: 'c:empty', x: 0, y: 0, cols: 2, rows: 1, by: 'person' }],
+    nodes: [],
+  };
+  const many = Array.from({ length: 9 }, (_, i) => ({ key: `s:${i}`, region: 'p:a', since: i }));
+  const one = { key: 'c:one/h:1', region: 'c:one', since: 0 };
+  const first = place(kept, [...many, one]);
+  expect(first.regions.map((r) => r.key).sort()).toEqual(['c:empty', 'c:one', 'p:a']);
+  expect(clashes(first)).toEqual([]);
+  const far = Array.from({ length: 5 }, (_, i) => ({
+    key: `c:empty/h:${i}`,
+    region: 'c:empty',
+    since: 0,
+  }));
+  const then = place(first, [...many, one, ...far]);
+  expect(clashes(then)).toEqual([]);
+  expect(shifted(first, then)).toEqual([]);
+});
+
 test('a free spot is one that keeps the whole small', () => {
   const taken = [{ x: 0, y: 0, w: 1000, h: 400 }];
   expect(freeSpot(taken, 2, 1)).toEqual({ x: 0, y: 448 });
