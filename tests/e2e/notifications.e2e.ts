@@ -31,6 +31,12 @@ async function mayNotify(page: Page) {
     localStorage.setItem('vitrine.browserNotifications', 'on');
   });
 }
+/** Opens it, until it can show one: before that, the server does. */
+async function openAble(page: Page, path: string) {
+  const loaded = page.waitForResponse((r) => /\/notifier-[^/]+\.js$/.test(r.url()));
+  await page.goto(path);
+  await loaded;
+}
 const shownIn = (page: Page) =>
   page.evaluate(() => (window as unknown as { shownHere: Shown[] }).shownHere);
 
@@ -69,10 +75,13 @@ test('a test is shown by the page that may, once, with the session’s picture',
   context,
 }) => {
   await mayNotify(page);
-  await page.goto('/settings?group=notifications');
+  // The tabs of a browser share one stream, which the first of them opens.
+  const stream = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/events');
+  await openAble(page, '/settings?group=notifications');
+  await stream;
   const other = await context.newPage();
   await mayNotify(other);
-  await other.goto('/inbox');
+  await openAble(other, '/inbox');
   await page.bringToFront();
   await send(page);
   await expect(group(page).getByText('Shown by a page in this computer’s browser.')).toBeVisible();

@@ -90,7 +90,9 @@ test('the first page that claims one gets it, the next does not', async () => {
 
 test('a test looks like the session that moved last, and says which way it went', async () => {
   expect(await (await post('/api/notices/test', {})).json()).toEqual({ way: 'fallback' });
-  expect(told[0]).toMatchObject({ kind: 'test', session: null, title: 'Vitrine' });
+  // Not the page it is asked for on: one about the page in front is not shown.
+  const to = '/settings?group=notifications';
+  expect(told[0]).toMatchObject({ kind: 'test', session: null, title: 'Vitrine', to });
   ensureSession(db, 'a', { cwd: '/Users/me/shop' });
   createHosted(db, {
     cwd: '/Users/me/shop',

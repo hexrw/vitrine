@@ -50,6 +50,9 @@ describe('a system notification in a browser', () => {
     expect(isInFront(notice, '/sessions/h-b')).toBe(false);
     expect(isInFront(notice, '/s/ab')).toBe(false);
     expect(isInFront({ ...notice, group: 'vitrine', to: '/inbox' }, '/inbox')).toBe(true);
+    // A test with no session yet, sent from Settings (src/server/notice-routes.ts), is shown there.
+    const test = { group: 'vitrine', to: '/settings?group=notifications' };
+    expect(isInFront(test, '/settings')).toBe(false);
   });
 
   test('the page in front asks for it first, the others a moment later', () => {

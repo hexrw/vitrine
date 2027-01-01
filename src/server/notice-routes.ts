@@ -46,7 +46,8 @@ export function noticeRoutes(
     const way = await notices.tell({
       kind: 'test',
       session,
-      ...(session ? {} : { title: 'Vitrine', to: '/settings' }),
+      // The group and not the page alone: no notification is shown about the page in front.
+      ...(session ? {} : { title: 'Vitrine', to: '/settings?group=notifications' }),
       text: 'This is how a session tells you that it needs you, or that it is done.',
     });
     return c.json({ way: way === 'none' ? 'off' : way } satisfies NoticeTestResponse);
