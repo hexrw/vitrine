@@ -54,6 +54,17 @@ export function useAutomationActs(): {
               write: { to: 'charter', body: { act: main ? 'keep' : 'drop', id: a.textId } },
             })
           : null;
+      case 'lesson':
+        return a.memoryOf && a.lessonId
+          ? charter.mutateAsync({
+              id: a.memoryOf,
+              write: {
+                to: 'lesson',
+                lesson: a.lessonId,
+                body: { act: main ? 'share' : 'unshare' },
+              },
+            })
+          : null;
     }
   };
   return {

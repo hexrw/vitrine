@@ -4,12 +4,14 @@
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { lazy, Suspense } from 'react';
 import { routineQuery } from '@/api/routines';
 import { CodeBlock } from '@/components/code-block';
 import { UNDER_ROW } from '@/components/group-list';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
+import { loadRoutineMemory } from '@/lazy';
 import {
   ROUTINE_DETAIL as D,
   ROUTINE_ACTIONS,
@@ -27,6 +29,8 @@ import {
 import { cn } from '@/lib/utils';
 import { ROUTINE_ICONS } from './routine-icons';
 import { RoutineRuns } from './routine-runs';
+
+const RoutineMemory = lazy(() => loadRoutineMemory().then((m) => ({ default: m.RoutineMemory })));
 
 /** The heading the focus goes to when a line is opened by a key. */
 export const DETAIL_TITLE = 'routine-detail-title';
@@ -170,6 +174,11 @@ export function RoutineDetail({
             ))}
           </dl>
         </section>
+        {r.long && r.state !== 'proposed' && (
+          <Suspense fallback={null}>
+            <RoutineMemory routineId={r.id} />
+          </Suspense>
+        )}
         {r.state !== 'proposed' && (
           <RoutineRuns name={r.name} runs={data?.runs} now={now} fmt={fmt} />
         )}

@@ -485,6 +485,8 @@ export function routineFacts(r: RoutineView, fmt: RoutineFormat): RoutineFact[] 
           ? ROUTINE_DETAIL.startLimits(r.maxWorkMinutes, usdCap(r.maxSpendUsd), r.maxRunsPerDay)
           : ROUTINE_DETAIL.runLimits(r.timeoutMinutes),
     },
+    // What is kept shows under it, on the routine's page alone: a proposal has nothing yet.
+    r.long ? { key: 'memory', label: ROUTINE_DETAIL.memory, value: ROUTINE_DETAIL.memoryOn } : null,
   ];
   return facts.filter((f): f is RoutineFact => f !== null);
 }
@@ -618,6 +620,8 @@ export interface RoutineForm {
   /** Its last day in words, and its most runs; empty for no end. */
   until: string;
   maxRuns: string;
+  /** Its runs share a memory. */
+  long: boolean;
 }
 
 /** A folder the form offers under a project's name. */
@@ -677,6 +681,7 @@ export const EMPTY_FORM: RoutineForm = {
   checkNothing: '',
   until: '',
   maxRuns: '',
+  long: false,
 };
 
 /** A day as the Last day box takes it: 2027-01-15. */
@@ -712,6 +717,7 @@ export function formOf(r: RoutineView): RoutineForm {
     checkNothing: r.check?.nothingExit ? String(r.check.nothingExit) : '',
     until: r.until ? dayWords(r.until) : '',
     maxRuns: r.maxRuns ? String(r.maxRuns) : '',
+    long: r.long === true,
   };
 }
 
@@ -1053,6 +1059,7 @@ export function routineCreate(
     maxSpendUsd: limitOf(f.maxSpendUsd) ?? null,
     maxRunsPerDay: limitOf(f.maxRunsPerDay) ?? null,
     ...(check ? { check } : {}),
+    ...(f.long ? { long: true } : {}),
   };
 }
 
@@ -1094,8 +1101,9 @@ export function routineEdit(
     ...(f.action === 'run' || same(CHECK_KEYS) ? {} : { check: formCheck(f) }),
     ...(same(['until']) ? {} : { until: end.until }),
     ...(same(['maxRuns']) ? {} : { maxRuns: end.maxRuns }),
+    ...(f.action === 'run' || same(['long']) ? {} : { long: f.long }),
   };
-  for (const key of ['check', 'until', 'maxRuns']) kept.add(key);
+  for (const key of ['check', 'until', 'maxRuns', 'long']) kept.add(key);
   const rest = Object.fromEntries(Object.entries(body).filter(([k]) => !kept.has(k)));
   return { ...rest, ...changed } as RoutineEdit;
 }

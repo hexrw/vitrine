@@ -143,8 +143,10 @@ function Body({ n, actions }: { n: InboxNotification; actions: DetailActions }) 
   if (n.kind === 'work-finished' && n.sessionId) {
     return <Finished n={n} sessionId={n.sessionId} goTo={(path) => actions.goTo(n, path)} />;
   }
-  if (n.kind === 'long-digest' && n.sessionId) {
-    return <LongDigestDetail n={n} sessionId={n.sessionId} />;
+  // A session's, or a routine's whose runs share a memory.
+  const digestOf = n.sessionId ?? (n.about?.type === 'routine' ? n.about.id : null);
+  if (n.kind === 'long-digest' && digestOf) {
+    return <LongDigestDetail n={n} sessionId={digestOf} />;
   }
   if (!lines) return n.body && <p className={TEXT}>{n.body}</p>;
   return (

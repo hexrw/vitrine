@@ -1,11 +1,15 @@
 // What a long-living session's page and New session say of its memory (lib/long.ts, lib/long-start.ts).
 import { describe, expect, test } from 'bun:test';
-import type { LongItem, LongKeeping, LongLesson } from '@shared/types';
+import type { LongItem, LongKeeping, LongLesson, LongSharedLesson } from '@shared/types';
 import {
   digestLessons,
+  isRoutineId,
   keepingLine,
+  lastLine,
   lessonFacts,
   lessonMenu,
+  returnLine,
+  sharedFacts,
   stepFacts,
   stepMenu,
   todayLine,
@@ -47,6 +51,77 @@ describe('a lesson’s menu', () => {
     const suggested = lesson({ suggested: false });
     expect(ids(suggested)).toEqual(['edit', 'pin', 'suggest', 'versions', 'drop']);
     expect(ids(lesson({ suggested: true }))).not.toContain('suggest');
+  });
+
+  test('sharing: only in a project, and not where the server does not know it', () => {
+    const inProject = (l: LongLesson) => lessonMenu(l, true).map((e) => e.id);
+    expect(inProject(lesson())).not.toContain('share');
+    expect(ids(lesson({ sharing: 'none' }))).not.toContain('share');
+    expect(inProject(lesson({ sharing: 'none' }))).toContain('share');
+    expect(inProject(lesson({ sharing: 'none', state: 'dropped' }))).not.toContain('share');
+    // What is shared can be taken back wherever the session is now.
+    expect(ids(lesson({ sharing: 'shared' }))).toContain('unshare');
+    const proposed = lessonMenu(lesson({ sharing: 'proposed' }), true);
+    expect(proposed.filter((e) => /share/.test(e.id)).map((e) => e.label)).toEqual([
+      'Share with the project',
+      'Do not share',
+    ]);
+  });
+});
+
+describe('a lesson shared within the project', () => {
+  const shared = (over: Partial<LongSharedLesson> = {}): LongSharedLesson => ({
+    id: 'y',
+    ref: 'p1a2b3c',
+    rule: 'Run one test file at a time',
+    happened: '',
+    when: 'helpers',
+    proof: ['1a2b3c4d'],
+    count: 3,
+    createdAt: NOW,
+    from: 'Shop tests',
+    owner: 's1',
+    confirmed: 2,
+    contradicted: 1,
+    said: null,
+    loaded: true,
+    ...over,
+  });
+
+  test('says whose it is, what shows it and how it fared', () => {
+    expect(sharedFacts(shared())).toBe(
+      'p1a2b3c · before starting helpers · from “Shop tests” · seen 3 times · shown by 1a2b3c4d · confirmed 2 times · did not hold 1 time',
+    );
+    expect(sharedFacts(shared({ loaded: false }))).toContain('not told');
+    const no = sharedFacts(shared({ loaded: false, said: 'contradicted' }));
+    expect(no).toContain('does not hold here');
+    expect(no).not.toContain('not told');
+  });
+
+  test('its own line says it is shared, and what came back stands under it', () => {
+    expect(lessonFacts(lesson({ sharing: 'shared' }), NOW)).toContain('shared with the project');
+    const at = NOW - 3_600_000;
+    expect(
+      returnLine({ change: 'contradicted', from: 'Shop docs', why: 'no tests', at }, NOW),
+    ).toStartWith('Does not hold in “Shop docs”: no tests · ');
+    expect(returnLine({ change: 'confirmed', from: null, why: null, at }, NOW)).toStartWith(
+      'Showed itself in “a removed session” too · ',
+    );
+  });
+
+  test('a routine’s id is told from a session’s', () => {
+    expect(isRoutineId('r-1a2b3c4d')).toBe(true);
+    expect(isRoutineId('a1b2c3d4-0000-4000-8000-0000000000c1')).toBe(false);
+  });
+
+  test('what Undo takes back, in a line', () => {
+    const of = { ref: 'l3', rule: 'Look first' };
+    const at = NOW - 3_600_000;
+    expect(lastLine({ what: 'added', lesson: of, at }, NOW)).toStartWith(
+      'l3 learned: “Look first”',
+    );
+    expect(lastLine({ what: 'again', lesson: of, at }, NOW)).toStartWith('l3 seen again');
+    expect(lastLine({ what: 'state', lesson: null, at }, NOW)).toStartWith('It saved where');
   });
 });
 

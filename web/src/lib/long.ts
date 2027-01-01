@@ -1,17 +1,35 @@
 // A long-living session's memory on its page, as plain data (docs/long-living.md): what a lesson's
 // second line says and which acts it offers.
 import { lessonMoment } from '@shared/long';
-import type { LongItem, LongKeeping, LongLesson, LongMemory } from '@shared/types';
+import type {
+  LongItem,
+  LongKeeping,
+  LongLastChange,
+  LongLesson,
+  LongMemory,
+  LongReturn,
+  LongSharedLesson,
+} from '@shared/types';
 import { ago, stamp } from './format';
-import { LONG_MEMORY, LONG_NEXT, longLine } from './glossary-long';
+import { LONG_MEMORY, LONG_NEXT, LONG_SHARED, LONG_UNDO, longLine } from './glossary-long';
 import { helpedWords } from './long-score';
 import type { MenuEntry } from './row-menu';
 
-export type LessonAction = 'edit' | 'pin' | 'unpin' | 'keep' | 'drop' | 'suggest' | 'versions';
+export type LessonAction =
+  | 'edit'
+  | 'pin'
+  | 'unpin'
+  | 'keep'
+  | 'drop'
+  | 'suggest'
+  | 'share'
+  | 'unshare'
+  | 'versions';
 
-/** A lesson's menu, in its state. */
+/** A lesson's menu, in its state. `project`: there are other sessions to share it with. */
 export function lessonMenu(
-  lesson: Pick<LongLesson, 'state' | 'pinned' | 'suggested'>,
+  lesson: Pick<LongLesson, 'state' | 'pinned' | 'suggested' | 'sharing'>,
+  project = false,
 ): MenuEntry<LessonAction>[] {
   const words = LONG_MEMORY.menu;
   const entry = (id: LessonAction, group: MenuEntry['group'] = 'organise') => ({
@@ -25,7 +43,14 @@ export function lessonMenu(
     // Edit keeps it too: the words are the owner's then.
     ...(lesson.state === 'merged' ? [] : [entry('edit')]),
     ...(kept ? [entry(lesson.pinned ? 'unpin' : 'pin')] : []),
-    // Not known to an older server, which would refuse it.
+    // Neither is known to an older server, which would refuse it.
+    ...(kept && project && (lesson.sharing === 'none' || lesson.sharing === 'proposed')
+      ? [entry('share')]
+      : []),
+    ...(kept && lesson.sharing === 'shared' ? [entry('unshare')] : []),
+    ...(kept && lesson.sharing === 'proposed'
+      ? [{ ...entry('unshare'), label: words.notNow }]
+      : []),
     ...(kept && lesson.suggested === false ? [entry('suggest')] : []),
     entry('versions'),
     ...(kept || lesson.state === 'candidate' ? [entry('drop', 'danger')] : []),
@@ -57,11 +82,53 @@ export function lessonFacts(lesson: LongLesson, now: number): string {
     LONG_MEMORY.lastSeen(ago(lesson.seenAt, now)),
     lesson.state === 'kept' ? helpedWords(lesson.helped) : null,
     lesson.suggested ? LONG_MEMORY.suggested : null,
+    lesson.state === 'kept' && lesson.sharing === 'shared' ? LONG_MEMORY.shared : null,
     notLoaded(lesson),
   ]
     .filter(Boolean)
     .join(' · ');
 }
+
+/** Whose memory it is: a routine's id is told from a session's by its form (src/core/routines.ts). */
+export const isRoutineId = (id: string): boolean => /^r-[0-9a-f]{8}$/.test(id);
+
+/** What a session that got a shared lesson said of it, as a line under it. */
+export const returnLine = (said: LongReturn, now: number): string =>
+  [
+    said.change === 'confirmed'
+      ? LONG_SHARED.confirmed(said.from ?? LONG_SHARED.removed)
+      : LONG_SHARED.contradicted(said.from ?? LONG_SHARED.removed, said.why ?? ''),
+    ago(said.at, now),
+  ].join(' · ');
+
+/** The second line of a lesson another session shared: its name, whose it is, how it fared. */
+export function sharedFacts(lesson: LongSharedLesson): string {
+  return [
+    lesson.ref,
+    lesson.when ? lessonMoment(lesson.when) : null,
+    LONG_SHARED.from(lesson.from),
+    lesson.count > 1 ? LONG_MEMORY.seen(lesson.count).toLowerCase() : null,
+    lesson.proof[0] ? LONG_SHARED.shownBy(lesson.proof[0]) : null,
+    lesson.confirmed > 0 ? LONG_SHARED.confirmedTimes(lesson.confirmed) : null,
+    lesson.contradicted > 0 ? LONG_SHARED.contradictedTimes(lesson.contradicted) : null,
+    lesson.said === 'contradicted'
+      ? LONG_SHARED.notHere
+      : lesson.loaded
+        ? null
+        : LONG_SHARED.notTold,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** What Undo would take back, in a line. */
+export const lastLine = (last: LongLastChange, now: number): string =>
+  [
+    last.lesson
+      ? `${last.lesson.ref} ${LONG_UNDO.what(last.what)}: “${last.lesson.rule}”`
+      : LONG_UNDO.state,
+    ago(last.at, now),
+  ].join(' · ');
 
 /** A notice and its digest are written together; the clocks of two writes may differ by this. */
 const TOGETHER_MS = 60_000;

@@ -547,6 +547,22 @@ function RoutineDialogBody({
             <Label htmlFor={id('continued')}>{D.sessionModes.continued}</Label>
           </div>
         )}
+        {f.action === 'start' && (
+          <div className="grid gap-1">
+            <div className="flex items-center gap-3">
+              <Switch
+                id={id('memory')}
+                checked={f.long}
+                onCheckedChange={(long) => set({ long })}
+                aria-describedby={id('memory-about')}
+              />
+              <Label htmlFor={id('memory')}>{D.memory}</Label>
+            </div>
+            <p id={id('memory-about')} className="text-muted-foreground text-xs">
+              {D.memoryAbout}
+            </p>
+          </div>
+        )}
         {keeps(f) && (
           <div className="grid gap-1.5">
             <Label htmlFor={id('keepRuns')}>{D.keepRuns}</Label>
