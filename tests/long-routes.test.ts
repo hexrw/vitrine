@@ -4,15 +4,26 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { open } from '../src/core/db.ts';
 import { createHosted, listHosted, toHosted } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import { factsOf } from '../src/core/long/facts.ts';
 import { setPaused } from '../src/core/long/keep-store.ts';
-import { addLesson } from '../src/core/long/lessons.ts';
-import { charterOf, getMemory, makeLong, proposeText } from '../src/core/long/memory.ts';
+import { addLesson, againLesson } from '../src/core/long/lessons.ts';
+import {
+  charterOf,
+  ensureRoutineMemory,
+  getMemory,
+  makeLong,
+  proposeText,
+} from '../src/core/long/memory.ts';
 import { addItem, openItems } from '../src/core/long/queue.ts';
+import { proposeShare } from '../src/core/long/share.ts';
+import { projectNamed } from '../src/core/projects.ts';
+import { createRoutine } from '../src/core/routines.ts';
+import * as t from '../src/core/schema.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { automationWaiting, leaveAutomation } from '../src/core/todo.ts';
 import { guardFile } from '../src/hooks/long-guard.ts';
@@ -340,5 +351,122 @@ describe('a proposal in To do', () => {
     proposeText(db, memory.id, 'purpose', 'Keep it up', null);
     db.sqlite.query("UPDATE long_memories SET mode = 'normal' WHERE id = ?").run(memory.id);
     expect(automationWaiting(db).filter((a) => a.sessionId === sid)).toEqual([]);
+  });
+});
+
+describe('a lesson for the whole project', () => {
+  const input = { rule: 'Read the log first', happened: 'It hid the fault', when: null };
+  /** A long-living session of the shop, with one lesson that something shows. */
+  const teacher = () => {
+    const project = projectNamed(db, 'shop').id;
+    db.update(t.sessions).set({ projectId: project }).where(eq(t.sessions.id, sid)).run();
+    const memory = makeLong(db, { sessionId: sid, hostedId: null }, null);
+    const row = addLesson(db, memory.id, input, { by: 'session', proof: ['1a2b3c4d'] });
+    return { memory, row, at: `${sid}/long/lessons/${row.id}` };
+  };
+
+  test('the owner shares it and stops, from a phone too; who got it says so on its page', async () => {
+    const { row, at } = teacher();
+    expect((await send(`${sid}/long`)).body.memory).toMatchObject({ project: true, shared: [] });
+    const shared = await send(at, { act: 'share' }, { away: true });
+    expect(shared.body.memory?.lessons[0]).toMatchObject({ sharing: 'shared', back: [] });
+
+    const peer = `routes-${++n}`;
+    ensureSession(db, peer, { cwd: root, name: 'Shop release' });
+    db.update(t.sessions)
+      .set({ projectId: projectNamed(db, 'shop').id })
+      .where(eq(t.sessions.id, peer))
+      .run();
+    makeLong(db, { sessionId: peer, hostedId: null }, null);
+    expect((await send(`${peer}/long`)).body.memory?.shared).toMatchObject([
+      { id: row.id, from: 'Shop work', owner: sid, loaded: true },
+    ]);
+    // It is changed on its own session's page alone.
+    expect((await send(`${peer}/long/lessons/${row.id}`, { act: 'unshare' })).status).toBe(404);
+    await send(at, { act: 'unshare' });
+    expect((await send(`${peer}/long`)).body.memory?.shared).toEqual([]);
+  });
+
+  test('what a session proposed stands in To do with its lesson until the owner decides', async () => {
+    const { memory, row, at } = teacher();
+    const again = againLesson(db, row, ['v2']);
+    proposeShare(db, memory, again, { by: 'session', why: 'All of us read logs.' });
+    const waits = () => automationWaiting(db).filter((a) => a.lessonId === row.id);
+    expect(waits()).toMatchObject([{ kind: 'lesson', memoryOf: sid, title: 'Shop work' }]);
+    expect((await send(`${sid}/long`)).body.memory?.lessons[0]).toMatchObject({
+      sharing: 'proposed',
+      shareWhy: 'All of us read logs.',
+    });
+    await send(at, { act: 'share' });
+    expect(waits()).toEqual([]);
+  });
+
+  test('a session shares nothing and takes nothing back as its owner', async () => {
+    const { at } = teacher();
+    for (const [path, body] of [
+      [at, { act: 'share' }],
+      [`${sid}/long/undo`, { at: 1 }],
+    ] as const) {
+      const answer = await send(path, body, { to: asSession });
+      expect([answer.status, answer.body.error]).toEqual([403, NO_SESSION_LONG]);
+    }
+    expect((await send(`${sid}/long`)).body.memory?.lessons[0]?.sharing).toBe('none');
+  });
+});
+
+describe('the memory of a routine, by the routine’s id', () => {
+  const routine = () =>
+    createRoutine(db, {
+      name: 'Daily review',
+      action: 'start',
+      prompt: 'Review.',
+      cwd: root,
+      when: { kind: 'demand' },
+      long: true,
+      createdBy: 'owner',
+      createdVia: 'page',
+    });
+
+  test('none before its first run; then its lessons and states, and Undo for the last change', async () => {
+    const r = routine();
+    expect(await send(`${r.id}/long`)).toEqual({ status: 200, body: { memory: null } });
+    expect((await send(`${r.id}/long/undo`, { at: 1 })).body.error).toContain('No run');
+    const memory = ensureRoutineMemory(db, r.id);
+    const row = addLesson(
+      db,
+      memory.id,
+      { rule: 'Read the log first', happened: 'It hid the fault', when: null },
+      { by: 'session', proof: ['1a2b3c4d'] },
+      5000,
+    );
+    const seen = (await send(`${r.id}/long`)).body.memory;
+    expect(seen).toMatchObject({
+      mode: 'long',
+      lessons: [{ rule: 'Read the log first', state: 'kept' }],
+      last: { what: 'added', lesson: { ref: 'l1', rule: 'Read the log first' }, at: 5000 },
+    });
+    expect(seen?.keeping).toBeUndefined();
+    expect((await send(`${r.id}/long/undo`, { at: 4000 })).status).toBe(409);
+    expect((await send(`${r.id}/long/undo`, {})).status).toBe(400);
+    const undone = await send(`${r.id}/long/undo`, { at: 5000 }, { away: true });
+    expect(undone.body.memory).toMatchObject({ last: null, lessons: [{ state: 'dropped' }] });
+    await send(`${r.id}/long/lessons/${row.id}`, { act: 'keep' });
+    expect((await send(`${r.id}/long`)).body.memory?.lessons[0]?.state).toBe('kept');
+  });
+
+  test('it has no charter, steps, budget or mode of a session’s', async () => {
+    const r = routine();
+    ensureRoutineMemory(db, r.id);
+    for (const [path, body] of [
+      ['mode', { mode: 'long' }],
+      ['charter', { act: 'set', part: 'bounds', text: 'x' }],
+      ['next', { text: 'x' }],
+      ['pause', { paused: true }],
+      ['bounds', { may: [] }],
+      ['score', undefined],
+    ] as const) {
+      expect((await send(`${r.id}/long/${path}`, body)).status).toBe(409);
+    }
+    expect((await send('r-00000000/long')).status).toBe(404);
   });
 });

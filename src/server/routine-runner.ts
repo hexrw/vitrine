@@ -36,6 +36,7 @@ import { locateTranscript } from '../core/indexer.ts';
 import { markSlept } from '../core/lifecycle.ts';
 import { carriesOn } from '../core/limit-stop.ts';
 import { limitSwitches } from '../core/limit-wake.ts';
+import { ensureRoutineMemory } from '../core/long/memory.ts';
 import { heldWhy } from '../core/plan-share.ts';
 import { timePrefs } from '../core/reminders.ts';
 import { hostedReplies } from '../core/replies.ts';
@@ -47,7 +48,7 @@ import {
   failedTurn,
   failureKind,
 } from '../core/routine-failure.ts';
-import { checkOf, checkUnread, endOf } from '../core/routine-options.ts';
+import { checkOf, checkUnread, endOf, keepsMemory } from '../core/routine-options.ts';
 import { scriptArgv, scriptEnv } from '../core/routine-script.ts';
 import {
   addRoutineRun,
@@ -665,10 +666,14 @@ export class RoutineRunner {
     const prefs = timePrefs(getSettings(this.#db));
     const last =
       runsOf(this.#db, r.id, 20).find((x) => x.id !== run.id && x.startedAt !== null) ?? null;
+    // Its hooks give the memory as the session starts (src/hooks/long.ts), so it is there before.
+    const memory = keepsMemory(r);
+    if (memory) ensureRoutineMemory(this.#db, r.id, this.#now());
     const text = routineSessionPrompt(
       fillPrompt(r.prompt ?? '', this.#now(), last, prefs),
       notifyOf(r),
       printed,
+      memory,
     );
     try {
       if (r.sessionMode === 'continued' && r.continueHostedId) {

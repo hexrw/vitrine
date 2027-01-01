@@ -167,6 +167,7 @@ function fieldsOf(b: Record<string, unknown>): Partial<RoutineCreate> {
     check: checkGiven(b.check),
     until: endGiven(b.until),
     maxRuns: endGiven(b.maxRuns),
+    long: typeof b.long === 'boolean' ? b.long : undefined,
   };
 }
 
@@ -292,6 +293,7 @@ export function routineRoutes(
       check: f.check,
       until: f.until,
       maxRuns: f.maxRuns,
+      long: f.long,
       createdBy: 'owner',
       createdVia: 'page',
     };

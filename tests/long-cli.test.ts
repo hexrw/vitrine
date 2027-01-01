@@ -6,7 +6,12 @@ import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { noteCorrection } from '../src/core/long/facts.ts';
-import { memoryOf } from '../src/core/long/memory.ts';
+import { addLesson, againLesson } from '../src/core/long/lessons.ts';
+import { makeLong, memoryOf } from '../src/core/long/memory.ts';
+import { projectNamed } from '../src/core/projects.ts';
+import * as t from '../src/core/schema.ts';
+import { ensureSession } from '../src/core/store.ts';
+import { sharedRef } from '../src/shared/long.ts';
 import { child, forRuns, makeCli } from './run-cli.ts';
 
 const SID = 'a1b2c3d4-0000-4000-8000-0000000000c1';
@@ -246,5 +251,55 @@ describe('the state and the export', () => {
       expect((await said(inside('lesson', 'add', 'One more')))[0]).toBe(1);
     },
     forRuns(3),
+  );
+});
+
+describe('a lesson for the whole project', () => {
+  const PEER = 'a1b2c3d4-0000-4000-8000-0000000000c2';
+  const peer = (...args: string[]) =>
+    cli.run(args, { cwd: work, env: { CLAUDE_CODE_SESSION_ID: PEER } });
+
+  test(
+    'a session proposes, its owner shares, and another session answers by the name it reads',
+    async () => {
+      const db = open();
+      await owner('session', 'mode', 'long', SID);
+      const project = projectNamed(db, 'work').id;
+      ensureSession(db, PEER, { cwd: work });
+      makeLong(db, { sessionId: PEER, hostedId: null }, null);
+      db.update(t.sessions).set({ projectId: project }).run();
+      const memory = memoryOf(db, SID);
+      if (!memory) throw new Error('no memory');
+      const input = { rule: 'Warm the cache before a load test', happened: 'cold', when: null };
+      const row = addLesson(db, memory.id, input, { by: 'session', proof: [commit.slice(0, 12)] });
+      const ref = `l${row.n}`;
+
+      expect((await said(inside('lesson', 'propose', ref)))[1]).toContain('seen once');
+      againLesson(db, row, ['v1']);
+      expect(await said(inside('lesson', 'propose', ref, '--why', 'All of us test'))).toEqual([
+        0,
+        expect.stringContaining(`Proposed ${ref} to the owner`),
+      ]);
+      expect(await said(inside('lesson', 'share', ref))).toEqual([
+        2,
+        expect.stringContaining('only the owner changes'),
+      ]);
+      expect((await said(owner('lesson', 'share', ref, '--session', SID)))[0]).toBe(0);
+
+      const name = sharedRef(row.id);
+      expect((await said(peer('lesson', 'list')))[1]).toContain(`- ${name} ×2 Warm the cache`);
+      expect((await said(peer('lesson', 'again', name)))[0]).toBe(2);
+      expect((await said(peer('lesson', 'again', name, '--proof', commit)))[1]).toContain(
+        'counted already',
+      );
+      const no = ['--why', 'nothing here has a cache'];
+      expect((await said(peer('lesson', 'against', name, ...no)))[0]).toBe(0);
+      expect((await said(owner('lesson', 'show', ref, '--session', SID)))[1]).toContain(
+        'nothing here has a cache',
+      );
+      expect((await said(owner('lesson', 'unshare', ref, '--session', SID)))[0]).toBe(0);
+      expect((await said(peer('lesson', 'list')))[1]).not.toContain(name);
+    },
+    forRuns(12),
   );
 });

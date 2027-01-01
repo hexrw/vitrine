@@ -265,6 +265,23 @@ describe('vitrine routine', () => {
   );
 
   test(
+    'a memory between its runs: added, shown, left by an edit that does not name it, taken away',
+    async () => {
+      expect((await asOwner(['add', 'Digest', '--memory'], 'Sum it up.')).code).toBe(0);
+      const shows = async () =>
+        (await asOwner(['show', 'Digest'])).out.includes('  Keeps a memory: each run gets');
+      expect(await shows()).toBe(true);
+      await asOwner(['edit', 'Digest', '--notify', 'news']);
+      expect(await shows()).toBe(true);
+      expect((await asOwner(['edit', 'Digest', '--memory', '--no-memory'])).code).toBe(1);
+      expect((await asOwner(['edit', 'Digest', '--no-memory'])).code).toBe(0);
+      expect(await shows()).toBe(false);
+      db.sqlite.query("DELETE FROM routines WHERE name = 'Digest'").run();
+    },
+    forRuns(7),
+  );
+
+  test(
     'a session proposes a check: the owner reads all of it before anything runs',
     async () => {
       const check = `gh pr list --search "${'label:x '.repeat(40)}" | grep .`;

@@ -213,7 +213,14 @@ function maxRunsOf(input: Input): number | null | undefined {
   return input.str('max-runs')?.trim().toLowerCase() === 'none' ? null : num(input, 'max-runs');
 }
 
-/** The lines of `show` on a check, and on its end. */
+/** Whether its runs share a memory; undefined when neither option is there. */
+function memoryOf(input: Input): boolean | undefined {
+  const [on, off] = [input.flag('memory'), input.flag('no-memory')];
+  if (on && off) die('give --memory or --no-memory, not both', 1);
+  return on ? true : off ? false : undefined;
+}
+
+/** The lines of `show` on a check, on its end and on its memory. */
 function moreLines(v: RoutineView, when: (ms: number) => string): string[] {
   const c = v.check;
   const nothing = c?.nothingExit ? `exit ${c.nothingExit}` : 'exit 1 to 99';
@@ -227,6 +234,9 @@ function moreLines(v: RoutineView, when: (ms: number) => string): string[] {
         ]
       : []),
     ...(ends ? [`  Ends: ${ends}.`] : []),
+    ...(v.long
+      ? ['  Keeps a memory: each run gets what the earlier ones learned and left, and adds to it.']
+      : []),
   ];
 }
 
@@ -277,6 +287,7 @@ async function fieldsOf(
     check: checkOf(input, before),
     until: untilOf(input, now),
     maxRuns: maxRunsOf(input),
+    long: memoryOf(input),
   };
 }
 
@@ -477,6 +488,7 @@ async function routine(input: Input): Promise<void> {
           check: f.check,
           until: f.until,
           maxRuns: f.maxRuns,
+          long: f.long,
           createdBy: proposing ? 'session' : 'owner',
           createdByRef: proposing ? sid : null,
           createdVia: 'command',
@@ -627,6 +639,16 @@ export const ROUTINE: CommandSpec[] = [
         help: 'the one exit that means nothing to do; any other is a failure (grep: 1)',
       },
       { name: 'no-check', type: 'boolean', help: 'with edit: its session starts each time again' },
+      {
+        name: 'memory',
+        type: 'boolean',
+        help: 'its runs share a memory: what each learned and left comes to the next',
+      },
+      {
+        name: 'no-memory',
+        type: 'boolean',
+        help: 'with edit: they no longer do; what is kept stays',
+      },
       {
         name: 'until',
         type: 'string',

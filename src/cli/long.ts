@@ -4,6 +4,7 @@
 // refused there. They write the store themselves, so they work with the server down.
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { parseRef } from '../core/card.ts';
 import { atomic, type Db, open } from '../core/db.ts';
 import { findHosted, getHosted, HostedError } from '../core/hosted.ts';
 import {
@@ -52,14 +53,24 @@ import {
   proposeText,
   setMode,
   setText,
+  workMemory,
 } from '../core/long/memory.ts';
 import { provenBy } from '../core/long/proof.ts';
 import { copiedFromTools, ownerSaid } from '../core/long/quotes.ts';
+import {
+  confirmShared,
+  contradictShared,
+  findShared,
+  proposeShare,
+  sharedFor,
+  shareLesson,
+  unshareLesson,
+} from '../core/long/share.ts';
 import { getSettings, setSettings } from '../core/settings.ts';
 import { ensureSession, getSession } from '../core/store.ts';
 import { installGuard } from '../hooks/guard-install.ts';
 import { ownChange } from '../hooks/long.ts';
-import { dayOf, lessonLine, MOMENT_FORMS } from '../shared/long.ts';
+import { dayOf, lessonLine, MOMENT_FORMS, SHARED_REF, sharedLine } from '../shared/long.ts';
 import { longLine } from '../shared/long-words.ts';
 import { lessonLoosens } from '../shared/rule-words.ts';
 import type { LongCharterPart, LongLesson } from '../shared/types.ts';
@@ -81,7 +92,7 @@ function refusing<T>(fn: () => T): T {
 
 /** This session's memory; ends the command when it has none, or (`on`) while it is short-living. */
 function mine(db: Db, sid: string, { on = false } = {}): MemoryRow {
-  const memory = memoryOf(db, sid);
+  const memory = workMemory(db, sid);
   if (!memory || (on && !isLong(memory))) {
     die(
       'this is not a long-living session, so it has no lasting memory. Its owner makes it one in its menu, ' +
@@ -89,6 +100,17 @@ function mine(db: Db, sid: string, { on = false } = {}): MemoryRow {
       1,
     );
   }
+  return memory;
+}
+
+/** The same where a charter is meant: a run of a routine has its prompt instead. */
+function chartered(db: Db, sid: string, how: { on?: boolean } = {}): MemoryRow {
+  const memory = mine(db, sid, how);
+  if (memory.routineId)
+    die(
+      'charter: this session is a run of a routine, and the routine’s prompt is its charter: only its owner changes that, on the Routines page',
+      1,
+    );
   return memory;
 }
 
@@ -124,7 +146,7 @@ function charterCommand(input: Input): void {
   const db = open();
   switch (act) {
     case 'show':
-      showCharter(db, mine(db, sid), input.flag('json'));
+      showCharter(db, chartered(db, sid), input.flag('json'));
       return;
     case 'propose':
       propose(db, sid, input);
@@ -133,7 +155,7 @@ function charterCommand(input: Input): void {
     case 'keep':
     case 'drop': {
       refuseInSession('A charter is something', PLACE, `vitrine charter ${act} --session ID`);
-      const memory = mine(db, sid);
+      const memory = chartered(db, sid);
       if (act === 'set') {
         const { part, text } = givenPart(input, 'charter set');
         refusing(() => setText(db, memory.id, part, text));
@@ -180,7 +202,7 @@ const NOT_SAID = {
 } as const;
 
 function propose(db: Db, sid: string, input: Input): void {
-  const memory = mine(db, sid, { on: true });
+  const memory = chartered(db, sid, { on: true });
   const { part, text } = givenPart(input, 'charter propose');
   if (part === 'idle')
     die('charter propose: what to do when nothing is left is for the owner to write');
@@ -214,7 +236,9 @@ async function proofs(db: Db, sid: string, memory: MemoryRow, input: Input): Pro
     }
     const checked = await provenBy(db, sid, given, process.cwd());
     if ('wrong' in checked) die(`--proof: ${checked.wrong}`);
-    found.push(checked.proof);
+    // Every run is a session of its own: its v3 is not the next one's.
+    const ownRecord = memory.routineId !== null && parseRef(checked.proof) !== null;
+    found.push(ownRecord ? `${checked.proof}@${sid.slice(0, 8)}` : checked.proof);
   }
   return found;
 }
@@ -232,6 +256,13 @@ async function lessonCommand(input: Input): Promise<void> {
       listLessons(db, mine(db, sid), input);
       return;
     case 'show': {
+      if (first && SHARED_REF.test(first)) {
+        const memory = mine(db, sid);
+        const row = refusing(() => findShared(db, memory, first));
+        const shared = sharedFor(db, memory).find((l) => l.id === row.id);
+        if (shared) console.log(sharedLine(shared));
+        return;
+      }
       const row = refusing(() =>
         findLesson(db, mine(db, sid).id, need(first, 'lesson show: which one? (l4)')),
       );
@@ -260,6 +291,15 @@ async function lessonCommand(input: Input): Promise<void> {
     }
     case 'again': {
       const memory = mine(db, sid, { on: true });
+      if (first && SHARED_REF.test(first)) {
+        const row = refusing(() => findShared(db, memory, first));
+        const proof = await proofs(db, sid, memory, input);
+        const next = refusing(() =>
+          ownChange(db, sid, memory, () => confirmShared(db, memory, row, proof)),
+        );
+        console.log(`${first} seen ${next.count} times, here too: its own session hears of it.`);
+        return;
+      }
       const row = refusing(() =>
         findLesson(db, memory.id, need(first, 'lesson again: which one? (l4)')),
       );
@@ -269,6 +309,49 @@ async function lessonCommand(input: Input): Promise<void> {
       const next = refusing(() => ownChange(db, sid, memory, () => againLesson(db, row, proof)));
       console.log(
         `l${next.n} seen ${next.count} times${next.count === 2 ? ': a hard rule from now on' : ''}.`,
+      );
+      return;
+    }
+    case 'against': {
+      const memory = mine(db, sid, { on: true });
+      const ref = need(first, 'lesson against: which shared lesson? (p1a2b3c)');
+      refusing(() =>
+        ownChange(db, sid, memory, () =>
+          contradictShared(db, memory, findShared(db, memory, ref), input.str('why') ?? ''),
+        ),
+      );
+      console.log(`Noted for the owner. ${ref} does not come back to this session any more.`);
+      return;
+    }
+    case 'propose': {
+      const memory = mine(db, sid, { on: true });
+      const row = refusing(() =>
+        findLesson(db, memory.id, need(first, 'lesson propose: which one? (l4)')),
+      );
+      refusing(() =>
+        proposeShare(db, memory, row, { by: 'session', why: input.str('why') ?? null }),
+      );
+      console.log(
+        `Proposed l${row.n} to the owner for the project’s other long-living sessions. It waits in To do; carry on.`,
+      );
+      return;
+    }
+    case 'share':
+    case 'unshare': {
+      refuseInSession(
+        'What is shared with the project is something (you may propose: vitrine lesson propose l4)',
+        PLACE,
+        `vitrine lesson ${act} l4 --session ID`,
+      );
+      const memory = mine(db, sid);
+      const row = refusing(() =>
+        findLesson(db, memory.id, need(first, `lesson ${act}: which one? (l4)`)),
+      );
+      refusing(() => (act === 'share' ? shareLesson(db, memory, row) : unshareLesson(db, row)));
+      console.log(
+        act === 'share'
+          ? `Shared l${row.n}: the project’s other long-living sessions get it at their next start.`
+          : `l${row.n} is its own session’s alone.`,
       );
       return;
     }
@@ -327,7 +410,9 @@ async function lessonCommand(input: Input): Promise<void> {
       );
       return;
     default:
-      die(`lesson: ${act}? It takes add, again, drop, merge, look, list, show or import`);
+      die(
+        `lesson: ${act}? It takes add, again, against, drop, merge, propose, share, unshare, look, list, show or import`,
+      );
   }
 }
 
@@ -380,6 +465,8 @@ const marks = (l: LongLesson): string =>
     l.pinned ? 'pinned' : null,
     l.hard ? 'hard rule' : null,
     l.faded ? 'faded' : null,
+    l.sharing === 'shared' ? 'shared with the project' : null,
+    l.sharing === 'proposed' ? 'proposed for the project' : null,
     l.state === 'kept' && !l.loaded && !l.faded ? 'no room' : null,
   ]
     .filter(Boolean)
@@ -395,10 +482,8 @@ function listLessons(db: Db, memory: MemoryRow, input: Input): void {
     return;
   }
   if (!isLong(memory)) console.log('(Short-living now: nothing of this comes back to it.)');
-  if (shown.length === 0) {
-    console.log('no lessons');
-    return;
-  }
+  const shared = sharedFor(db, memory);
+  if (shown.length === 0) console.log('no lessons');
   for (const l of shown) {
     const what =
       l.state === 'candidate'
@@ -410,7 +495,13 @@ function listLessons(db: Db, memory: MemoryRow, input: Input): void {
             : marks(l);
     console.log(`${lessonLine(l)}${what ? ` {${what}}` : ''}`);
   }
-  console.log(`\n${kept} kept, ${chars} characters come back`);
+  if (shown.length > 0) console.log(`\n${kept} kept, ${chars} characters come back`);
+  if (shared.length === 0) return;
+  console.log('\nShared by the project’s other long-living sessions:');
+  for (const l of shared) {
+    const why = l.said === 'contradicted' ? ' (does not hold here)' : l.loaded ? '' : ' (not told)';
+    console.log(`${sharedLine(l)}${why}`);
+  }
 }
 
 function showLesson(db: Db, memory: MemoryRow, id: string): void {
@@ -633,7 +724,8 @@ function memoryCommand(input: Input): void {
   }
   const db = open();
   const who = whose(db, input.str('id'), 'session memory export');
-  const memory = memoryFor(db, who);
+  // A run of a routine reads what the routine's runs keep.
+  const memory = who.sessionId ? workMemory(db, who.sessionId) : memoryFor(db, who);
   if (!memory) die('this session never was long-living, so it has no memory to export', 1);
   const text = memoryMarkdown(db, memory, {
     title: who.title,
@@ -753,6 +845,11 @@ export const LONG: CommandSpec[] = [
       'look looks back: it shows what Vitrine recorded of the work since the last time (corrections, checks that ' +
         'failed, helpers lost), each with a name such as e3, and takes the answer as JSON on standard input: at most ' +
         'three lessons, each naming one of these. Vitrine asks for it by itself; {} says nothing was to be learned.',
+      'Lessons the owner shared with the project come to its other long-living sessions at their start, each ' +
+        'with a name such as p1a2b3c: again counts one that shows itself there too, against says that it does ' +
+        'not hold there (--why). propose asks the owner to share a lesson seen twice or more; share and unshare ' +
+        'are the owner’s, outside a session, with --session ID.',
+      'In a run of a routine that keeps a memory the lessons are the routine’s, and every run gets them.',
       'Exit status: 0 done, 2 refused, 1 anything else.',
     ],
     session: true,
@@ -760,9 +857,13 @@ export const LONG: CommandSpec[] = [
       {
         name: 'act',
         count: '?',
-        help: 'list (without one), add, again, drop, merge, look, show or import',
+        help: 'list (without one), add, again, against, drop, merge, propose, share, unshare, look, show or import',
       },
-      { name: 'a', count: '?', help: 'the rule (add), a lesson such as l4, or a file (import)' },
+      {
+        name: 'a',
+        count: '?',
+        help: 'the rule (add), a lesson such as l4 or p1a2b3c, or a file (import)',
+      },
       { name: 'b', count: '?', help: 'with merge: the second lesson' },
       { name: 'c', count: '?', help: 'with merge: the rule that says both' },
     ],
@@ -776,7 +877,7 @@ export const LONG: CommandSpec[] = [
         help: 'what shows it: v3, e3 of a look back, a commit or a pull request',
       },
       { name: 'when', type: 'string', metavar: 'MOMENT', help: 'the moment it is for' },
-      { name: 'why', type: 'string', metavar: TEXT, help: 'with drop: why' },
+      { name: 'why', type: 'string', metavar: TEXT, help: 'with drop, against and propose: why' },
       { name: 'all', type: 'boolean', help: 'with list: dropped and merged ones too' },
       { name: 'json', type: 'boolean', help: 'with list: as JSON' },
     ],
@@ -786,6 +887,8 @@ export const LONG: CommandSpec[] = [
       'vitrine lesson again l4 --proof 1a2b3c4d',
       'vitrine lesson merge l2 l7 "Run one test file at a time, on a fresh build"',
       'vitrine lesson drop l3 --why "the check does it now"',
+      'vitrine lesson propose l4 --why "every session here starts helpers"',
+      'vitrine lesson against p1a2b3c --why "this folder has no build"',
       'vitrine lesson look',
     ],
     run: lessonCommand,
