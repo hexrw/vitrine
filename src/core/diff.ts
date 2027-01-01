@@ -55,8 +55,8 @@ const BASE_NAMES = ['main', 'master', 'staging', 'develop', 'dev', 'trunk'];
 
 // ----------------------------------------------------------------- running
 
-/** The code of a command that was not run, as git's own when it cannot go on. */
-const UNREAD = 128;
+/** The code of a command that was not run: none of git's own. */
+const UNREAD = -1;
 const READS_FILES: ReadonlySet<string> = new Set(['diff', 'update-index', 'read-tree']);
 
 /** The command among git's arguments, past the settings before it. */
@@ -229,7 +229,7 @@ export interface Plan {
   worktree: string | null;
   uncommitted: DiffFile[];
   /** New files past the first MAX_UNTRACKED, which are not listed. */
-  unlisted: number;
+  unlisted: string[];
   /** The folder that holds the session's files as they stand now, changes or not; null: only commits do. */
   checkout: string | null;
 }
@@ -252,7 +252,7 @@ const unavailable = (
   files: [],
   worktree: null,
   uncommitted: [],
-  unlisted: 0,
+  unlisted: [],
   checkout: null,
 });
 
@@ -422,17 +422,17 @@ async function commitsDiff(top: string, branch: string | null, shas: string[]): 
 async function uncommittedOf(
   folder: string,
   branch: string,
-): Promise<{ top: string; files: DiffFile[]; unlisted: number } | null> {
+): Promise<{ top: string; files: DiffFile[]; unlisted: string[] } | null> {
   const top = await toplevel(folder);
   if (!top) return null;
   const head = await ok(top, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   if (head !== branch) return null;
   const files = (await diffFiles(top, ['HEAD'])) ?? [];
   const others = await git(top, ['ls-files', '--others', '--exclude-standard', '-z']);
-  let unlisted = 0;
+  let unlisted: string[] = [];
   if (others.code === 0) {
     const paths = others.out.toString('utf8').split('\0').filter(Boolean);
-    unlisted = Math.max(0, paths.length - MAX_UNTRACKED);
+    unlisted = paths.slice(MAX_UNTRACKED);
     for (const path of paths.slice(0, MAX_UNTRACKED)) {
       files.push({
         path,

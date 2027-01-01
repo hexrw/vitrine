@@ -427,6 +427,7 @@ describe('a working tree git is particular about', () => {
     const d = (await since(ODD_ONES, last)) as DiffResponse;
     expect(d.files.find((f) => f.path === 'z-last.txt')).toBeUndefined();
     expect(d.repositories?.[0]?.since?.leftOut).toBeGreaterThan(0);
+    expect(await onOdd('z-last.txt')).toMatchObject({ since: 'unknown' });
     rmSync(join(ODD, 'many'), { recursive: true });
   });
 
@@ -435,6 +436,26 @@ describe('a working tree git is particular about', () => {
     rmSync(folder, { recursive: true });
     expect((await review(ODD_ONES)).last).toMatchObject({ compares: false });
     expect(existsSync(folder)).toBe(false);
+    // The next review makes the folder again, and the one before it has nothing in there.
+    await say({ ...at, path: 'mixed.txt', text: 'After.' }, ODD_ONES);
+    const r = await review(ODD_ONES);
+    expect([r.draft?.compares, r.last?.compares]).toEqual([true, false]);
+  });
+
+  test('a file git no longer follows is gone, though it lies there ignored', async () => {
+    send(ODD_ONES);
+    const last = (await review(ODD_ONES)).last?.id ?? '';
+    await git(ODD, 'rm', '-q', '--cached', 'away.txt');
+    put(ODD, '.git/info/exclude', 'away.txt\n');
+    const d = (await since(ODD_ONES, last)) as DiffResponse;
+    expect(d.files.find((f) => f.path === 'away.txt')?.status).toBe('deleted');
+  });
+
+  test('lines that end on an empty one are found as they are', async () => {
+    put(ODD, 'mixed.txt', 'one\n\nthree\n');
+    await say({ ...at, path: 'mixed.txt', from: 1, to: 2, seen: 'one\n' }, ODD_ONES);
+    const r = await review(ODD_ONES);
+    expect(r.draft?.comments[0]).toMatchObject({ from: 1, to: 2, lines: 'one\n', since: 'same' });
   });
 });
 

@@ -7,7 +7,8 @@
 // A comment keeps the version of the file it was written on, which says later whether its lines
 // changed. Comments are the owner's words: no session reads or writes them here, and `vitrine sql`
 // and the Data page do not show them (data.ts).
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import type {
   DiffFile,
@@ -128,7 +129,7 @@ export async function readReview(
           createdAt: row.createdAt,
           sentAt: row.sentAt,
           // A restored store has no folder of what was looked at: backups leave it out.
-          compares: snapshotsOf(row).length > 0 && existsSync(reviewObjects(sessionId)),
+          compares: snapshotsOf(row).length > 0 && existsSync(keptMark(sessionId, row.id)),
           comments: (comments.get(row.id) ?? []).map((c) => ({
             id: c.id,
             repository: shown(c.repository) ?? '',
@@ -175,8 +176,7 @@ async function standing(
       const now = plan && (await takeSnapshot(plan, scratch));
       if (!now) continue;
       const found = await commentsSince(
-        top,
-        now.tree,
+        now,
         ours.map((c) => ({
           path: c.path,
           side: c.side === 'old' ? 'old' : 'new',
@@ -185,7 +185,6 @@ async function standing(
           blob: c.blob,
         })),
         keptObjects(reviewObjects(sessionId), scratch),
-        plan.checkout,
       );
       for (const [i, c] of ours.entries()) {
         const at = found[i];
@@ -200,10 +199,14 @@ async function standing(
 
 /** As git counts them: a return inside a line ends none. */
 const splitLines = (text: string) =>
-  text
-    .replace(/\n$/, '')
-    .split('\n')
-    .map((line) => plain(line.replace(/\r+$/, '').replace(/\r/g, ' ')));
+  text.split('\n').map((line) => plain(line.replace(/\r+$/, '').replace(/\r/g, ' ')));
+
+/** A file's lines: the break at its end begins no further one. */
+const fileLines = (text: string) => splitLines(text.replace(/\n$/, ''));
+
+/** An empty file beside the objects of a review says that they are there: no backup holds either. */
+const keptMark = (sessionId: string, reviewId: string) =>
+  join(reviewObjects(sessionId), '..', `kept-${reviewId}`);
 
 /** The only place in `file` where `seen` stands, by its first line's number; null when none or several. */
 export function findLines(file: readonly string[], seen: readonly string[]): number | null {
@@ -274,7 +277,7 @@ async function anchor(
   } else {
     const then = snapshotIn(db, sessionId, input.since ?? null, top);
     const snapshot = await now();
-    const file = named((await filesSince(then, snapshot, env, plan.checkout)) ?? []);
+    const file = named((await filesSince(then, snapshot, env)) ?? []);
     specs.push(old ? before(file, then.tree) : `${snapshot.tree}:${input.path}`);
   }
   const at = plan.checkout ?? top;
@@ -283,7 +286,7 @@ async function anchor(
   if (from === null || to === null) return { blob, from: null, to: null, lines: '' };
   const seen = input.seen === undefined ? null : splitLines(input.seen);
   const read = blob ? await git(at, ['cat-file', 'blob', blob], { env, maxBytes: FILE_MAX }) : null;
-  const file = read?.code === 0 && !read.truncated ? splitLines(read.out.toString('utf8')) : null;
+  const file = read?.code === 0 && !read.truncated ? fileLines(read.out.toString('utf8')) : null;
   const there = file?.slice(from - 1, to);
   if (file && there?.length === to - from + 1 && (!seen || seen.join('\n') === there.join('\n'))) {
     return { blob, from, to, lines: there.join('\n') };
@@ -344,7 +347,7 @@ export async function addComment(
     const snapshots: ReviewSnapshot[] = [];
     for (const p of plans) {
       const s = await takeSnapshot(p, objects);
-      if (s) snapshots.push(s);
+      if (s) snapshots.push({ top: s.top, tree: s.tree, paths: s.paths, leftOut: s.leftOut });
     }
     return snapshots;
   };
@@ -355,6 +358,7 @@ export async function addComment(
     if (!id) {
       if (!snapshots) return false;
       id = newId();
+      writeFileSync(keptMark(sessionId, id), '', { mode: 0o600 });
       db.insert(t.reviews)
         .values({
           id,
@@ -473,7 +477,7 @@ export async function namedComments(
         const spec = `${now.tree}:${input.path}`;
         const env = keptObjects(scratch);
         const read = await git(now.top, ['cat-file', 'blob', spec], { env, maxBytes: FILE_MAX });
-        const file = read.code === 0 ? splitLines(read.out.toString('utf8')) : [];
+        const file = read.code === 0 ? fileLines(read.out.toString('utf8')) : [];
         if (to > file.length) {
           throw new ReviewError(`${input.path} has ${file.length} lines: there is no ${to}.`, 400);
         }
@@ -627,7 +631,7 @@ export async function diffSince(
         continue;
       }
       const now = await takeSnapshot(plan, scratch);
-      const files = now && (await filesSince(then, now, env, plan.checkout));
+      const files = now && (await filesSince(then, now, env));
       const since = {
         at: review.createdAt,
         leftOut: Math.max(then.leftOut, now?.leftOut ?? 0),
@@ -687,7 +691,7 @@ export async function fileDiffSince(
   return withScratch(async (scratch) => {
     const env = keptObjects(reviewObjects(sessionId), scratch);
     const now = await takeSnapshot(plan, scratch);
-    const files = now && (await filesSince(then, now, env, plan.checkout));
+    const files = now && (await filesSince(then, now, env));
     if (!files) return answer({ reason: 'git-failed' });
     const file = files.find((f) => f.path === path);
     if (!file) return answer({ reason: 'not-in-diff' });
