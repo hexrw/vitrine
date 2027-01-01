@@ -17,6 +17,7 @@ import {
   uncommitted,
   withOpenItems,
 } from '../core/lifecycle.ts';
+import { openedAt } from '../core/read-marks.ts';
 import {
   isRunPrompt,
   noteTidied,
@@ -95,7 +96,7 @@ async function needed(
   if (row.keepAwake === 1 || session?.pinnedAt) return true;
   if (sid && withOpenItems(db, [sid]).size > 0) return true;
   if (keptDraft(db, row.id)) return true;
-  if (running && now - Math.max(row.lastAttachedAt ?? 0, view?.inputAt ?? 0) < HOUR_MS) return true;
+  if (running && now - Math.max(openedAt(db, row), view?.inputAt ?? 0) < HOUR_MS) return true;
   // Another conversation in its terminal, or a prompt in this one: a person went on with it.
   if (sid !== run.sessionId || (await askedSince(sid, row.cwd, run.startedAt ?? 0))) return true;
   // The routine's own folder may be a worktree too; that one is not the run's.

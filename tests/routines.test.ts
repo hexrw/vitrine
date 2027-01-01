@@ -32,6 +32,7 @@ import { listInbox } from '../src/core/inbox.ts';
 import { forgetDraft, keepDraft } from '../src/core/kept-drafts.ts';
 import { unarchive } from '../src/core/lifecycle.ts';
 import { writeLoad } from '../src/core/load-file.ts';
+import { forgetReadMark, keepReadMarks } from '../src/core/read-marks.ts';
 import { resultLine } from '../src/core/replies.ts';
 import { scriptEnv } from '../src/core/routine-script.ts';
 import {
@@ -1494,6 +1495,11 @@ describe('the sessions of old runs', () => {
       'Keep awake': column('hosted_sessions', 'keep_awake', 1),
       pinned: column('sessions', 'pinned_at', T0),
       'opened within the hour': column('hosted_sessions', 'last_attached_at'),
+      'read within the hour, without a terminal': (id) => {
+        db.sqlite.query("UPDATE hosted_sessions SET backing = 'chat' WHERE id = ?").run(id);
+        keepReadMarks(db, { sessions: { [id]: clock.now } }, clock.now);
+        return () => forgetReadMark(db, id);
+      },
       'a wake-up it asked for': (id, sid) => {
         createWake(db, {
           id: `s-${id}`,

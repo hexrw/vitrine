@@ -6,6 +6,7 @@
 import { eq, inArray, notInArray } from 'drizzle-orm';
 import type { ReadMarks, ReadMarksInput } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
+import { type HostedRow, hasTerminal } from './hosted.ts';
 import * as t from './schema.ts';
 
 /** At most this many sessions in one request; the rest are left out. */
@@ -116,6 +117,21 @@ export function keepReadMarks(
       moved: { sessions: moved, home: homeMoved },
     };
   });
+}
+
+/**
+ * When the owner last had the session open; 0 when never. For one in a terminal the daemon writes it
+ * as a page attaches. Through the Agent SDK no page does (only the server, for all of them), so it is
+ * the mark the pages leave, which also moves while one shows what the session writes: not for what
+ * counts how long a session went on alone.
+ */
+export function openedAt(
+  db: Db,
+  row: Pick<HostedRow, 'id' | 'backing' | 'lastAttachedAt'>,
+): number {
+  if (hasTerminal(row)) return row.lastAttachedAt ?? 0;
+  const mark = db.select().from(t.readMarks).where(eq(t.readMarks.hostedId, row.id)).get();
+  return mark?.seenAt ?? 0;
 }
 
 /** A session removed: its mark goes. */
