@@ -8,7 +8,7 @@ Three levels, by the zoom and by how many are in view (`web/src/lib/map/levels.t
 |---|---|---|
 | far | the whole map | a tile on the canvas, in its icon's colour with its state's mark. What waits for the person is drawn last, over everything, and never smaller than 10 px |
 | mid | 33 % | a card in the page: mark, title, state, what it asks or does |
-| near | 85 % | the same card with what is known of it, **Open**, and what it was first asked, in the room (`data-map-room`) kept for what the session shows, which is not built yet |
+| near | 85 % | the same card; the nearest show their chat or their terminal live, and take a message. Any other says what is known of it and what it was first asked |
 
 Each level ends a little lower than it begins, so a zoom at rest on the border does not flicker. With more than 120 sessions in view the map stays far, whatever the zoom.
 
@@ -20,8 +20,9 @@ Each level ends a little lower than it begins, so a zoom at rest on the border d
 | `src/shared/map-regions.ts` | Who is on the map, and each one's region and key |
 | `src/core/map/places.ts`, `db.ts` (entry 68) | The places in the store (`map_places`), what changed, the answer |
 | `src/server/map-keeper.ts`, `map-routes.ts` | Looks after every change; `GET /api/map` |
-| `web/src/lib/map/` | `scene.ts` (the nodes, regions and lines from what the list knows), `camera.ts` (the sums of moving), `levels.ts`, `view.ts` (what is in view, neighbours), `lines.ts` (which lines) |
-| `web/src/features/map/` | `map-page.tsx` (what is chosen, searched, shown; bar and keys), `map-stage.tsx` (canvas, cards' layer, hands), `map-camera.ts`, `use-map-view.ts`, `map-canvas.ts`, `map-paint.ts`, `map-card.tsx`, `map-overlay.tsx` (the counts beyond the edges, a tile's words), `map-list.tsx` (a screen reader's) |
+| `src/core/map/preview.ts`, `src/server/map-previews.ts` | What a session shows from near, read at its end and cut; the stream that tells it |
+| `web/src/lib/map/` | `scene.ts` (the nodes, regions and lines from what the list knows), `camera.ts` (the sums of moving), `levels.ts`, `view.ts` (what is in view, neighbours, where a card stands beside another), `lines.ts` (which lines), `live.ts` (who shows live), `several.ts` (one text to several) |
+| `web/src/features/map/` | `map-page.tsx` (what is chosen, searched, shown; bar and keys), `map-stage.tsx` (canvas, cards' layer, hands), `map-camera.ts`, `use-map-view.ts`, `map-canvas.ts`, `map-paint.ts`, `map-card.tsx`, `map-overlay.tsx` (the counts beyond the edges, a tile's words), `map-list.tsx` (a screen reader's), `use-previews.ts` and `map-preview.tsx` (the live part of a card), `map-front.tsx` (the message box and what a session asks), `map-several.tsx` (the dialog for several) |
 | `web/src/lib/glossary-map.ts` | Its words |
 
 ## Places
@@ -56,6 +57,24 @@ Far out, lines between the same two regions are one with their number, and those
 - The address keeps the view (`at=<x>,<y>,<percent>`), written when the map rests and twice a second at most; Back from a session returns to it. `to=<key>` flies to a session and is then forgotten: the palette's and the row menu's *Show on the map* use it.
 - The row's menu on the map is the Sessions list's own, asked from it (`features/terminal/row-menu-ask.ts`).
 
+## What shows live
+
+- **Who.** At most 12 (`MOST_LIVE`): the one chosen, then those that wait for the person, then the nearest to the window's middle, of this computer's sessions in view (`liveIn`). They are chosen 0.3 s after the map came to rest, never while it moves. A linked computer's card has **Open** alone.
+- **What.** The chat or the terminal, whichever this browser showed last in a session; the two buttons on a card turn that one. The chat's part is its last 8 messages, drawn by the chat's own rows (`ItemRow`) with every call as one closed line; the terminal's is its last 32 rows as plain text, without colours and without Claude Code's own input box (`conversationText`), since the card has a box. Its long rows go on in the next, a table or a rule is cut instead. A preview is `inert`: a press on it is a press on the card.
+- **One stream.** `GET /api/map/previews?chat=<ids>&screen=<ids>` on the terminal bridge, with the terminal token, a JSON line for each change (`MapPreviewEvent`). Another set of sessions is another request. More than 12 are refused. It is one of the streams a browser's tabs share and takes turns with the chats ([web.md](web.md), "Many tabs, few connections"). A paired device may follow it, a linked computer and a Claude Code session may not.
+- **Cheap to follow.** A transcript is looked at twice a second by its size and time, and when it changed only its end is read: from 64 kB back, twice as much until eight messages are found, 512 kB at most (`tailOf`); a 25 MB transcript takes 0.4 to 3 ms. Each message is cut (`previewItem`), so eight of them are 2 to 8 kB. A screen is asked of the session daemon each second, every 3 s once it stood still for 10 s, and never of a session that sleeps. Nothing is sent that did not change, and nothing is read once no page follows: the page lets go 5 s after it is hidden, and at once when it goes further out.
+
+## Sending and answering
+
+- The message box of the chosen session lies on its card and is scaled with it. It is the chat's own (`PromptBox`) with the same draft, so a text begun here goes on in the chat; it sends with a one-time id as the chat does. `i` goes to it, Escape gives the keys back to the map. The card leaves it the room it takes (`--map-box`).
+- What a session asks is never on its card, where a press meant for the map could allow something. **Answer…** brings it up beside the session: right, left, under or above it, and the map moves by the least that lets both stand whole in the window (`roomBeside`). It takes no press until it stood still for half a second, and for that time again after any move. `careful` on `RequestCard` (`carefulStep` in `lib/chat-cards.ts`) keeps **Allow once** off until the command was read to its end, and has no Allow at all for what the chat asks a click for: that is answered in the session.
+
+## Several at once
+
+`x`, Shift and a click, Shift and a drag, and Shift on a region's name choose up to 20 sessions of this computer; the bar then says how many, with **Message…** (`i`) and a way to clear them (Escape). They wear the tick and the colour of chosen rows in the Sessions list; the ring stays the focus's alone.
+
+The dialog says for each what happens to the text or why it cannot go, and what it costs where the owner's rule asks before a large context is read again (`sendRows`). Each is a send of its own with its own id, three at a time, and says what became of it. Who got it is no longer chosen; for those that missed it a second press sends the same id, so nothing is typed twice. Exactly a team's sessions, all of them, go through the team's own dialog and are kept on its page (`wholeTeam`; [teams.md](teams.md)). A prompt is never answered for several at once.
+
 ## For a screen reader and the keyboard
 
 The canvas and the cards are hidden from a reader. Beside them is a list out of sight: a heading for each region, a link for each session with its state, what it asks and its lines in words. The focus lives there and the ring on the map shows it, so both have one order and one Tab stop. The keys are in `lib/keymap.ts` under `map`.
@@ -71,6 +90,8 @@ Measured on an Apple M4 in headless Chromium with the graphics card, 1440 by 900
 | mid, 63 %, 40 to 80 cards | 3 to 4 / 15 to 29 ms | 13 to 23 / 26 to 85 ms |
 | near, 100 %, about 20 cards | 3 to 7 / 16 to 18 ms | 9 to 13 / 21 to 26 ms |
 
+With previews, near at 100 %, moving: 12 chats 4 / 23 ms (about 1,500 elements in them), 12 terminals 3 to 5 / 17 to 24 ms, against 4 / 13 to 17 ms with none. So the chat's own rows are drawn, and no simpler ones of the map's.
+
 There a frame came only every 50 to 130 ms, so nearly every one had a pass of React in it, which on a running screen is one in four: these are the dear frames.
 
 - Drawing the canvas is 0.8 ms of script for 300 tiles, 2.7 ms with its pixels. Without a graphics card it is 10 ms at double density and 4 ms at single. So the canvas is always drawn at the screen's density, up to 2.
@@ -80,8 +101,8 @@ There a frame came only every 50 to 130 ms, so nearly every one had a pass of Re
 
 ## Not built
 
-What a session shows in its card (its chat or terminal) and writing to it from the map; choosing several; moving a session or a region by hand; a small map of the whole; the map on a phone. A node has its room and a place its `by` (`auto` or `person`) for them.
+Moving a session or a region by hand; a small map of the whole; the map on a phone. A place has its `by` (`auto` or `person`) for the first.
 
 ## Tests
 
-`tests/map-layout.test.ts` and `tests/map-places.test.ts` (places stay, regions grow, who is on it), `tests/gate.test.ts` (who may ask), `tests/model.test.ts` (the migration), `web/src/lib/map/*.test.ts`, and `tests/e2e/map.e2e.ts` with 300 invented sessions (`tests/e2e/map-rows.ts`): no session in the page far out, 120 cards at most nearer, nothing asked of single sessions, nothing entering the page as it moves.
+`tests/map-layout.test.ts` and `tests/map-places.test.ts` (places stay, regions grow, who is on it), `tests/map-preview.test.ts` (the end of a transcript, a screen's part, what the stream says and when it reads nothing), `tests/gate.test.ts` (who may ask), `tests/model.test.ts` (the migration), `web/src/lib/map/*.test.ts`, and `tests/e2e/map.e2e.ts` with 300 invented sessions (`tests/e2e/map-rows.ts`): no session in the page far out, 120 cards at most nearer, nothing asked of single sessions, nothing entering the page as it moves; from near 12 live at most and none once the page is hidden, a message from a card, Allow off until what is asked was read, one text to several.
