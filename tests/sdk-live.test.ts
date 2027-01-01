@@ -528,6 +528,11 @@ describe('what the session says of itself', () => {
       expect(sdk.lines[0]?.text).not.toBe('The request failed');
       expect(sdk.turn).toBe(false);
     }
+    // No terminal of its own to type /login in, and its / menu has none: the line says where.
+    const login = run([
+      whole('msg_1', [{ type: 'text', text: 'API Error' }], { error: 'authentication_failed' }),
+    ]);
+    expect(login.sdk.lines[0]?.text).toContain('run claude in a terminal and type /login');
     const alone = run([success({ is_error: true, result: 'API Error' })]);
     expect(alone.sdk.lines).toMatchObject([{ about: 'result', text: 'API Error' }]);
   });
