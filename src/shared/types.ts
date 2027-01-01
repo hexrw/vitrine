@@ -6756,6 +6756,7 @@ export type SlotEventKind =
   | 'granted'
   | 'refused'
   | 'waiting'
+  | 'dropped'
   | 'released'
   | 'reaped'
   | 'kept'
@@ -6768,8 +6769,8 @@ export interface SlotHistoryEvent {
   session: string | null;
   name: string | null;
   /**
-   * granted, refused: what the command starts; released: by whom; reaped: why; kept: until when
-   * (the time in ms, or "until released").
+   * granted, refused: what the command starts; dropped (from the queue), reaped: why; released: by
+   * whom; kept: until when (the time in ms, or "until released").
    */
   detail: string | null;
 }

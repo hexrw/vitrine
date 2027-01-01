@@ -20,11 +20,12 @@ import {
 import { MAX_COUNT, parseCount, readConfig, writeConfig } from '../core/slot-config.ts';
 import { countReason, RULE } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
+import { rest, waitTurn } from '../core/slot-wait.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { followSlot } from '../hooks/follow-settings.ts';
 import { slotHooked } from '../hooks/settings.ts';
 import { LEVEL_WORD, loadNumbers } from '../shared/load-words.ts';
-import type { MachineLoad, SlotHolder, SlotResponse } from '../shared/types.ts';
+import type { MachineLoad, SlotHistoryEvent, SlotHolder, SlotResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { refuseInSession } from './common.ts';
 
@@ -84,7 +85,7 @@ function countLine(v: SlotResponse): string {
   return `${holders.length} of ${n} slots held${why}${over}`;
 }
 
-function statusLines(v: SlotResponse): string[] {
+export function statusLines(v: SlotResponse): string[] {
   const lines = [
     `heavy slot: ${v.enabled ? 'on' : 'off (vitrine slot on, then vitrine hooks install)'}; ${countLine(v)}`,
   ];
@@ -105,7 +106,22 @@ function statusLines(v: SlotResponse): string[] {
       `  queue ${i + 1}: ${w.name} (session ${w.session.slice(0, 8)}), waiting ${span(v.now - w.since)}`,
     );
   });
+  for (const e of droppedLately(v)) {
+    lines.push(
+      `  dropped: ${e.name} (session ${e.session?.slice(0, 8)}), stopped asking ${span(v.now - e.at)} ago`,
+    );
+  }
   return lines;
+}
+
+/** The sessions dropped from the queue in the last hour that neither wait again nor hold a slot. */
+export function droppedLately(v: SlotResponse): SlotHistoryEvent[] {
+  const seen = new Set([...v.queue, ...(v.holders ?? [])].map((x) => x.session));
+  return v.history.filter((e) => {
+    if (e.what !== 'dropped' || !e.session || seen.has(e.session)) return false;
+    seen.add(e.session);
+    return v.now - e.at < 3600_000;
+  });
 }
 
 /** "the machine is critical: load 31 over 1 min ..."; nothing while no server says. */
@@ -153,15 +169,15 @@ async function acquire(input: Input): Promise<void> {
   const who = me(input);
   const slot = new Slot();
   if (slot.config().count === 'auto') await slot.measure();
-  let ticket: number | null = null;
+  const place: { ticket: number | null } = { ticket: null };
   const leave = () => {
-    if (ticket === null) return;
+    if (place.ticket === null) return;
     try {
-      slot.dequeue(ticket);
+      slot.dequeue(place.ticket);
     } catch {
       // the next pass drops a waiter whose process is gone
     }
-    ticket = null;
+    place.ticket = null;
   };
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
     process.on(signal, () => {
@@ -170,30 +186,28 @@ async function acquire(input: Input): Promise<void> {
     });
   }
   try {
-    ticket = slot.enqueue(who, process.pid);
-    let told = 0;
-    for (;;) {
-      if (slot.reapDue()) await slot.reap();
-      const tried = slot.take(ticket, who);
-      if (tried.gate?.why === 'load')
-        tellHeld(open(), tried.gate, `the heavy slot, for ${who.label}`);
-      if (tried.take !== 'waiting') {
-        ticket = null;
-        say(tried.text);
-        return;
-      }
-      if (input.flag('no-wait')) {
-        leave();
-        say(tried.text.replace(/^waiting; /, ''));
-        process.exitCode = 3;
-        return;
-      }
-      if (Date.now() - told >= 60_000) {
-        say(tried.text);
-        told = Date.now();
-      }
-      await Bun.sleep(pollMs());
+    place.ticket = slot.enqueue(who, process.pid);
+    const got = await waitTurn({
+      slot,
+      who,
+      pid: process.pid,
+      place,
+      once: input.flag('no-wait'),
+      pollMs: pollMs(),
+      now: Date.now,
+      rest,
+      say,
+      held: (gate) => {
+        if (gate.why === 'load') tellHeld(open(), gate, `the heavy slot, for ${who.label}`);
+      },
+    });
+    if (got.take !== 'waiting') {
+      say(got.text);
+      return;
     }
+    leave();
+    say(got.text.replace(/^waiting; /, ''));
+    process.exitCode = 3;
   } finally {
     leave();
     slot.close();

@@ -11,6 +11,7 @@ A limited number of heavy processes at a time on this machine, across every Clau
 | `src/core/slot-config.ts` | What counts as heavy and whether the slot is on: `<data>/slot/config.json`, the default patterns, matching a shell line (read as the shell reads it: `shell-line.ts`; wrapper scripts given by path: `wrapper-script.ts`) |
 | `src/core/heavy-tests.ts` | The test files a repository says are heavy (`.vitrine/heavy-tests.txt`): finding the list, whether a command runs one |
 | `src/core/slot.ts` | The coordinator: the state file and its upgrade, grant and refuse, the queue, release, keep, the reaper, what a hold recorded and stopping it |
+| `src/core/slot-wait.ts` | How `vitrine slot acquire` waits: its loop, and a rest that a wake from hibernation does not stretch |
 | `src/core/slot-count.ts` | How many at once: the automatic rule, reading what the machine has (sysctl, sysfs), the count's words |
 | `src/core/slot-view.ts` | The state as the page and `vitrine slot status` show it, each session under the name Vitrine knows |
 | `src/cli/slot-hook.ts` | `vitrine hook pre-tool` and `vitrine hook session-end`; `src/cli/main.ts` loads only this module for them |
@@ -108,13 +109,13 @@ Vitrine's own list is written from its test files ([testing.md](testing.md#heavy
 
 ## The state and concurrency
 
-`<data>/slot/slot.db`, a SQLite file of its own (WAL, 5 s busy timeout), not the store: the hook, the command and the server use it with or without a server running, and it never needs a store migration. Its tables: `holds` (one row per slot held, keyed by the slot's number from 1, one per session: who, since when, kept until, the command that took it), `hold_runs` (each hold's heavy commands, by slot, and the process groups found for them), `waiters` (the queue, in id order), `events` (the last day: granted, refused, waiting, released, reaped, kept, unkept), `notices` (a note for a session whose hold the reaper ended, told once on its next request), `meta` (when the reaper last ran, what the machine has).
+`<data>/slot/slot.db`, a SQLite file of its own (WAL, 5 s busy timeout), not the store: the hook, the command and the server use it with or without a server running, and it never needs a store migration. Its tables: `holds` (one row per slot held, keyed by the slot's number from 1, one per session: who, since when, kept until, the command that took it), `hold_runs` (each hold's heavy commands, by slot, and the process groups found for them), `waiters` (the queue, in id order, each with when it last asked), `events` (the last day: granted, refused, waiting, dropped, released, reaped, kept, unkept), `notices` (a note for a session whose hold the reaper ended, told once on its next request), `meta` (when the reaper last ran, what the machine has, the time somebody looked at the queue).
 
 Every change is one `BEGIN IMMEDIATE` transaction, which takes SQLite's write lock before reading, so two processes never both count a slot free and both take it, and the lock goes with a process that dies. A grant takes the lowest slot number not held. A file that is not a database is moved aside (`slot.db.corrupt-<time>`, said in `<data>/hooks/errors.log`) and started afresh. Reading the state through the server never creates the file.
 
 ### Its versions, and an older build on a newer file
 
-The file's version is its `PRAGMA user_version`. Version 1 held one hold: `hold` (one row, `id = 1`) and `runs`. Version 2 is the one above. Opening a file older than the build's version upgrades it in place, in the transaction that also checks the version again, so two processes opening it at once upgrade it once: the one hold of version 1 becomes slot 1's, its runs with it (their ids kept), so a hold running through a deploy carries on, keeps its recorded processes and is still stopped by its release. A missing file is made as version 1 and upgraded at once, so every file takes the same path.
+The file's version is its `PRAGMA user_version`. Version 1 held one hold: `hold` (one row, `id = 1`) and `runs`. Version 2 is the one above. Opening a file older than the build's version upgrades it in place, in the transaction that also checks the version again, so two processes opening it at once upgrade it once: the one hold of version 1 becomes slot 1's, its runs with it (their ids kept), so a hold running through a deploy carries on, keeps its recorded processes and is still stopped by its release. A missing file is made as version 1 and upgraded at once, so every file takes the same path. Version 3 adds `waiters.seen`, when a waiter last asked; an older build leaves it empty, and its waiters are dropped only when their process ends, since that build never queues again one that was dropped.
 
 Under the old names, version 2 keeps `hold` and `runs` as views of slot 1, with `INSTEAD OF` triggers that send their writes to slot 1's rows. A build of version 1 (a hook still running the previous binary for a moment during a deploy, or a build rolled back to) opens the file without touching its schema, since its version is past 1, and then works on slot 1 as if it were the only slot:
 
@@ -147,7 +148,19 @@ Time, measured on the built binary on a laptop: about 26 ms for the process to s
 
 ## Acquire and the queue
 
-`vitrine slot acquire` adds a waiter (its own pid), then tries every 2 s: its session holds a slot already (done), more slots free than sessions waiting ahead of it (granted, done), or waiting (a line a minute says on whom). It exits 0 once its session holds a slot; `--no-wait` exits 3 when none is free for it now. A waiter whose process ended is dropped; Ctrl-C or SIGTERM takes it out of the queue. Waiters are served in the order they came, one per freed slot: each try counts the holds in its own transaction, so when one slot comes free exactly one waiter gets it, whichever tries first; the hook does not jump the queue.
+`vitrine slot acquire` adds a waiter (its own pid), then tries every 2 s: its session holds a slot already (done), more slots free than sessions waiting ahead of it (granted, done), or waiting (a line a minute says on whom). It exits 0 once its session holds a slot; `--no-wait` exits 3 when none is free for it now. A waiter whose process ended is dropped; Ctrl-C or SIGTERM takes it out of the queue within a quarter of a second. Waiters are served in the order they came, one per freed slot: each try counts the holds in its own transaction, so when one slot comes free exactly one waiter gets it, whichever tries first; the hook does not jump the queue.
+
+### A waiter that stopped asking
+
+A process can live and ask no more, and the slot would then stay free for nobody. So each try notes when it was (`waiters.seen`), and every look at the queue (a try of another waiter, the hook, `vitrine slot status`, a pass of the server) drops a waiter that did not ask for 30 s (`SILENT_MS`). It is an event of the history (`dropped`), and `vitrine slot status` says it for an hour, "dropped: api (session 1a2b3c4d), stopped asking 5m ago", until that session waits or holds again. A dropped waiter that asks after all queues again, at the end.
+
+The 30 s are counted in watched time (`#watched`, kept in `meta`): it runs while somebody looks at the queue, one look adding 10 s at most, and stands still while nobody does. After a night's sleep of the computer every waiter's last try is hours old; counted by the clock, the first to ask would drop all the others. This way each is heard again within seconds and keeps its place.
+
+### Waiting through a sleep
+
+The loop is `waitTurn` in `src/core/slot-wait.ts`. Between two tries it waits with `rest`, never with `Bun.sleep` or a timer. As a Mac wakes from hibernation (not from an ordinary sleep) its clocks read, for a moment, the time the image was written; Bun works out how long to wait for its next timer from that reading, so a timer of 2 s pending then was seen waiting for 10 hours (the timeout of its `kevent64`). Anything else that happens on the event loop would end that wait, and a command that only waits has nothing else. `rest` blocks in the system's own relative wait, 250 ms at a time, and gives the event loop a turn in between, so that signals are heard. Any other loop of a command that does nothing but wait for a timer has the same fault.
+
+A try more than 60 s after the one before means the computer slept: the waiter says so and asks at once.
 
 ## Under load
 
