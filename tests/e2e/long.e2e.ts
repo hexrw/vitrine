@@ -181,6 +181,8 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       await run(['lesson', 'propose', 'l3', '--why', 'Every session here tests under load.']);
       const lesson = memory(page).locator('[data-long-lesson="l3"]');
       const asked = lesson.locator('[data-long-share]');
+      // What is asked stands over the session's reason, not in place of it.
+      await expect(asked).toContainText('Share with the project’s other long-living sessions?');
       await expect(asked).toContainText('Every session here tests under load.');
       await asked.getByRole('button', { name: 'Share: l3', exact: true }).click();
       await expect(asked).toHaveCount(0);

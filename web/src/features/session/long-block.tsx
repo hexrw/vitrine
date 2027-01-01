@@ -436,9 +436,10 @@ export function PlaybookTab({
                 ))}
                 {lesson.state === 'kept' && lesson.sharing === 'proposed' && (
                   <div data-long-share="" className="grid gap-1 pt-1">
-                    <p className="break-words text-waiting-ink text-xs">
-                      {lesson.shareWhy || LONG_SHARED.proposed}
-                    </p>
+                    <p className="break-words text-waiting-ink text-xs">{LONG_SHARED.proposed}</p>
+                    {lesson.shareWhy && (
+                      <p className="break-words text-muted-foreground text-xs">{lesson.shareWhy}</p>
+                    )}
                     <div className="flex flex-wrap items-center gap-2">
                       {(['share', 'unshare'] as const).map((act) => (
                         <Button
