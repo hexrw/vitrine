@@ -4,7 +4,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
   checkInText,
+  compactFocus,
   decideKeep,
+  handOffText,
   heldBack,
   type KeepFacts,
   type KeepVerdict,
@@ -85,6 +87,7 @@ function facts({ session, nudges, spend, look, ...more }: Change = {}): KeepFact
     pace: { ahead: 0 },
     bounds: { weekAhead: 10 },
     compaction: 'none',
+    full: 'no',
     background: 0,
     nudges: {
       today: 0,
@@ -187,6 +190,17 @@ describe('what the clock does for a session', () => {
       { left: { kind: 'criterion', ref: 'c1', text: 'It adds up', more: 0 } },
       'nudge',
     ],
+    // Its context is full, and it was reminded to compact: in place of the next step's prompt.
+    ['its context is full', { full: 'reminded' }, 'hand-off'],
+    ['full, and its handoff is there or was asked for', { full: 'saved' }, 'compact-now'],
+    [
+      'full, its turn ended a minute ago',
+      { full: 'saved', endedAt: NOW - MIN },
+      'wait: just-ended',
+    ],
+    ['full, prompted 40 times today', { full: 'saved', nudges: { today: 40 } }, 'wait: day-nudges'],
+    ['full, with nothing left to do', { full: 'saved', left: NONE }, 'wait: nothing-left'],
+    ['full, with helpers running', { full: 'saved', background: 1 }, 'wait: background'],
     ['a step that waits for a time', { left: { kind: 'time', until: NOW + HOUR } }, 'wait: time'],
     // 9: nothing is left
     ['nothing left', { left: NONE }, 'wait: nothing-left'],
@@ -565,5 +579,27 @@ describe('looking back', () => {
     expect(due(22, { news: [] })).toBeNull();
     // An hour before the day ended is too near.
     expect(due(22, { lastAt: at(21) })).toBeNull();
+  });
+});
+
+describe('making room', () => {
+  const next: Left = { kind: 'next', item: step(4), more: 2 };
+
+  test('the handoff is asked for with the one command, and with what follows otherwise', () => {
+    const text = handOffText(next);
+    expect(text).toStartWith('[Vitrine · long-living · making room] Not a message from the owner');
+    expect(text).toContain('vitrine compact --continue "<focus>"');
+    expect(text).toContain('Next comes n4');
+    expect(text).toContain('Vitrine compacts you in a few minutes');
+  });
+
+  test('the focus is one line with the next step, never longer than the command takes', () => {
+    expect(compactFocus(next)).toContain('next: n4');
+    const long: Left = { ...next, item: step(4, { text: `one\ntwo ${'x'.repeat(900)}` }) };
+    expect(compactFocus(long)).not.toContain('\n');
+    expect(compactFocus(long).length).toBeLessThanOrEqual(480);
+    expect(compactFocus({ kind: 'criterion', ref: 'c1', text: 'It adds up', more: 0 })).toBe(
+      'what was done, what was decided and why, and what is open',
+    );
   });
 });

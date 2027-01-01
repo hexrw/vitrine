@@ -370,6 +370,7 @@ describe('installing the hooks', () => {
       'PermissionRequest',
       'PostToolUse',
       'PostToolUseFailure',
+      'PreCompact',
       'PreToolUse',
       'SessionStart',
       'Stop',

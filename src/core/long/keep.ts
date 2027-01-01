@@ -171,6 +171,11 @@ export interface KeepFacts {
   bounds: { weekAhead: number };
   /** again: the one it asked for did not happen, and its handoff is still fresh. */
   compaction: 'none' | 'under-way' | 'again' | 'failed' | 'done';
+  /**
+   * Its context is past the owner's "Remind from" and it was reminded without compacting. saved: it
+   * was asked for its handoff since, or wrote one, so that a compaction loses nothing it would say.
+   */
+  full: 'no' | 'reminded' | 'saved';
   /** Work of its own that runs in the background. */
   background: number;
   nudges: {
@@ -201,6 +206,9 @@ export type KeepVerdict =
   /** What stopped it is over. */
   | { do: 'go' }
   | { do: 'compact' }
+  /** Its context is full: its handoff is asked for, then it is compacted without waiting for it. */
+  | { do: 'hand-off' }
+  | { do: 'compact-now' }
   | { do: 'check-in' }
   | { do: 'look'; why: LookWhy }
   | { do: 'nudge' };
@@ -343,6 +351,8 @@ export function decideKeep(f: KeepFacts): KeepVerdict {
   if (f.now - Math.max(f.endedAt, f.promptedAt) < NUDGE_AFTER_MS) return wait('just-ended');
   if (nudges.lastAt !== null && f.now - nudges.lastAt < NUDGE_EVERY_MS) return wait('spacing');
   if (nudges.today >= nudges.max) return wait('day-nudges');
+  // In place of the next step's prompt, which would carry the whole context once more.
+  if (f.full !== 'no') return { do: f.full === 'saved' ? 'compact-now' : 'hand-off' };
   return { do: 'nudge' };
 }
 
@@ -457,6 +467,23 @@ export const checkInText = (running: number, notes: NudgeNotes): string =>
     ...notesText(notes),
     `${running === 1 ? 'One thing' : `${running} things`} of yours ran in the background for ${CHECK_IN_AFTER_MS / 60_000} minutes. Look whether it still gets on, stop what you no longer need (while it runs you are asked only this often), and go on with what does not wait for it: vitrine next.`,
   ].join('\n');
+
+/** A reminder to compact went unanswered: its handoff is asked for once, before Vitrine compacts it. */
+export const handOffText = (left: Left): string =>
+  [
+    `${KEEP_MARK} · making room] ${OWN}`,
+    'Your context is past the share from which you were reminded to compact, and you have not. Do that now, before the next step: vitrine compact --continue "<focus>", with your handoff as a here-document (the vitrine-compact skill shows it).',
+    `${left.kind === 'next' ? `Next comes ${left.item.ref} ${quoted(left.item.text)}. ` : ''}If you do not, Vitrine compacts you in a few minutes, and only what your last handoff says comes back whole.`,
+  ].join('\n');
+
+/** What the summary of a compaction Vitrine starts is about: one line, the next step. */
+export const compactFocus = (left: Left): string =>
+  (left.kind === 'next'
+    ? `what was done, what was decided and why, and what is open; next: ${left.item.ref} ${left.item.text}`
+    : 'what was done, what was decided and why, and what is open'
+  )
+    .replace(/\s+/g, ' ')
+    .slice(0, 480);
 
 /** Before it stops: its handoff is what it goes on from. */
 export const lastWordText = (reason: string): string =>

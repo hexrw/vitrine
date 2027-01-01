@@ -16,7 +16,7 @@ import { asleepSince } from '../../core/after-sleep-store.ts';
 import { transcriptCache } from '../../core/cache.ts';
 import { type SessionDoings, sessionDoings } from '../../core/calls.ts';
 import { refOf } from '../../core/card.ts';
-import { notRunning } from '../../core/compact.ts';
+import { notRunning, readContext, sessionWindow, shareOf } from '../../core/compact.ts';
 import {
   type CompactRequest,
   createRequest,
@@ -35,11 +35,13 @@ import { withBoardFacts } from '../../core/hosted-rows.ts';
 import { raiseNotification } from '../../core/inbox.ts';
 import { locateTranscript } from '../../core/indexer.ts';
 import { markSlept } from '../../core/lifecycle.ts';
-import { digestDue, digestOf, noteDigest } from '../../core/long/digest.ts';
+import { digestDue, digestOf, noteDigest, routineDigestOf } from '../../core/long/digest.ts';
 import { addFact, countMoments, gatherFacts, raiseCovered } from '../../core/long/facts.ts';
 import {
   checkInText,
+  compactFocus,
   decideKeep,
+  handOffText,
   heldBack,
   KEEP_MARK,
   type KeepFacts,
@@ -75,7 +77,13 @@ import {
 } from '../../core/long/keep-store.ts';
 import { closeLook, looksOf, lookText, newsOf, startLook } from '../../core/long/look.ts';
 import { type LookWhy, lookDue, NO_LOOK } from '../../core/long/look-due.ts';
-import { getMemory, type MemoryRow, statesOf } from '../../core/long/memory.ts';
+import {
+  getMemory,
+  type MemoryRow,
+  memoryName,
+  routineMemories,
+  statesOf,
+} from '../../core/long/memory.ts';
 import { openItems, provenSince, queueChangedAt } from '../../core/long/queue.ts';
 import { keepDays, scoreOf } from '../../core/long/score.ts';
 import { asksNothing, stopTitle, stopWords } from '../../core/long/stop-words.ts';
@@ -100,6 +108,7 @@ import { teamHolds } from '../../core/teams.ts';
 import { endOfTurn, type TurnEnd, transcriptEnd } from '../../core/turn-end.ts';
 import { withLifecycle } from '../../daemon/archive.ts';
 import { DaemonUnavailable } from '../../daemon/client.ts';
+import { unansweredReminder } from '../../hooks/compact.ts';
 import { type GuardFile, guardFile, writeGuard } from '../../hooks/long-guard.ts';
 import {
   FAILED_COMPACTIONS,
@@ -240,6 +249,16 @@ const WORKS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Agent', 'T
 const WORK_COMMANDS =
   /\bgit\s+(?:-\S+\s+\S+\s+)*(?:commit|push|merge|rebase|cherry-pick)\b|\bgh\s+pr\s+(?:create|merge|ready)\b|\bvitrine\s+(?:verify|decision|untracked|criterion|shot|record|publish)\b/;
 
+/** What puts words into a session: one a tick, and only past the gate. */
+const TYPES: readonly KeepVerdict['do'][] = [
+  'nudge',
+  'check-in',
+  'compact',
+  'compact-now',
+  'hand-off',
+  'look',
+];
+
 const startOfDay = (now: number) => {
   const d = new Date(now);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -315,13 +334,14 @@ export class LongKeeper {
   /** One tick of the scheduler's clock. Returns whether anything changed. */
   async tick(now: number, settled: boolean): Promise<boolean> {
     this.#holds = refreshGuard(this.#db) && this.#guarded();
+    const told = this.#routineDigests(now);
     const memories = longMemories(this.#db).filter((m) => m.sessionId !== null);
-    if (memories.length === 0) return false;
+    if (memories.length === 0) return told;
     let views: HostedSession[];
     try {
       views = withLifecycle(this.#db, await this.#daemon.list());
     } catch (error) {
-      if (error instanceof DaemonUnavailable) return false;
+      if (error instanceof DaemonUnavailable) return told;
       throw error;
     }
     const limits = longLimits(getSettings(this.#db));
@@ -343,7 +363,7 @@ export class LongKeeper {
     );
     const allUsd = () => [...all.values()].reduce((sum, usd) => sum + usd, 0);
     const moving = underWay(this.#db);
-    let changed = false;
+    let changed = told;
     let typed = false;
     for (const memory of memories) {
       if (this.#inflight.has(memory.id)) continue;
@@ -519,6 +539,7 @@ export class LongKeeper {
       pace: paceOf(plan, now),
       bounds: { weekAhead: limits.weekAhead },
       compaction: 'none',
+      full: 'no',
       background: 0,
       nudges: {
         today: 0,
@@ -623,6 +644,27 @@ export class LongKeeper {
       ),
       SAME_REPLIES,
     );
+    // Looked at only where its next step would be typed: the end of its transcript is read for it.
+    if (decideKeep(f).do === 'nudge') f.full = this.#full(seen);
+  }
+
+  /**
+   * Whether its context is past the owner's threshold though it was reminded (its hooks say so, by the
+   * same count), and whether its handoff is there or was asked for since it last went on.
+   */
+  #full({ memory, row, sessionId, facts: f }: Seen): KeepFacts['full'] {
+    const db = this.#db;
+    if (unansweredReminder(db, sessionId) === null) return 'no';
+    // The hooks count as they run: a compaction at the end of a turn is not in what they saved.
+    const context = readContext(this.#transcript(sessionId, row.cwd));
+    if (!context || context.compacted) return 'no';
+    const point = sessionWindow(sessionId, context.model, row.cwd, f.now);
+    if (shareOf(context.tokens, point) < (getSettings(db).compactRemindAt ?? 60)) return 'no';
+    const [asked] = eventsOf(db, memory.id, ['hand-off'], { last: 1 });
+    const [nudged] = eventsOf(db, memory.id, ['nudge', 'check-in'], { last: 1 });
+    const state = statesOf(db, memory.id, 1)[0]?.at ?? 0;
+    const since = Math.max(nudged?.at ?? 0, f.ownerAt);
+    return Math.max(asked?.at ?? 0, state) > since ? 'saved' : 'reminded';
   }
 
   /**
@@ -782,7 +824,7 @@ export class LongKeeper {
     const verdict = decideKeep(f);
     const word = wordAfter(f, verdict);
     // Nothing is typed on the way of a session that starts another: one prompt a tick for all.
-    const types = ['nudge', 'check-in', 'compact', 'look'].includes(verdict.do);
+    const types = TYPES.includes(verdict.do);
     if (types && typed) return { changed: false, typed: false };
     const look = verdict.do === 'look';
     const team = types ? teamHolds(db).get(seen.row.id) : undefined;
@@ -813,6 +855,14 @@ export class LongKeeper {
     if (verdict.do === 'compact') {
       changed = this.#compactAgain(seen, now) || changed;
       return { changed, typed: true };
+    }
+    if (verdict.do === 'compact-now') {
+      changed = this.#compactNow(seen, now) || changed;
+      return { changed, typed: true };
+    }
+    if (verdict.do === 'hand-off') {
+      const did = this.#type(seen, 'hand-off', handOffText(f.left), now, { item: null });
+      return { changed: did || changed, typed: did };
     }
     if (verdict.do === 'look') {
       const did = this.#lookBack(seen, verdict.why, now);
@@ -890,6 +940,34 @@ export class LongKeeper {
       { now },
     );
     return true;
+  }
+
+  /** The same of each routine whose runs share a memory: what they learned, each with Undo. */
+  #routineDigests(now: number): boolean {
+    const db = this.#db;
+    const { digestAt } = longLimits(getSettings(db));
+    let told = false;
+    for (const memory of routineMemories(db)) {
+      const from = digestDue(db, memory, digestAt, now);
+      if (from === null || !memory.routineId) continue;
+      const title = memoryName(db, memory.id) ?? 'A routine';
+      const digest = routineDigestOf(db, memory, { title, from, now });
+      noteDigest(db, memory.id, { from, digest, now });
+      if (!digest) continue;
+      raiseNotification(
+        db,
+        {
+          kind: 'long-digest',
+          title: digest.title,
+          body: digest.body,
+          key: `long-digest:${memory.id}:${now}`,
+          about: { type: 'routine', id: memory.routineId },
+        },
+        { now },
+      );
+      told = true;
+    }
+    return told;
   }
 
   #title({ row, sessionId }: Seen): string {
@@ -1026,12 +1104,39 @@ export class LongKeeper {
     return true;
   }
 
+  /**
+   * Compacts a session that was reminded and asked and did not, by the run `vitrine compact` starts:
+   * it types /compact with the next step as the focus, and has it go on after. Its last handoff comes
+   * back from the store then, whatever file it stands in.
+   */
+  #compactNow({ memory, sessionId, row, view, facts: f }: Seen, now: number): boolean {
+    const request = createRequest(
+      this.#db,
+      sessionId,
+      {
+        focus: compactFocus(f.left),
+        continueAfter: true,
+        handoff: statesOf(this.#db, memory.id, 1)[0]?.path ?? null,
+        itemId: null,
+        host: 'vitrine',
+        target: row.id,
+        tokens: view.context?.tokens ?? null,
+        cwd: row.cwd,
+      },
+      now,
+    );
+    if (!request) return false;
+    addEvent(this.#db, memory.id, 'compact', { at: now, why: 'its context is full' });
+    this.#compact(request, row.cwd);
+    return true;
+  }
+
   // ---------------------------------------------------------------- typing
 
   /** Types one of its prompts once its entry is claimed. False when it was typed before. */
   #type(
     seen: Seen,
-    kind: 'nudge' | 'check-in' | 'last-word' | 'look-back',
+    kind: 'nudge' | 'check-in' | 'hand-off' | 'last-word' | 'look-back',
     text: string,
     now: number,
     about: { item: string | null; left?: string; lost?: string[] },

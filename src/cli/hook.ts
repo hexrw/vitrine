@@ -33,6 +33,8 @@
 //                  to close one the owner settled (src/hooks/settle.ts): only when the open list
 //                  changed, after a compaction or /clear, or 20 of the owner's prompts after;
 //                  what the owner changed of a long-living session's memory (src/hooks/long.ts)
+//   pre-compact    before Claude Code compacts by itself: what the summary of a long-living session
+//                  must keep, as plain words (src/hooks/long.ts); nothing for any other session
 //   stop           once a turn, the open questions the owner's words recorded this turn may have
 //                  settled, not twice in a row for the same ones (src/hooks/settle.ts), and
 //                  self-compaction's nudge (src/hooks/compact.ts)
@@ -122,6 +124,7 @@ import { correctionNote, failureNote } from '../hooks/improve.ts';
 import { settingsPlan } from '../hooks/install-plan.ts';
 import { limitsPromptNote } from '../hooks/limits.ts';
 import {
+  beforeCompact,
   budgetNote,
   longNews,
   longStart,
@@ -1026,6 +1029,19 @@ const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string
   stop: { name: 'Stop', run: stop },
 };
 
+/** Claude Code takes what a PreCompact hook prints, as it is, among the summary's instructions. */
+async function preCompact(): Promise<void> {
+  try {
+    const raw = await Bun.stdin.text();
+    const data: unknown = raw.trim() ? JSON.parse(raw) : {};
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const text = await beforeCompact(data as Data);
+    if (text) process.stdout.write(`${text}\n`);
+  } catch (error) {
+    logError('pre-compact', error);
+  }
+}
+
 async function hook(input: Input): Promise<void> {
   const event = input.str('event') ?? '';
   // The copy of a session that answers an Ask (src/server/ask.ts): nothing of it is recorded, and
@@ -1034,6 +1050,7 @@ async function hook(input: Input): Promise<void> {
   // The classifier's or the helper's own claude run, or anything it starts: never.
   if (process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;
   if (event === 'pre-tool' || event === 'session-end') return runSlotHook(event);
+  if (event === 'pre-compact') return preCompact();
   const handler = EVENTS[event];
   if (!handler) return;
   try {
@@ -1258,7 +1275,7 @@ export const HOOK: CommandSpec[] = [
     args: [
       {
         name: 'event',
-        help: 'session-start, long-start, prompt, post-tool, post-tool-failure, stop, pre-tool or session-end',
+        help: 'session-start, long-start, prompt, post-tool, post-tool-failure, pre-compact, stop, pre-tool or session-end',
       },
     ],
     run: hook,

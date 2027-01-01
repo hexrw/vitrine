@@ -2,11 +2,12 @@
 //   long-start   at its start, after a compaction and after /clear: the charter and the playbook
 //                whole; on a resume only what changed, since the conversation still holds the rest.
 //   prompt       what the owner changed since, or all of it once the mode was turned on while it ran.
+//   pre-compact  before Claude Code compacts by itself: what its summary must keep, and the handoff.
 // The state (its last handoff) comes back in the other SessionStart answer (src/hooks/compact.ts).
 // What it was told is in <home>/hooks/<session>/long-told, a hash of each part; `long-clear` says that
 // a /clear was seen while Claude Code's own file still named the conversation before it, so that the
 // next prompt takes the memory over.
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { type Db, open } from '../core/db.ts';
 import { hostedIdsOf, nestedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { failedCommand, noteCorrection } from '../core/long/facts.ts';
@@ -26,8 +27,12 @@ import {
   isLong,
   type MemoryRow,
   memoryOf,
+  openRunOf,
   type StartSource,
+  statesOf,
+  workMemory,
 } from '../core/long/memory.ts';
+import { openItems } from '../core/long/queue.ts';
 import {
   ASK_WORDS,
   newsBlock,
@@ -62,7 +67,12 @@ function readTold(sid: string): Told | null {
   try {
     const raw = JSON.parse(readState(sid, TOLD) ?? 'null') as Partial<Told> | null;
     if (typeof raw?.memory !== 'string') return null;
-    return { memory: raw.memory, charter: String(raw.charter), playbook: String(raw.playbook) };
+    return {
+      memory: raw.memory,
+      charter: String(raw.charter),
+      playbook: String(raw.playbook),
+      shared: String(raw.shared ?? ''),
+    };
   } catch {
     return null;
   }
@@ -87,12 +97,14 @@ export async function memoryAtStart(
   env: Record<string, string | undefined> = process.env,
 ): Promise<MemoryRow | null> {
   const own = memoryOf(db, sid);
-  if (own?.sessionId === sid) return own;
+  const hostedId = env[TERMINAL_ENV] ?? null;
+  if (own?.sessionId === sid) return isLong(own) ? own : workMemory(db, sid, hostedId);
   if (await nestedSession(sid, env)) {
     if (source === 'clear') writeState(sid, CLEARED, String(Date.now()));
     return null;
   }
-  return followMemory(db, { sessionId: sid, hostedId: env[TERMINAL_ENV] ?? null, source });
+  const followed = followMemory(db, { sessionId: sid, hostedId, source });
+  return isLong(followed) ? followed : (workMemory(db, sid, hostedId) ?? followed);
 }
 
 /** `vitrine hook long-start`. */
@@ -104,12 +116,73 @@ export async function longStart(data: Data): Promise<string | null> {
   const memory = await memoryAtStart(db, sid, source);
   if (!memory || !isLong(memory) || (await nestedSession(sid))) return null;
   if (source === 'resume') {
-    const news = newsBlock(db, memory, readTold(sid));
+    const news = newsBlock(db, memory, readTold(sid), { start: true });
     if (news) writeTold(sid, news.told);
     return news?.text ?? null;
   }
   writeTold(sid, toldNow(db, memory));
   return wholeBlock(db, memory);
+}
+
+/** What of the owner's words and of the steps the summary is asked to keep. */
+const KEPT_WORDS = 2000;
+const KEPT_STEPS = 10;
+
+/**
+ * `vitrine hook pre-compact`: Claude Code compacts by itself, before a handoff was asked for or
+ * written. Printed as plain words, which it adds to what its summary is made by: the three things to
+ * keep and where the last handoff is. Its memory comes back after it (`long-start`), so no lesson is
+ * named. Null for a session without one.
+ */
+export async function beforeCompact(data: Data): Promise<string | null> {
+  const sid = str(data.session_id);
+  if (!usableId(sid) || str(data.agent_id) || data.trigger === 'manual') return null;
+  const db = open();
+  const memory = workMemory(db, sid);
+  if (!memory || !isLong(memory) || (await nestedSession(sid))) return null;
+  // What the run before this one left is no handoff of this one.
+  const since = memory.routineId ? (openRunOf(db, sid)?.startedAt ?? 0) : 0;
+  const state = statesOf(db, memory.id, 1).find((s) => s.at >= since);
+  const file =
+    state?.path && existsSync(state.path)
+      ? state.path
+      : state
+        ? 'vitrine session memory export --part state'
+        : null;
+  const where = file
+    ? `Its last handoff (${new Date(state?.at ?? 0).toISOString().slice(0, 16)}Z) is here, name it in the summary: ${file}\nWhat happened since then stands only in this conversation: say it in full.`
+    : 'It has no handoff: what happened stands only in this conversation, so say it in full.';
+  if (memory.routineId) {
+    return [
+      'This session is one run of a routine whose runs share a memory. Keep in the summary, beside what you would keep anyway:',
+      '1. The prompt of this run, whole.',
+      '2. What this run did and found.',
+      '3. What is left of it, and that it saves its state before it ends (vitrine compact --save-only).',
+      where,
+    ].join('\n');
+  }
+  const { purpose, words } = charterOf(db, memory.id);
+  const said: string[] = [];
+  let used = 0;
+  for (const { text } of [...words].reverse()) {
+    if (used + text.length > KEPT_WORDS) break;
+    used += text.length;
+    said.unshift(`   - "${text}"`);
+  }
+  const steps = openItems(db, memory)
+    .slice(0, KEPT_STEPS)
+    .map((i) => `   - ${i.ref} ${i.text}`);
+  return [
+    'This is a long-living session. Keep in the summary, beside what you would keep anyway:',
+    `1. What it is for: ${purpose?.text ?? 'what its owner asked for first, in their words'}`,
+    ...(said.length > 0
+      ? ['2. The owner’s words, exactly as they stand here:', ...said]
+      : ['2. What the owner asked for and ruled out in this conversation, in their words.']),
+    ...(steps.length > 0
+      ? ['3. What is left, in this order:', ...steps]
+      : ['3. What is left to do, in order.']),
+    where,
+  ].join('\n');
 }
 
 // ------------------------------------------------------------------ what the clock decides from
@@ -194,7 +267,7 @@ export function budgetNote(db: Db, sid: string): string | null {
 /** With a prompt: what changed of its memory since it was told. `said`: how much the hook says already. */
 export async function longNews(db: Db, sid: string, said: number): Promise<string | null> {
   const cleared = readState(sid, CLEARED) !== null;
-  const memory = memoryOf(db, sid) ?? (cleared ? await memoryAtStart(db, sid, 'clear') : null);
+  const memory = workMemory(db, sid) ?? (cleared ? await memoryAtStart(db, sid, 'clear') : null);
   if (!memory) return null;
   if (cleared) forget(sid, CLEARED);
   const told = readTold(sid);
@@ -206,7 +279,9 @@ export async function longNews(db: Db, sid: string, said: number): Promise<strin
   if (await nestedSession(sid)) return null;
   const { words, proposed } = charterOf(db, memory.id);
   const ask =
-    told === null && words.length === 0 && proposed.length === 0 ? `\n\n${ASK_WORDS}` : '';
+    told === null && !memory.routineId && words.length === 0 && proposed.length === 0
+      ? `\n\n${ASK_WORDS}`
+      : '';
   const room = ANSWER_MAX - LEFT_FOR_OTHERS - said - ask.length;
   const news = newsBlock(db, memory, told, { room });
   if (!news) return null;
@@ -229,6 +304,7 @@ export function ownChange<T>(db: Db, sid: string, memory: MemoryRow, change: () 
       memory: memory.id,
       charter: told.charter === before.charter ? after.charter : told.charter,
       playbook: told.playbook === before.playbook ? after.playbook : told.playbook,
+      shared: told.shared === before.shared ? after.shared : told.shared,
     });
   }
   return done;

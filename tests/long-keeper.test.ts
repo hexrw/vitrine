@@ -28,7 +28,7 @@ import {
   setPaused,
   turnEnd,
 } from '../src/core/long/keep-store.ts';
-import { getMemory, type MemoryRow, makeLong } from '../src/core/long/memory.ts';
+import { getMemory, keepState, type MemoryRow, makeLong } from '../src/core/long/memory.ts';
 import { addItem } from '../src/core/long/queue.ts';
 import { createRecord, updateRecord } from '../src/core/records.ts';
 import { MINUTE } from '../src/core/schedule.ts';
@@ -38,6 +38,7 @@ import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { createTeam, goOnTeam, pauseTeam } from '../src/core/teams.ts';
 import { guardFile } from '../src/hooks/long-guard.ts';
+import { writeState } from '../src/hooks/state.ts';
 import { AfterSleep } from '../src/server/after-sleep.ts';
 import { LongKeeper } from '../src/server/long/keeper.ts';
 import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
@@ -780,6 +781,85 @@ const warm = (s: Session) =>
     },
   });
 const looks = (s: Session) => eventsOf(db, s.memory.id, ['look-back']);
+
+describe('a reminder to compact that went unanswered', () => {
+  /** Its hooks reminded it at `at`; its last reply, as warm() writes it, is 90% of 100k. */
+  const reminded = (s: Session, at = clock.now) => {
+    warm(s);
+    writeState(
+      s.sid,
+      'compact.json',
+      JSON.stringify({
+        ...{ epoch: 0, level: 1, late: false, tokens: 90_405, window: 100_000, autoAt: 100_000 },
+        ...{ from: 'default', model: 'claude-opus-4-8', remindedAt: at },
+      }),
+    );
+  };
+
+  test('its handoff is asked for, then it is compacted with the next step as the focus', async () => {
+    const s = session();
+    reminded(s);
+    await pass(3 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    expect(texts(s)[0]).toStartWith('[Vitrine · long-living · making room]');
+    expect(stands(s)[0]).toBe('going');
+    // It did something else with that turn.
+    clock.now += MINUTE;
+    ends(s);
+    reminded(s, T0);
+    await pass(3 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    expect(compactions).toHaveLength(1);
+    expect(compactions[0]).toMatchObject({
+      continueAfter: true,
+      host: 'vitrine',
+      target: s.row.id,
+    });
+    expect(compactions[0]?.focus).toEndWith('next: n1 Fix the checkout total');
+    // Once: the run of that one goes on.
+    await pass(MINUTE);
+    expect(compactions).toHaveLength(1);
+  });
+
+  test('one that saved its handoff by itself is compacted without asking, from that', async () => {
+    const s = session();
+    reminded(s);
+    keepState(db, s.sid, 'The total is half done.', '/tmp/handoff.md', clock.now);
+    await pass(3 * MINUTE);
+    expect(texts(s)).toEqual([]);
+    expect(compactions[0]).toMatchObject({ handoff: '/tmp/handoff.md' });
+  });
+
+  test('not one whose context is small again, was not reminded, or with the reminders off', async () => {
+    const [small, never, off] = [session(), session(), session()];
+    reminded(small);
+    transcriptOf(small.sid, clock.now, {
+      message: {
+        role: 'assistant',
+        model: 'claude-opus-4-8',
+        stop_reason: 'end_turn',
+        content: [],
+        usage: { input_tokens: 9000, output_tokens: 20 },
+      },
+    });
+    warm(never);
+    await pass(6 * MINUTE);
+    settings({ compactReminders: false });
+    reminded(off);
+    await pass(6 * MINUTE);
+    for (const s of [small, never, off]) expect(texts(s)[0]).toContain('carrying on');
+    expect(compactions).toEqual([]);
+  });
+
+  test('nothing is typed while it is paused, nor with its owner there', async () => {
+    const [paused, here] = [session(), session()];
+    for (const s of [paused, here]) reminded(s);
+    setPaused(db, paused.memory.id, true);
+    addEvent(db, here.memory.id, 'owner', { at: clock.now });
+    await pass(5 * MINUTE);
+    expect([...texts(paused), ...texts(here), ...compactions]).toEqual([]);
+  });
+});
 
 describe('looking back', () => {
   /** After noon, so that the day's own look back is out of the way. */

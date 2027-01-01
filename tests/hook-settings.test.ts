@@ -37,6 +37,7 @@ import {
   RETIRED_RULES,
   removeAt,
   ruleEdit,
+  SLOT_HOOKS,
   uninstallHooks,
   VAULT_RULES,
   vaultRuleEdit,
@@ -140,6 +141,7 @@ describe('the text edits', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PreCompact',
       'Stop',
     ]);
   });
@@ -472,11 +474,16 @@ describe('the text edits', () => {
     expect(isVitrineCommand('myvitrine hook prompt')).toBe(false);
     expect(isVitrineCommand('vitrine add x')).toBe(false);
     expect(isVitrineCommand('vitrine hook stop || true')).toBe(true);
+    // One it did not know for its own would stay behind after an uninstall.
+    for (const { arg, also } of [...HOOKS, ...SLOT_HOOKS])
+      for (const one of also ? [arg, also] : [arg])
+        expect(isVitrineCommand(hookCommand(BIN, one))).toBe(true);
     expect(HOOKS.map((h) => h.event)).toEqual([
       'SessionStart',
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PreCompact',
       'Stop',
     ]);
   });
@@ -499,6 +506,7 @@ describe('the heavy slot’s hooks', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PreCompact',
       'Stop',
       'PreToolUse',
       'SessionEnd',
@@ -519,6 +527,7 @@ describe('the heavy slot’s hooks', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PreCompact',
       'Stop',
     ]);
     expect(off).toContain('/home/me/bin/check-command');
@@ -543,7 +552,7 @@ describe('vitrine hooks', () => {
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect((await cli.run(['hooks', 'show'])).out).toBe(
-      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
+      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PreCompact, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
     // Uninstalling also removes the copy the install made.
@@ -563,7 +572,7 @@ describe('vitrine hooks', () => {
     );
     expect(existsSync(fresh)).toBe(false);
     await cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
-    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(6);
+    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(7);
     await cli.run(['hooks', 'uninstall', '--settings', fresh]);
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
   });
@@ -604,7 +613,7 @@ describe('vitrine hooks', () => {
     symlinkSync(real, link);
     await cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(6);
+    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(7);
   });
 
   test('a broken file is left alone and the command says why', async () => {
