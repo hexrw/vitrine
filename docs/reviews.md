@@ -16,6 +16,7 @@ The owner comments on lines of a session's diff, sends the comments as one promp
 | `web/src/api/review.ts` | The page's calls |
 | `web/src/features/session/insights/review-*.tsx` | The composer, a comment, the bar and the last review; `review-tools.ts` is what they share |
 | `web/src/features/session/insights/diff-viewer.tsx` | Lines taken with a mouse or a finger |
+| `web/src/features/session/insights/steady.tsx` | A box among the lines that outlives the table it stands in |
 
 ## A review
 
@@ -31,17 +32,21 @@ The first comment of a draft takes a snapshot of every repository of the session
 
 The repository stays as it is: no commit, no ref, no stash, no change to its index or its objects. `GIT_INDEX_FILE` is a temporary one, and `GIT_OBJECT_DIRECTORY` is `<data>/reviews/<session>/objects`, with the repository's own objects as the alternate. What a read needs (the files as they are now) goes into a scratch folder that is removed at once. A test lists the repository's files before and after.
 
-Left out of the snapshot are large new files, a file git refuses (found by halves, so that it alone is missing) and new files past the 200 a diff lists. The page says how many, and none of them is called deleted. Removed files go by name alone: where a link took a folder's place, git refuses to look at what was in it.
+Left out of the snapshot are large new files, a file git refuses (found by halves, so that it alone is missing) and new files past the 200 a diff lists. The page says how many, and what is asked with a snapshot just taken knows their names (`Look.missing`): none of them is called deleted, and a comment on one is `unknown`. A file git no longer follows is deleted, though it may lie there ignored. Removed files go by name alone: where a link took a folder's place, git refuses to look at what was in it.
 
-The folder is in no backup, since its trees mean nothing without the repository. After a restore `compares` is false and the page offers no comparison. Removing the session for good removes the folder.
+The folder is in no backup, since its trees mean nothing without the repository. An empty file `kept-<review>` beside the objects says that a review's trees are there: after a restore there is none, so `compares` is false and the page offers no comparison, also once the next review has made the folder again. Removing the session for good removes the folder.
 
 ## What became of a comment
 
 `git diff -U0` between the comment's blob and what the file holds now, per comment: `changed`, `beside` (within three lines), `same`, `gone` or `unknown`. A comment on a file that was deleted is `same` until the file is back. `lineNow` is where unchanged lines stand now. On the side `old`, `changed` means that the lines are back.
 
-The page draws a comment under its lines only where the diff shows the same words at the number expected (`spotOf`), so a comment never stands at a line it is not about. One whose lines are not shown stands above the file's diff with the lines quoted. In "Since your last review" a comment whose lines changed stands on the old side, at the version it was written on. One that was sent and has no place among the lines comes after the diff.
+The page draws a comment under its lines only where the diff shows the same words at the number expected (`spotOf`), so a comment never stands at a line it is not about. One whose lines are not shown stands above the file's diff with the lines quoted. In "Since your last review" a comment whose lines changed belongs to the old side, the version it was written on. In one column it stands below the whole change (`belowChange`), so that what went and what came are read together. One that was sent and has no place among the lines comes after the diff.
 
-The diff is asked again as the session goes on, also while a comment is being written. So the lines taken keep what they said (`Taken`), the box follows them by their words (`takenNow`), and the request names both. When they are gone the box stands over the diff and quotes them. The viewer keeps what is drawn until the new lines are ready, and the words of a comment being changed are kept in `review-tools.ts`, not in its card.
+The diff is asked again as the session goes on, also while a comment is being written. So the lines taken keep what they said (`Taken`), the box follows them by their words (`takenNow`), and the request names both. When they are gone the box stands over the diff and quotes them. The viewer keeps what is drawn until the new lines are ready; till then the boxes stand by the old text's own lines (`Commenting.notes`), and a press counts by them.
+
+The viewer makes its whole table anew for every new text, and with it whatever stood among its lines. So a comment and the composer are drawn once each, in an element that moves from the old table to the new one (`Steady`, `Stand`). It keeps the words, the selection and the focus, and waits out of sight between the two, where the next key still reaches it and not the page's shortcuts.
+
+Words outlive their box. The composer's are in the browser's storage until they are saved; those of comments being changed are in `review-tools.ts`, several at once, and the review is not sent while there are any. A comment that could not be saved says so in its composer. Where that is off the page, a toast says it and the words wait for the next try; where another one is open by then, the toast has Try again.
 
 `GET /api/sessions/:id/review?brief=1` asks git nothing; the line of the Changes row uses it. The full answer and the list of files since a review are asked again at most every ten seconds while the session goes on, and only while the Changes are open.
 
