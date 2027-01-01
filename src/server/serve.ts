@@ -77,11 +77,11 @@ import {
   GateLog,
   type GateStep,
   gate,
-  heldAnswer,
   outsideRefusal,
   peerAddress,
   type RemoteOn,
   RemoteSwitch,
+  sentWhileOn,
   verdictOf,
 } from './gate.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
@@ -787,7 +787,7 @@ export function serve({
       const first = await answerWhileOn(remote, device, answer);
       if (first === null) return endedAnswer();
       res = first;
-      return res && heldAnswer(remote, device, res);
+      return res && (await sentWhileOn(remote, device, res));
     } finally {
       const { pathname } = new URL(req.url);
       const opened = isChatStream(pathname) && res?.ok ? sessionOfPath(pathname) : null;
@@ -828,7 +828,7 @@ export function serve({
     if (isForget(new URL(req.url).pathname)) return answer;
     const res = await answerWhileOn(remote, computer, answer, { direct });
     if (res === null) return endedAnswer();
-    return res && heldAnswer(remote, computer, res, { direct });
+    return res && sentWhileOn(remote, computer, res, { direct });
   };
   const compress = compressor();
   // Another account of this machine is no owner (src/server/account.ts).
