@@ -137,12 +137,15 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(whereButton).toHaveAccessibleName('Where: Folder');
 
     // What Claude starts on comes first, with the focus, 14 px on four lines; under it one group,
-    // a row for each: the project, where, the model, the permissions, the ticket.
+    // a row for each: the project, where, the session's type, the model, the permissions, the ticket.
     const firstPrompt = dialog.getByRole('textbox', { name: 'First prompt' });
     await expect(firstPrompt).toBeFocused();
     await expect(firstPrompt).toHaveCSS('font-size', '14px');
     const facts = dialog.locator('[data-start-facts]');
     await expect(facts.getByRole('combobox', { name: 'Project' })).toBeVisible();
+    await expect(facts.getByRole('combobox', { name: 'Session type' })).toContainText(
+      'Short-living',
+    );
     await expect(facts.getByRole('combobox', { name: 'Model' })).toContainText('Default model');
     await expect(facts.getByRole('combobox', { name: 'Permissions' })).toBeVisible();
     await expect(facts.getByRole('combobox', { name: 'Ticket' })).toContainText('No ticket');
@@ -160,7 +163,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
         return { x, y, width, height };
       }),
     );
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(6);
     for (const [i, row] of rows.entries()) {
       expect(Math.abs(row.height - 40)).toBeLessThanOrEqual(1);
       expect(Math.abs(row.width - ((place?.width ?? 0) - 2))).toBeLessThanOrEqual(1);

@@ -87,13 +87,14 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       }
       await page.emulateMedia({ colorScheme: 'light' });
       await expect(page.locator('[data-session-row][data-long="true"]')).toHaveCount(1);
-      await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await page.getByRole('button', { name: 'View', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Filters' }).click();
       await page.getByRole('menuitemcheckbox', { name: /^Long-living/ }).click();
       await page.keyboard.press('Escape');
       await expect(page.locator('[data-session-row]')).toHaveCount(1);
       await expect(row).toBeVisible();
       await page.getByRole('button', { name: 'Remove the filter Long-living' }).click();
-      await expect(page.getByRole('button', { name: 'Filters', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'View', exact: true })).toBeVisible();
     });
 
     await test.step('the session proposes: words the owner typed, and its bounds', async () => {
