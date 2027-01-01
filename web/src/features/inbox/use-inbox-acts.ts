@@ -1,5 +1,5 @@
 // The Inbox's one way to act on a notice's matter: each act through the function its own page calls
-// (api/routines.ts, api/lifecycle.ts, api/teams.ts). One at a time. The notice is read once it is
+// (api/routines.ts, api/lifecycle.ts, api/teams.ts, api/session-daemon.ts). One at a time. The notice is read once it is
 // done; refused, the list is asked again, so a button the matter has outrun goes.
 import type { InboxAct, InboxNotification } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { useRestoreRoutine } from '@/api/inbox';
 import { useAllowDeclined, useCarryOn, useWakeUpAction } from '@/api/lifecycle';
 import { routineQuery, useRoutineCall } from '@/api/routines';
+import { useDaemonRestart } from '@/api/session-daemon';
 import { useTeamWrites } from '@/api/teams';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { ACTS } from '@/lib/inbox-acts';
@@ -26,6 +27,7 @@ export function useInboxActs({
   const allow = useAllowDeclined();
   const restore = useRestoreRoutine();
   const teams = useTeamWrites();
+  const daemon = useDaemonRestart();
   const going = useRef(false);
   const [busy, setBusy] = useState(false);
   const call = ({ act, id }: InboxAct): Promise<unknown> => {
@@ -48,6 +50,8 @@ export function useInboxActs({
         return allow.mutateAsync(id);
       case 'endTeam':
         return teams.end.mutateAsync(id);
+      case 'cancelRestart':
+        return daemon.mutateAsync(null);
     }
   };
   const run = async (n: InboxNotification, act: InboxAct): Promise<void> => {

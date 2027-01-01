@@ -141,7 +141,8 @@ function InboxRowMenu({
       case 'wake':
       case 'carryOn':
       case 'allow':
-      case 'endTeam': {
+      case 'endTeam':
+      case 'cancelRestart': {
         const act = actsOf(n).find((a) => a.act === id);
         if (act?.act === 'accept') actions.show(n.id);
         else if (act) actions.act(n, act);
@@ -206,6 +207,7 @@ function InboxRowMenu({
             wake: AlarmClock,
             carryOn: Play,
             endTeam: Undo2,
+            cancelRestart: X,
             openTeam: Users,
             open: PanelTopOpen,
             go: SquareArrowOutUpRight,

@@ -170,6 +170,7 @@ export const PALETTE = {
   'remote-access': 'both',
   'remote-pair': 'both',
   'keep-mac-awake': 'both',
+  'restart-session-daemon': 'both',
   // Settings' Computers, and the two halves of linking there (left out on a paired device).
   computers: 'both',
   'computer-link': 'both',
@@ -478,6 +479,8 @@ export const MENUS: {
     // A team a session made: opened, or ended again.
     endTeam: 'both',
     openTeam: 'both',
+    // A restart of the session daemon that a session asked for, called off.
+    cancelRestart: 'both',
     open: 'both',
     go: 'both',
     read: 'both',

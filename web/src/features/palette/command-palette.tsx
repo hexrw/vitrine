@@ -51,6 +51,7 @@ import {
   Pause,
   Play,
   Plus,
+  RefreshCw,
   Repeat,
   Search,
   Settings,
@@ -126,6 +127,7 @@ import {
   TODO_PAGE,
 } from '@/lib/glossary';
 import { COMPUTERS_PALETTE } from '@/lib/glossary-computers';
+import { SESSION_DAEMON_PALETTE } from '@/lib/glossary-daemon';
 import { PAGE_ACTION } from '@/lib/glossary-menus';
 import { MODE } from '@/lib/glossary-mode';
 import { PANEL } from '@/lib/glossary-panel';
@@ -621,6 +623,13 @@ export default function CommandPalette({
       words: KEEP_MAC_AWAKE_PALETTE.words,
       icon: Coffee,
       run: then(() => void navigate({ to: '/settings', search: KEEP_MAC_AWAKE_PALETTE.search })),
+    },
+    {
+      id: SESSION_DAEMON_PALETTE.id,
+      label: SESSION_DAEMON_PALETTE.label,
+      words: SESSION_DAEMON_PALETTE.words,
+      icon: RefreshCw,
+      run: then(() => void navigate({ to: '/settings', search: SESSION_DAEMON_PALETTE.search })),
     },
     // Settings' Computers, and the two halves of linking there (docs/computers.md), which a paired
     // device cannot do.
