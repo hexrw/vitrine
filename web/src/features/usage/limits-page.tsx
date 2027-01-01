@@ -4,7 +4,7 @@
 // with a full-width bar and their resets, each model's week, what they come to at this rate, and
 // where the figures come from and how old they are. Made for a phone first: one column until two
 // cards fit side by side.
-import type { PlanLimitSeverity } from '@shared/types';
+import type { PlanLimitSeverity, PlanLimitsResponse } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { RotateCw } from 'lucide-react';
@@ -37,7 +37,7 @@ import {
   fromLine,
   heldNote,
   type LimitRow,
-  limitsState,
+  missingLine,
   overviewLine,
   type Subscription,
   subscriptionsOf,
@@ -133,16 +133,14 @@ export function LimitsPage(): ReactNode {
 }
 
 /** What is known, as of the page's clock. */
-function Limits({ data }: { data: Parameters<typeof subscriptionsOf>[0] }) {
+function Limits({ data }: { data: PlanLimitsResponse }) {
   const words = USAGE.limits;
   const all = subscriptionsOf(data);
   const overview = overviewLine(data);
   const asked = askedLine(data);
   const from = fromLine(data);
   const held = heldNote(data);
-  const off = data.reason === 'off';
-  // With figures on screen a failed read says so; with those of other accounts only, why not its own.
-  const missing = data.limits && data.reason && !off ? words.lastFailed : limitsState(data);
+  const missing = missingLine(data);
   return (
     <div data-plan-limits={data.reason ?? 'known'} className="@container/limits grid gap-3">
       <div className="grid gap-1 px-3">

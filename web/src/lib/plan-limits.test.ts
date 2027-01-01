@@ -13,6 +13,7 @@ import {
   limitsMark,
   limitsState,
   limitsSummary,
+  missingLine,
   overviewLine,
   resetText,
   subscriptionsOf,
@@ -348,6 +349,19 @@ describe('several accounts', () => {
     expect(at(AT_TWO + MINUTE)).toMatchObject({ word: 'Reset', shape: 'idle' });
   });
 
+  test('what is missing: the last read failed, or nobody said which one is active', () => {
+    expect(missingLine(response())).toBeNull();
+    expect(missingLine(response({ reason: 'unavailable' }))).toBe(USAGE.limits.lastFailed);
+    const fromFile = { limits: null, accounts: [account({ active: false, source: 'file' })] };
+    expect(missingLine(response({ ...fromFile, reason: 'not-read' }))).toBe(
+      USAGE.limits.activeUnknown,
+    );
+    expect(missingLine(response({ ...fromFile, reason: 'no-login' }))).toBe(
+      USAGE.limits.state.noLogin,
+    );
+    expect(missingLine(response({ reason: 'off' }))).toBe(USAGE.limits.state.off);
+  });
+
   test('when it was asked, and where the others come from', () => {
     expect(askedLine(response())).toBe(
       'Claude Code was last asked at 11:47; it can be asked again from 11:52.',
@@ -357,6 +371,9 @@ describe('several accounts', () => {
     const words = USAGE.limits.from;
     const path = '~/switcher/usage.json';
     expect(fromLine(response({ accountsFrom: null }))).toBe(words.none);
+    const two = [account({}), account({ key: 'grace@example.com', active: false })];
+    expect(fromLine(response({ accountsFrom: null, accounts: two }))).toBe(words.kept);
+    expect(fromLine(response({ accountsFrom: null, limits: null }))).toBeNull();
     expect(fromLine(response({ accountsFrom: { path, found: true } }))).toBe(words.found(path));
     expect(fromLine(response({ accountsFrom: { path, found: false } }))).toBe(words.named(path));
     expect(

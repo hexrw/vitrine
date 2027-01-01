@@ -161,9 +161,12 @@ export const USAGE = {
         `The other subscriptions are read from ${path}, the accounts file set in Settings.`,
       problem: (path: string, why: string) => `${path} gave no other subscription: ${why}.`,
       none: 'This is the subscription Claude Code is logged in as. Others appear once their limits were read while it was logged in as them, or from the file of an account switcher Vitrine knows.',
+      kept: 'Each was read while Claude Code was logged in as it, and keeps its last figures.',
       settings: 'Settings',
       guide: 'How it works',
     },
+    /** Cards from a switcher's file only: no read has said which account is in use. */
+    activeUnknown: 'Which one Claude Code is logged in as is not known yet. Press Read now to ask.',
     lastFailed: 'The last read failed; these are the figures from before it.',
     tones: { normal: 'normal', warning: 'near the limit', critical: 'limit reached' },
     state: {

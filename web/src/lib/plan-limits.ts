@@ -363,6 +363,16 @@ export function overviewLine(r: PlanLimitsResponse, locale?: string): string | n
   return overview.subscriptions > 0 ? overviewWords(overview, timeAt(r.now, locale)) : null;
 }
 
+/**
+ * What stands over the cards when something is missing: the last read failed, or why the account
+ * Claude Code is logged in as has no figures of its own. Null when nothing is.
+ */
+export function missingLine(r: PlanLimitsResponse): string | null {
+  if (r.limits && r.reason && r.reason !== 'off') return USAGE.limits.lastFailed;
+  if (r.reason === 'not-read' && accountsOf(r).length > 0) return USAGE.limits.activeUnknown;
+  return limitsState(r);
+}
+
 /** When Claude Code was last asked, and from when it can be again; null before the first time. */
 export function askedLine(r: PlanLimitsResponse): string | null {
   if (r.reason === 'off' || r.checkedAt === null) return null;
@@ -375,7 +385,10 @@ export function fromLine(r: PlanLimitsResponse): string | null {
   const words = USAGE.limits.from;
   const from = r.accountsFrom;
   if (from === undefined || r.reason === 'off') return null;
-  if (from === null) return words.none;
+  if (from === null) {
+    const known = accountsOf(r).length;
+    return known === 0 ? null : known === 1 ? words.none : words.kept;
+  }
   if (r.accountsFileProblem) return words.problem(from.path, r.accountsFileProblem);
   return from.found ? words.found(from.path) : words.named(from.path);
 }
