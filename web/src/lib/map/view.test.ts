@@ -1,0 +1,160 @@
+import { describe, expect, test } from 'bun:test';
+import { levelAt, MOST_CARDS, TEXT_STEPS, textStep } from './levels';
+import { bundled, linesFor, type MapLine, MOST_LINES } from './lines';
+import { beyond, cardsFor, neighbour, type Spot, seen, touches, under } from './view';
+
+/** A grid of sessions `cols` wide, as cells of one region. */
+const grid = (count: number, cols: number): Spot[] =>
+  Array.from({ length: count }, (_, i) => ({
+    key: `s${i}`,
+    rect: { x: (i % cols) * 384, y: Math.floor(i / cols) * 264, w: 360, h: 240 },
+  }));
+
+describe('the level', () => {
+  test('follows the zoom', () => {
+    expect([0.1, 0.32, 0.33, 0.84, 0.85, 2.5].map((z) => levelAt(null, z, 10))).toEqual([
+      'far',
+      'far',
+      'mid',
+      'mid',
+      'near',
+      'near',
+    ]);
+  });
+
+  test('does not flicker at a border', () => {
+    expect(levelAt('mid', 0.31, 10)).toBe('mid');
+    expect(levelAt('mid', 0.29, 10)).toBe('far');
+    expect(levelAt('far', 0.31, 10)).toBe('far');
+    expect(levelAt('near', 0.8, 10)).toBe('near');
+    expect(levelAt('mid', 0.8, 10)).toBe('mid');
+    expect(levelAt('near', 0.76, 10)).toBe('mid');
+  });
+
+  test('is far while more are in view than may be cards, and for a little fewer after that', () => {
+    expect(levelAt('mid', 0.4, MOST_CARDS)).toBe('mid');
+    expect(levelAt('mid', 0.4, MOST_CARDS + 1)).toBe('far');
+    expect(levelAt('far', 0.4, MOST_CARDS)).toBe('far');
+    expect(levelAt('far', 0.4, 100)).toBe('mid');
+  });
+
+  test('letters grow by less than a third between two sizes, and never shrink but at the least', () => {
+    for (let zoom = 0.33; zoom <= 2.5; zoom += 0.01) {
+      const scale = zoom / textStep(zoom);
+      expect(scale).toBeGreaterThan(0.99);
+      expect(scale).toBeLessThan(1.3);
+    }
+    expect(textStep(0.3)).toBe(TEXT_STEPS[0]);
+  });
+});
+
+describe('cards in the page', () => {
+  test('are those in view and a margin round it', () => {
+    const spots = grid(300, 20);
+    const part = { x: 0, y: 0, w: 1440, h: 860 };
+    expect(seen(spots, part).length).toBe(16);
+    const cards = cardsFor(spots, part, 200);
+    expect(cards.length).toBeGreaterThan(16);
+    expect(cards.length).toBeLessThan(30);
+  });
+
+  test('are never more than the number allowed, those in view first', () => {
+    const spots = grid(300, 20);
+    const part = { x: 1000, y: 800, w: 4000, h: 2200 };
+    const inView = seen(spots, part).length;
+    const cards = cardsFor(spots, part, 3000);
+    expect(cards.length).toBe(MOST_CARDS);
+    expect(inView).toBeLessThanOrEqual(MOST_CARDS);
+    expect(cards.filter((c) => touches(c.rect, part)).length).toBe(inView);
+  });
+});
+
+test('what lies under the pointer', () => {
+  const spots = grid(6, 3);
+  expect(under(spots, { x: 400, y: 10 })?.key).toBe('s1');
+  expect(under(spots, { x: 370, y: 10 })).toBeNull();
+});
+
+describe('an arrow key', () => {
+  const spots = grid(12, 4);
+  const go = (from: number, arrow: Parameters<typeof neighbour>[2]) =>
+    neighbour(spots, spots[from] as Spot, arrow)?.key ?? null;
+
+  test('walks along a row and a column', () => {
+    expect(go(5, 'ArrowRight')).toBe('s6');
+    expect(go(5, 'ArrowLeft')).toBe('s4');
+    expect(go(5, 'ArrowUp')).toBe('s1');
+    expect(go(5, 'ArrowDown')).toBe('s9');
+  });
+
+  test('stops at the map’s edge', () => {
+    expect(go(3, 'ArrowRight')).toBeNull();
+    expect(go(0, 'ArrowUp')).toBeNull();
+  });
+
+  test('crosses to the next region, also where it stands a little lower', () => {
+    const other = { key: 'far', rect: { x: 1700, y: 100, w: 360, h: 240 } };
+    expect(neighbour([...spots, other], spots[3] as Spot, 'ArrowRight')?.key).toBe('far');
+  });
+});
+
+test('who waits out of view is named at the edge it lies beyond, the nearest first', () => {
+  const spots = grid(300, 20);
+  const part = { x: 3000, y: 1500, w: 1440, h: 860 };
+  const waiting = [spots[0], spots[165], spots[179], spots[290]].filter((s) => s !== undefined);
+  const out = beyond(waiting, part);
+  expect(out.left.map((s) => s.key)).toEqual(['s165', 's0']);
+  expect(out.right.map((s) => s.key)).toEqual(['s179']);
+  expect(out.bottom.map((s) => s.key)).toEqual(['s290']);
+  expect(out.top).toEqual([]);
+});
+
+describe('lines', () => {
+  const line = (i: number, over: Partial<MapLine> = {}): MapLine => ({
+    kind: 'started',
+    from: `a${i}`,
+    to: `b${i}`,
+    at: i,
+    waits: false,
+    ...over,
+  });
+  const both = new Set(['started', 'files'] as const);
+
+  test('at rest are at most sixty: those that wait first, then the newest', () => {
+    const all = Array.from({ length: 100 }, (_, i) => line(i, i === 3 ? { waits: true } : {}));
+    const { lines, more } = linesFor(all, both, null);
+    expect(lines.length).toBe(MOST_LINES);
+    expect(more).toBe(40);
+    expect(lines.slice(0, 3).map((l) => l.from)).toEqual(['a3', 'a99', 'a98']);
+  });
+
+  test('of a kind switched off, or one shown for a single session, are not drawn at rest', () => {
+    const all = [line(1), line(2, { kind: 'files' }), line(3, { kind: 'ticket' })];
+    expect(linesFor(all, new Set(['files']), null).lines.map((l) => l.kind)).toEqual(['files']);
+    expect(linesFor(all, both, null).lines.length).toBe(2);
+  });
+
+  test('of a chosen session are all drawn, whatever is switched on', () => {
+    const all = [line(1), line(2), line(3, { kind: 'ticket', to: 'a1' })];
+    const { lines, more } = linesFor(all, new Set(), 'a1');
+    expect(lines.map((l) => l.kind)).toEqual(['started', 'ticket']);
+    expect(more).toBe(0);
+  });
+
+  test('between two regions are one with its number, seen from far', () => {
+    const region = (key: string) => (key.startsWith('a') ? 'left' : 'right');
+    const all = [
+      line(1),
+      line(2),
+      line(3, { from: 'b3', to: 'a3' }),
+      line(4, { from: 'a4', to: 'a5' }),
+      line(5, { kind: 'files' }),
+      line(6, { kind: 'files', from: 'b6', to: 'a6' }),
+    ];
+    expect(bundled(all, region)).toEqual([
+      { kind: 'started', from: 'left', to: 'right', count: 2 },
+      { kind: 'started', from: 'right', to: 'left', count: 1 },
+      { kind: 'files', from: 'left', to: 'right', count: 2 },
+    ]);
+  });
+});
