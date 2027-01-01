@@ -463,6 +463,7 @@ describe('held requests', () => {
 
 describe('control', () => {
   const running = [read, ...say(init(), delta('a'))];
+  const PROMPT = '11111111-2222-4333-8444-555555555555';
 
   test('relays each method it knows, with its arguments', async () => {
     const { runtime, sdk } = await started(running);
@@ -481,6 +482,7 @@ describe('control', () => {
     });
     await runtime.control('getContextUsage');
     await runtime.control('getContextUsage', [{ detail: 'summary', more: 1 }]);
+    await runtime.control('rewindFiles', [PROMPT, { dryRun: true, more: 1 }]);
     expect(await runtime.control('interrupt')).toEqual({
       ok: true,
       value: { interrupted: true, stillQueued: [] },
@@ -493,6 +495,7 @@ describe('control', () => {
       { method: 'supportedCommands', args: [] },
       { method: 'getContextUsage', args: [] },
       { method: 'getContextUsage', args: [{ detail: 'summary' }] },
+      { method: 'rewindFiles', args: [PROMPT, { dryRun: true }] },
       { method: 'interrupt', args: [] },
     ]);
     expect(new Set(sdk.calls.map(({ method }) => method))).toEqual(new Set(CONTROLS));
@@ -508,6 +511,11 @@ describe('control', () => {
       ['setPermissionMode', []],
       ['setModel', ['--resume']],
       ['stopTask', []],
+      ['rewindFiles', []],
+      ['rewindFiles', ['p120', { dryRun: true }]],
+      // Never by default: what it does is said, or it does nothing.
+      ['rewindFiles', [PROMPT]],
+      ['rewindFiles', [PROMPT, { dryRun: 'yes' }]],
     ] as const) {
       expect((await runtime.control(method, args)).ok).toBe(false);
     }
@@ -516,6 +524,27 @@ describe('control', () => {
       why: SDK_NO_BYPASS,
     });
     expect(sdk.calls).toEqual([]);
+  });
+
+  test('files are put back between two turns only; what would change is told at any time', async () => {
+    const back = { canRewind: true, filesChanged: ['/Users/me/work/cart.ts'] };
+    const busy = await started(running);
+    busy.sdk.control.rewindFiles = () => back;
+    expect(await busy.runtime.control('rewindFiles', [PROMPT, { dryRun: true }])).toEqual({
+      ok: true,
+      value: back,
+    });
+    expect(await busy.runtime.control('rewindFiles', [PROMPT, { dryRun: false }])).toEqual({
+      ok: false,
+      why: expect.stringContaining('Claude is working'),
+    });
+    const idle = await started([read, ...say(init(), said('done'), result())]);
+    idle.sdk.control.rewindFiles = () => ({ canRewind: true });
+    expect(await idle.runtime.control('rewindFiles', [PROMPT, { dryRun: false }])).toEqual({
+      ok: true,
+      value: { canRewind: true },
+    });
+    expect(idle.sdk.calls).toEqual([{ method: 'rewindFiles', args: [PROMPT, { dryRun: false }] }]);
   });
 
   test('says why when the SDK refuses, when nothing runs and when the session ends first', async () => {

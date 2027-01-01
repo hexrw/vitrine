@@ -78,6 +78,7 @@ const OWNER_DOES: Refused = [
   ['POST', `${HOSTED}/fresh`, NO_SESSION_STARTS_FRESH],
   ['POST', `${HOSTED}/rewind`, NO_SESSION_REWINDS],
   ['POST', `${HOSTED}/restore-files`, NO_SESSION_REWINDS],
+  ['POST', `${HOSTED}/sdk/files`, NO_SESSION_REWINDS],
   ['POST', `${HOSTED}/sdk/control`, NO_SESSION_CONTROLS],
   ['GET', `${HOSTED}/chat/kept-draft`, NO_SESSION_DRAFTS],
   ['PUT', `${HOSTED}/chat/kept-draft`, NO_SESSION_DRAFTS],

@@ -48,7 +48,7 @@ It is your own Claude Code with your own setup: your settings, CLAUDE.md, skills
 
 - [The commands that never run](../chat/commands-never-run.md) and [accepting prompts by itself](../chat/accept-prompts-by-itself.md).
 - [Wake-ups](../scheduling/wake-ups.md), [routines](../scheduling/routines.md) and [carrying on after a plan limit](../scheduling/after-a-plan-limit.md).
-- [Long-living sessions](long-living-sessions.md), [compaction and handoffs](compaction-and-handoffs.md), [branches](branch-a-session.md) and [rewinding](rewind-a-session.md), though not **Restore files…**, which is a menu in the terminal.
+- [Long-living sessions](long-living-sessions.md), [compaction and handoffs](compaction-and-handoffs.md), [branches](branch-a-session.md) and [rewinding](rewind-a-session.md). **Restore files…** lists the files that would change in Vitrine, in place of the menu in the terminal.
 - [Sleep and wake](sleep-and-wake.md). After a restart that cut it off, **Continue** is offered as for any other.
 
 ## When Claude Code is not logged in

@@ -268,15 +268,25 @@ In a thread the session that went on stands in the place of the one before (`wit
 
 **In the chat of a branch** a line stands between what was copied and its own messages: "Branched here from" and the original's title, a link (`features/chat/branched-here.tsx`). The server marks the items whose lines were copied (`ChatItem.copied`, `copiedLine` in `src/core/lineage.ts`), and the line stands under the last of them the page holds (`lastCopied` in `web/src/lib/call-fold.ts`); in a session that went on after a rewind, which was copied whole once more, under the last from before the branch was made.
 
-`POST /api/hosted-sessions/:id/restore-files` types `/rewind` under the same refusals, in a running terminal only: Claude Code's own menu restores files. A copy has no file checkpoints from before it.
+`POST /api/hosted-sessions/:id/restore-files` types `/rewind` under the same refusals, in a running terminal only: Claude Code's own menu restores files. A copy has no file checkpoints from before it. A session without a terminal has its own way, below.
 
 A paired device may use both, as it may send a prompt. Tests: `tests/rewind.test.ts`, `tests/session-links.test.ts`, `web/src/lib/branch.test.ts`, `web/src/lib/threads.test.ts`, `tests/e2e/groups.e2e.ts`.
+
+**Restore files without a terminal.** A session through the Agent SDK runs with `enableFileCheckpointing` (`session-options.ts`), so Claude Code copies a file before its edit tools change it, and `rewindFiles` puts the files back to how they were at one prompt, by its uuid. `src/server/restore-files.ts`:
+
+- `GET /api/hosted-sessions/:id/sdk/files?at=` is a dry run: the files that would change, the lines that come back and go, and `seen`, a digest of the prompt, the files' names and each one's size and time on the disk. It changes nothing, so whoever may read a session may ask it.
+- `POST` to the same path with `{ at, seen }` runs it dry once more and puts the files back only when `seen` still holds: an edit made since the list was shown is never lost unseen. The owner at a page confirms it, on this computer, a paired device or a linked computer that may work here; a session is refused (`NO_SESSION_REWINDS`).
+- Both are refused, in words, for a session in a terminal, one asleep, one that starts, works or waits, and with a daemon that has no `sdk-files`. The daemon refuses the real run once more while a turn runs or a prompt is queued (`SdkRuntime.control`).
+- The page reads `restoresFiles` in the Sessions list's answer, told while such a session runs: with an older daemon the entry is greyed out and says what it needs. The dialog is `features/branch/restore-files-dialog.tsx`.
+- Checkpoints start with the daemon that has the feature. A prompt from before has none, which the dialog says. A change a command made is not in them, as in a terminal.
+
+Tests: `tests/restore-files.test.ts`, `tests/sdk-runtime.test.ts`, `tests/gate.test.ts`, `tests/owner-only.test.ts`, `web/src/lib/branch.test.ts`, `tests/e2e/sdk-session.e2e.ts`.
 
 Tests of threads: `tests/session-links.test.ts`, the hook in `tests/hook.test.ts`, the command in `tests/session-cli.test.ts`, the migration in `tests/model.test.ts`, the page in `tests/e2e/overview.e2e.ts`.
 
 ## The socket protocol
 
-`src/daemon/protocol.ts` has the frame format, the calls and the messages; the README's "The daemon's protocol" summarises them. A connection either makes calls (`hello`, `list`, `get`, `create`, `wake`, `queueWake`, `stop`, `remove`, `rename`, `reorder`, `send`, `prompt`, `read`, and those of [sessions through the Agent SDK](#the-contract)) or attaches to one session and streams it; `sdkHold` alone is made on the attached connection. `hello` answers `features` (`wake-queue`, `restart-resume`, `draft`, `model`, `start-options`, `sdk`, `sdk-switch`, `sdk-hold`) from daemons that have them.
+`src/daemon/protocol.ts` has the frame format, the calls and the messages; the README's "The daemon's protocol" summarises them. A connection either makes calls (`hello`, `list`, `get`, `create`, `wake`, `queueWake`, `stop`, `remove`, `rename`, `reorder`, `send`, `prompt`, `read`, and those of [sessions through the Agent SDK](#the-contract)) or attaches to one session and streams it; `sdkHold` alone is made on the attached connection. `hello` answers `features` (`wake-queue`, `restart-resume`, `draft`, `model`, `start-options`, `sdk`, `sdk-switch`, `sdk-hold`, `sdk-files`) from daemons that have them.
 
 `prompt` writes the text into the terminal, waits 150 ms or more and writes Enter. Prompts to one terminal go one after another, the next also when one was refused (`#typing` in `daemon.ts`): two sent at once would otherwise reach Claude as one.
 

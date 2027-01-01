@@ -80,6 +80,7 @@ import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
 import {
   MODEL_NAME,
   modelRefusal,
+  SDK_FILES_FEATURE,
   SDK_NO_TERMINAL,
   START_OPTIONS_FEATURE,
   startOptionsRefusal,
@@ -177,6 +178,7 @@ import { type FitOwner, fitSizeAllowed, PhoneFits } from './phone-fit.ts';
 import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
 import type { RemoteAccess } from './remote/switch.ts';
+import { restoreFilesRoutes } from './restore-files.ts';
 import { openRestore, rewindSession } from './rewind.ts';
 import { type RegisteredRoute, routesOf } from './route-names.ts';
 import { ROUTINES_PREFIX, routineRoutes, TRY_CHECK_PATH } from './routine-routes.ts';
@@ -742,6 +744,10 @@ export class TerminalBridge {
               part('claude looked for', () => (this.#options.claudeHere ?? claudeHere)()),
             )
           : undefined;
+      // Asked only while a session it is about runs: whether its files can be put back.
+      const restoresFiles = given?.some((s) => !hasTerminal(s) && s.state === 'running')
+        ? ((await hello(socket))?.features ?? []).includes(SDK_FILES_FEATURE)
+        : undefined;
       return inParts('hosted-sessions', () =>
         listed.respond(c, {
           key: [
@@ -750,6 +756,7 @@ export class TerminalBridge {
             part('live files looked at', liveSignature),
             list,
             String(claudeFound),
+            String(restoresFiles),
           ].join('\n'),
           files: () => boardFactsFiles(db, sessions()),
           build: () => ({
@@ -759,6 +766,7 @@ export class TerminalBridge {
               groups: listGroups(db),
               readMarks: listReadMarks(db),
               ...(claudeFound === undefined ? {} : { claudeFound }),
+              ...(restoresFiles === undefined ? {} : { restoresFiles }),
             } satisfies HostedSessionsResponse,
           }),
         }),
@@ -1027,6 +1035,12 @@ export class TerminalBridge {
         jsonBody,
       );
     sdkControlRoutes(
+      app,
+      db,
+      { socket, notify: (ids) => this.#options.hub?.notify(ids) },
+      jsonBody,
+    );
+    restoreFilesRoutes(
       app,
       db,
       { socket, notify: (ids) => this.#options.hub?.notify(ids) },

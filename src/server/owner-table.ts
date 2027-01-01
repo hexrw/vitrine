@@ -252,7 +252,12 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ),
   ...owner(NO_SESSION_BRANCHES, ['POST', `${ONE}/branch`]),
   ...owner(NO_SESSION_STARTS_FRESH, ['POST', `${ONE}/fresh`]),
-  ...owner(NO_SESSION_REWINDS, ['POST', `${ONE}/rewind`], ['POST', `${ONE}/restore-files`]),
+  ...owner(
+    NO_SESSION_REWINDS,
+    ['POST', `${ONE}/rewind`],
+    ['POST', `${ONE}/restore-files`],
+    ['POST', `${ONE}/sdk/files`],
+  ),
   ...owner(NO_SESSION_CONTROLS, ['POST', `${ONE}/sdk/control`]),
   ...owner(NO_SESSION_DRAFTS, ['GET', `${ONE}/chat/kept-draft`], ['PUT', `${ONE}/chat/kept-draft`]),
   // The terminal's unsent text, taken out of its box.

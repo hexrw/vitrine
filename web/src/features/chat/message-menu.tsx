@@ -5,8 +5,10 @@
 // lives") it never opens by a long press: that chooses text, as people copy a part of an answer. A
 // right-click on chosen text, a link or a picture stays the browser's for the same reason.
 import type { ChatItem, HostedRewindResponse, HostedSession } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import { Copy, FileClock, type LucideIcon, Split, Undo2 } from 'lucide-react';
 import { type HTMLAttributes, lazy, Suspense, useState } from 'react';
+import { hostedSessionsQuery } from '@/api/hosted';
 import {
   MenuEntries,
   MoreButton,
@@ -37,11 +39,15 @@ const ICONS: Partial<Record<MessageAction, LucideIcon>> = {
 const loadRewind = () => import('@/features/branch/rewind-dialog');
 const RewindDialog = lazy(() => loadRewind().then((m) => ({ default: m.RewindDialog })));
 const RestoreDialog = lazy(() => loadRewind().then((m) => ({ default: m.RestoreDialog })));
+const RestoreFilesDialog = lazy(() =>
+  import('@/features/branch/restore-files-dialog').then((m) => ({ default: m.RestoreFilesDialog })),
+);
 
 /** What was chosen that asks once more, and the session it was chosen in. */
 type Asking =
   | { what: 'rewind'; session: HostedSession; point: BranchPoint }
-  | { what: 'restore'; session: HostedSession };
+  | { what: 'restore'; session: HostedSession }
+  | { what: 'files'; session: HostedSession; point: BranchPoint };
 const NAME_CHARS = 40;
 
 export type MessageMenuControl = RowMenuControl<ChatItem>;
@@ -127,6 +133,9 @@ export function MessageMenu({
   onRestore: () => void;
 }) {
   const modes = useMode();
+  const restoresFiles =
+    useQuery({ ...hostedSessionsQuery, select: (list) => list.restoresFiles ?? false }).data ??
+    false;
   const [asking, setAsking] = useState<Asking | null>(null);
   const close = () => setAsking(null);
   return (
@@ -134,7 +143,11 @@ export function MessageMenu({
       <RowMenu menu={menu} label={(item) => ROW_MENU.menuFor(nameOf(item))}>
         {(item) => (
           <MenuEntries
-            entries={menuIn(messageMenu(item, { daemon, hosted }), 'message', modes.ctx)}
+            entries={menuIn(
+              messageMenu(item, { daemon, hosted, restoresFiles }),
+              'message',
+              modes.ctx,
+            )}
             icons={ICONS}
             run={(id) => {
               if (id === 'copyText') {
@@ -146,8 +159,12 @@ export function MessageMenu({
               const point = branchPoint(item);
               if (id === 'rewindHere' || id === 'restoreFiles') {
                 if (!hosted) return;
-                if (id === 'restoreFiles') setAsking({ what: 'restore', session: hosted });
-                else if (point) setAsking({ what: 'rewind', session: hosted, point });
+                if (id === 'restoreFiles' && hosted.backing !== 'chat') {
+                  setAsking({ what: 'restore', session: hosted });
+                } else if (point) {
+                  const what = id === 'restoreFiles' ? 'files' : 'rewind';
+                  setAsking({ what, session: hosted, point });
+                }
                 return;
               }
               openBranch({
@@ -171,6 +188,9 @@ export function MessageMenu({
         )}
         {asking?.what === 'restore' && (
           <RestoreDialog session={asking.session} onClose={close} onDone={onRestore} />
+        )}
+        {asking?.what === 'files' && (
+          <RestoreFilesDialog session={asking.session} point={asking.point} onClose={close} />
         )}
       </Suspense>
     </>

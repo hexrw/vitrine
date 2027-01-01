@@ -345,6 +345,12 @@ export const SDK_SWITCH_FEATURE = 'sdk-switch';
 export const SDK_HOLD_FEATURE = 'sdk-hold';
 
 /**
+ * Hello.features of a daemon whose sessions through the Agent SDK keep a copy of each file before
+ * Claude changes it, and put the files back (sdkControl's rewindFiles).
+ */
+export const SDK_FILES_FEATURE = 'sdk-files';
+
+/**
  * What a session through the Agent SDK answers to anything that needs a terminal: an attach
  * without `view: 'sdk'`, keys, `send` (except a lone Esc) and `resize`.
  */
@@ -382,8 +388,8 @@ export interface Hello {
    * What this daemon does beyond protocol 1: wake-queue (queueWake, wakeAhead), restart-resume
    * (rule C, lifecycle.json), draft (ReadResult.draft), model (CreateParams.model),
    * start-options (CreateParams.startOptions), sdk (SDK_FEATURE: CreateParams.backing, the sdk
-   * calls and the attach view), sdk-switch (switchBacking), sdk-hold (sdkHold). Absent from older
-   * daemons.
+   * calls and the attach view), sdk-switch (switchBacking), sdk-hold (sdkHold),
+   * sdk-files (sdkControl's rewindFiles). Absent from older daemons.
    */
   features?: string[];
 }

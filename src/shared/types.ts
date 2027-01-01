@@ -5465,9 +5465,47 @@ export interface SdkControlArgs {
   supportedCommands: [];
   /** summary: from the last reply's usage and Claude Code's own estimates, with nothing asked of the API. */
   getContextUsage: [] | [{ detail: 'summary' | 'full' }];
+  /**
+   * The files Claude changed since a prompt, back to how they were at it: its uuid. `dryRun`: says
+   * what would change and changes nothing. From daemons with the feature `sdk-files`.
+   */
+  rewindFiles: [messageId: string, how: { dryRun: boolean }];
 }
 
 export type SdkControlMethod = keyof SdkControlArgs;
+
+/**
+ * GET /api/hosted-sessions/:id/sdk/files?at=: what Restore files would change in a session through
+ * the Agent SDK: the files Claude changed with its tools since the prompt `at` (its uuid). Asking
+ * changes nothing. 409, in words, while it cannot be asked (asleep, working, an older daemon).
+ */
+export type SdkFilesPreview =
+  | {
+      can: true;
+      /** By their path in the session's folder, or whole when outside it; the first 200. */
+      files: string[];
+      /** All of them. */
+      count: number;
+      /** Lines that come back and lines that go. */
+      insertions: number;
+      deletions: number;
+      /** What was shown, for the POST. */
+      seen: string;
+    }
+  /** There is nothing to put back, or no copy to put back from. */
+  | { can: false; why: string };
+
+/** POST /api/hosted-sessions/:id/sdk/files: puts them back, when they are still what was `seen`. */
+export interface SdkFilesRestoreInput {
+  at: string;
+  seen: string;
+}
+
+export interface SdkFilesRestored {
+  restored: number;
+  /** Files left as they are: behind a link, or no plain file. */
+  left: number;
+}
 
 /**
  * What fills a session's context, part by part, in the order the page draws them. system: Claude
@@ -6034,6 +6072,11 @@ export interface HostedSessionsResponse {
    * otherwise, and from older servers.
    */
   claudeFound?: boolean | null;
+  /**
+   * Whether the session daemon can put files back in a session through the Agent SDK. Told while one
+   * runs; absent otherwise, and from older servers.
+   */
+  restoresFiles?: boolean;
 }
 
 export interface HostedSessionResponse {

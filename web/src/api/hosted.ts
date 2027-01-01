@@ -25,6 +25,9 @@ import type {
   HostedTokenResponse,
   HostedWorktreeCreate,
   HostedWorktreeResponse,
+  SdkFilesPreview,
+  SdkFilesRestored,
+  SdkFilesRestoreInput,
   SessionAskResponse,
   SessionAsksResponse,
   SessionContextParts,
@@ -381,6 +384,28 @@ export function useRestoreFiles() {
   return useMutation({
     mutationFn: (id: string) =>
       hostedApi<HostedSessionResponse>(`/${encodeURIComponent(id)}/restore-files`, post({})),
+  });
+}
+
+/** What Restore files would change in a session without a terminal: asked anew each time. */
+export const restorePreviewQuery = (id: string, at: string) =>
+  queryOptions({
+    queryKey: ['hosted-restore', id, at],
+    queryFn: ({ signal }) =>
+      hostedApi<SdkFilesPreview>(
+        `/${encodeURIComponent(id)}/sdk/files?at=${encodeURIComponent(at)}`,
+        { signal },
+      ),
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
+
+/** Puts back the files that were shown; refused when they are not those any more. */
+export function useRestoreShown(id: string) {
+  return useMutation({
+    mutationFn: (input: SdkFilesRestoreInput) =>
+      hostedApi<SdkFilesRestored>(`/${encodeURIComponent(id)}/sdk/files`, post(input)),
   });
 }
 

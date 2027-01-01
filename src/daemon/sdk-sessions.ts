@@ -51,6 +51,7 @@ import {
   type RuntimeExit,
   type RuntimeHost,
   type RuntimeState,
+  readsOnly,
   SdkRuntime,
   systemClock,
   wordsOf,
@@ -930,9 +931,7 @@ export class SdkSessions {
     const args: unknown[] = Array.isArray(p.args) ? p.args : [];
     return this.#answered(() => {
       const { entry, runtime } = this.#running(id);
-      if (control !== 'supportedCommands' && control !== 'getContextUsage') {
-        entry.inputAt = Date.now();
-      }
+      if (!readsOnly(control, args)) entry.inputAt = Date.now();
       return runtime.control(control, args);
     });
   }

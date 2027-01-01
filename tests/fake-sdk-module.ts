@@ -4,6 +4,7 @@
 //   ask CMD   asks to run Bash with CMD, says "answer: <behavior>" once it is answered
 //   elicit    an MCP server asks for a size and whether to wrap it, says "elicited: <answer>"
 //   elicit url   it asks to open an address
+//   write F   writes the prompt into the file F of the folder; rewindFiles puts F back
 //   work      writes, and goes on until it is interrupted
 //   reject    leaves a rejected promise nobody handles, then replies
 //   throw     the query throws
@@ -12,7 +13,7 @@
 // What it was opened with goes to sdk.options.json in the session's folder. In a folder holding
 // .sdk-throws the query does not open; in one holding .sdk-stubborn the child outlives the end of
 // its input and SIGTERM.
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   CanUseTool,
@@ -88,6 +89,29 @@ export function query({
   let interrupted = Promise.withResolvers<void>();
   let asked = 0;
 
+  // As the real one's: what each file held at each prompt, null where there was none.
+  const checkpoints = new Map<string, Map<string, string | null>>();
+  const held = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
+  const write = (path: string, text: string) => {
+    const now = held(path);
+    for (const files of checkpoints.values()) if (!files.has(path)) files.set(path, now);
+    writeFileSync(path, text);
+  };
+  const rewindFiles = async (at: string, { dryRun = false } = {}) => {
+    const files = checkpoints.get(at);
+    if (!files) return { canRewind: false, error: 'No file checkpoint found for this message.' };
+    const other = [...files].filter(([path, text]) => held(path) !== text);
+    if (dryRun) {
+      const filesChanged = other.map(([path]) => path);
+      return { canRewind: true, filesChanged, insertions: 1, deletions: 2 };
+    }
+    for (const [path, text] of other) {
+      if (text === null) rmSync(path);
+      else writeFileSync(path, text);
+    }
+    return { canRewind: true };
+  };
+
   async function* turn(text: string): AsyncGenerator<SDKMessage, void> {
     yield init({ ...fields, ...says, cwd });
     if (text === 'throw') throw new Error('the fake SDK threw');
@@ -108,6 +132,7 @@ export function query({
       return;
     }
     let reply = `reply: ${text}`;
+    if (text.startsWith('write ')) write(join(cwd, text.slice(6)), `${text}\n`);
     if (text.startsWith('ask ')) {
       asked += 1;
       const controller = new AbortController();
@@ -157,6 +182,7 @@ export function query({
       for (;;) {
         const next = await orEnded(input.next());
         if (next.done) return;
+        checkpoints.set(next.value.uuid ?? '', new Map());
         yield* turn(textOf(next.value));
       }
     } finally {
@@ -180,6 +206,7 @@ export function query({
     stopTask: nothing,
     supportedCommands: async () => [{ name: 'fake', description: 'a command', argumentHint: '' }],
     getContextUsage: nothing,
+    rewindFiles,
     close: () => ended.reject(new Error('Claude Code process aborted by user')),
   });
 }
