@@ -15,7 +15,7 @@ import { StateMark } from '@/features/terminal/state-mark';
 import { useRowFacts } from '@/features/terminal/use-row-facts';
 import { useReadMarks } from '@/features/terminal/use-seen';
 import { stamp } from '@/lib/format';
-import { TEAM, TEAM_PAGE } from '@/lib/glossary-team';
+import { TEAM_PAGE } from '@/lib/glossary-team';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { rowFailed } from '@/lib/session-row';
@@ -29,6 +29,7 @@ import {
 } from '@/lib/team-page';
 import { activeAtOf, shortAgo, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
+import { LeadWord } from './lead-word';
 
 export function MemberSections({
   sections,
@@ -112,7 +113,6 @@ function MemberCard({
   const { ticket, name } = rowTitle(s);
   const mark = sessionMark(s, name);
   const activeAt = activeAtOf(s);
-  const lead = row.member.role === 'lead';
   return (
     <div
       data-member={s.id}
@@ -144,6 +144,7 @@ function MemberCard({
               </>
             }
             about={details.join('\n')}
+            part={row.member.role === 'lead' && <LeadWord />}
             age={
               <time
                 dateTime={new Date(activeAt).toISOString()}
@@ -153,16 +154,13 @@ function MemberCard({
               </time>
             }
           >
-            <span title={hostedTitle(s)} className={cn(lead && 'flex min-w-0 items-center gap-1')}>
-              <span className={cn(lead && 'min-w-0 truncate')}>
-                {ticket && (
-                  <>
-                    <span className="font-normal text-muted-foreground">{ticket}</span>{' '}
-                  </>
-                )}
-                {name}
-              </span>
-              {lead && <LeadWord />}
+            <span title={hostedTitle(s)}>
+              {ticket && (
+                <>
+                  <span className="font-normal text-muted-foreground">{ticket}</span>{' '}
+                </>
+              )}
+              {name}
               {unseen && <span className="sr-only">, {TERMINAL.unseen}</span>}
             </span>
           </CardFace>
@@ -176,19 +174,6 @@ function MemberCard({
       </div>
       <Facts member={row.member} under={second !== null} />
     </div>
-  );
-}
-
-function LeadWord() {
-  return (
-    <span
-      data-team-lead=""
-      title={TEAM.leadAbout}
-      className="shrink-0 font-normal text-muted-foreground text-xs"
-    >
-      <span className="sr-only">, </span>
-      {TEAM.lead}
-    </span>
   );
 }
 
@@ -236,14 +221,14 @@ function MissingCard({ member, listed }: { member: TeamMember; listed: boolean }
   return (
     <div data-member={member.hostedId} style={cardTint(mark)} className="session-card">
       <div className={cardLink(listed)}>
-        <CardFace mark={mark} state={null} age={null} second={listed && TEAM_PAGE.gone}>
+        <CardFace
+          mark={mark}
+          part={member.role === 'lead' && <LeadWord />}
+          state={null}
+          age={null}
+          second={listed && TEAM_PAGE.gone}
+        >
           {member.title}
-          {member.role === 'lead' && (
-            <>
-              {' '}
-              <LeadWord />
-            </>
-          )}
         </CardFace>
       </div>
       <Facts member={member} under={listed} />

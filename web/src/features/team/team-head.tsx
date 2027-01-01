@@ -16,6 +16,10 @@ import { ago } from '@/lib/format';
 import { TEAM, TEAM_PAGE } from '@/lib/glossary-team';
 import { GOAL_MAX, NAME_MAX, teamHead, teamMark } from '@/lib/team';
 import { madeWords } from '@/lib/team-page';
+import { cn } from '@/lib/utils';
+
+/** Its words begin where those of the cards under it do. */
+const WORDS_EDGE = 'gap-[calc(var(--list-indent)-1.75rem)]';
 
 export function TeamHead({
   team,
@@ -66,7 +70,7 @@ export function TeamHead({
             </Button>
           </div>
         </div>
-        <div className="mt-4 flex items-start gap-3">
+        <div className={cn('mt-4 flex items-start', WORDS_EDGE)}>
           <IconMark {...teamMark(team)} size="md" />
           <div className="grid min-w-0 flex-1 gap-1">
             {team.goal && (
@@ -82,7 +86,7 @@ export function TeamHead({
   }
   const head = members && teamHead(team, members);
   return (
-    <div className="flex items-start gap-3">
+    <div className={cn('flex items-start', WORDS_EDGE)}>
       <ChangeIconButton target={icon} />
       <div className="grid min-w-0 flex-1 gap-1">
         {renaming && (
@@ -99,7 +103,7 @@ export function TeamHead({
           data-team-facts=""
           className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs"
         >
-          {head && <span>{TEAM.working(head.working, head.shown)}</span>}
+          {head && <span>{TEAM_PAGE.working(head.working, head.shown)}</span>}
           {head && head.blocked > 0 && <span>{TEAM.blocked(head.blocked)}</span>}
           <span>{madeWords(team)}</span>
         </p>
@@ -134,7 +138,7 @@ function Goal({ goal, onSave }: { goal: string | null; onSave: (goal: string | n
           size="sm"
           data-team-goal-edit=""
           onClick={open}
-          className="-ml-2.5 justify-self-start text-muted-foreground pointer-coarse:h-11"
+          className="-my-0.5 -ml-2.5 justify-self-start text-muted-foreground pointer-coarse:-my-2 pointer-coarse:h-11"
         >
           <Pencil aria-hidden="true" />
           {TEAM_PAGE.addGoal}
@@ -157,7 +161,7 @@ function Goal({ goal, onSave }: { goal: string | null; onSave: (goal: string | n
           aria-label={TEAM_PAGE.editGoal}
           title={TEAM_PAGE.editGoal}
           onClick={open}
-          className="shrink-0 text-muted-foreground pointer-coarse:size-11"
+          className="-my-0.5 shrink-0 text-muted-foreground pointer-coarse:-my-2 pointer-coarse:size-11"
         >
           <Pencil aria-hidden="true" />
         </Button>

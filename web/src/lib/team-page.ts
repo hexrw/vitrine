@@ -187,15 +187,18 @@ export function costRows(cost: TeamCost, limits: TeamLimits | undefined): CostRo
           label: TEAM_COST.share,
           value: weekShare > 0 && percent === 0 ? TEAM_COST.shareUnder : `${percent}%`,
         },
-    {
-      key: 'byItself',
-      label: TEAM_COST.byItself,
-      about: TEAM_COST.byItselfAbout,
-      value:
-        budget === null
-          ? money(byItselfUsd)
-          : TEAM_COST.ofBudget(money(byItselfUsd), budgetWords(budget)),
-    },
+    // Nothing yet, and no budget it counts against: nothing to say.
+    budget === null && byItselfUsd === 0
+      ? null
+      : {
+          key: 'byItself',
+          label: TEAM_COST.byItself,
+          about: TEAM_COST.byItselfAbout,
+          value:
+            budget === null
+              ? money(byItselfUsd)
+              : TEAM_COST.ofBudget(money(byItselfUsd), budgetWords(budget)),
+        },
   ];
   return rows.filter((r): r is CostRow => r !== null);
 }

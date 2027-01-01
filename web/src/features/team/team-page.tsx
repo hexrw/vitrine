@@ -298,6 +298,7 @@ function TeamView({ data }: { data: TeamResponse }) {
     <PageFrame
       crumb={team.name}
       {...above}
+      width="reading"
       actions={
         ended ? undefined : (
           <>

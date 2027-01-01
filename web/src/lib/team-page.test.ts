@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedSession, HostedTeam, TeamMember, TeamResponse } from '@shared/types';
+import { TEAM_PAGE } from './glossary-team';
 import { menuIn } from './modes';
 import {
   addable,
@@ -319,6 +320,20 @@ describe('what it costs', () => {
     ]);
     expect(values({ budgetUsd: 10 }).at(-1)).toEqual(['byItself', '$3.10 of $10']);
     expect(values({ budgetUsd: 2.5 }).at(-1)).toEqual(['byItself', '$3.10 of $2.50']);
+  });
+
+  test('nothing spent by itself is said only against a budget', () => {
+    const last = (limits?: Parameters<typeof costRows>[1]) =>
+      costRows({ ...cost, byItselfUsd: 0 }, limits).at(-1);
+    expect(last()?.key).toBe('share');
+    expect(last({ budgetUsd: 10 })).toMatchObject({ key: 'byItself', value: '$0.00 of $10' });
+  });
+
+  test('how it goes says so where none works, in place of a bare count', () => {
+    expect(TEAM_PAGE.working(0, 3)).toBe('None of 3 working');
+    expect(TEAM_PAGE.working(0, 1)).toBe('Not working now');
+    expect(TEAM_PAGE.working(2, 3)).toBe('2 of 3 working');
+    expect(TEAM_PAGE.working(0, 0)).toBe('No sessions');
   });
 
   test('its part of the week: none while nothing was used, never 0% of something', () => {

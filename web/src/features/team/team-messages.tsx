@@ -56,19 +56,18 @@ export function TeamMessages({
 function Message({ row, now }: { row: MessageRow; now: number }) {
   const [whole, setWhole] = useState(false);
   const long = isLongText(row.text);
-  const [verb, after] = TEAM_MESSAGE.said[row.kind];
   return (
     <article
       data-team-message={row.kind}
-      className="grid grid-cols-[var(--gutter-w)_minmax(0,1fr)_auto] gap-x-1 gap-y-0.5 py-2 pr-2 pl-1 text-sm"
+      // Its mark and its words stand under the cards' own.
+      className="grid grid-cols-[var(--session-icon)_minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 px-[calc(var(--session-pad)-var(--group-inset))] py-2 text-sm"
     >
       <span className="grid h-5 place-items-center">
         <StateShape shape={row.shape} />
       </span>
       <h3 className="min-w-0 break-words text-muted-foreground">
-        <span className="font-medium text-foreground">{row.from}</span> {verb}{' '}
-        <span className="font-medium text-foreground">{row.to}</span>
-        {after && ` ${after}`}
+        <span className="font-medium text-foreground">{row.from}</span>{' '}
+        {TEAM_MESSAGE.said[row.kind]} <span className="font-medium text-foreground">{row.to}</span>
       </h3>
       <time
         dateTime={new Date(row.at).toISOString()}

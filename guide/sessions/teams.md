@@ -31,7 +31,7 @@ In an open session, press the team's name in its bar: it lists the teammates, to
 
 ## Write to it, and give tasks
 
-Press **Message…** on the team's page and choose who gets it: everyone, the lead, or one session. For one session you can give it as a task. The dialog says for each what will happen: typed now, once its turn ends, or once it runs again when it sleeps. **Wake them too** wakes those that sleep, and says first when that costs much.
+Press **Message…** on the team's page and choose who gets it: everyone, the lead, or one session. For one session you can give it as a task. The dialog says for each what will happen: delivered now, once its turn ends, or once it runs again when it sleeps. **Wake them too** wakes those that sleep, and says first when that costs much.
 
 Sessions write to each other too. A lead gives its members tasks, and a member's "blocked" or "done" reaches its lead by itself. Vitrine types these and says in each whom it is from and that it is not you. **Messages** on the page lists them all, yours too, with what became of each. How often sessions may write to one another is limited (**Settings**, **Sessions**, **Teams**); your **Inbox** says so when a team reaches that.
 
@@ -48,7 +48,7 @@ You can also ask the Master to pause a team, interrupt what works in it or archi
 The page says what the team cost today and since it began, at list price, and its part of what all your sessions used in the last seven days. Two limits can be set there, on the computer itself:
 
 - **Budget for a day**, for turns you did not start. When it is used the team pauses, your Inbox says so, and it goes on the next day, or once you raise it;
-- **Sessions they start, at once**: how many that its sessions started run at the same time.
+- **Started sessions at once**: how many that its sessions started run at the same time.
 
 ## Change it
 
