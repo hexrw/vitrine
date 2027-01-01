@@ -8,7 +8,7 @@ import type { DesktopProgram } from '@shared/desktop-programs';
 import { NEVER_ACCEPT } from '@shared/never-accept';
 import { LANGUAGE_PATTERN, SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
 import { CAPTURE_SHORTCUT, PANEL_SHORTCUT, shortcutWords } from '@shared/shortcut';
-import { FOLDER_PATTERN, START_OPTION_SETTINGS } from '@shared/start-options';
+import { FOLDER_PATTERN, SDK_ABOUT, START_OPTION_SETTINGS } from '@shared/start-options';
 import type {
   AppSettings,
   ChoiceSettingDefinition,
@@ -1431,6 +1431,14 @@ function Groups({
           // Both of its settings and the line on what it does now.
           keepMacAwake: <KeepMacAwakeRows ctx={ctx} />,
           keepAwakeOnBattery: null,
+          // What it gives and what it takes, a line each, whole: it is a choice between two kinds.
+          sdkSessions: (
+            <Setting
+              ctx={ctx}
+              setting="sdkSessions"
+              description={SDK_ABOUT.map((line) => <p key={line}>{line}</p>)}
+            />
+          ),
           // How new sessions run, then sessions brought in from herdr.
           startBacking: (
             <>
