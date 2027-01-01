@@ -429,7 +429,13 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     // A page shows the one it claims, so a session that claimed it would keep it from the owner.
     ['POST', '/api/notices/:id/claim'],
   ),
-  ...owner(NO_SESSION_NOTIFIES, ['POST', '/api/notices/test']),
+  ...owner(
+    NO_SESSION_NOTIFIES,
+    ['POST', '/api/notices/test'],
+    // Shown by the iPhone app, to the owner.
+    ['GET', '/api/phone-notices/test'],
+    ['GET', '/api/phone-notices/:id'],
+  ),
   ...owner(
     NO_SESSION_OPENS,
     ['GET', '/api/desktop/sessions/:id/folder'],

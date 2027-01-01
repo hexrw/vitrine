@@ -18,6 +18,7 @@ import type {
   ChatAnswer,
   ChatRequest,
   HostedSession,
+  PhoneNoticeOffer,
   SessionStatus,
   SystemNotice,
 } from '../src/shared/types.ts';
@@ -41,6 +42,7 @@ let elsewhere = false;
 let pages = 0;
 let offered: string[] = [];
 let sent: SystemNotice[] = [];
+let phones: PhoneNoticeOffer[] = [];
 let reply: { at: number | null; text: string } | null = null;
 let notices: SystemNotices;
 
@@ -60,6 +62,7 @@ const make = () =>
     lease: { app: () => app, toldElsewhere: () => elsewhere },
     pages: () => pages,
     offer: (id) => void offered.push(id),
+    phones: (one) => void phones.push(one),
     send: async (notice) => sent.push(notice) > 0,
     lastReply: () => reply,
     now: () => now,
@@ -137,6 +140,7 @@ beforeEach(async () => {
   pages = 0;
   offered = [];
   sent = [];
+  phones = [];
   reply = null;
   notices = make();
 });
@@ -307,6 +311,79 @@ describe('one way each', () => {
     setSettings(db, { systemNotifications: false });
     expect(await notices.tell({ kind: 'test', session: null, title: 'Test' })).toBe('none');
     expect(sent).toEqual([]);
+  });
+});
+
+describe('the phones with the iPhone app open', () => {
+  beforeEach(async () => {
+    await later(0);
+    set('a', 'waiting');
+    requests = [permission('a')];
+    app = 'rich';
+    pages = 1;
+  });
+
+  test('are told beside the way it goes here, and each may read it', async () => {
+    await later(1000);
+    expect(shown()).toHaveLength(1);
+    const [told] = phones;
+    expect(phones).toEqual([{ id: shown()[0]?.id ?? '' }]);
+    expect(notices.forPhone(told?.id ?? '')?.title).toBe('Session a');
+    expect(notices.forPhone(told?.id ?? '')?.title).toBe('Session a');
+    expect(notices.forPhone('another')).toBeNull();
+  });
+
+  test('hear when it is answered, and read it no more', async () => {
+    await later(1000);
+    const id = phones[0]?.id ?? '';
+    set('a', 'busy');
+    requests = [];
+    expect(notices.forPhone(id)?.id).toBe(id);
+    await later(1000);
+    expect(phones).toEqual([{ id }, { id, over: true }]);
+    expect(notices.forPhone(id)).toBeNull();
+    await later(1000);
+    expect(phones).toHaveLength(2);
+  });
+
+  test('a finished turn can be read for two minutes, and nobody is told that it is over', async () => {
+    await notices.tell({ kind: 'finished', session: null, title: 'Done' });
+    const id = phones.at(-1)?.id ?? '';
+    expect(notices.forPhone(id)?.title).toBe('Done');
+    await later(121_000);
+    expect(notices.forPhone(id)).toBeNull();
+    expect(phones.filter((one) => one.over)).toEqual([]);
+  });
+
+  test('also when an older app or a linked computer tells it here', async () => {
+    app = 'older';
+    await later(1000);
+    expect([shown(), sent]).toEqual([[], []]);
+    expect(phones).toHaveLength(1);
+    elsewhere = true;
+    await notices.tell({ kind: 'again', session: null, title: 'Two questions', text: 'x' });
+    expect(sent).toEqual([]);
+    expect(phones).toHaveLength(2);
+  });
+
+  test('not with no page open, while somebody types there, of a test here, or with the kind off', async () => {
+    pages = 0;
+    set('a', 'waiting', { inputAt: now });
+    await later(1000);
+    await notices.tell({ kind: 'computer', session: null, title: 'Paint it' });
+    pages = 1;
+    set('b', 'waiting', { inputAt: now + 1000 });
+    requests = [permission('a'), permission('b')];
+    await later(1000);
+    await notices.tell({ kind: 'test', session: null, title: 'Test' });
+    setSettings(db, { notifyKinds: ['finished'] });
+    await notices.tell({ kind: 'computer', session: null, title: 'Paint it' });
+    expect(phones).toEqual([]);
+  });
+
+  test('a test is described as the others are, and sent nowhere', () => {
+    const made = notices.describe({ kind: 'test', session: null, title: 'Vitrine' });
+    expect([made.title, made.kind, phones, offered]).toEqual(['Vitrine', 'test', [], []]);
   });
 });
 

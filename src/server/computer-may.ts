@@ -417,6 +417,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['all', '/api/desktop/*'],
       // Shown on this computer's screen, by a page or the app on it.
       ['all', '/api/notices/*'],
+      ['all', '/api/phone-notices/*'],
       ['all', '/api/gate'],
     ],
   },

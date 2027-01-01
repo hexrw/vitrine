@@ -315,6 +315,9 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/desktop/sessions/:id/folder',
   '/api/desktop/login',
   '/api/desktop/actions',
+  // What the iPhone app shows the owner.
+  '/api/phone-notices/test',
+  '/api/phone-notices/:id',
   // What every session asks this computer to do, and what the owner lets them.
   '/api/system/requests',
   '/api/system/rules',
