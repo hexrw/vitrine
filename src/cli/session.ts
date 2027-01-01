@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { withArchivedFrom } from '../core/archived-from.ts';
 import { usd } from '../core/asks.ts';
 import { type Db, open } from '../core/db.ts';
+import { sessionDiff } from '../core/diff.ts';
 import {
   conversationText,
   deleteHosted,
@@ -32,6 +33,8 @@ import { heldWhy } from '../core/plan-share.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
 import { timePrefs } from '../core/reminders.ts';
 import { rest } from '../core/rest.ts';
+import { reviewPrompt } from '../core/review-text.ts';
+import { type NamedComment, namedComments, ReviewError } from '../core/reviews.ts';
 import { type HeldStart, newWakeId, wakeLimits } from '../core/schedule.ts';
 import { createWake, pendingInFamily } from '../core/schedule-store.ts';
 import { withSelfReasons } from '../core/self-control.ts';
@@ -102,6 +105,7 @@ import {
   startDefaults,
 } from '../shared/start-options.ts';
 import type {
+  DiffResponse,
   HostedBacking,
   HostedBranchResponse,
   HostedSession,
@@ -941,6 +945,11 @@ async function promptCommand(input: Input): Promise<void> {
   const row = resolveRow(db, input.str('id'));
   let text = input.str('text') ?? '';
   if (text === '-') text = await Bun.stdin.text();
+  await typePrompt(db, row, text, input);
+}
+
+/** Types `text` into a session under the caller's name, and waits as the options say. */
+async function typePrompt(db: Db, row: HostedRow, text: string, input: Input): Promise<void> {
   const until = input.flag('wait') ? untilSet(input) : null;
   const timeout = timeoutMs(input);
   const acceptMs = Math.max(0, (input.num('accept-timeout') ?? ACCEPT_DEFAULT_S) * 1000);
@@ -970,6 +979,61 @@ async function promptCommand(input: Input): Promise<void> {
   }
   if (!until) return;
   await finishWait(db, row.id, until, timeout, false);
+}
+
+/** `path:12-18 words`, `path:12 words`, or `path words` for the whole file. */
+export function commentAsked(given: string): NamedComment {
+  const m = /^(\S+?)(?::(\d+)(?:-(\d+))?)?\s+(\S[\s\S]*)$/.exec(given.trim());
+  if (!m) die(`expected "PATH:FROM-TO words" (or PATH:LINE, or PATH alone), not ${given}`);
+  const from = m[2] ? Number(m[2]) : null;
+  return { path: m[1] ?? '', from, to: m[3] ? Number(m[3]) : from, text: m[4] ?? '' };
+}
+
+const REVIEW_FILES = 40;
+
+/** What a session changed, per repository: where to look, for who is about to review it. */
+function changesSaid(diff: DiffResponse): string {
+  const lines: string[] = [];
+  for (const r of diff.repositories ?? [diff]) {
+    if (r.state !== 'ready') continue;
+    const base = r.baseSha ? `, ${r.baseSha.slice(0, 12)}..${(r.headSha ?? '').slice(0, 12)}` : '';
+    lines.push(`${r.repository ?? '?'}${r.branch ? ` (${r.branch}${base})` : ''}`);
+    const files = [
+      ...r.files.map((f) => `  ${f.path}  +${f.added ?? '-'} -${f.removed ?? '-'}`),
+      ...r.uncommitted.map((f) => `  ${f.path}  not committed`),
+    ];
+    lines.push(...files.slice(0, REVIEW_FILES));
+    if (files.length > REVIEW_FILES) lines.push(`  and ${files.length - REVIEW_FILES} more`);
+  }
+  return lines.length > 0 ? lines.join('\n') : 'this session has no changes on record';
+}
+
+async function reviewCommand(input: Input): Promise<void> {
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  if (!row.claudeSessionId) die('this session has not started yet: it changed nothing', 1);
+  const asked = input.strs('comment').map(commentAsked);
+  if (asked.length === 0) {
+    console.log(changesSaid(await sessionDiff(db, row.claudeSessionId)));
+    console.log('comment with -m "PATH:FROM-TO words", once for each comment');
+    return;
+  }
+  const sender = senderOf(db, row);
+  if (sender.by === 'self') die('a session does not review itself this way: change the files', 1);
+  const text = await namedComments(db, row.claudeSessionId, asked)
+    .then((comments) =>
+      reviewPrompt(
+        comments,
+        sender.by === 'owner' ? undefined : (sender.title ?? sender.sessionId ?? 'unnamed'),
+      ),
+    )
+    .catch((error) => {
+      if (error instanceof ReviewError) die(error.message, 1);
+      throw error;
+    });
+  if (input.flag('dry-run')) return console.log(text);
+  await typePrompt(db, row, text, input);
+  console.log(`sent ${asked.length === 1 ? 'a comment' : `${asked.length} comments`}`);
 }
 
 /**
@@ -1584,6 +1648,45 @@ export const SESSION: CommandSpec[] = [
       'vitrine session prompt "$VITRINE_TERMINAL" "/compact keep the plan" --wait --timeout 900',
     ],
     run: promptCommand,
+  },
+  {
+    name: 'session review',
+    group: 'sessions',
+    summary: "Comment on lines of another session's changes, sent to it as one prompt",
+    details: [
+      'Without -m it prints what the session changed: its repositories, branch and files. With -m, ' +
+        'once for each comment, it types one prompt that quotes each file, its lines as they are ' +
+        'now and the words, as `vitrine session prompt` types one.',
+      'Inside a Claude Code session the prompt says that the comments are from that session and ' +
+        'not the owner. They are not kept with the comments the owner writes on the page.',
+    ],
+    args: [ID_ARG],
+    options: [
+      {
+        name: 'comment',
+        type: 'string',
+        short: 'm',
+        multiple: true,
+        metavar: 'TEXT',
+        help: '"PATH:FROM-TO words", "PATH:LINE words", or "PATH words" for the whole file',
+      },
+      { name: 'dry-run', type: 'boolean', help: 'print the prompt and send nothing' },
+      { name: 'force', type: 'boolean', help: 'type it even while Claude waits on a question' },
+      { name: 'wait', type: 'boolean', help: 'wait for the turn to end' },
+      UNTIL_OPTION,
+      TIMEOUT_OPTION,
+      {
+        name: 'accept-timeout',
+        type: 'float',
+        metavar: 'SECONDS',
+        help: `how long Claude may take to take the prompt up (default ${ACCEPT_DEFAULT_S})`,
+      },
+    ],
+    examples: [
+      'vitrine session review 3f2a',
+      'vitrine session review 3f2a -m "src/cart/total.ts:12-18 Round after the subtraction."',
+    ],
+    run: reviewCommand,
   },
   {
     name: 'session keys',
