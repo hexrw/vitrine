@@ -284,7 +284,10 @@ async function listCommand(input: Input): Promise<void> {
   sessions = withThreads(db, withArchivedFrom(db, sessions));
   // Which are long-living (docs/long-living.md): said of them, and the list may be of those alone.
   const living = longHosted(db);
-  sessions = sessions.map((s) => ({ ...s, long: living.has(s.id) ? { mode: 'long' } : null }));
+  sessions = sessions.map((s) => ({
+    ...s,
+    long: living.has(s.id) ? { mode: 'long' as const } : null,
+  }));
   if (long || brief) sessions = sessions.filter((s) => (s.long !== null) === long);
   // By what they run in; the archived ones are then counted among those.
   if (sdk || terminal) sessions = sessions.filter((s) => hasTerminal(s) === terminal);
