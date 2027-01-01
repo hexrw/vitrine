@@ -76,11 +76,11 @@ describe('a map laid out for the first time', () => {
     expect(sorted(again)).toEqual(sorted(once));
   });
 
-  test('the whole is about as wide as a desk’s window', () => {
+  test('the whole is about the shape of the page beside the list, and of half a screen', () => {
     const bounds = boundsOf(place(NO_PLACES, many(300, 40)).regions.map(regionRect));
     const shape = (bounds?.w ?? 0) / (bounds?.h ?? 1);
-    expect(shape).toBeGreaterThan(1.3);
-    expect(shape).toBeLessThan(1.9);
+    expect(shape).toBeGreaterThan(0.95);
+    expect(shape).toBeLessThan(1.4);
   });
 
   test('the lead has the first cell, the others follow by age', () => {

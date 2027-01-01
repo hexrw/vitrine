@@ -15,7 +15,7 @@ const MOST_CARDS = 120;
 
 const stage = (page: Page) => page.locator('[data-map-stage]');
 const cards = (page: Page) => page.locator('[data-map-card]');
-const chosen = (page: Page) => page.locator('[data-map-card][data-active]');
+const chosen = (page: Page) => page.locator('[data-map-card][data-map-chosen]');
 const links = (page: Page) =>
   page.getByRole('navigation', { name: 'Sessions on the map' }).getByRole('link');
 const zoomOf = async (page: Page) =>
@@ -105,6 +105,28 @@ test('300 sessions: far out none is in the page and nothing is asked, nearer 120
   expect(asked).toEqual([]);
 });
 
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`the whole map has its colours, motion: ${motion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await open(page, 60);
+    await expect(stage(page)).toHaveAttribute('data-map-stage', 'far');
+    // The canvas as it is drawn: a region's ground, tiles in several icons' colours, marks, names.
+    const colours = () =>
+      page.evaluate(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>('[data-map-stage] canvas');
+        const { width, height } = canvas ?? { width: 0, height: 0 };
+        const dots = canvas?.getContext('2d')?.getImageData(0, 0, width, height).data ?? [];
+        const often = new Map<string, number>();
+        for (let i = 0; i < dots.length; i += 4) {
+          const colour = `${dots[i]},${dots[i + 1]},${dots[i + 2]},${dots[i + 3]}`;
+          often.set(colour, (often.get(colour) ?? 0) + 1);
+        }
+        return [...often.values()].filter((n) => n > 400).length;
+      });
+    await expect.poll(colours).toBeGreaterThan(5);
+  });
+}
+
 test('search goes to a session, Enter opens it, and Back returns to the same place', async ({
   page,
 }) => {
@@ -178,7 +200,7 @@ test('a click chooses, a right click opens the row’s menu, and a session’s m
   await open(page, 12);
   const card = cards(page).first();
   await card.click();
-  await expect(card).toHaveAttribute('data-active', 'true');
+  await expect(card).toHaveAttribute('data-map-chosen', 'true');
   await card.click({ button: 'right' });
   const menu = page.getByRole('menu').first();
   await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeVisible();

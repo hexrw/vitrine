@@ -31,6 +31,12 @@ const WORK =
   'Move the totals into one function,Tax rates for July,Flaky upload test,Release notes,Dark theme for the table,Retry failed webhooks,Fonts on the landing page,Split the orders query,Rename the settings keys,Empty basket screen,Coupon rounds by a cent,Login link expires early,Index for the slow search,Invoice as a PDF,Keyboard focus in the menu,Clean up old migrations,Rate limit per key,Import from a spreadsheet,Photo crop on upload,Timezone in the calendar,Spanish wording,Cache headers for images,Audit the permissions,Error page with an id,Weekly report by email'.split(
     ',',
   );
+const PROMPTS = [
+  'Look at how it is done now, write a test that fails, then change as little as you can. Tell me before you touch the database.',
+  'The report came from support this morning; the steps are in the ticket.',
+  'Keep the old way working for one release and say in the changelog what changed.',
+  'Only the page, not the service behind it. Show me a picture of it at two widths when you are done.',
+];
 const ASKS = [
   'permission to run the migration on the test store',
   'an answer: keep the old endpoint for one release?',
@@ -108,7 +114,7 @@ export function mapRows(count: number, now = Date.now()): MapRows {
       viewers: 0,
       project: project ?? null,
       claudeTitle: title,
-      firstPrompt: null,
+      firstPrompt: `${title}. ${pick(PROMPTS, i + 7)}`,
       tickets: i % 4 === 0 ? [`PRJ-${100 + (i % 60)}`] : [],
       pullRequest: null,
       activeAt: at,

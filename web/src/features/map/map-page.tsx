@@ -39,7 +39,7 @@ import { useNow } from '@/hooks/use-now';
 import { useSaveSetting } from '@/hooks/use-save-setting';
 import { MAP_PAGE } from '@/lib/glossary';
 import { MAP } from '@/lib/glossary-map';
-import { centred, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
+import { centred, filled, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
 import { MID_FROM } from '@/lib/map/levels';
 import { bundled, linesFor, type Relation, SWITCHED } from '@/lib/map/lines';
 import { found, linesOf, type MapNode, nextWaiting, regionsMoved, sceneOf } from '@/lib/map/scene';
@@ -56,6 +56,8 @@ import { useSaid } from './use-said';
 
 /** From here on Enter opens the session in focus; further out it goes closer first. */
 const OPENS_FROM = 0.77;
+/** A card says its whole title from here on. */
+const READ_FROM = 0.4;
 /** The address is written so often at most: a browser refuses a page that does it all the time. */
 const ADDRESS_MS = 500;
 
@@ -142,16 +144,29 @@ export function MapPage(): ReactNode {
     byHand.current = false;
     setFocus(key);
   }, []);
+  const { bounds } = scene;
   const goTo = useCallback(
     (node: MapNode, zoom = 1) => {
-      camera.fly(centred(node.rect, zoom, camera.size), still());
+      camera.fly(filled(centred(node.rect, zoom, camera.size), bounds, camera.size), still());
       choose(node.key, true);
     },
-    [camera, choose],
+    [camera, choose, bounds],
   );
   const fitTo = (key?: string) => {
     const rect = key ? scene.region.get(key)?.rect : scene.bounds;
     camera.fly(fit(rect ?? null, camera.size), still());
+  };
+  /** From one session to its region; where that is too large for cards, as far as they still are. */
+  const outOf = (key: string) => {
+    const node = scene.node.get(key);
+    const rect = node && scene.region.get(node.region)?.rect;
+    if (!node || !rect) return fitTo();
+    const whole = fit(rect, camera.size);
+    const there =
+      whole.zoom >= READ_FROM
+        ? whole
+        : filled(centred(node.rect, READ_FROM, camera.size), bounds, camera.size);
+    camera.fly(there, still());
   };
   const onFocus = useCallback(
     (key: string) => {
@@ -228,12 +243,14 @@ export function MapPage(): ReactNode {
     const own = linesOf(scene, focus);
     return own.length > 0 ? new Set([focus, ...own.flatMap((l) => [l.from, l.to])]) : null;
   }, [hits, focus, scene]);
-  const words = near
-    ? (line: { kind: Relation; says?: string }) =>
-        [MAP.lines[line.kind], line.kind === 'started' ? null : line.says]
-          .filter(Boolean)
-          .join(': ')
-    : null;
+  // Far out the words would cover the tiles they are about.
+  const words =
+    near && view.level !== 'far'
+      ? (line: { kind: Relation; says?: string }) =>
+          [MAP.lines[line.kind], line.kind === 'started' ? null : line.says]
+            .filter(Boolean)
+            .join(': ')
+      : null;
   const drawing = {
     lines: far ? [] : drawn.lines,
     bundles: far ? bundled(drawn.lines, (key) => scene.node.get(key)?.region) : [],
@@ -286,7 +303,7 @@ export function MapPage(): ReactNode {
   };
   const back = () => {
     if (typed !== null) closeSearch();
-    else if (focus && camera.now.zoom >= OPENS_FROM) fitTo(scene.node.get(focus)?.region);
+    else if (focus && camera.now.zoom >= OPENS_FROM) outOf(focus);
     else if (focus) setFocus(null);
     else fitTo();
   };

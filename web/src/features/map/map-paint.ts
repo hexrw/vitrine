@@ -42,6 +42,9 @@ const TOKENS = {
 
 export function readPaint(at: HTMLElement): Paint {
   const probe = document.createElement('span');
+  // Where less motion is asked for every element has a transition of 1 ms (app.css), and a colour
+  // read at once would be the one before it.
+  probe.style.setProperty('transition', 'none', 'important');
   at.append(probe);
   const style = getComputedStyle(probe);
   const read = (value: string) => {

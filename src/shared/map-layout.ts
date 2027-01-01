@@ -12,8 +12,11 @@ export const REGION_HEAD = 72;
 export const REGION_PAD = 24;
 /** Between two regions, at least. */
 export const REGION_GAP = 48;
-/** The whole map grows in this shape, a desk's window. */
-const SHAPE = 1.6;
+/**
+ * The whole map grows in this shape: between the page beside the Sessions list on a laptop's screen
+ * (1.24) and in half of that screen (about 1).
+ */
+const SHAPE = 1.15;
 
 /** Whether the map itself put it there, or a person did. */
 export type PlacedBy = 'auto' | 'person';

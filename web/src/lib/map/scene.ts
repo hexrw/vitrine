@@ -327,9 +327,12 @@ function fileLines(nodes: readonly MapNode[]): MapLine[] {
   return [...found.values()];
 }
 
+/** So many sessions in one folder say something of each other; more is a project's own folder. */
+const FEW_IN_A_FOLDER = 4;
+
 /**
  * Every line of one session: those of the whole map, and which session it was branched from or was
- * branched from it, who works in the same folder, who has the same ticket.
+ * branched from it, who has the same ticket, and who works in the same folder while that is a few.
  */
 export function linesOf(scene: Scene, key: string): MapLine[] {
   const me = scene.node.get(key);
@@ -338,6 +341,7 @@ export function linesOf(scene: Scene, key: string): MapLine[] {
   if (!me || !mine) return own;
   const parent = mine.parentId ?? null;
   const tickets = new Set(mine.tickets ?? []);
+  const few = scene.nodes.filter((n) => n.session?.cwd === mine.cwd).length <= FEW_IN_A_FOLDER;
   for (const other of scene.nodes) {
     const s = other.session;
     if (!s || other === me) continue;
@@ -347,7 +351,7 @@ export function linesOf(scene: Scene, key: string): MapLine[] {
     }
     const ticket = s.tickets?.find((t) => tickets.has(t));
     if (ticket) own.push(lineOf('ticket', me, other, ticket));
-    if (s.cwd === mine.cwd) own.push(lineOf('folder', me, other));
+    if (few && s.cwd === mine.cwd) own.push(lineOf('folder', me, other));
   }
   return own;
 }

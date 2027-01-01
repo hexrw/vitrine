@@ -111,6 +111,26 @@ export function fit(rect: Rect | null, size: Size, most = FIT_MOST): Camera {
   return centred(rect, zoom, size);
 }
 
+/**
+ * The same zoom, moved so that no more than `margin` beyond the map shows: one goes to a session at
+ * its edge without half a window of nothing beside it. Along a side where all of it fits, the middle.
+ */
+export function filled(cam: Camera, bounds: Rect | null, size: Size, margin = 48): Camera {
+  if (!bounds) return cam;
+  const r = rectInWindow(cam, bounds);
+  const axis = (at: number, length: number, room: number) => {
+    if (length + 2 * margin <= room) return (room - length) / 2 - at;
+    if (at > margin) return margin - at;
+    const end = at + length;
+    return end < room - margin ? room - margin - end : 0;
+  };
+  return {
+    ...cam,
+    x: cam.x + axis(r.x, r.w, size.width),
+    y: cam.y + axis(r.y, r.h, size.height),
+  };
+}
+
 /** The least the camera has to move for a card to stand whole in the window, `margin` from its edge. */
 export function reveal(cam: Camera, rect: Rect, size: Size, margin = 24): Camera {
   const r = rectInWindow(cam, rect);

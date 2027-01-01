@@ -3,6 +3,7 @@ import {
   between,
   type Camera,
   centred,
+  filled,
   fit,
   fromAddress,
   held,
@@ -106,6 +107,24 @@ describe('a flight', () => {
   test('at one zoom it goes straight', () => {
     const to = { ...cam, x: cam.x - 400 };
     expect(between(cam, to, 0.5, desk).y).toBe(cam.y);
+  });
+});
+
+describe('going to a session near the edge of the map', () => {
+  const room = { width: 1000, height: 800 };
+  const map = { x: 0, y: 0, w: 3000, h: 400 };
+
+  test('the map fills the window where it is larger, and stands in its middle where it is not', () => {
+    const first = filled(centred({ x: 0, y: 0, w: 360, h: 240 }, 1, room), map, room);
+    expect(first).toEqual({ x: 48, y: 200, zoom: 1 });
+    const last = filled(centred({ x: 2640, y: 0, w: 360, h: 240 }, 1, room), map, room);
+    expect(last.x + map.w).toBe(room.width - 48);
+  });
+
+  test('one well inside stays in the middle', () => {
+    const inside = centred({ x: 1400, y: 0, w: 360, h: 240 }, 1, room);
+    expect(filled(inside, map, room).x).toBe(inside.x);
+    expect(filled(inside, null, room)).toBe(inside);
   });
 });
 

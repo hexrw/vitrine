@@ -40,6 +40,7 @@ const same = (a: MapCardProps, b: MapCardProps): boolean =>
   a.node.rect.x === b.node.rect.x &&
   a.node.rect.y === b.node.rect.y &&
   a.node.title === b.node.title &&
+  a.node.session?.firstPrompt === b.node.session?.firstPrompt &&
   a.node.shape === b.node.shape &&
   a.node.lead === b.node.lead &&
   a.node.at === b.node.at &&
@@ -68,45 +69,56 @@ export const MapCard = memo(function MapCard({
   onOpen,
 }: MapCardProps): ReactNode {
   const { rect, mark, title, waits } = node;
-  const wide = rect.w * step;
+  const [wide, high] = [rect.w * step, rect.h * step];
+  // Narrow, the title has the card's whole width under its mark and its state, and the lines that
+  // fit; with room it stands between them, as in the Sessions list.
   const roomy = wide >= 200;
+  const asked = near ? node.session?.firstPrompt?.trim() : null;
+  const name = (
+    <span
+      className={cn(
+        'min-w-0 font-[500]',
+        roomy
+          ? 'line-clamp-2 flex-1 text-sm leading-[1.125rem]'
+          : 'line-clamp-2 break-words text-xs leading-4',
+      )}
+      style={roomy ? undefined : { WebkitLineClamp: Math.max(2, Math.floor((high - 40) / 16)) }}
+    >
+      {title}
+    </span>
+  );
   return (
     <div
       data-map-card={node.key}
       data-needs={waits || undefined}
-      data-active={chosen || undefined}
+      data-map-chosen={chosen || undefined}
       className={cn(
         'session-card group/map absolute flex flex-col gap-1 overflow-hidden text-foreground',
         near ? 'p-3' : 'p-2',
+        chosen && 'outline-2 outline-ring outline-offset-2',
         dim && 'opacity-35',
-        node.faint && !dim && 'opacity-60',
+        node.faint && !dim && 'opacity-70',
       )}
       style={{
         ...cardTint(mark),
         left: rect.x * step,
         top: rect.y * step,
         width: wide,
-        height: rect.h * step,
+        height: high,
       }}
     >
       <div className="flex min-w-0 items-start gap-1.5">
         <span className="grid h-[1.125rem] shrink-0 place-items-center">
           <IconMark {...mark} size="line" />
         </span>
-        <span
-          className={cn(
-            'min-w-0 flex-1 font-[500] text-sm leading-[1.125rem]',
-            roomy ? 'line-clamp-2' : 'truncate',
-          )}
-        >
-          {title}
-        </span>
+        {roomy ? name : <span className="flex-1" />}
         <span className="flex h-[1.125rem] shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
           <StateShape shape={node.shape} />
-          {wide >= 160 && <span>{shortAgo(node.at, now)}</span>}
+          {wide >= 140 && <span>{shortAgo(node.at, now)}</span>}
         </span>
       </div>
-      {said && wide >= 160 && (
+      {!roomy && name}
+      {said && wide >= 180 && (
         <p
           className={cn(
             'text-xs leading-4',
@@ -117,7 +129,13 @@ export const MapCard = memo(function MapCard({
           {said.text}
         </p>
       )}
-      <div data-map-room="" className="min-h-0 flex-1" />
+      <div data-map-room="" className="min-h-0 flex-1 overflow-hidden">
+        {asked && (
+          <p className="mt-1 line-clamp-5 rounded-md bg-fill px-2 py-1.5 text-muted-foreground text-xs leading-4">
+            {asked}
+          </p>
+        )}
+      </div>
       {near && (
         <div className="flex min-w-0 items-end gap-2">
           <p className="line-clamp-2 min-w-0 flex-1 text-muted-foreground text-xs leading-4">
