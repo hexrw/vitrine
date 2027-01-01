@@ -10,7 +10,7 @@ A team is a few sessions that work on one goal. It has a heading of its own at t
 
 Being in a team gives a session no power over the others. It can read what they are on and write to them in its own name, and that is all: what it writes is never your word, and never your yes to anything.
 
-## Make one
+## Make a team
 
 1. Turn on Advanced mode (at the foot of the sidebar).
 2. In the Sessions list open a row's menu, or choose several rows first, and press **Add to team**, then **New team…**.
@@ -18,7 +18,7 @@ Being in a team gives a session no power over the others. It can read what they 
 
 There are more ways:
 
-- **New session** has a **Team** field, under the project: none, one of your teams, or a new one.
+- **New session** has a **Team** row, under **Where**: none, one of your teams, or a new one.
 - Drag a row onto a team's heading. Vitrine asks first.
 - A group's menu has **Make a team of this group**.
 - Ask the Master for a team of some sessions. It shows a card, and **Make it** makes the team.

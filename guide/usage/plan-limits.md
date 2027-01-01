@@ -3,7 +3,7 @@ title: Plan limits and several accounts
 summary: See whether each of your Claude subscriptions can be used now, how much of its 5-hour window and week is used, and when they reset.
 section: Usage and limits
 order: 1120
-keywords: [plan limits, limits, subscriptions, subscription status, usable now, spent until, nearly spent, old reading, never read, read now, vitrine limits, forecast, when does my limit run out, at this rate, even pace, ahead of pace, keep a share, held, vitrine usage, usage limit, 5 hour window, weekly limit, rate limit, quota, reset, max plan, accounts, several accounts, switch account]
+keywords: [plan limits, limits, limits screen, limits page, subscriptions, which subscription can i use, how much is left, subscription status, usable now, spent until, nearly spent, old reading, never read, read now, vitrine limits, forecast, when does my limit run out, at this rate, even pace, ahead of pace, keep a share, held, vitrine usage, usage limit, 5 hour window, weekly limit, rate limit, quota, reset, max plan, accounts, several accounts, switch account]
 ---
 
 **Plan limits**, a page under **Usage**, shows every Claude subscription of yours on one screen: whether you can use it now, how much of its **5-hour window** and its week is used, and when each resets.

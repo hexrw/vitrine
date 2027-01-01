@@ -3,7 +3,7 @@ title: Go back to an earlier prompt
 summary: Take a session back to just before one of your prompts, change the prompt and send it again, with the conversation as it was kept.
 section: Sessions
 order: 236
-keywords: [rewind, rewind to here, go back, undo, earlier prompt, edit a prompt, change a prompt, resend, restore files, checkpoint, before rewind]
+keywords: [rewind, rewind to here, go back, undo, earlier prompt, edit a prompt, change a prompt, resend, restore files, put files back, undo file changes, checkpoint, before rewind]
 since: 2026-12
 ---
 
@@ -23,9 +23,9 @@ To try another way and keep both going, branch instead ([Branch a session](branc
 
 It folds under the session on the Sessions page, with "before rewind" and the time beside its title, together with the session's branches ([Threads](the-sessions-page.md#threads-a-session-and-its-branches)). It opens on its own page, which says when it was rewound and where it continued.
 
-## Files are not put back
+## Restore files too
 
-A rewind changes the conversation only. To put files back as well, choose **Restore files…** in the same menu, then **Open the menu**: Vitrine types `/rewind` in the session's terminal and shows it. Claude Code's own menu there offers to restore the files that Claude's edit tools changed since a prompt; what a command changed is not restored. Vitrine does not change files itself. The entry is there in Advanced mode.
+A rewind changes the conversation only: files are not put back. To put them back as well, choose **Restore files…** in the same menu, then **Open the menu**: Vitrine types `/rewind` in the session's terminal and shows it. Claude Code's own menu there offers to restore the files that Claude's edit tools changed since a prompt; what a command changed is not restored. Vitrine does not change files itself. The entry is there in Advanced mode.
 
 A session [without a terminal](run-without-a-terminal.md) has no such menu, so **Restore files…** on a prompt asks you here:
 
