@@ -145,7 +145,7 @@ import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
 import { type AwayDecline, awayDeclineRoutes } from './away-decline.ts';
 import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
-import { chatBridgeRoutes } from './chat-routes.ts';
+import { chatBridgeRoutes, locator } from './chat-routes.ts';
 import { claudeHere } from './claude-here.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { COMPOSIO_AGENT_PREFIX, composioAgentRoutes } from './composio-agent-routes.ts';
@@ -178,6 +178,7 @@ import type { FarTerminal } from './link/far-terminal.ts';
 import { AT_PREFIX, atTarget } from './link/paths.ts';
 import { LONG_AT_COMPUTER } from './long-routes.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
+import { MAP_PREVIEWS, MapPreviews, mapPreviewRoutes } from './map-previews.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
 import { masterTalkRoutes, TALK_PREFIX } from './master/talk-routes.ts';
@@ -458,6 +459,7 @@ export class TerminalBridge {
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
     if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
     if (path === ACCESS_PREFIX) return true;
+    if (path === MAP_PREVIEWS) return this.#options.chat !== undefined;
     if (path === TEAMS_PREFIX || path.startsWith(`${TEAMS_PREFIX}/`)) return true;
     if (
       this.#options.computers !== undefined &&
@@ -544,6 +546,8 @@ export class TerminalBridge {
     if (url.pathname === TRY_CHECK_PATH) server.timeout(req, 0);
     // The helper's stream is quiet between answers, and an answer's tools may take a while.
     if (url.pathname === HELPER_STREAM || url.pathname === MASTER_STREAM) server.timeout(req, 0);
+    // So are the map's previews, of sessions that all rest.
+    if (url.pathname === MAP_PREVIEWS) server.timeout(req, 0);
     const terminal = /^\/api\/hosted-sessions\/([^/]+)\/terminal$/.exec(url.pathname);
     if (terminal?.[1]) {
       const named = terminal[1];
@@ -1040,7 +1044,7 @@ export class TerminalBridge {
       jsonBody,
     );
     const chat = this.#options.chat; // the chat view: prompt, Esc, draft, held requests answered
-    if (chat)
+    if (chat) {
       chatBridgeRoutes(
         app,
         db,
@@ -1052,6 +1056,17 @@ export class TerminalBridge {
         },
         jsonBody,
       );
+      // What the sessions nearest on the map show, while a page looks (docs/map.md).
+      mapPreviewRoutes(
+        app,
+        new MapPreviews({
+          db,
+          live: chat,
+          read: (id) => call('read', { id }, opts),
+          locate: (session) => locator(db, session)(),
+        }),
+      );
+    }
     sdkControlRoutes(
       app,
       db,

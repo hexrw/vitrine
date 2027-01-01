@@ -339,7 +339,10 @@ export const RELAY_MAY: readonly RelayRow[] = [
   {
     may: 'never',
     what: 'the map: each computer has its own, with the computers linked to it on it',
-    rules: [['all', '/api/map']],
+    rules: [
+      ['all', '/api/map'],
+      ['all', '/api/map/*'],
+    ],
   },
   {
     may: 'never',

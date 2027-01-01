@@ -13099,6 +13099,19 @@ export interface MapResponse {
   starters: Record<string, string>;
 }
 
+/**
+ * GET /api/map/previews?chat=<ids>&screen=<ids>: what the map's nearest sessions show, a line of JSON
+ * for each change (docs/map.md). At most 12 hosted sessions in all; the first line of each comes at once.
+ */
+export type MapPreviewEvent =
+  /** Its newest messages, oldest first, cut to what a card holds; `writing`: what Claude writes now. */
+  | { t: 'chat'; id: string; items: ChatItem[]; writing: { id: string; text: string } | null }
+  /** The last rows of its terminal as plain text; `cols`: how wide the terminal is. */
+  | { t: 'screen'; id: string; text: string; cols: number }
+  /** Nothing to show: no conversation yet and no terminal running, or no such session. */
+  | { t: 'none'; id: string }
+  | { t: 'ping' };
+
 /** GET /api/worktrees/overlaps: by session, who else is changing its files (names, never content). */
 export interface WorktreeOverlapsResponse {
   sessions: Record<string, WorktreeOverlap[]>;

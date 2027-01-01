@@ -282,6 +282,7 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/at/:computer/*',
   // Those sessions are on the map.
   '/api/map',
+  '/api/map/previews',
   // What moving a session would do: it asks the other computer.
   '/api/sessions/:id/move',
   // What the owner told a long-living session, and its handoffs: `vitrine charter` shows its own.
