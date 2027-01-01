@@ -8,6 +8,7 @@ import {
   cardsFor,
   edgeToward,
   neighbour,
+  roomBeside,
   type Spot,
   STRIP,
   seen,
@@ -224,10 +225,30 @@ describe('what stands beside a session', () => {
   const at = (x: number, y: number) =>
     beside({ x, y, w: 360, h: 240 }, { x: 0, y: 0, zoom: 1 }, window, size);
 
-  test('at its right, at its left where there is no room, over it where there is none at all', () => {
+  test('at its right, at its left where there is no room', () => {
     expect(at(100, 50)).toEqual({ x: 472, y: 50 });
     expect(at(700, 50)).toEqual({ x: 188, y: 50 });
-    expect(at(420, 50)).toEqual({ x: 420, y: 50 });
+  });
+
+  test('under it or above it where neither side has room, and over it where nothing has', () => {
+    expect(at(420, 50)).toEqual({ x: 420, y: 302 });
+    expect(at(420, 480)).toEqual({ x: 420, y: 168 });
+    expect(at(420, 300)).toEqual({ x: 420, y: 300 });
+  });
+
+  test('the camera makes room for both with the least move, and none where they have it', () => {
+    const cam = { x: 0, y: 0, zoom: 1 };
+    const room = (x: number, y: number, w = window) =>
+      roomBeside({ x, y, w: 360, h: 240 }, cam, w, size);
+    expect(room(100, 50)).toBe(cam);
+    // 24 px down for a place above it are less than the 104 that its right needs.
+    expect(room(420, 300)).toEqual({ x: 0, y: 24, zoom: 1 });
+    const moved = room(420, 300);
+    expect(beside({ x: 420, y: 300, w: 360, h: 240 }, moved, window, size)).toEqual({
+      x: 420,
+      y: 12,
+    });
+    expect(room(20, 20, { width: 520, height: 500 })).toBe(cam);
   });
 
   test('whole in the window, also for a session at its edge or out of it', () => {

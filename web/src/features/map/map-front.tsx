@@ -15,8 +15,10 @@ import {
 } from 'react';
 import { interruptSession, sendPrompt, useChatRequests } from '@/api/chat';
 import { sendWithImages } from '@/api/sdk';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { RequestCard } from '@/features/chat/request-card';
+import { CardHead } from '@/features/conversation/card-frame';
 import { PromptBox } from '@/features/conversation/prompt-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { withImages } from '@/lib/attachments';
@@ -25,11 +27,11 @@ import { boxState } from '@/lib/conversation';
 import { CARD } from '@/lib/glossary-chat';
 import { MAP } from '@/lib/glossary-map';
 import type { MapNode } from '@/lib/map/scene';
-import { beside } from '@/lib/map/view';
+import { beside, roomBeside } from '@/lib/map/view';
 import { sessionBox } from '@/lib/prompt-box';
 import { newSendId } from '@/lib/send-once';
 import { kindOffer } from '@/lib/session-kind';
-import type { MapCamera } from './map-camera';
+import { type MapCamera, still } from './map-camera';
 
 export interface FrontProps {
   camera: MapCamera;
@@ -125,7 +127,7 @@ function Box({
   return (
     <div
       ref={layer}
-      className="pointer-events-none absolute top-0 left-0 flex origin-top-left flex-col justify-end p-2"
+      className="pointer-events-none absolute top-0 left-0 flex origin-top-left flex-col justify-end p-3"
       style={{ width: rect.w * step, height: rect.h * step }}
     >
       <section
@@ -159,6 +161,8 @@ function Answer({ camera, node, session, onOpen, onAnswered }: FrontProps): Reac
   const requests = useChatRequests().data?.requests;
   const request = requests?.find((r) => r.sessionId === session.claudeSessionId) ?? null;
   const card = useRef<HTMLDivElement>(null);
+  /** The request's own title stands beside the session's, in one head. */
+  const [head, setHead] = useState<HTMLElement | null>(null);
   const { rect } = node;
 
   // It stood still for half a second: neither the map moved under it nor did its request change.
@@ -188,7 +192,18 @@ function Answer({ camera, node, session, onOpen, onAnswered }: FrontProps): Reac
     };
     settle();
     put();
-    const grown = new ResizeObserver(put);
+    // The map makes room for both once, as it comes up; where it goes after that is the person's.
+    let roomed = false;
+    const grown = new ResizeObserver(([entry]) => {
+      const el = card.current;
+      if (el && entry && !roomed && standing !== null) {
+        roomed = true;
+        const size = { width: el.offsetWidth, height: el.offsetHeight };
+        const to = roomBeside(rect, camera.now, camera.size, size);
+        if (to !== camera.now) camera.fly(to, still());
+      }
+      put();
+    });
     if (card.current) grown.observe(card.current);
     const unfollow = camera.follow(put);
     return () => {
@@ -211,17 +226,33 @@ function Answer({ camera, node, session, onOpen, onAnswered }: FrontProps): Reac
       data-map-front=""
       data-map-answer={settled ? 'ready' : 'settling'}
       aria-label={MAP.asks(node.title)}
-      className="absolute top-0 left-0 flex max-h-[70%] w-[min(35rem,calc(100%-1.5rem))] touch-auto select-text flex-col overflow-auto rounded-md border bg-popover p-3 text-popover-foreground shadow-md"
+      // One frame: the request's own, a waiting card inside a waiting one, draws none (app.css).
+      data-card-tone="waiting"
+      className="absolute top-0 left-0 flex max-h-[70%] w-[min(35rem,calc(100%-1.5rem))] touch-auto select-text flex-col overflow-auto rounded-xl border border-(--waiting-edge) bg-popover p-3 text-popover-foreground shadow-(--lift-shadow)"
     >
-      <div className="mb-2 flex items-center gap-2">
-        <h2 className="min-w-0 flex-1 truncate font-[500] text-sm">{node.title}</h2>
-        <Button size="icon-sm" variant="ghost" aria-label={MAP.closeAsk} onClick={onAnswered}>
+      <div className="mb-2 flex items-start gap-2">
+        <span className="grid h-5 place-items-center">
+          <StateShape shape="waiting" />
+        </span>
+        <div className="grid min-w-0 flex-1 text-sm leading-5">
+          <div ref={setHead} />
+          <h2 className="truncate text-muted-foreground">{node.title}</h2>
+        </div>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={MAP.closeAsk}
+          className="-mt-1 -mr-1"
+          onClick={onAnswered}
+        >
           <X aria-hidden="true" />
         </Button>
       </div>
       <div inert={!settled}>
         {request ? (
-          <RequestCard key={request.id} request={request} cwd={session.cwd} careful={onOpen} />
+          <CardHead value={head}>
+            <RequestCard key={request.id} request={request} cwd={session.cwd} careful={onOpen} />
+          </CardHead>
         ) : (
           requests && (
             <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">

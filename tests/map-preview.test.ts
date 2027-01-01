@@ -145,15 +145,24 @@ describe('what a card holds of it', () => {
     expect(JSON.stringify(tests).length).toBeLessThan(1100);
   });
 
-  test('a screen gives its last rows, as wide as a card at its largest', () => {
+  test('a screen leaves out Claude Code’s own input box: the card has one', () => {
+    const rule = '─'.repeat(120);
+    const screen = (...said: string[]) =>
+      [...said, '', rule, '❯ and the tax', rule, '  ? for shortcuts', ''].join('\n');
+    expect(screenPart(screen('● Done: 6 pass'))).toBe('● Done: 6 pass');
+    // A session that said nothing yet shows what there is.
+    expect(screenPart(screen())).toContain('❯ and the tax');
+  });
+
+  test('a screen gives its last rows, no longer than a card can hold', () => {
     const screen = [
-      ...Array.from({ length: 50 }, (_, i) => `${i} ${'w'.repeat(200)}`),
+      ...Array.from({ length: 50 }, (_, i) => `${i} ${'w'.repeat(300)}`),
       '',
       '',
     ].join('\n');
     const rows = screenPart(screen).split('\n');
     expect(rows).toHaveLength(32);
-    expect(rows.at(-1)).toBe(`49 ${'w'.repeat(127)}`);
+    expect(rows.at(-1)).toBe(`49 ${'w'.repeat(197)}`);
   });
 
   test('a transcript is read again only when it changed', () => {

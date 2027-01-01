@@ -65,7 +65,8 @@ export function EdgeChips({
   );
   // Together in a corner: in the middle of its edge a chip stood on a card's words.
   return (
-    <div className="pointer-events-none absolute bottom-2 left-2 z-10 flex gap-1">
+    // On the ground's colour: a region's edge ran into them like a line between two sessions.
+    <div className="pointer-events-none absolute bottom-1 left-1 z-10 flex gap-1 rounded-xl bg-background p-1 empty:hidden">
       {EDGES.map((edge) => {
         const [first] = away[edge];
         if (!first) return null;

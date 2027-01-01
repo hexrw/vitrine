@@ -9,6 +9,15 @@ const FLIGHT_MS = 350;
 /** So long after the last move the map is at rest: letters are set anew, the address is kept. */
 const REST_MS = 120;
 
+/** Less motion is asked for: what flies goes there at once. */
+export const still = (): boolean => {
+  const { motion } = document.documentElement.dataset;
+  return (
+    motion === 'on' ||
+    (motion !== 'off' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  );
+};
+
 /** `moving` is false on the one call that says it came to rest. */
 type Follower = (cam: Camera, moving: boolean) => void;
 

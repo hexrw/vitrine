@@ -68,29 +68,65 @@ export function under<T extends Spot>(spots: readonly T[], p: Point): T | null {
 
 const GAP = 12;
 
-/**
- * Where something of its own size stands beside a session: at its right, else at its left, else over
- * it, and always whole in the window as far as it fits. In px of the window.
- */
-export function beside(
-  rect: Rect,
-  cam: { x: number; y: number; zoom: number },
-  window: { width: number; height: number },
-  size: { width: number; height: number },
-): Point {
-  const left = cam.x + rect.x * cam.zoom;
-  const right = left + rect.w * cam.zoom;
-  const within = (at: number, room: number) => Math.max(GAP, Math.min(at, room - GAP));
-  const x =
-    right + GAP + size.width <= window.width - GAP
-      ? right + GAP
-      : left - GAP - size.width >= GAP
-        ? left - GAP - size.width
-        : within(left, window.width - size.width);
-  return {
-    x: within(x, window.width - size.width),
-    y: within(cam.y + rect.y * cam.zoom, window.height - size.height),
+type Box = { width: number; height: number };
+type View = { x: number; y: number; zoom: number };
+
+/** A session in the window, and the four places beside it: right, left, under it and above it. */
+function sides(rect: Rect, cam: View, size: Box): { at: Rect; places: Point[] } {
+  const at = {
+    x: cam.x + rect.x * cam.zoom,
+    y: cam.y + rect.y * cam.zoom,
+    w: rect.w * cam.zoom,
+    h: rect.h * cam.zoom,
   };
+  return {
+    at,
+    places: [
+      { x: at.x + at.w + GAP, y: at.y },
+      { x: at.x - GAP - size.width, y: at.y },
+      { x: at.x, y: at.y + at.h + GAP },
+      { x: at.x, y: at.y - GAP - size.height },
+    ],
+  };
+}
+
+const within = (at: number, length: number, room: number): number =>
+  Math.max(GAP, Math.min(at, room - length - GAP));
+
+/**
+ * Where something of its own size stands beside a session: at its right, else at its left, under it
+ * or above it, else over it, and always whole in the window as far as it fits. In px of the window.
+ */
+export function beside(rect: Rect, cam: View, window: Box, size: Box): Point {
+  const { at, places } = sides(rect, cam, size);
+  const held = (p: Point): Point => ({
+    x: within(p.x, size.width, window.width),
+    y: within(p.y, size.height, window.height),
+  });
+  const clear = places
+    .map(held)
+    .find((p) => !touches(at, { x: p.x, y: p.y, w: size.width, h: size.height }));
+  return clear ?? held({ x: at.x, y: at.y });
+}
+
+/**
+ * The camera moved by the least that lets both stand whole in the window, beside each other; the
+ * same one when they do, or when the window is too small for it.
+ */
+export function roomBeside<T extends View>(rect: Rect, cam: T, window: Box, size: Box): T {
+  const { at, places } = sides(rect, cam, size);
+  let least: { x: number; y: number; far: number } | null = null;
+  for (const p of places) {
+    const [left, top] = [Math.min(at.x, p.x), Math.min(at.y, p.y)];
+    const wide = Math.max(at.x + at.w, p.x + size.width) - left;
+    const high = Math.max(at.y + at.h, p.y + size.height) - top;
+    if (wide + 2 * GAP > window.width || high + 2 * GAP > window.height) continue;
+    const x = within(left, wide, window.width) - left;
+    const y = within(top, high, window.height) - top;
+    const far = Math.abs(x) + Math.abs(y);
+    if (!least || far < least.far) least = { x, y, far };
+  }
+  return least && least.far > 0 ? { ...cam, x: cam.x + least.x, y: cam.y + least.y } : cam;
 }
 
 export type Arrow = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';

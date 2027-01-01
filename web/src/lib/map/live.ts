@@ -41,3 +41,6 @@ export function previewsPath({ chat, screen }: Live): string | null {
   const query = [...part('chat', chat), ...part('screen', screen)];
   return query.length > 0 ? `/api/map/previews?${query.join('&')}` : null;
 }
+
+/** A terminal's row with a frame or a rule in it: cut at the card's edge, never wrapped. */
+export const keepsItsRow = (row: string): boolean => /[│┃┌┐└┘├┤┬┴┼╭╮╰╯]|[─━═]{8}/.test(row);

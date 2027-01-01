@@ -430,6 +430,7 @@ function Fade({ className, ...props }: { 'data-plan-more'?: string; className?: 
 /** Under a box with more below: the button that brings the next part of it. */
 function ReadOn({ reading, keyed }: { reading: ReturnType<typeof useReading>; keyed: boolean }) {
   const { box, more, on } = reading;
+  const careful = useContext(CAREFUL) !== null;
   if (!more) return null;
   return (
     <p className="flex items-center gap-1.5 text-xs">
@@ -447,7 +448,7 @@ function ReadOn({ reading, keyed }: { reading: ReturnType<typeof useReading>; ke
         <ArrowDown aria-hidden="true" /> {CARD.readOn}
         {keyed && <CardKeyHint plain />}
       </Button>
-      <span className="text-muted-foreground">{CARD.moreBelow}</span>
+      <span className="text-muted-foreground">{careful ? CARD.readFirst : CARD.moreBelow}</span>
     </p>
   );
 }
@@ -695,7 +696,8 @@ function PermissionCard({ request }: { request: ChatRequest }) {
           {CARD.shell.unsandboxed}
         </p>
       )}
-      {openInstead && <CarefulLine step={step} open={openInstead} />}
+      {/* That it is read first stands beside Read on. */}
+      {openInstead && step === 'open' && <CarefulLine step={step} open={openInstead} />}
       <CardActions className="flex flex-wrap items-start gap-2">
         {no ? (
           <>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { liveIn, MOST_LIVE, previewsPath } from './live';
+import { keepsItsRow, liveIn, MOST_LIVE, previewsPath } from './live';
 
 const node = (key: string, x: number, y: number, waits = false) => ({
   key,
@@ -48,4 +48,9 @@ test('the same sessions in another order keep the same stream', () => {
   );
   expect(previewsPath({ chat: [], screen: ['c'] })).toBe('/api/map/previews?screen=c');
   expect(previewsPath({ chat: [], screen: [] })).toBeNull();
+});
+
+test('a table and a rule keep their rows, words go on in the next', () => {
+  expect(['│ cart.ts │ 12 │', '╭──────────╮', '─'.repeat(80)].every(keepsItsRow)).toBe(true);
+  expect(['● Done: the tests pass', '  - one', '-----', ''].some(keepsItsRow)).toBe(false);
 });

@@ -4,6 +4,7 @@
 import { statSync } from 'node:fs';
 import type { ChatItem } from '../../shared/types.ts';
 import { tailOf } from '../conversation.ts';
+import { conversationText } from '../hosted.ts';
 
 /** Sessions shown live at once, in one page. */
 export const MOST_PREVIEWS = 12;
@@ -18,9 +19,9 @@ const PROMPT_CHARS = 600;
 const TARGET_CHARS = 300;
 /** Enough for the count at a test run's end (web/src/lib/call-line.ts). */
 const OUTPUT_CHARS = 400;
-/** A card at its largest holds about so many rows and columns. */
+/** A card at its largest holds about so many rows; a longer row goes on in the next, up to here. */
 const ROWS = 32;
-const COLS = 130;
+const COLS = 200;
 
 const FENCE = /^ {0,3}(```+|~~~+)/;
 
@@ -112,9 +113,12 @@ export class Tails {
   }
 }
 
-/** A screen's last rows, cut where a card ends. */
+/**
+ * A screen's last rows, without Claude Code's own input box and what it writes under it: a card has
+ * a box of its own. Where that leaves nothing, the screen as it is.
+ */
 export const screenPart = (text: string): string =>
-  text
+  (conversationText(text).trim() ? conversationText(text) : text)
     .trimEnd()
     .split('\n')
     .slice(-ROWS)

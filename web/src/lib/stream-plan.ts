@@ -38,11 +38,14 @@ interface PlanOptions {
   readonly round?: number;
 }
 
-const isChat = (path: string): boolean => path.endsWith('/chat/events');
+const MAP_PREVIEWS = '/api/map/previews';
+/** Of these there may be as many as there are windows; each begins with its whole state. */
+const isChat = (path: string): boolean =>
+  path.endsWith('/chat/events') || path.startsWith(MAP_PREVIEWS);
 
 /**
  * Who holds what. First the live updates, then what a visible tab shows (the helper's and the
- * master's streams, one each, before the chats), then what hidden tabs still listen to, as far as
+ * master's streams, one each, before the chats and the map's), then what hidden tabs still listen to, as far as
  * there is room. A stream left out loses nothing for good: each of them begins with the whole
  * state when it is opened again.
  */
@@ -90,14 +93,17 @@ export interface OpenPage {
   readonly master?: boolean;
   /** The helper's panel is open on it. */
   readonly helper?: boolean;
+  /** The Map from near: what its nearest sessions show, all of them in one stream. */
+  readonly map?: boolean;
 }
 
 /** Every stream a page listens to. A page that opens another kind of stream adds it here. */
-export const streamsOf = ({ chat, master, helper }: OpenPage): string[] => [
+export const streamsOf = ({ chat, master, helper, map }: OpenPage): string[] => [
   EVENTS,
   ...(chat ? [`/api/sessions/${encodeURIComponent(chat)}/chat/events`] : []),
   ...(master ? ['/api/master/stream'] : []),
   ...(helper ? ['/api/helper/stream'] : []),
+  ...(map ? [MAP_PREVIEWS] : []),
 ];
 
 /** The connections a browser with these tabs open holds for good, out of its six. */

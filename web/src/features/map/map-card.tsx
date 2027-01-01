@@ -4,7 +4,7 @@
 // that (`data-map-room`; use-previews.ts says which), with a line to answer or to write to them.
 // Hidden from a screen reader, which has the map's list (map-list.tsx).
 import { ArrowUpRight, Check, MessageSquare, SquareTerminal } from 'lucide-react';
-import { lazy, memo, type ReactNode, Suspense } from 'react';
+import { type CSSProperties, lazy, memo, type ReactNode, Suspense } from 'react';
 import { IconMark } from '@/components/icon-mark';
 import { StateShape } from '@/components/state-shape';
 import { cardTint } from '@/features/terminal/session-card';
@@ -48,6 +48,8 @@ interface MapCardProps {
   preview: Preview | null;
   /** It takes a message from here. */
   takes: boolean;
+  /** What it asks is up beside it. */
+  asking: boolean;
   acts: CardActs;
 }
 
@@ -73,9 +75,13 @@ const same = (a: MapCardProps, b: MapCardProps): boolean =>
   a.node.mark.icon?.name === b.node.mark.icon?.name &&
   a.preview === b.preview &&
   a.takes === b.takes &&
+  a.asking === b.asking &&
   a.acts === b.acts;
 
 const NO_FACTS: readonly string[] = [];
+
+/** Of one that sleeps everything is paler, what its chat's rows colour too. */
+const FAINT = { '--foreground': 'var(--muted-foreground)' } as CSSProperties;
 
 const TONE: Record<Said['tone'], string> = {
   plain: 'text-muted-foreground',
@@ -96,6 +102,7 @@ export const MapCard = memo(function MapCard({
   picked,
   preview,
   takes,
+  asking,
   acts,
 }: MapCardProps): ReactNode {
   const { rect, mark, title, waits } = node;
@@ -157,14 +164,15 @@ export const MapCard = memo(function MapCard({
       data-map-chosen={chosen || undefined}
       data-chosen={picked || undefined}
       className={cn(
-        'session-card group/map absolute flex flex-col gap-1 overflow-hidden text-foreground',
+        'session-card group/map absolute flex flex-col overflow-hidden text-foreground',
         near ? 'p-3' : 'p-2',
+        live ? 'gap-2' : 'gap-1',
         chosen && 'outline-2 outline-ring outline-offset-2',
         dim && 'opacity-50',
-        node.faint && !dim && 'text-muted-foreground',
       )}
       style={{
         ...cardTint(mark),
+        ...(node.faint && !dim ? FAINT : null),
         left: rect.x * step,
         top: rect.y * step,
         width: wide,
@@ -188,11 +196,11 @@ export const MapCard = memo(function MapCard({
             {node.lead && MAP.lead}
           </span>
         )}
+        {live && <CardButtons node={node} shows={preview.t} chosen={chosen} acts={acts} />}
         <span className="flex h-[1.125rem] shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
           <StateShape shape={node.shape} />
           {wide >= 140 && <span>{shortAgo(node.at, now)}</span>}
         </span>
-        {live && <CardButtons node={node} shows={preview.t} chosen={chosen} acts={acts} />}
       </div>
       {!roomy && name}
       {!live && words}
@@ -216,14 +224,16 @@ export const MapCard = memo(function MapCard({
       {live && waits && (
         <div className="flex min-w-0 items-end gap-2">
           {words}
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={() => acts.answer(node)}
-            className="inline-flex h-6 shrink-0 items-center rounded-md bg-primary px-2 text-primary-foreground text-xs"
-          >
-            {MAP.answer}
-          </button>
+          {!asking && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => acts.answer(node)}
+              className="inline-flex h-6 shrink-0 items-center rounded-md bg-primary px-2 text-primary-foreground text-xs"
+            >
+              {MAP.answer}
+            </button>
+          )}
         </div>
       )}
       {live && !waits && words}
@@ -235,9 +245,8 @@ export const MapCard = memo(function MapCard({
           data-map-message=""
           onClick={() => acts.write(node)}
           className={cn(
-            'shrink-0 cursor-text rounded-md bg-fill px-2 text-left text-muted-foreground text-xs hover:bg-fill-strong',
-            // The padding under it is the box's too: 12 px here, 8 px there.
-            chosen ? 'invisible h-[calc(var(--map-box,2rem)-0.25rem)]' : 'h-7',
+            '-mx-2 shrink-0 cursor-text rounded-md px-2 text-left text-muted-foreground text-xs hover:bg-fill',
+            chosen ? 'invisible h-(--map-box,2rem)' : '-my-1 h-6',
           )}
         >
           {MAP.message}
@@ -263,7 +272,12 @@ export const MapCard = memo(function MapCard({
   );
 }, same);
 
-/** To its other side and into the session: while it is chosen or the pointer is on it. */
+const SIDES = [
+  { side: 'chat', Icon: MessageSquare, title: MAP.toChat },
+  { side: 'terminal', Icon: SquareTerminal, title: MAP.toTerminal },
+] as const;
+
+/** Its two sides and the way into the session: while it is chosen or the pointer is on it. */
 function CardButtons({
   node,
   shows,
@@ -275,25 +289,28 @@ function CardButtons({
   chosen: boolean;
   acts: CardActs;
 }): ReactNode {
-  const to = shows === 'chat' ? 'terminal' : 'chat';
-  const Icon = to === 'chat' ? MessageSquare : SquareTerminal;
+  const on = shows === 'chat' ? 'chat' : 'terminal';
   const button =
     'grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-fill-strong hover:text-foreground';
   return (
     <span
       className={cn('-my-[0.1875rem] shrink-0', chosen ? 'flex' : 'hidden group-hover/map:flex')}
     >
-      {kindOffer(node.session).terminal && (
-        <button
-          type="button"
-          tabIndex={-1}
-          title={to === 'chat' ? MAP.toChat : MAP.toTerminal}
-          onClick={() => acts.turn(node, to)}
-          className={button}
-        >
-          <Icon className="size-3.5" />
-        </button>
-      )}
+      {kindOffer(node.session).terminal &&
+        SIDES.map(({ side, Icon, title }) => (
+          <button
+            key={side}
+            type="button"
+            tabIndex={-1}
+            title={title}
+            data-map-side={side}
+            aria-pressed={on === side}
+            onClick={() => acts.turn(node, side)}
+            className={cn(button, on === side && 'bg-fill-strong text-foreground')}
+          >
+            <Icon className="size-3.5" />
+          </button>
+        ))}
       <button
         type="button"
         tabIndex={-1}
@@ -310,7 +327,7 @@ function CardButtons({
 interface PlacedProps
   extends Pick<
     MapCardProps,
-    'node' | 'step' | 'near' | 'now' | 'dim' | 'chosen' | 'picked' | 'acts'
+    'node' | 'step' | 'near' | 'now' | 'dim' | 'chosen' | 'picked' | 'asking' | 'acts'
   > {
   scene: Scene;
   said: (node: MapNode) => Said | null;
@@ -348,13 +365,16 @@ export const MapCards = memo(function MapCards({
   lit,
   focus,
   picked,
+  answering,
   ...rest
-}: Omit<PlacedProps, 'node' | 'dim' | 'chosen' | 'picked'> & {
+}: Omit<PlacedProps, 'node' | 'dim' | 'chosen' | 'picked' | 'asking'> & {
   keys: readonly string[];
   /** Those not dimmed; null: none is. */
   lit: ReadonlySet<string> | null;
   focus: string | null;
   picked: ReadonlySet<string>;
+  /** The one whose request is up beside it. */
+  answering: string | null;
 }): ReactNode {
   return keys.map((key) => {
     const node = rest.scene.node.get(key);
@@ -367,6 +387,7 @@ export const MapCards = memo(function MapCards({
           dim={lit !== null && !lit.has(key)}
           chosen={focus === key}
           picked={picked.has(key)}
+          asking={answering === key}
         />
       )
     );

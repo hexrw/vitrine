@@ -32,6 +32,7 @@ describe('the connections a browser holds', () => {
     () => ({ master: true }),
     (i) => ({ chat: `s${i}`, helper: true }),
     () => ({ master: true, helper: true }),
+    () => ({ map: true, helper: true }),
   ];
 
   test('a stream for each tab would take all six with three chats: the next request waits for good', () => {
@@ -116,6 +117,20 @@ describe('planStreams', () => {
       `c ${MASTER}`,
       `b ${chat('x')}`,
     ]);
+  });
+
+  test('the map’s previews take turns with the chats: neither keeps the other out for good', () => {
+    const tabs = [
+      tab('a', [EVENTS, MASTER, '/api/helper/stream']),
+      tab('b', ['/api/map/previews?chat=x']),
+      tab('c', [chat('y')]),
+    ];
+    const first = planStreams(tabs, { round: 0 });
+    const next = planStreams(tabs, { round: 1 });
+    expect(first.turns).toBe(true);
+    const paths = [...first.holds, ...next.holds].map((h) => h.path);
+    expect(paths).toContain('/api/map/previews?chat=x');
+    expect(paths).toContain(chat('y'));
   });
 
   test('more chats in sight than room: they take turns, each soon', () => {

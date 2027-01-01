@@ -56,7 +56,7 @@ import { type Arrow, neighbour, seen } from '@/lib/map/view';
 import { parseMapSearch } from '@/lib/route-search';
 import { paneOf } from '@/lib/session-kind';
 import { nextStop } from '@/lib/zoom';
-import { MapCamera } from './map-camera';
+import { MapCamera, still } from './map-camera';
 import { type CardActs, MapCards } from './map-card';
 import { MapList } from './map-list';
 import { EdgeChips, TileLabel, ZoomNumber } from './map-overlay';
@@ -74,14 +74,6 @@ const OPENS_FROM = 0.77;
 const READ_FROM = 0.4;
 /** The address is written so often at most: a browser refuses a page that does it all the time. */
 const ADDRESS_MS = 500;
-
-const still = (): boolean => {
-  const { motion } = document.documentElement.dataset;
-  return (
-    motion === 'on' ||
-    (motion !== 'off' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  );
-};
 
 const anchorOf = (key: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-map-node="${CSS.escape(key)}"]`);
@@ -652,6 +644,7 @@ export function MapPage(): ReactNode {
             lit={lit}
             focus={focus}
             picked={picked}
+            answering={answering}
             acts={acts}
           />
         }
