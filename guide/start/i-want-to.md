@@ -22,6 +22,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 
 - start one: [Start](../sessions/start-a-session.md)
 - start one on a ticket: [On a ticket](../sessions/start-a-session.md#on-a-ticket)
+- run one in the chat, with no terminal: [Without a terminal](../sessions/run-without-a-terminal.md)
 - go on with an old one: [Resume](../sessions/resume-a-session.md)
 - write to one, attach a file, speak: [Send a message](../chat/send-a-message.md)
 - allow or deny what one asks for: [Permissions](../chat/answer-permission-prompts.md)
@@ -32,10 +33,13 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - see what waits on me in every session: [To do](../todo/to-do-and-questions.md)
 - answer everything in one go: [One by one](../todo/answer-one-by-one.md)
 - see all of them at once, as one picture: [The Map](../sessions/the-map.md)
+- put those that work on one goal together: [Teams](../sessions/teams.md)
+- write one message to several: [From the Map](../sessions/the-map.md#send-one-message-to-several)
 - know what happened while I was gone: [The Inbox](../todo/the-inbox.md)
 - see what one did, with pictures: [What it made](../sessions/see-what-a-session-made.md)
 - try another way without losing this one: [Branch](../sessions/branch-a-session.md)
 - take back a prompt: [Go back](../sessions/rewind-a-session.md)
+- put back the files it changed: [Restore files](../sessions/rewind-a-session.md#restore-files-too)
 - ask something without disturbing it: [Ask a session](../sessions/ask-a-session.md)
 - shorten a long one: [Compaction](../sessions/compaction-and-handoffs.md)
 - let a new session take over a long one: [Start fresh](../sessions/compaction-and-handoffs.md#start-fresh-from-the-handoff)
@@ -52,13 +56,14 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - stop answering every prompt: [Accept by itself](../chat/accept-prompts-by-itself.md)
 - forbid a command in every session: [Never run](../chat/commands-never-run.md)
 - have prompts declined while I am away: [When nobody answers](../chat/when-nobody-answers.md)
-- keep one session going for days: [Long-living sessions](../sessions/long-living-sessions.md)
+- keep one session going for days, with a gold edge: [Long-living sessions](../sessions/long-living-sessions.md)
 - see whether it gets better: [Its score](../sessions/long-living-sessions.md#see-whether-it-gets-better)
 - run something every day: [Routines](../scheduling/routines.md)
 - let a session wait and go on at a time: [Wake-ups](../scheduling/wake-ups.md)
 - let one wait for something to happen: [Waiting](../scheduling/wake-ups.md#waiting-for-something-to-happen)
 - have one go on after a plan limit: [After a plan limit](../scheduling/after-a-plan-limit.md)
 - keep the computer from sleeping: [Keep awake](../remote/keep-this-mac-awake.md)
+- find out why nothing went on after it slept: [After a sleep](../troubleshooting/nothing-happened-after-the-mac-slept.md)
 - be reminded of something: [Reminders](../scheduling/reminders.md)
 - have one chat that manages all sessions: [The master](../agents/the-master.md)
 
@@ -86,6 +91,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 
 ## Costs, data and trouble
 
+- see what my sessions cost: [Usage and cost](../usage/usage-and-cost.md)
 - spend less: [Keep costs down](../usage/keep-costs-down.md)
 - see what is left of my plan, and which of my subscriptions I can use now: [Plan limits](../usage/plan-limits.md)
 - stop work before my plan runs out: [Kept for you](../usage/plan-limits.md#work-that-waits-so-the-rest-stays-yours)

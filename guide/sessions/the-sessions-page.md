@@ -27,6 +27,7 @@ Before your first session, the page says how to begin: **New session**, and `vit
 ## A row
 
 - Its icon at the left, and a background with a little of the icon's colour, so you find a session by its colour. A session without an icon shows its project's, else its first letter.
+- A gold edge and a small loop beside the title when it is [long-living](long-living-sessions.md): it goes on by itself while it has steps left. Every other session is short-living and has neither.
 - A mark at its right, before its age, for its state: an orange diamond for **Asking now**, a green dot for **Working**, a grey ring for **Idle**, a dash when it does not run (**Sleeping**), a red cross when it stopped with an error in the last day, a ring round a dot when it runs elsewhere.
 - The title, its ticket first (until a session has one, the first words of its first prompt); in bold while something happened in it since you last looked on any of your devices. A second line only when there is something to say: what it asks, what it does now, why it stopped, where else it runs, what it waits for or when it wakes. A session that rests shows the first sentence of its last message there. **May have stopped before the end** means that it said what it does next and then did nothing: **Keep going**, in its menu, over its chat and on its page, sends "Continue from where you stopped". Settings, Sessions, turns either off. With **List density** on **Comfortable** (Settings, Sessions) every row has one.
 - At its right how long ago it was last active, and before it one warning when there is one: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual.
@@ -72,4 +73,4 @@ When a session sends a prompt or keys to another one with a command, the chat sa
 
 Two counts, two meanings. **Asking now** is a session that stopped to ask you something (a question, a permission, the folder's trust): the first group of the list and the window's title. **Needs you** is all that waits on you: those, the open questions and action items, and the sessions to check. The count on **To do** and the page with no session open show that one.
 
-Related: [A session's three views](a-sessions-views.md), [Start a session](start-a-session.md).
+Related: [The Map](the-map.md) (the same sessions as one picture), [A session's three views](a-sessions-views.md), [Start a session](start-a-session.md).

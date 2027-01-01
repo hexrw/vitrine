@@ -58,7 +58,7 @@ vitrine session archive --why "Shipped"   # run by a session on itself: archived
 vitrine session sleep                     # the same, asleep; --cancel takes either back
 vitrine session list --archived           # list hides archived sessions; --all shows both
 vitrine session list --sdk                # only those without a terminal; --terminal the others
-vitrine session daemon --stop             # stop the daemon on purpose: nothing resumes by itself
+vitrine session daemon --stop             # stop the daemon on purpose: nothing resumes by itself; not inside a session
 vitrine daemon restart --when-idle        # restart it once nothing works (--by 12h, --cancel)
 vitrine daemon status                     # which build it runs, and what its restart waits for
 vitrine session import-herdr --dry-run    # see below
@@ -363,7 +363,8 @@ It is a door closed for agents led astray, not a wall against a hostile program.
 - **`vitrine hook <event>` run by hand.** Its input names a session, and any session can write one. A prompt named for a session other than that of the `claude` above the command takes nothing that waits for it, the owner's answers first (`hookOfAnother` in `src/core/vault/caller.ts`), and a session's end is not believed while its `claude` runs. Just after `/clear` a real prompt may look the same: what waits then comes with the next one. Not checked, since they carry no word of the owner's: the notes at a session's start, after a tool and at a turn's end, each of which may be used up in another's name.
 - **What the owner starts in a session's repository.** A new worktree, and the fetch before it, run that repository's hooks, filters and its remote's programs, as `git` in the owner's own shell would. They are below the server, so a request one of them makes is not told from the owner's.
 - **The session daemon's own socket.** Any program of the same user may speak to it, and it neither asks who does nor records it: it lists, starts (with any start options), wakes, stops, removes and renames sessions, types into them, reads their screens, and answers a held request, changes the mode and moves the backing of one through the Agent SDK.
-- **The hooks and the daemon, by command.** `vitrine hooks uninstall` and `vitrine session daemon --stop` go on inside a session, since an installer run there needs them. The owner gets one Inbox notice of each, naming the session. `vitrine session stop`, `archive`, `rename`, `wake` and `unarchive` of another session go on too, each recorded and told ([Sent by command](#sent-by-command)).
+- **The session daemon, by command.** `vitrine session daemon --stop` ends every other session's turn, so inside a session it is refused before the daemon is asked anything (`refuseAtOnce` in `src/cli/daemon.ts`), with the way that waits: `vitrine daemon restart --when-idle`. `install.sh` stops the daemon itself and never needed the command.
+- **The hooks, by command.** `vitrine hooks uninstall` goes on inside a session, since an installer run there needs it. The owner gets one Inbox notice of it, naming the session. `vitrine session stop`, `archive`, `rename`, `wake` and `unarchive` of another session go on too, each recorded and told ([Sent by command](#sent-by-command)).
 - **A proxy or a dev server the owner runs in front of Vitrine:** the connection is the proxy's, so whoever calls through it passes for the owner.
 - **What needs no route:** any program of the same user can read and write the store's file and run `vitrine` with the variables cleared that tell it where it runs.
 

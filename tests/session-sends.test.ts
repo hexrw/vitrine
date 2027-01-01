@@ -346,20 +346,16 @@ describe('the owner’s notice', () => {
     expect(sentBy(items[0])?.title).toBe('Fix the cart');
   });
 
-  test('the hooks taken out and the daemon stopped: one each per session, none for the owner', () => {
+  test('the hooks taken out: one notice per session, which counts; none for the owner', () => {
     const env = { VITRINE_TERMINAL: cart.id, CLAUDE_CODE_SESSION_ID: CART };
     tellOwnerOfAct(db, 'hooks-uninstall', env, T0);
-    tellOwnerOfAct(db, 'daemon-stop', env, T0 + 1);
-    tellOwnerOfAct(db, 'daemon-stop', env, T0 + 2);
-    tellOwnerOfAct(db, 'daemon-stop', {}, T0 + 3);
+    tellOwnerOfAct(db, 'hooks-uninstall', env, T0 + 1);
+    tellOwnerOfAct(db, 'hooks-uninstall', {}, T0 + 2);
     expect(
       listInbox(db)
         .notifications.map((n) => [n.kind, n.title, n.count])
         .sort(),
-    ).toEqual([
-      ['session-sent', '“Fix the cart” stopped the session daemon', 2],
-      ['session-sent', '“Fix the cart” took Vitrine’s hooks out of Claude Code', 1],
-    ]);
+    ).toEqual([['session-sent', '“Fix the cart” took Vitrine’s hooks out of Claude Code', 2]]);
   });
 
   test('none for a session it started, with a first prompt or without: the record stays', () => {

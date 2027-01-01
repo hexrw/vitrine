@@ -525,17 +525,12 @@ const ACTS = {
     did: 'took Vitrine’s hooks out of Claude Code',
     body: 'By a command. Sessions report nothing here and get no answers from here until vitrine hooks install puts them back.',
   },
-  'daemon-stop': {
-    did: 'stopped the session daemon',
-    body: 'By a command. The sessions it ran sleep, with their conversations kept: open one to wake it.',
-  },
 } as const;
 export type OwnerToldAct = keyof typeof ACTS;
 
 /**
- * Tells the owner that a session took the hooks out or stopped the session daemon, which an
- * installer run inside one may do: one notice per session and act, which counts them. Nothing for
- * the owner's own command.
+ * Tells the owner that a session took the hooks out, which an installer run inside one may do: one
+ * notice per session and act, which counts them. Nothing for the owner's own command.
  */
 export function tellOwnerOfAct(
   db: Db,

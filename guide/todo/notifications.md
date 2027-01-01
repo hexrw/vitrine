@@ -3,7 +3,7 @@ title: Notifications on your computer
 summary: What a system notification looks like, where it comes from, what its buttons do, and how to get more, fewer or none.
 section: To do and the Inbox
 order: 525
-keywords: [notifications, system notification, banner, alert, allow, deny, reply, answer from a notification, buttons, icon, colour, sound, silent, too many notifications, no notifications, not showing, terminal-notifier, notify-send, browser notifications, test notification, focus, do not disturb]
+keywords: [notifications, system notification, banner, alert, allow, deny, reply, answer from a notification, buttons, icon, colour, sound, silent, too many notifications, fewer notifications, turn off notifications, no notifications, not showing, terminal-notifier, notify-send, browser notifications, test notification, focus, do not disturb]
 ---
 
 While you do something else, your computer tells you when a session needs you or is done. Each notification looks like the session it comes from: its icon on its colour, its title, and under that what kind it is and the project. Then comes what is asked, or the last words of a turn that ended.

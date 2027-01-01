@@ -20,7 +20,7 @@ Claude reads the whole conversation again at every turn. While the session's pro
 
 ## See where it went
 
-**Usage** shows the cost by day, project and model, and the sessions that cost most. Click one for **Why it costs this** ([Usage and cost](usage-and-cost.md)). A session that uses far more than yours usually do is flagged while it works. **Plan limits** on the same page shows how much of your plan is left ([Plan limits](plan-limits.md)).
+**Usage** shows the cost by day, project and model, and the sessions that cost most. Click one for **Why it costs this** ([Usage and cost](usage-and-cost.md)). A session that uses far more than yours usually do is flagged while it works. **Plan limits**, the line under the spend, opens the page that shows how much of each of your subscriptions is left ([Plan limits](plan-limits.md)).
 
 ## What Vitrine itself uses
 
@@ -40,4 +40,4 @@ These run on your own Claude login. The amounts are at list price.
 
 ## When your plan's limit is reached
 
-Sessions stop until the limit resets; **Plan limits** says when. Nothing is lost: write to the session then. With another Claude account of yours, log in with `claude` in a terminal; new sessions use it.
+Sessions stop until the limit resets; **Plan limits** says when. Nothing is lost: write to the session then. With several subscriptions the page begins with those you can use now: log in to one of them with `claude` in a terminal, and new sessions use it.

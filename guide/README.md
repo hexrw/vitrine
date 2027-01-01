@@ -1,6 +1,6 @@
 # Vitrine's user guide
 
-This folder is the guide for the people who use Vitrine: one task per page, in the words the app shows. It is kept apart from `docs/`, which is for the people who work on Vitrine's code. Documentation pages will be built from this folder later; there is no build step yet.
+This folder is the guide for the people who use Vitrine: one task per page, in the words the app shows. It is kept apart from `docs/`, which is for the people who work on Vitrine's code. The docs site is built from this folder too (`docs/releasing.md`, "The docs site").
 
 The helper and the master read it too: their `search_guide` and `read_guide` tools search and read these pages, and both agents are told what the guide covers (`docs/guide.md` says how). `vitrine guide <words>` runs the same search in a terminal, and the app's Guide page shows the pages with it.
 

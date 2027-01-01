@@ -3,7 +3,7 @@ title: The Map
 summary: See every session at once as one large picture you can zoom and arrange, watch and write to the nearest ones, and send one message to several.
 section: Sessions
 order: 239
-keywords: [map, diagram, canvas, graph, overview of all sessions, zoom, zoom out, pan, all sessions at once, relations, who started whom, same files, lines between sessions, big picture, many sessions, live preview, message several sessions, send to all, select several, broadcast, write from the map, arrange, rearrange, move a session on the map, drag, tidy up, lay out, small map, minimap, map on my phone]
+keywords: [map, map levels, near and far, diagram, canvas, graph, overview of all sessions, zoom, zoom out, pan, all sessions at once, relations, who started whom, same files, lines between sessions, big picture, many sessions, live preview, message several sessions, send to all, select several, broadcast, write from the map, arrange, rearrange, move a session on the map, drag, tidy up, lay out, small map, minimap, map on my phone]
 ---
 
 The Map shows every session that runs, and those that rested for less than a day, each at a place of its own that it keeps. Sessions of one team stand together, then those of one project; each linked computer has a part of its own.
@@ -14,7 +14,7 @@ Press **Map** in the sidebar, under **Sessions**, or G then W. On a phone it is 
 
 To find one session on it, open its menu in the Sessions list and choose **Open elsewhere**, then **Map**. The palette (⌘K) has **Show on the map** too.
 
-## Look around
+## Look around and zoom
 
 - From far each session is a tile in its icon's colour. An orange diamond waits for you, and the arrows in the corner count those that wait beyond the window's edges.
 - Closer each is a card with its title and what it asks or does. From near you see what it is doing right now.
@@ -24,7 +24,7 @@ To find one session on it, open its menu in the Sessions list and choose **Open 
 - Click a team's or a project's name to fill the window with it.
 - While the window shows only a part, a small map in the corner shows where you are. Press in it to go there, or drag its frame.
 
-## Arrange it
+## Arrange the map, or tidy it up
 
 Everything keeps its place, so you can put it where you will look for it.
 
@@ -68,7 +68,7 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 - A dashed line joins two sessions that change the same files.
 - From far you see those between teams and projects. Point at a session, or choose it, to see all of its own lines with words, its branches, its folder and its ticket among them. The rest fades.
 
-**Show** in the bar switches the arrows and the dashed lines off and on. With very many, only the 60 that matter most are drawn until you choose a session.
+**Show** in the bar switches the arrows and the dashed lines off and on; **Show as a list**, in it too, leads back to the Sessions list. With very many, only the 60 that matter most are drawn until you choose a session.
 
 ## Keys
 

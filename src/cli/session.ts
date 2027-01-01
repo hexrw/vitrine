@@ -111,7 +111,7 @@ import type {
   SessionStatus,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { tellOfAct } from './common.ts';
+import { refuseAtOnce } from './daemon.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
 import { longWanted, startLong } from './long.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
@@ -202,13 +202,13 @@ async function daemonCommand(input: Input): Promise<void> {
 
 /**
  * Stops the running daemon on purpose: writes the stop intent, then sends it SIGTERM and waits
- * until it no longer answers. Under launchd or systemd the service starts it again.
+ * until it no longer answers. Under launchd or systemd the service starts it again. The owner's
+ * alone: a session asks for a restart at a quiet moment.
  */
 async function stopDaemon(): Promise<void> {
+  refuseAtOnce('stops');
   const info = await hello();
   if (!info) die(`not running (socket ${socketPath()})`, 1);
-  // Said first: a session that runs this in one of the daemon's own terminals ends with it.
-  tellOfAct('daemon-stop');
   const why = await stopRunning(info.pid, 'command');
   if (why) die(why, 1);
   console.log(`stopped on purpose (pid ${info.pid}): no session resumes by itself`);
@@ -1868,6 +1868,8 @@ export const SESSION: CommandSpec[] = [
       'After a forced stop (a crash, a kill, the machine restarting) it resumes a few of the ' +
         'sessions that ran, by the sessionEagerResume rule; after a stop on purpose (--stop, ' +
         'install.sh, Ctrl+C) none. --stop says so before it stops the daemon.',
+      'Inside a Claude Code session --stop is refused, since it ends the turn of every other ' +
+        'session: vitrine daemon restart --when-idle waits for a quiet moment.',
     ],
     options: [
       { name: 'check', type: 'boolean', help: 'say whether one runs, and exit 1 when none does' },
@@ -1875,7 +1877,7 @@ export const SESSION: CommandSpec[] = [
       {
         name: 'stop',
         type: 'boolean',
-        help: 'stop the running daemon on purpose (a service starts it again)',
+        help: 'stop the running daemon on purpose (a service starts it again); not inside a session',
       },
     ],
     run: daemonCommand,

@@ -38,8 +38,8 @@ If no quiet minute comes in time, nothing is restarted and the Inbox says so onc
 | `vitrine daemon restart --when-idle` | Asks for it; `--by 12h` or `--by 07:00` sets the latest moment, at most 7 days away |
 | `vitrine daemon restart --cancel` | Calls it off |
 
-A session may ask too, for instance after it installed an update for you. The Inbox then names it and has **Cancel restart**. A session cannot restart the daemon at once this way, nor change what you asked for.
+A session may ask too, for instance after it installed an update for you. The Inbox then names it and has **Cancel restart**. It cannot change what you asked for. Nor can it stop the daemon at once: `vitrine session daemon --stop` inside a session is refused, since it would cut off every other session, and the refusal names `vitrine daemon restart --when-idle` in its place.
 
-To restart it at once, run `./install.sh --restart-sessions` in Vitrine's folder. That ends what works now.
+To restart it at once yourself, run `./install.sh --restart-sessions` in Vitrine's folder, or `vitrine session daemon --stop` in a terminal of your own. Both end what works now, and the sessions sleep until you open them. On Linux the second only stops it: `systemctl --user start vitrine-sessions.service` starts it again.
 
 If it says that no service runs the session daemon, you started it by hand: stop it there and start it again.

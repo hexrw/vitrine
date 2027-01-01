@@ -332,6 +332,12 @@ describe('the session daemon', () => {
     const s = await call('create', { cwd: folder('on-purpose'), title: 'On purpose' });
     liveCache(await reportedId(s), 40 * 60_000);
     setSettings(db, { sessionEagerResume: 3 });
+    // A session is refused, and everything goes on.
+    const inside = { env: { CLAUDE_CODE_SESSION_ID: s.claudeSessionId ?? 'a-session' } };
+    const refused = await vitrine(box, ['session', 'daemon', '--stop'], inside);
+    expect(refused.code).toBe(2);
+    expect(refused.err).toContain('vitrine daemon restart --when-idle');
+    expect(getHosted(db, s.id)?.state).toBe('running');
     const stopped = await vitrine(box, ['session', 'daemon', '--stop']);
     expect(stopped.out).toContain('stopped on purpose');
     await daemon.proc.exited;

@@ -1,7 +1,8 @@
 // `vitrine daemon ...`: the session daemon restarted when nothing works, and what that waits for
 // (docs/sessions.md, "Restarting the daemon when nothing works"). Asking and calling off write the
 // store, in the name of who runs the command; the web server waits, and restarts. Nothing here
-// restarts anything: at once is ./install.sh --restart-sessions, or vitrine session daemon --stop.
+// restarts anything: at once is the owner's, by ./install.sh --restart-sessions or vitrine session
+// daemon --stop, which a session is refused (refuseAtOnce).
 import {
   type Asker,
   askRestart,
@@ -29,10 +30,23 @@ import { momentText } from '../shared/time-format.ts';
 import type { DaemonRestartRequest, DaemonRestartResponse } from '../shared/types.ts';
 import { parseDuration, parseWhen } from '../shared/when.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { insideSession } from './common.ts';
 
 const CANCEL_COMMAND = 'vitrine daemon restart --cancel';
 const SERVER_DOWN =
   'the web server does not answer: it is what waits and restarts, so nothing happens until it runs (vitrine doctor)';
+
+/**
+ * Ends the command inside a Claude Code session: what stops the daemon at once ends every other
+ * session's turn, so a session asks for a quiet moment in its place.
+ */
+export function refuseAtOnce(does: 'stops' | 'restarts'): void {
+  if (!insideSession()) return;
+  die(
+    `a session never ${does} the session daemon at once, which would end every running session: ask for a quiet moment with ${WHEN_IDLE_COMMAND}. ` +
+      'At once is the owner’s, in a terminal outside any Claude Code session',
+  );
+}
 
 /** What the server says of it, which alone knows what it waits for; null while it does not answer. */
 export async function daemonNow(): Promise<DaemonRestartResponse | null> {
@@ -123,10 +137,9 @@ async function restartCommand(input: Input): Promise<void> {
     return;
   }
   if (!input.flag('when-idle')) {
+    refuseAtOnce('restarts');
     die(
-      asker.by === 'session'
-        ? `a session never restarts the session daemon at once, which would end every running session: ask for a quiet moment with ${WHEN_IDLE_COMMAND}`
-        : `say when: ${WHEN_IDLE_COMMAND}. At once, which ends what works now: ./install.sh --restart-sessions`,
+      `say when: ${WHEN_IDLE_COMMAND}. At once, which ends what works now: ./install.sh --restart-sessions`,
     );
   }
   const waitMs = waitOf(input.str('by'), Date.now());
