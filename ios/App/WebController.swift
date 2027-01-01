@@ -11,9 +11,17 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
     var onReached: @MainActor () -> Void = {}
     var onFailure: @MainActor (LoadFailure) -> Void = { _ in }
     private var origin: ServerOrigin?
+    /// The page on show has said that it hears the app.
+    private var pageListens = false
+    /// Where a tap on a notification goes, until the page hears it.
+    private var place: String?
 
     override init() {
         let config = WKWebViewConfiguration()
+        config.userContentController.addUserScript(
+            WKUserScript(source: NativeBridge.hello, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // The page's live updates bring the notifications: it goes on while the app itself does.
+        config.preferences.inactiveSchedulingPolicy = .none
         // The default persistent store: the pairing cookie survives restarts of the app.
         config.websiteDataStore = .default()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -23,6 +31,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         view = WKWebView(frame: .zero, configuration: config)
         super.init()
+        // It keeps this object, as this object keeps the web view: both live as long as the app.
+        view.configuration.userContentController.add(self, name: NativeBridge.handler)
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
@@ -99,6 +109,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        pageListens = false
         onReached()
     }
 
@@ -181,6 +192,52 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
         while let next = top?.presentedViewController { top = next }
         guard let top else { return otherwise() }
         top.present(alert, animated: true)
+    }
+}
+
+// MARK: The page and the app
+
+extension WebController: WKScriptMessageHandler {
+    /// The one thing a page can reach in the app. From the Mac's own page alone, and only what
+    /// VitrineKit's NativeMessage reads in it; anything else is dropped.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        let from = message.frameInfo.securityOrigin
+        guard let origin,
+              NativeBridge.accepts(
+                scheme: from.protocol, host: from.host, port: from.port,
+                mainFrame: message.frameInfo.isMainFrame, origin: origin),
+              let asked = NativeMessage.read(message.body, origin: origin)
+        else { return }
+        switch asked {
+        case .notify(let notice):
+            Notices.shared.show(notice, from: origin)
+        case .clear(let id):
+            Notices.shared.clear(id)
+        case .permission(let ask):
+            pageListens = true
+            sendPlace()
+            Task { [weak self] in
+                let state = await Notices.shared.state(asking: ask)
+                self?.say(.permission(state))
+            }
+        }
+    }
+
+    /// Goes to a place of the Mac's Vitrine, once the page hears it.
+    func open(_ place: String) {
+        self.place = place
+        sendPlace()
+    }
+
+    private func sendPlace() {
+        guard pageListens, let place else { return }
+        self.place = nil
+        say(.opened(place))
+    }
+
+    private func say(_ answer: NativeAnswer) {
+        guard let origin, let url = view.url, origin.contains(url) else { return }
+        view.callAsyncJavaScript(NativeBridge.tell, arguments: ["said": answer.parts], in: nil, in: .page)
     }
 }
 

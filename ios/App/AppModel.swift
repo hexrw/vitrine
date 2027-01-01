@@ -34,6 +34,13 @@ final class AppModel {
         web.onReached = { [weak self] in self?.reached() }
         web.onFailure = { [weak self] in self?.unreachable($0) }
         if case .web(let origin) = screen { web.load(origin) }
+        Notices.shared.onOpened = { [weak self] in self?.tapped($0, from: $1) }
+    }
+
+    /// A tap on a notification: its page, unless the app is another Mac's by now.
+    private func tapped(_ place: String, from mac: String) {
+        guard case .web(let origin) = screen, origin.text == mac else { return }
+        web.open(place)
     }
 
     var address: String {
@@ -110,6 +117,7 @@ final class AppModel {
 
     func cameToFront() {
         inFront = true
+        Notices.shared.back()
         if addressChangedInSettings() { return }
         guard case .web = screen else { return }
         if failure != nil {
@@ -124,6 +132,7 @@ final class AppModel {
     func wentToBack() {
         inFront = false
         stopRetrying()
+        Notices.shared.left()
     }
 
     /// The Settings app wrote another address: apply it with the same rules as at start.
