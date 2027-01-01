@@ -20,12 +20,18 @@ export const NEAR_UNTIL = 0.7;
 
 /**
  * The level at this zoom with so many sessions in view. Each starts later than the one before it
- * ends, so a zoom that rests on the border does not flicker.
+ * ends, so a zoom that rests on the border does not flicker. A phone has no `near`: a card that
+ * shows a chat would take the whole window, so there one session opens in a sheet (map-sheet.tsx).
  */
-export function levelAt(before: Level | null, zoom: number, inView: number): Level {
+export function levelAt(
+  before: Level | null,
+  zoom: number,
+  inView: number,
+  most: 'mid' | 'near' = 'near',
+): Level {
   const crowded = inView > (before === 'far' ? CARDS_AGAIN : MOST_CARDS);
   if (crowded || zoom < (before === null || before === 'far' ? MID_FROM : MID_UNTIL)) return 'far';
-  return zoom >= (before === 'near' ? NEAR_UNTIL : NEAR_FROM) ? 'near' : 'mid';
+  return most === 'near' && zoom >= (before === 'near' ? NEAR_UNTIL : NEAR_FROM) ? 'near' : 'mid';
 }
 
 /**

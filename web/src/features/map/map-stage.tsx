@@ -1,7 +1,7 @@
 // The map's window: the canvas, over it the cards in one layer with one transform, and the hands
 // that move both. A wheel's notch and a pinch zoom, two fingers on a trackpad and a drag move, as in
 // the screenshot viewer (lib/zoom.ts). A press chooses a session, a second one goes to it, a right
-// click opens its row's menu, Shift chooses several; the same is done by the keys (map-page.tsx). The
+// click or a finger that stays opens its row's menu, Shift chooses several; the same is done by the keys (map-page.tsx). The
 // session in focus is taken along by a drag on it, and a region by its name: where each lands is
 // lib/map/arrange.ts. Everywhere else a drag moves the map, and a finger always does.
 import type { Rect } from '@shared/map-layout';
@@ -14,6 +14,7 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react';
+import { menuTriggers } from '@/components/menu-triggers';
 import { MAP } from '@/lib/glossary-map';
 import { creep, type Held, type Landing, landingOf } from '@/lib/map/arrange';
 import { type Camera, pan, pinch, toMap, zoomTo } from '@/lib/map/camera';
@@ -276,6 +277,16 @@ export function MapStage({
   const onTop = (event: { target: EventTarget }) =>
     event.target instanceof Element && event.target.closest('[data-map-over], button') !== null;
 
+  // A right click, or a finger that rests where it came down; the keys have their own (map-page.tsx).
+  const menu = menuTriggers((el, place) => {
+    const at = typeof place === 'object' ? { clientX: place.x, clientY: place.y } : null;
+    const hit = at && hitAt(pointIn(el, at));
+    if (!hit || !('node' in hit)) return;
+    // The finger is the menu's from here on: what it does before it lifts moves no map.
+    fingers.current.clear();
+    onMenu(hit.node, { x: at.clientX, y: at.clientY });
+  });
+
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys and a reader have the list beside it
     // biome-ignore lint/a11y/useKeyWithClickEvents: as above
@@ -288,6 +299,7 @@ export function MapStage({
       )}
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0 || onTop(event)) return;
+        menu.onPointerDown(event);
         const at = pointIn(event.currentTarget, event);
         if (event.shiftKey && event.pointerType === 'mouse') {
           start.current = at;
@@ -303,6 +315,7 @@ export function MapStage({
           moved.current = false;
         }
         const two = pair();
+        if (two) menu.onPointerCancel();
         hold.current = two ? { cam: camera.now, from: two } : null;
       }}
       onPointerMove={(event) => {
@@ -335,6 +348,7 @@ export function MapStage({
         if (!moved.current && !wandered(at, start.current) && fingers.current.size === 1) return;
         if (!moved.current) {
           moved.current = true;
+          menu.onPointerCancel();
           point(null);
           if (taken.current) {
             drag.current = { held: taken.current, at, landing: null, free: false, card: null };
@@ -357,6 +371,7 @@ export function MapStage({
       }}
       onPointerUp={(event) => {
         const el = event.currentTarget;
+        menu.onPointerUp();
         if (framed.current) endFrame(el, event.pointerId, pointIn(el, event));
         letGo(true);
         fingers.current.delete(event.pointerId);
@@ -364,6 +379,7 @@ export function MapStage({
         delete event.currentTarget.dataset.dragging;
       }}
       onPointerCancel={(event) => {
+        menu.onPointerCancel();
         if (framed.current) endFrame(event.currentTarget, event.pointerId);
         letGo(false);
         fingers.current.delete(event.pointerId);
@@ -371,6 +387,8 @@ export function MapStage({
         delete event.currentTarget.dataset.dragging;
       }}
       onPointerLeave={() => point(null)}
+      onTouchEnd={menu.onTouchEnd}
+      onClickCapture={menu.onClickCapture}
       onClick={(event: MouseEvent<HTMLDivElement>) => {
         // A drag's end is no press.
         if (moved.current || onTop(event)) return;
@@ -379,10 +397,7 @@ export function MapStage({
         else onPress(hit, event.shiftKey);
       }}
       onContextMenu={(event) => {
-        if (onTop(event)) return;
-        event.preventDefault();
-        const hit = hitAt(pointIn(event.currentTarget, event));
-        if (hit && 'node' in hit) onMenu(hit.node, { x: event.clientX, y: event.clientY });
+        if (!onTop(event)) menu.onContextMenu(event);
       }}
     >
       {/* A reader has the list instead (map-list.tsx). */}

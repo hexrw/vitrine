@@ -83,22 +83,31 @@ function useInSight(): boolean {
   return inSight;
 }
 
-/** Follows the nearest sessions while `near`; `paneOf` says what each shows. */
+/**
+ * Follows the nearest sessions while `near`, or the `only` one, which a phone's sheet shows; `paneOf`
+ * says what each shows.
+ */
 export function usePreviews(
   camera: MapCamera,
   scene: Scene,
   {
     near,
     chosen,
+    only,
     paneOf,
-  }: { near: boolean; chosen: string | null; paneOf: (node: MapNode) => 'chat' | 'terminal' },
+  }: {
+    near: boolean;
+    chosen: string | null;
+    only: string | null;
+    paneOf: (node: MapNode) => 'chat' | 'terminal';
+  },
 ): Previews {
   const [previews] = useState(() => new Previews());
   const [path, setPath] = useState<string | null>(null);
   const inSight = useInSight();
-  const now = useRef({ near, chosen, paneOf, scene });
+  const now = useRef({ near, chosen, only, paneOf, scene });
   useLayoutEffect(() => {
-    now.current = { near, chosen, paneOf, scene };
+    now.current = { near, chosen, only, paneOf, scene };
   });
 
   const look = useRef<() => void>(() => {});
@@ -107,9 +116,9 @@ export function usePreviews(
     let still = true;
     const choose = () => {
       timer = 0;
-      const { near, chosen, paneOf, scene } = now.current;
-      const own = scene.nodes.filter((n) => n.session);
-      const live = near ? liveIn(own, seenOf(camera.now, camera.size), chosen) : [];
+      const { near, chosen, only, paneOf, scene } = now.current;
+      const own = scene.nodes.filter((n) => n.session && (only === null || n.key === only));
+      const live = only ? own : near ? liveIn(own, seenOf(camera.now, camera.size), chosen) : [];
       const ids = (pane: 'chat' | 'terminal') =>
         live.flatMap((n) => (n.session && paneOf(n) === pane ? [n.session.id] : []));
       previews.keepOnly(new Set(live.flatMap((n) => (n.session ? [n.session.id] : []))));
@@ -135,7 +144,7 @@ export function usePreviews(
     };
   }, [camera, previews]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads through `now` changed
-  useEffect(() => look.current(), [scene, near, chosen, paneOf]);
+  useEffect(() => look.current(), [scene, near, chosen, only, paneOf]);
 
   useEffect(() => {
     if (!path || !inSight) return;

@@ -42,8 +42,9 @@ import { askTeam } from '@/features/team/team-store';
 import { askRowMenu } from '@/features/terminal/row-menu-ask';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { useSaveSetting } from '@/hooks/use-save-setting';
-import { loadMapFront, loadMapSeveral } from '@/lazy';
+import { loadMapFront, loadMapSeveral, loadMapSheet } from '@/lazy';
 import { boxState, canSend } from '@/lib/conversation';
 import { MAP_PAGE } from '@/lib/glossary';
 import { MAP, MAP_SEVERAL } from '@/lib/glossary-map';
@@ -52,6 +53,7 @@ import { type Held, type Landing, nodeStep, regionStep } from '@/lib/map/arrange
 import { centred, filled, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
 import { MID_FROM, NEAR_UNTIL } from '@/lib/map/levels';
 import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/map/lines';
+import { firstLook } from '@/lib/map/phone';
 import { found, linesOf, type MapNode, nextWaiting, regionMoved, sceneOf } from '@/lib/map/scene';
 import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/map/several';
 import { type Arrow, neighbour, seen } from '@/lib/map/view';
@@ -70,6 +72,7 @@ import { usePreviews } from './use-previews';
 import { useSaid } from './use-said';
 
 const MapFront = lazy(loadMapFront);
+const MapSheet = lazy(loadMapSheet);
 const MapSeveral = lazy(() => loadMapSeveral().then((m) => ({ default: m.MapSeveral })));
 
 /** From here on Enter opens the session in focus; further out it goes closer first. */
@@ -110,7 +113,8 @@ export function MapPage(): ReactNode {
 
   const [camera] = useState(() => new MapCamera());
   useEffect(() => () => camera.stop(), [camera]);
-  const view = useMapView(camera, scene);
+  const phone = usePhoneLayout();
+  const view = useMapView(camera, scene, phone ? 'mid' : 'near');
   const [focus, setFocus] = useState<string | null>(null);
   /** The keys brought the focus there: nothing else says then which session it is on. */
   const [byKeys, setByKeys] = useState(false);
@@ -120,15 +124,24 @@ export function MapPage(): ReactNode {
 
   // ------------------------------------------------------------ what shows live
 
-  // Chat or terminal as this browser last looked at a session; a card turned here stays turned.
-  const [paneView] = usePaneView(settings?.sessionDefaultView);
+  // Chat or terminal as this browser last looked at a session, the chat on a phone; a card turned
+  // here stays turned.
+  const [paneView] = usePaneView(phone ? 'chat' : settings?.sessionDefaultView);
   const [turned, setTurned] = useState<ReadonlyMap<string, PaneView>>(new Map());
   const paneFor = useCallback(
     (node: MapNode) => paneOf(node.session, turned.get(node.key) ?? paneView),
     [turned, paneView],
   );
   const near = view.level === 'near';
-  const previews = usePreviews(camera, scene, { near, chosen: focus, paneOf: paneFor });
+  /** On a phone: the session whose sheet is up. */
+  const [sheet, setSheet] = useState<string | null>(null);
+  const sheeted = phone && sheet !== null ? scene.node.get(sheet) : undefined;
+  const previews = usePreviews(camera, scene, {
+    near,
+    chosen: focus,
+    only: sheeted?.key ?? null,
+    paneOf: paneFor,
+  });
   const daemon = list.data?.daemon ?? true;
   const takes = useCallback(
     (node: MapNode) => !!node.session && canSend(boxState(node.session, daemon)),
@@ -175,8 +188,9 @@ export function MapPage(): ReactNode {
     camera.bound(scene.bounds);
     if (placed.current || !ready || camera.size.width === 0) return;
     placed.current = true;
-    camera.move(fromAddress(at, camera.size) ?? fit(scene.bounds, camera.size));
-  }, [camera, scene.bounds, ready, at]);
+    const first = phone ? firstLook(scene, camera.size) : null;
+    camera.move(fromAddress(at, camera.size) ?? first ?? fit(scene.bounds, camera.size));
+  }, [camera, scene, ready, at, phone]);
 
   // The address keeps the view, so Back from a session returns to it.
   useEffect(() => {
@@ -265,13 +279,16 @@ export function MapPage(): ReactNode {
     },
     [navigate],
   );
-  /** Closer first, and from near into the session itself. */
+  /** Closer first, and from near into the session itself; on a phone its sheet. */
   const enter = useCallback(
     (node: MapNode) => {
-      if (camera.now.zoom >= OPENS_FROM) open(node);
+      if (phone) {
+        choose(node.key, true);
+        setSheet(node.key);
+      } else if (camera.now.zoom >= OPENS_FROM) open(node);
       else goTo(node);
     },
-    [camera, open, goTo],
+    [camera, open, goTo, choose, phone],
   );
 
   // Show on the map: from a session's menu or the palette (`?to=`), once it is known.
@@ -403,7 +420,11 @@ export function MapPage(): ReactNode {
       return;
     }
     if (!hit) setFocus(null);
-    else if ('node' in hit) choose(hit.node.key, true);
+    else if ('node' in hit && phone) {
+      // A finger has no Shift: once several are being chosen each tap is one more or one less.
+      if (picked.size > 0) pickAlso([hit.node], 'turn');
+      else enter(hit.node);
+    } else if ('node' in hit) choose(hit.node.key, true);
     else fitTo(hit.region.key);
   };
   const onEnter = (hit: Hit) => {
@@ -412,11 +433,12 @@ export function MapPage(): ReactNode {
   /** To its box, from further out by going there first. */
   const write = useCallback(
     (node: MapNode) => {
+      if (phone) return enter(node);
       if (camera.now.zoom < OPENS_FROM) goTo(node);
       else choose(node.key, true);
       setBoxWanted(node.key);
     },
-    [camera, choose, goTo],
+    [camera, choose, goTo, enter, phone],
   );
   const acts = useMemo<CardActs>(
     () => ({
@@ -686,12 +708,15 @@ export function MapPage(): ReactNode {
                 {drawn.more > 0 ? MAP.more(drawn.more) : MAP.ofOne}
               </p>
               <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={scene.nodes.length === 0} onSelect={tidy}>
-                <span className="grid">
-                  {MAP.tidy}
-                  <span className="text-muted-foreground text-xs">{MAP.tidyAbout}</span>
-                </span>
-              </DropdownMenuItem>
+              {/* A phone shows the places that were made at a desk. */}
+              {!phone && (
+                <DropdownMenuItem disabled={scene.nodes.length === 0} onSelect={tidy}>
+                  <span className="grid">
+                    {MAP.tidy}
+                    <span className="text-muted-foreground text-xs">{MAP.tidyAbout}</span>
+                  </span>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onSelect={() =>
                   void navigate({ to: '/sessions/{-$id}', params: { id: undefined } })
@@ -777,7 +802,7 @@ export function MapPage(): ReactNode {
         onPoint={setPointed}
         onLand={onLand}
       >
-        <Minimap camera={camera} scene={scene} />
+        {!phone && <Minimap camera={camera} scene={scene} />}
         {ready && scene.nodes.length === 0 && (
           <div data-map-over="" className="absolute inset-0 grid place-items-center">
             <EmptyState title={MAP.empty} icon={Network}>
@@ -815,6 +840,26 @@ export function MapPage(): ReactNode {
         )}
         {labelled && <TileLabel camera={camera} node={labelled} said={said(labelled)} />}
       </MapStage>
+      {sheeted && (
+        <Suspense>
+          <MapSheet
+            key={sheeted.key}
+            node={sheeted}
+            said={said(sheeted)}
+            whose={[scene.region.get(sheeted.region)?.name, sheeted.project]}
+            now={now}
+            daemon={daemon}
+            takes={takes(sheeted)}
+            previews={previews}
+            onMenu={() => {
+              setSheet(null);
+              menuFor(sheeted, null);
+            }}
+            onOpen={() => open(sheeted)}
+            onClose={() => setSheet(null)}
+          />
+        </Suspense>
+      )}
       {writingTo && (
         <Suspense>
           <MapSeveral

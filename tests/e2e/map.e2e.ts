@@ -6,6 +6,8 @@
 // From near: twelve at most show live and none while the page is hidden, a message goes from a card,
 // nothing is allowed by accident, and one text goes to several. And arranging, on the real places:
 // what is put elsewhere stays there, what cannot be changes nothing, and a tidying up can be undone.
+// Last a phone: it opens on the region that waits, a tap brings one session up in a sheet, a finger
+// that rests its menu, and one that wanders moves the map and nothing on it.
 import { expect, type Page, test } from '@playwright/test';
 import { nodeRect } from '../../src/shared/map-layout.ts';
 import type {
@@ -423,6 +425,22 @@ test('a message goes from the card, and Escape gives the keys back to the map', 
   await expect(box).toHaveCount(0);
 });
 
+/** A command so long that it has to be scrolled to be read. */
+const question = (sessionId: string): ChatRequest => ({
+  id: 'asked',
+  sessionId,
+  kind: 'permission',
+  tool: 'Bash',
+  target: Array.from({ length: 60 }, (_, i) => `echo ${i} &&`).join('\n'),
+  detail: null,
+  suggestions: [],
+  questions: null,
+  plan: null,
+  mode: null,
+  at: Date.now(),
+  until: Date.now() + 3_600_000,
+});
+
 test('what a session asks stands beside it, and is allowed only once it was read to its end', async ({
   page,
 }) => {
@@ -431,20 +449,7 @@ test('what a session asks stands beside it, and is allowed only once it was read
   const asks = list.sessions.find(
     (s) => s.status === 'waiting' && map.places.nodes.some((n) => n.key === `s:${s.id}`),
   );
-  const request: ChatRequest = {
-    id: 'asked',
-    sessionId: asks?.claudeSessionId ?? '',
-    kind: 'permission',
-    tool: 'Bash',
-    target: Array.from({ length: 60 }, (_, i) => `echo ${i} &&`).join('\n'),
-    detail: null,
-    suggestions: [],
-    questions: null,
-    plan: null,
-    mode: null,
-    at: Date.now(),
-    until: Date.now() + 3_600_000,
-  };
+  const request = question(asks?.claudeSessionId ?? '');
   await page.route(/\/api\/chat\/requests$/, (route) =>
     route.fulfill({ json: { requests: [request] } }),
   );
@@ -703,4 +708,174 @@ test('a small map shows where one is while the window has only a part, and goes 
     .toBeLessThanOrEqual(24);
   await page.keyboard.press('0');
   await expect(small).toHaveCount(0);
+});
+
+// ------------------------------------------------------------------ on a phone
+
+test.describe('on a phone', () => {
+  test.use({
+    viewport: { width: 393, height: 852 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  });
+
+  const sheet = (page: Page) => page.locator('[data-map-sheet]');
+  /** The middle of a card. */
+  const middle = async (page: Page, id: string) => {
+    const box = await page.locator(`[data-map-card="s:${id}"]`).boundingBox();
+    if (!box) throw new Error(`${id} is no card`);
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  /** Goes to a session; its card's middle once the map rests there, which the address says. */
+  const arrive = async (page: Page, id = '') => {
+    await page.goto(`/map?to=s:${id}`);
+    await expect(page).toHaveURL(/[?&]at=[^&]*100$/);
+    await expect(chosen(page)).toBeInViewport();
+    return middle(page, id);
+  };
+
+  test('the map opens on the region that waits; a tap shows one session live, and writes to it', async ({
+    page,
+  }) => {
+    const asked = await live(page);
+    const { list, map } = await open(page, 60);
+    // Three cards side by side, the one that waits longest among them.
+    await expect(stage(page)).toHaveAttribute('data-map-stage', 'mid');
+    const longest = list.sessions
+      .filter((s) => s.status === 'waiting' && map.places.nodes.some((n) => n.key === `s:${s.id}`))
+      .sort((a, b) => (a.activeAt ?? 0) - (b.activeAt ?? 0))[0];
+    const own = await page.locator(`[data-map-card="s:${longest?.id}"]`).boundingBox();
+    if (!own) throw new Error('not in sight');
+    expect(own.width).toBeGreaterThan(110);
+    expect(own.x).toBeGreaterThanOrEqual(0);
+    expect(own.x + own.width).toBeLessThanOrEqual(393);
+
+    // However near one comes it stays a card, and nothing is followed until one is asked for.
+    const idle = list.sessions.find((s) => s.status === 'idle' && s.state === 'running');
+    const at = await arrive(page, idle?.id);
+    await expect(stage(page)).toHaveAttribute('data-map-stage', 'mid');
+    await expect(page.locator('[data-map-small]')).toHaveCount(0);
+    expect(asked).toEqual([]);
+
+    const sent: ChatPromptRequest[] = [];
+    await page.route(/\/chat\/prompt$/, (route) => {
+      sent.push(route.request().postDataJSON() as ChatPromptRequest);
+      return route.fulfill({ json: { session: idle } });
+    });
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(sheet(page)).toContainText('Six tests pass.');
+    expect(asked).toEqual([[idle?.id]]);
+    const box = sheet(page).locator('textarea');
+    // The keyboard comes only for who wants to write, and a phone zooms into smaller letters.
+    await expect(box).not.toBeFocused();
+    expect(await box.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize))).toBe(16);
+    await box.tap();
+    await box.fill('Round it once, at the end');
+    await sheet(page).getByRole('button', { name: 'Send', exact: true }).tap();
+    await expect.poll(() => sent.map((s) => s.text)).toEqual(['Round it once, at the end']);
+    await expect(box).toHaveValue('');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+
+    await sheet(page).getByRole('button', { name: 'Close' }).tap();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(stage(page)).toBeVisible();
+  });
+
+  test('what a session asks is answered from its sheet, read to its end first', async ({
+    page,
+  }) => {
+    await live(page);
+    const { list, map } = await open(page, 60);
+    const asks = list.sessions.find(
+      (s) => s.status === 'waiting' && map.places.nodes.some((n) => n.key === `s:${s.id}`),
+    );
+    let request = question(asks?.claudeSessionId ?? '');
+    await page.route(/\/api\/chat\/requests$/, (route) =>
+      route.fulfill({ json: { requests: [request] } }),
+    );
+    const at = await arrive(page, asks?.id);
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(sheet(page).locator('textarea')).toHaveCount(0);
+    await sheet(page).getByRole('button', { name: 'Answer…' }).tap();
+    const allowed = sheet(page).getByRole('button', { name: /^Allow once/ });
+    await expect(allowed).toBeInViewport();
+    await expect(allowed).toBeDisabled();
+    await sheet(page)
+      .locator('pre')
+      .evaluate((el) => {
+        const box = el.closest('[tabindex="0"]') ?? el;
+        box.scrollTop = box.scrollHeight;
+      });
+    await expect(allowed).toBeEnabled();
+
+    // A plan that shows whole was read: nothing holds it back.
+    request = { ...request, kind: 'plan', tool: 'ExitPlanMode', target: null, plan: 'Two steps.' };
+    const again = await arrive(page, asks?.id);
+    await page.touchscreen.tap(again.x, again.y);
+    await sheet(page).getByRole('button', { name: 'Answer…' }).tap();
+    await expect(sheet(page).getByRole('button', { name: /^Approve/ })).toBeEnabled();
+  });
+
+  test('a finger that rests opens the row’s menu, one that wanders moves the map alone', async ({
+    page,
+  }) => {
+    const { list } = await open(page, 60);
+    const idle = list.sessions.find((s) => s.status === 'idle' && s.state === 'running');
+    const at = await arrive(page, idle?.id);
+    let puts = 0;
+    await page.route(/\/api\/map\/places$/, (route) => {
+      puts += 1;
+      return route.abort();
+    });
+    const touch = await page.context().newCDPSession(page);
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = at.x, y = at.y) =>
+      touch.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+      });
+
+    // The chosen one is taken along by a mouse; a finger always moves the map.
+    await finger('touchStart');
+    for (let i = 1; i <= 8; i++) await finger('touchMove', at.x - i * 10, at.y - i * 10);
+    await finger('touchEnd');
+    await expect
+      .poll(async () => Math.abs((await middle(page, idle?.id ?? '')).x - at.x + 80))
+      .toBeLessThan(2);
+    const now = await middle(page, idle?.id ?? '');
+    await expect(sheet(page)).toHaveCount(0);
+    expect(puts).toBe(0);
+
+    await finger('touchStart', now.x, now.y);
+    const menu = page.locator('[data-sheet-menu]');
+    await expect(menu).toBeVisible();
+    await finger('touchEnd');
+    // Lifted, the finger neither closes it nor opens the other sheet.
+    await expect(menu.getByRole('button', { name: 'Rename' })).toBeVisible();
+    await expect(sheet(page)).toHaveCount(0);
+
+    // Its name is edited in the list's row at a desk, here in a dialog of its own.
+    const named: unknown[] = [];
+    await page.route(/\/api\/hosted-sessions\/[^/]+$/, (route) => {
+      named.push(route.request().postDataJSON());
+      return route.fulfill({ json: { session: idle } });
+    });
+    await menu.getByRole('button', { name: 'Rename' }).tap();
+    const field = page.getByRole('dialog').getByRole('textbox', { name: 'Rename' });
+    await field.fill('Totals once more');
+    await field.press('Enter');
+    await expect.poll(() => named).toEqual([{ title: 'Totals once more' }]);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('More leads to the map', async ({ page }) => {
+    await page.goto('/sessions');
+    await page.locator('nav[data-phone-bar]').getByRole('button', { name: 'More' }).tap();
+    await page.getByRole('dialog').getByText('Map', { exact: true }).tap();
+    await expect(page).toHaveURL(/\/map/);
+    await expect(stage(page)).toBeVisible();
+  });
 });

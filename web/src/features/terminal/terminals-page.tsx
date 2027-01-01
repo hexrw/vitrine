@@ -230,8 +230,15 @@ import { usePhoneFit } from './phone-fit-store';
 import { RenameField } from './rename-field';
 import { SdkControls } from './sdk-controls';
 import { SelfControlLine } from './self-control-mark';
-import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
+import {
+  type GroupActions,
+  rowLink,
+  SessionList,
+  type SessionListActions,
+  type SessionListProps,
+} from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
+import { SessionMenuAlone } from './session-menu-alone';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TeamMark, TeamSheet } from './team-mark';
@@ -1358,6 +1365,37 @@ export function TerminalsPage({
     </EmptyState>
   );
 
+  const listProps: SessionListProps = {
+    groups,
+    allIds: sessions.map((s) => s.id),
+    selected: id,
+    actions,
+    daemon,
+    renaming,
+    onRenaming: setRenaming,
+    dragOff: view.order === 'manual' ? null : TERMINAL.dragOff(TERMINAL.order[view.order]),
+    byProject: view.group === 'project',
+    now,
+    isUnseen,
+    onToggleGroup: toggleGroup,
+    computers,
+    threads,
+    onToggleThread: (head, folded) =>
+      setView({ ...view, collapsed: toggleThread(view.collapsed, head, folded) }),
+    slotRoleOf: (s) => slotRole(slot.data, s),
+    doingOf,
+    chosen,
+    limits,
+    openView: { activity: panelOpen, full, list: listState },
+    paneView,
+    sessionGroups,
+    groupActions,
+    teams,
+    renamingGroup,
+    onRenamingGroup: setRenamingGroup,
+    openProject: (project) => void navigate({ to: '/p/$id', params: { id: project } }),
+    pageList: !listOnly,
+  };
   const nav = (
     <nav
       aria-label={TERMINAL.list}
@@ -1486,38 +1524,7 @@ export function TerminalsPage({
             </Button>
           </div>
         ) : (
-          <SessionList
-            groups={groups}
-            allIds={sessions.map((s) => s.id)}
-            selected={id}
-            actions={actions}
-            daemon={daemon}
-            renaming={renaming}
-            onRenaming={setRenaming}
-            dragOff={view.order === 'manual' ? null : TERMINAL.dragOff(TERMINAL.order[view.order])}
-            byProject={view.group === 'project'}
-            now={now}
-            isUnseen={isUnseen}
-            onToggleGroup={toggleGroup}
-            computers={computers}
-            threads={threads}
-            onToggleThread={(head, folded) =>
-              setView({ ...view, collapsed: toggleThread(view.collapsed, head, folded) })
-            }
-            slotRoleOf={(s) => slotRole(slot.data, s)}
-            doingOf={doingOf}
-            chosen={chosen}
-            limits={limits}
-            openView={{ activity: panelOpen, full, list: listState }}
-            paneView={paneView}
-            sessionGroups={sessionGroups}
-            groupActions={groupActions}
-            teams={teams}
-            renamingGroup={renamingGroup}
-            onRenamingGroup={setRenamingGroup}
-            openProject={(project) => void navigate({ to: '/p/$id', params: { id: project } })}
-            pageList={!listOnly}
-          />
+          <SessionList {...listProps} />
         )}
         {/* A linked computer's sessions are listed too where this one has none to list. */}
         {list.data !== undefined &&
@@ -2261,7 +2268,8 @@ export function TerminalsPage({
   if (listOnly) {
     return (
       <>
-        {listOut}
+        {/* On a phone, which has no column: what the Map asks it for. */}
+        {listOut ?? <SessionMenuAlone {...listProps} />}
         {dialogs}
       </>
     );

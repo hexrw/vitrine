@@ -72,8 +72,8 @@ export const PAGES = {
   // A team's page: reached from its heading on the Sessions list and a session's bar. A session can
   // make a team by itself, so whoever meets one can look into it.
   '/team/$id': 'both',
-  // All sessions at once: for whoever runs many.
-  '/map': 'advanced',
+  // All sessions at once: for whoever runs many. A phone has no Advanced mode, and finds it in More.
+  '/map': 'device',
   '/sessions/{-$id}': 'both',
   // The old address of Sessions, which sends on to it.
   '/terminals/{-$id}': 'both',
@@ -120,7 +120,7 @@ export const COLUMN: Table<SidebarItem | ColumnPart> = {
   improvements: 'advanced',
   vault: 'vault',
   sessions: 'both',
-  map: 'advanced',
+  map: 'device',
   skills: 'advanced',
   days: 'advanced',
   projects: 'advanced',
@@ -184,7 +184,8 @@ export const PALETTE = {
   // Reminders live on the Calendar page.
   remind: 'advanced',
   calendar: 'advanced',
-  map: 'advanced',
+  map: 'device',
+  // Places are made at a desk.
   'map-tidy': 'advanced',
   routines: 'advanced',
   'new-routine': 'advanced',
@@ -344,7 +345,7 @@ export const MENUS: {
     newTeam: 'advanced',
     makeLead: 'advanced',
     leaveTeam: 'both',
-    showOnMap: 'advanced',
+    showOnMap: 'device',
     openTeam: 'both',
     choose: 'both',
     markRead: 'both',
@@ -541,7 +542,7 @@ export const KEY_SCOPES: Table<ShortcutScope> = {
   board: 'advanced',
   session: 'both',
   terminals: 'both',
-  map: 'advanced',
+  map: 'device',
   skills: 'advanced',
   inbox: 'both',
   todo: 'both',

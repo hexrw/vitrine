@@ -24,5 +24,7 @@ export const loadVoicePanel = () => import('@/features/voice/voice-panel');
 export const loadMapPreview = () => import('@/features/map/map-preview');
 /** The chosen session's message box on the map, and the card of what it asks. */
 export const loadMapFront = () => import('@/features/map/map-front');
+/** One session of the map in a sheet, on a phone. */
+export const loadMapSheet = () => import('@/features/map/map-sheet');
 /** One text to the sessions chosen on the map. */
 export const loadMapSeveral = () => import('@/features/map/map-several');

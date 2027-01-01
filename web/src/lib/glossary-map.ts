@@ -81,6 +81,7 @@ export const MAP = {
   answer: 'Answer…',
   asks: (title: string) => `What ${title} asks`,
   closeAsk: 'Close',
+  closeSheet: 'Close',
   /** No hook told of it: a dialog on the terminal's own screen. */
   asksThere: 'It asks this in its terminal.',
   lead: 'lead',

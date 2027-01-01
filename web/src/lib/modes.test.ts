@@ -691,6 +691,14 @@ describe("a phone's bar and its More sheet", () => {
       }
     }
   });
+  test('the Map, which a phone could not turn on by Advanced mode, is there', () => {
+    const maps = (ctx: ModeContext) =>
+      moreEntries(ctx, { master: false, helper: false }).filter(
+        (e) => e.kind === 'page' && e.page === 'map',
+      ).length;
+    expect(maps(modeContext('simple', false, false, true))).toBe(1);
+    expect(maps(modeContext('simple', false, false))).toBe(0);
+  });
   test('the bar’s own pages and Settings are shown in every mode', () => {
     for (const ctx of MODES) {
       for (const path of ['/sessions', '/todo', '/inbox', '/settings', '/search']) {
