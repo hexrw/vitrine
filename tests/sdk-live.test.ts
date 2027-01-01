@@ -531,13 +531,24 @@ describe('what the session says of itself', () => {
       expect(sdk.lines[0]?.text).not.toBe('The request failed');
       expect(sdk.turn).toBe(false);
     }
-    // No terminal of its own to type /login in, and its / menu has none: the line says where.
-    const login = run([
-      whole('msg_1', [{ type: 'text', text: 'API Error' }], { error: 'authentication_failed' }),
-    ]);
-    expect(login.sdk.lines[0]?.text).toContain('run claude in a terminal and type /login');
     const alone = run([success({ is_error: true, result: 'API Error' })]);
     expect(alone.sdk.lines).toMatchObject([{ about: 'result', text: 'API Error' }]);
+  });
+
+  test('a login refused is said until Claude Code answers again', () => {
+    const refused = [
+      whole('msg_1', [{ type: 'text', text: 'Not logged in' }], { error: 'authentication_failed' }),
+      success({ is_error: true, result: 'Not logged in' }),
+    ];
+    const out = run(refused);
+    expect(out.sdk.login).toEqual({ at: out.sdk.lines[0]?.at ?? 0 });
+    // The way to log in is the page's to offer (web/src/lib/chat-login.ts).
+    expect(out.sdk.lines[0]?.text).toBe('Claude Code is not logged in, or its login was refused');
+    const other = whole('msg_2', [{ type: 'text', text: 'API Error' }], { error: 'overloaded' });
+    expect(run([...refused, other]).sdk.login).toBeUndefined();
+    const answer = whole('msg_2', [{ type: 'text', text: 'Here it is.' }]);
+    expect(run([...refused, answer, success()]).sdk.login).toBeUndefined();
+    expect(run([answer, success()]).sdk.login).toBeUndefined();
   });
 
   test('a turn that did not go well says why', () => {

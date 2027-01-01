@@ -21,7 +21,7 @@ Each level ends a little lower than it begins, so a zoom at rest on the border d
 | `src/core/map/places.ts`, `db.ts` (entry 70) | The places in the store (`map_places`), what changed, the answer |
 | `src/server/map-keeper.ts`, `map-routes.ts` | Looks after every change; `GET /api/map` |
 | `src/core/map/preview.ts`, `src/server/map-previews.ts` | What a session shows from near, read at its end and cut; the stream that tells it |
-| `web/src/lib/map/` | `scene.ts` (the nodes, regions and lines from what the list knows), `camera.ts` (the sums of moving), `levels.ts`, `view.ts` (what is in view, neighbours, where a card stands beside another), `lines.ts` (which lines), `live.ts` (who shows live), `several.ts` (one text to several) |
+| `web/src/lib/map/` | `scene.ts` (the nodes, regions and lines from what the list knows), `head.ts` (what stands in a region's head, and where), `camera.ts` (the sums of moving), `levels.ts`, `view.ts` (what is in view, neighbours, where a card stands beside another), `lines.ts` (which lines), `live.ts` (who shows live), `several.ts` (one text to several) |
 | `web/src/features/map/` | `map-page.tsx` (what is chosen, searched, shown; bar and keys), `map-stage.tsx` (canvas, cards' layer, hands), `map-camera.ts`, `use-map-view.ts`, `map-canvas.ts`, `map-paint.ts`, `map-card.tsx`, `map-overlay.tsx` (the counts beyond the edges, a tile's words), `map-list.tsx` (a screen reader's), `use-previews.ts` and `map-preview.tsx` (the live part of a card), `map-front.tsx` (the message box and what a session asks), `map-several.tsx` (the dialog for several) |
 | `web/src/lib/glossary-map.ts` | Its words |
 
@@ -30,6 +30,7 @@ Each level ends a little lower than it begins, so a zoom at rest on the border d
 - **Who.** A session that runs here or in another terminal, or came to rest less than 24 hours ago; never an archived one. Of a linked computer, those its list names.
 - **Keys.** A session is `s:<hosted id>`, one of a linked computer `c:<computer>/<its key>`. A region is `t:<team>`, else `p:<project>`, else `f:<folder>`; all of a linked computer's are in `c:<computer>`.
 - **Placed once.** The server gives a session the first free cell of its region as it first belongs there, the team's lead the first of all, and a region the nearest free spot to the middle. Nothing else ever moves for it. A region that is full and hemmed in moves as a whole to where there is room, and the open page says so, with **Go there**. A session that left and comes back within the same region gets its cell again while it is free.
+- **New ones in order of age**, so the page that meets them first puts them where the server will. Of a linked computer's sessions the age is not told: there both go by the key.
 - **Kept by the server alone.** No page writes a place. `MapKeeper` looks 300 ms after a change, at most every 2 seconds and once a minute, and tells the pages `only: ['map']` when something moved.
 - **One map for all devices**: the places are this computer's, and a desk and a laptop paired to it see the same.
 

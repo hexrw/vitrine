@@ -798,3 +798,25 @@ export const NEXT = {
   showText: 'Show what Claude read',
   hideText: 'Hide what Claude read',
 } as const;
+
+/** A session without a terminal whose Claude Code is not logged in (lib/chat-login.ts). */
+export const LOGIN = {
+  /** The line above the box, for screen readers. */
+  name: 'Not logged in',
+  line: 'Log in once in a terminal, then try again here.',
+  open: 'Open a terminal to log in',
+  openNote: 'Starts Claude Code in a terminal, in this session’s folder, and types /login there',
+  /** While the terminal opened for it still runs. */
+  show: 'Show the login',
+  /** That terminal's title in the Sessions list. */
+  title: 'Log in to Claude Code',
+  opened: 'Log in here, then press Try again in the chat',
+  back: 'Back to the chat',
+  openFailed: 'Could not open a terminal',
+  again: 'Try again',
+  againNote: 'Asks the session to go on with your last message, with the new login',
+  /** What Try again sends, as the owner's own. */
+  prompt:
+    'Claude Code was not logged in, which stopped your last turn. It is logged in again: go on with my last message.',
+  againFailed: 'Could not try again',
+} as const;

@@ -34,6 +34,7 @@ import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { pillOnChosen } from './segmented.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -1901,7 +1902,6 @@ test('the / menu reaches every skill and command, the session’s skills first, 
   const hosted = await hostedWith(page, 'Spelt wheat', (base) => commands(base, 'spw', 2));
   // 244 skills of the owner's own and Claude Code's 56 commands: 300 entries.
   await page.route('**/api/skills', async (route) => {
-    const real = (await (await route.fetch()).json()) as SkillsResponse;
     const personal: SkillSource = {
       key: 'personal',
       kind: 'personal',
@@ -1933,7 +1933,11 @@ test('the / menu reaches every skill and command, the session’s skills first, 
         problems: [],
       }),
     );
-    await route.fulfill({ json: { ...real, skills, sources: [personal] } });
+    await changeAnswer<SkillsResponse>(route, (real) => ({
+      ...real,
+      skills,
+      sources: [personal],
+    }));
   });
   try {
     await page.setViewportSize({ width: 1440, height: 900 });

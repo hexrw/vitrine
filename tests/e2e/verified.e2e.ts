@@ -20,6 +20,7 @@ import type {
 import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { openLine } from './todo-frame.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -358,20 +359,20 @@ test('the session decisions: what it checked, what it chose, what it left out', 
 test('one shot at two widths: one titled row, the widths side by side', async ({ page }) => {
   // The cart's two screenshots, as `vitrine shot --widths 1440,400` would have published them.
   const { id } = SESSIONS.cart;
-  await page.route(`**/api/sessions/${id}`, async (route) => {
-    const response = await route.fetch();
-    const json = (await response.json()) as SessionResponse;
-    const widths = [1440, 400];
-    const shots: string[] = [CART_ITEMS.before, CART_ITEMS.after];
-    for (const item of json.items) {
-      const width = widths[shots.indexOf(item.title ?? '')];
-      if (!width) continue;
-      item.title = `Cart overview (${width} px)`;
-      item.section = 'Cart overview';
-      item.meta = { viewport: { width, height: 800 }, widths };
-    }
-    await route.fulfill({ response, json });
-  });
+  await page.route(`**/api/sessions/${id}`, (route) =>
+    changeAnswer<SessionResponse>(route, (json) => {
+      const widths = [1440, 400];
+      const shots: string[] = [CART_ITEMS.before, CART_ITEMS.after];
+      for (const item of json.items) {
+        const width = widths[shots.indexOf(item.title ?? '')];
+        if (!width) continue;
+        item.title = `Cart overview (${width} px)`;
+        item.section = 'Cart overview';
+        item.meta = { viewport: { width, height: 800 }, widths };
+      }
+      return json;
+    }),
+  );
   await page.goto(`/s/${id}`);
   const pair = await openRow(page, 'Evidence', 'Cart overview');
   await expect(pair.getByRole('heading', { level: 4 })).toHaveText(['1440 px wide', '400 px wide']);

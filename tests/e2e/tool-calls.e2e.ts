@@ -26,6 +26,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { CART_AGENT, SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -323,10 +324,12 @@ test('what another session sent by command is a line of the Activity, keys by th
     { id: 'sent-2', at, via: 'keys', from, keys: ['', 'Enter', 'Escape'] },
     { id: 'sent-1', at: at - 1000, via: 'prompt', from, keys: null },
   ] satisfies SessionCallsResponse['sends'];
-  await page.route(`**/api/sessions/${SESSIONS.cart.id}/calls?*`, async (route) => {
-    const answer = (await (await route.fetch()).json()) as SessionCallsResponse;
-    await route.fulfill({ json: { ...answer, sends } satisfies SessionCallsResponse });
-  });
+  await page.route(`**/api/sessions/${SESSIONS.cart.id}/calls?*`, (route) =>
+    changeAnswer<SessionCallsResponse>(
+      route,
+      (answer) => ({ ...answer, sends }) satisfies SessionCallsResponse,
+    ),
+  );
   await page.goto(`/s/${SESSIONS.cart.id}`);
   await showEntry(page, 'Activity');
   const region = page.getByRole('main').getByRole('region', { name: 'Activity', exact: true });

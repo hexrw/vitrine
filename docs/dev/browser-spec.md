@@ -14,6 +14,7 @@ A spec drives the built app in Chromium against a real server and a real session
 | A paired device | `asDevice` (`device.ts`) |
 | The first key press after a page loads | `keysReady` (`keys.ts`) |
 | The Sessions list's column, To do's frame | `column.ts`, `todo-frame.ts` |
+| The server's answer, changed on its way to the page | `changeAnswer` (`whole-answer.ts`), never `route.fetch()` and `.json()`: a page that holds an answer gets a 304 with no body |
 | A scheduled moment without waiting | the test clock ([testing.md](../testing.md#the-e2e-server-and-seed)) |
 | A second Vitrine, for linked computers | `second-server.ts` |
 

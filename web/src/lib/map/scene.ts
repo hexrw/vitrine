@@ -30,7 +30,7 @@ import type {
   MapResponse,
   TeamBrief,
 } from '@shared/types';
-import { type ComputerRow, computerLabel, rowsOf } from '../computers';
+import { type ComputerRow, computerLabel, lastSeenOf, rowsOf } from '../computers';
 import { MAP } from '../glossary-map';
 import { hostedLook, hostedTitle } from '../hosted';
 import { type MarkOf, projectMark } from '../icons';
@@ -172,7 +172,9 @@ function linkedNode(row: ComputerRow): Unplaced {
     words: lower([row.title, project, row.computer, ticket, branch]),
     session: null,
     linked: row,
-    since: row.updatedAt,
+    // As the server has it (src/core/map/places.ts): with its last change here, two new ones changed
+    // places once the server's came.
+    since: 0,
   };
 }
 
@@ -289,7 +291,7 @@ function headOf(
     return named(
       'computer',
       { icon: null, label, seed: key },
-      { lastSeenAt: inside[0]?.linked?.lastSeenAt ?? null },
+      { lastSeenAt: computer ? lastSeenOf(computer) : null },
     );
   }
   const first = inside.find((n) => n.session)?.session;

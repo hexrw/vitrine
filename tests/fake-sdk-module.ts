@@ -6,6 +6,8 @@
 //   elicit url   it asks to open an address
 //   write F   writes the prompt into the file F of the folder; rewindFiles puts F back
 //   refuse    the model refuses: another one's reply, the turn aborted or its error, as is chosen
+//   log out   the login is gone: this turn and every later one is refused for it, until
+//             .sdk-logged-out is gone from the folder and a new query opens
 //   work      writes, and goes on until it is interrupted
 //   reject    leaves a rejected promise nobody handles, then replies
 //   throw     the query throws
@@ -89,6 +91,9 @@ export function query({
 
   let interrupted = Promise.withResolvers<void>();
   let asked = 0;
+  // Read as it opens: the login it was refused with is the one it goes on with.
+  const noLogin = join(cwd, '.sdk-logged-out');
+  let loggedOut = existsSync(noLogin);
 
   // As the real one's: what each file held at each prompt, null where there was none.
   const checkpoints = new Map<string, Map<string, string | null>>();
@@ -120,6 +125,16 @@ export function query({
     if (text === 'die') {
       child?.stdin.write('die\n');
       await ended.promise;
+    }
+    if (text === 'log out') {
+      writeFileSync(noLogin, '');
+      loggedOut = true;
+    }
+    if (loggedOut) {
+      const why = 'Not logged in · Please run /login';
+      yield said(why, { ...fields, error: 'authentication_failed' });
+      yield result({ ...fields, is_error: true, result: why });
+      return;
     }
     if (text === 'work') {
       interrupted = Promise.withResolvers<void>();

@@ -5,10 +5,16 @@
 // strip on its page, and an info never toasts; 390 px. It leaves the Inbox empty and every
 // setting at its default.
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
-import type { HostedSession, InboxResponse, InboxSend } from '../../src/shared/types.ts';
+import type {
+  HostedSession,
+  HostedSessionsResponse,
+  InboxResponse,
+  InboxSend,
+} from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { keysReady } from './keys.ts';
 import { resetState } from './reset.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -571,8 +577,6 @@ test('finished work reads without opening the session: its last words in full, w
     }),
   );
   await page.route(/\/api\/hosted-sessions$/, async (route) => {
-    const answer = await route.fetch();
-    const list = await answer.json();
     const one: HostedSession = {
       id: 'h-cart',
       title: 'Fix the cart',
@@ -597,10 +601,10 @@ test('finished work reads without opening the session: its last words in full, w
       viewers: 0,
       project: null,
     };
-    await route.fulfill({
-      response: answer,
-      json: { ...list, sessions: [one, ...(list.sessions ?? [])] },
-    });
+    await changeAnswer<HostedSessionsResponse>(route, (list) => ({
+      ...list,
+      sessions: [one, ...list.sessions],
+    }));
   });
   await page.route('**/api/hosted-sessions/h-cart/replies', (route) =>
     route.fulfill({
