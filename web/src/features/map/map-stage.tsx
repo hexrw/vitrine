@@ -10,6 +10,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  type TouchEvent,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -19,6 +20,7 @@ import { MAP } from '@/lib/glossary-map';
 import { creep, type Held, type Landing, landingOf } from '@/lib/map/arrange';
 import { type Camera, pan, pinch, toMap, zoomTo } from '@/lib/map/camera';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
+import { fingerDown, fingerUp, NO_TAPS } from '@/lib/map/taps';
 import { under } from '@/lib/map/view';
 import { cn } from '@/lib/utils';
 import { type Point, type WheelIntent, wheelIntent, wheelPan, wheelZoomFactor } from '@/lib/zoom';
@@ -292,6 +294,34 @@ export function MapStage({
     onMenu(hit.node, { x: at.clientX, y: at.clientY });
   });
 
+  const taps = useRef(NO_TAPS);
+  /** While the click of a lift is told: when the finger lifted, which may be long before. */
+  const lifted = useRef<number | null>(null);
+  // A finger's click is made here, as it lifts (lib/map/taps.ts), and the browser's own held back:
+  // after a swipe it may make none, and the tap would do nothing.
+  const onTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    menu.onTouchEnd(event);
+    const { taps: next, presses } = fingerUp(taps.current, event.timeStamp);
+    taps.current = next;
+    const finger = event.changedTouches[0];
+    if (presses === 0 || !finger || event.defaultPrevented) return;
+    event.preventDefault();
+    // As a press does by itself: a field that had the focus gives it up, and its keyboard goes.
+    event.currentTarget.closest<HTMLElement>('[tabindex]')?.focus({ preventScroll: true });
+    lifted.current = event.timeStamp;
+    event.target.dispatchEvent(
+      new window.MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        detail: presses,
+        clientX: finger.clientX,
+        clientY: finger.clientY,
+      }),
+    );
+    lifted.current = null;
+  };
+
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys and a reader have the list beside it
     // biome-ignore lint/a11y/useKeyWithClickEvents: as above
@@ -319,6 +349,9 @@ export function MapStage({
         if (fingers.current.size === 1) {
           start.current = at;
           moved.current = false;
+        }
+        if (event.pointerType === 'touch') {
+          taps.current = fingerDown(taps.current, at, fingers.current.size);
         }
         const two = pair();
         if (two) menu.onPointerCancel();
@@ -354,6 +387,7 @@ export function MapStage({
         if (!moved.current && !wandered(at, start.current) && fingers.current.size === 1) return;
         if (!moved.current) {
           moved.current = true;
+          taps.current = NO_TAPS;
           menu.onPointerCancel();
           point(null);
           if (taken.current) {
@@ -385,21 +419,23 @@ export function MapStage({
       }}
       onPointerCancel={(event) => {
         menu.onPointerCancel();
+        taps.current = NO_TAPS;
         if (framed.current) endFrame(event.currentTarget, event.pointerId);
         if (fingers.current.delete(event.pointerId)) letGo(false);
         hold.current = null;
         delete event.currentTarget.dataset.dragging;
       }}
       onPointerLeave={() => point(null)}
-      onTouchEnd={menu.onTouchEnd}
+      onTouchEnd={onTouchEnd}
       onClickCapture={menu.onClickCapture}
       onClick={(event: MouseEvent<HTMLDivElement>) => {
         // A drag's end is no press.
         if (moved.current || onTop(event)) return;
         const at = pointIn(event.currentTarget, event);
         const hit = hitAt(at);
-        if (event.detail > 1 && !event.shiftKey) onEnter(hit, event.timeStamp);
-        else onPress(hit, event.shiftKey, toMap(camera.now, at), event.timeStamp);
+        const when = lifted.current ?? event.timeStamp;
+        if (event.detail > 1 && !event.shiftKey) onEnter(hit, when);
+        else onPress(hit, event.shiftKey, toMap(camera.now, at), when);
       }}
       onContextMenu={(event) => {
         if (!onTop(event)) menu.onContextMenu(event);

@@ -1099,6 +1099,35 @@ test.describe('on a phone', () => {
     await expect(sheet(page)).toBeVisible();
   });
 
+  test('a tap right after a swipe opens its session, also where the browser makes no click of it', async ({
+    page,
+  }) => {
+    await live(page);
+    const { list } = await open(page, 60);
+    const idle = list.sessions.find((s) => s.status === 'idle' && s.state === 'running');
+    await arrive(page, idle?.id);
+    // A browser may take the tap for the end of the swipe and make no click of it: none of its own
+    // may be needed, and none may come as a second press.
+    await page.evaluate(() => {
+      document.documentElement.dataset.clicks = '0';
+      window.addEventListener(
+        'click',
+        (event) => {
+          if (!event.isTrusted) return;
+          event.stopImmediatePropagation();
+          const { dataset } = document.documentElement;
+          dataset.clicks = String(Number(dataset.clicks) + 1);
+        },
+        true,
+      );
+    });
+    await swipe(page, { x: 200, y: 560 }, { x: -24, y: -60 });
+    const card = await middle(page, idle?.id ?? '');
+    await page.touchscreen.tap(card.x, card.y);
+    await expect(sheet(page)).toContainText('Six tests pass.');
+    await expect(page.locator('html')).toHaveAttribute('data-clicks', '0');
+  });
+
   test('what a session asks is answered from its sheet, read to its end first', async ({
     page,
   }) => {

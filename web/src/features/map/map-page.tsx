@@ -57,6 +57,7 @@ import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/
 import { chatSheet, firstLook, lookAt, overSheet, tooSmall } from '@/lib/map/phone';
 import { found, linesOf, type MapNode, nextWaiting, regionMoved, sceneOf } from '@/lib/map/scene';
 import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/map/several';
+import { DOUBLE_TAP_MS } from '@/lib/map/taps';
 import { type Arrow, neighbour, seen, under } from '@/lib/map/view';
 import { partShows } from '@/lib/modes';
 import { parseMapSearch } from '@/lib/route-search';
@@ -85,8 +86,6 @@ const OPENS_FROM = NEAR_UNTIL;
 const READ_FROM = 0.4;
 /** The address is written so often at most: a browser refuses a page that does it all the time. */
 const ADDRESS_MS = 500;
-/** Two taps of a finger so close together are one that was meant twice. */
-const DOUBLE_TAP_MS = 400;
 
 const anchorOf = (key: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-map-node="${CSS.escape(key)}"]`);
