@@ -1,7 +1,7 @@
 import type { DiffFile, DiffRepository, DiffResponse } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, GitBranch, GitCommitHorizontal, MessageSquare } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useMemo, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { diffQuery, fileDiffQuery } from '@/api/page-queries';
 import { diffSinceQuery } from '@/api/review';
 import { Button } from '@/components/ui/button';
@@ -13,23 +13,25 @@ import { diffPieces, FILE_STATUS, repositoriesOf, splitPath, unavailableText } f
 import { ago } from '@/lib/format';
 import { REVIEW } from '@/lib/glossary-review';
 import {
+  belowChange,
   fileKey,
+  type Piece,
   type Section,
   type Side,
   sectionOf,
   shownLines,
   spotOf,
   takenNow,
-  takenOf,
 } from '@/lib/review';
 import { cn } from '@/lib/utils';
-import type { OnTake, PieceNotes } from './diff-viewer';
+import type { Commenting, PieceNotes } from './diff-viewer';
 import { OpenFile } from './open-file';
 import { Chips, RowError, RowLoading } from './parts';
 import { LastReview, ReviewBar } from './review-bar';
 import { CommentCard } from './review-comment';
 import { ReviewComposer } from './review-composer';
 import { ReviewProvider, useReview, useReviewTools } from './review-tools';
+import { Stand, Steady, SteadyBoxes } from './steady';
 
 type DiffMode = 'unified' | 'split';
 
@@ -84,6 +86,33 @@ function useFileComments(list: ListOf, file: DiffFile, elsewhere: boolean) {
   });
 }
 
+/** Where a comment stands; the one that is looked for comes into view there. */
+function CommentStand({ id }: { id: string }) {
+  const { target, reached } = useReview();
+  const place = useRef<HTMLDivElement>(null);
+  const wanted = target === id;
+  useEffect(() => {
+    if (!wanted) return;
+    const card = place.current?.querySelector<HTMLElement>('[data-review-comment]');
+    card?.scrollIntoView({ block: 'center' });
+    card?.focus({ preventScroll: true });
+    reached();
+  }, [wanted, reached]);
+  return (
+    <div ref={place}>
+      <Stand name={id} />
+    </div>
+  );
+}
+
+/** Where a comment is written. After a tap too it comes into view: it may have opened under the bar. */
+const ComposerStand = ({ name }: { name: string }) => (
+  <Stand
+    name={name}
+    onFirst={(box) => box.querySelector('form')?.scrollIntoView({ block: 'nearest' })}
+  />
+);
+
 /** What a file's diff says, when it has lines; why not otherwise. */
 function FileDiff({
   list,
@@ -102,7 +131,6 @@ function FileDiff({
     ...fileQuery(list, file.path),
     placeholderData: keepPreviousData,
   });
-  const mobile = useIsMobile();
   const comments = useFileComments(list, file, elsewhere);
   const { composing, compose } = useReview();
   const key = fileKey(list.repository, list.section, file.path);
@@ -114,52 +142,51 @@ function FileDiff({
   const mine = composing?.file === key ? composing : null;
 
   const sha = mine?.on.sha ?? null;
-  const stands = mine?.at ? takenNow(pieces, sha, mine.at) : null;
-  const taken = mine?.lines ? takenNow(pieces, sha, mine.lines) : null;
-  const notes = pieces.map((piece, i): PieceNotes => {
-    const first = stands?.piece === i ? (mine?.first ?? null) : null;
-    const by = stands && mine?.at ? stands.lines.from - mine.at.from : 0;
-    return {
-      lines: piece.lines,
-      under: { old: {}, new: {} },
-      taken: taken?.piece === i ? taken.lines : null,
-      // It moved with the lines; the other side's number says nothing then.
-      first:
-        first && by !== 0 && first.side !== stands?.lines.side
-          ? null
-          : first && { side: first.side, line: first.line + by },
-    };
-  });
-  const composer = mine && (
-    <ReviewComposer
-      key={mine.turn}
-      shown={pieces.filter((p) => p.sha === sha).flatMap((p) => p.lines)}
-      now={taken?.lines ?? null}
-    />
-  );
-  const under = new Map<string, ReactNode[]>();
-  const put = (piece: number, side: Side, line: number, what: ReactNode) => {
-    const at = `${piece} ${side} ${line}`;
-    under.set(at, [...(under.get(at) ?? []), what]);
-  };
+  const standsIn = (pieces: readonly Piece[]) => (mine?.at ? takenNow(pieces, sha, mine.at) : null);
+  const takenIn = (pieces: readonly Piece[]) =>
+    mine?.lines ? takenNow(pieces, sha, mine.lines) : null;
+  const spotIn = (pieces: readonly Piece[], { comment }: (typeof comments)[number]) =>
+    spotOf(comment, list.section, pieces);
+  const stands = standsIn(pieces);
+  const composer = mine && `composer ${mine.turn}`;
   // Those whose lines this diff does not show stand over it, with the lines they are on.
-  const over = comments.filter((shown) => {
-    const spot = spotOf(shown.comment, list.section, pieces);
-    if (!spot) return true;
-    const card = <CommentCard key={shown.comment.id} shown={shown} place="lines" />;
-    put(spot.piece, spot.side, spot.line, card);
-    return false;
-  });
-  if (stands) put(stands.piece, stands.lines.side, stands.lines.to, composer);
-  for (const [at, what] of under) {
-    const [piece = '', side, line = ''] = at.split(' ');
-    const note = notes[Number(piece)];
-    if (note) (note.under[side as Side] as Record<string, ReactNode>)[line] = what;
-  }
+  const over = comments.filter((shown) => !spotIn(pieces, shown));
 
-  const onTake: OnTake = (piece, { first, lines, touch }) => {
-    const { sha, lines: shown } = pieces[piece] ?? { sha: null, lines: [] };
-    const at = takenOf(shown, lines);
+  const notes: Commenting['notes'] = (pieces) => {
+    const stands = standsIn(pieces);
+    const taken = takenIn(pieces);
+    const by = stands && mine?.at ? stands.lines.from - mine.at.from : 0;
+    const out = pieces.map((_, i): PieceNotes => {
+      const first = stands?.piece === i ? (mine?.first ?? null) : null;
+      return {
+        under: { old: {}, new: {} },
+        taken: taken?.piece === i ? taken.lines : null,
+        // It moved with the lines; the other side's number says nothing then.
+        first:
+          first && by !== 0 && first.side !== stands?.lines.side
+            ? null
+            : first && { side: first.side, line: first.line + by },
+      };
+    });
+    const put = (piece: number, side: Side, line: number, what: ReactNode) => {
+      const under = out[piece]?.under[side];
+      if (under) under[line] = [...(under[line] ?? []), what];
+    };
+    for (const shown of comments) {
+      const spot = spotIn(pieces, shown);
+      if (!spot) continue;
+      const at = mode === 'unified' ? belowChange(pieces[spot.piece]?.lines ?? [], spot) : spot;
+      const { id } = shown.comment;
+      put(spot.piece, at.side, at.line, <CommentStand key={id} id={id} />);
+    }
+    if (stands && composer) {
+      const { side, to } = stands.lines;
+      put(stands.piece, side, to, <ComposerStand key={composer} name={composer} />);
+    }
+    return out;
+  };
+
+  const onTake: Commenting['onTake'] = ({ sha }, { first, at, touch }) =>
     compose({
       file: key,
       on: {
@@ -174,7 +201,6 @@ function FileDiff({
       at,
       focus: !touch,
     });
-  };
 
   if (!data) {
     return error ? (
@@ -186,11 +212,26 @@ function FileDiff({
   const plain = (words: string) => <p className="text-muted-foreground text-sm">{words}</p>;
   // The ones to send over the diff; what was sent is read after it.
   const cards = (some: typeof over) =>
-    some.map((shown) => <CommentCard key={shown.comment.id} shown={shown} place="file" />);
+    some.map(({ comment }) => <CommentStand key={comment.id} id={comment.id} />);
   return (
     <div className="grid min-w-0 gap-2">
+      {comments.map((shown) => (
+        <Steady key={shown.comment.id} name={shown.comment.id}>
+          <CommentCard shown={shown} place={over.includes(shown) ? 'file' : 'lines'} />
+        </Steady>
+      ))}
+      {mine && composer && (
+        <Steady key={composer} name={composer}>
+          <ReviewComposer
+            shown={pieces.filter((p) => p.sha === sha).flatMap((p) => p.lines)}
+            now={takenIn(pieces)?.lines ?? null}
+          />
+        </Steady>
+      )}
       {composer && !stands && (
-        <div className="overflow-clip rounded-lg border [&>form]:border-y-0">{composer}</div>
+        <div className="overflow-clip rounded-lg border [&_form]:border-y-0">
+          <ComposerStand key={composer} name={composer} />
+        </div>
       )}
       {cards(over.filter((c) => c.draft))}
       {data.state === 'unavailable' ? (
@@ -214,9 +255,8 @@ function FileDiff({
               path={file.path}
               oldPath={file.oldPath}
               mode={mode}
-              wrap={mobile}
-              notes={notes}
-              onTake={onTake}
+              wrap={mode === 'unified'}
+              commenting={{ pieces, notes, onTake }}
             />
           </Suspense>
         </>
@@ -335,7 +375,9 @@ function FileRow({
             </Button>
             <OpenFile sessionId={list.sessionId} file={file} folder={list.folder} />
           </div>
-          <FileDiff list={list} file={file} mode={mode} elsewhere={elsewhere} />
+          <SteadyBoxes>
+            <FileDiff list={list} file={file} mode={mode} elsewhere={elsewhere} />
+          </SteadyBoxes>
         </div>
       )}
     </li>
@@ -521,7 +563,12 @@ export function ChangesBody({ sessionId, commits }: { sessionId: string; commits
   const [view, setView] = useState<'all' | 'since'>('all');
   const [asked, setAsked] = useState<string | null>(null);
   const since = view === 'since' ? asked : null;
-  const whole = useQuery({ ...diffQuery(sessionId, commits), enabled: since === null });
+  const whole = useQuery({
+    ...diffQuery(sessionId, commits),
+    enabled: since === null,
+    // One more commit asks anew: what stands stays meanwhile, and what is written in it.
+    placeholderData: (before, asked) => (asked?.queryKey[1] === sessionId ? before : undefined),
+  });
   const compared = useQuery({ ...diffSinceQuery(sessionId, since ?? ''), enabled: since !== null });
   const { data, error, refetch } = since === null ? whole : compared;
   const repositories = data ? repositoriesOf(data) : [];

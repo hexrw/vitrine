@@ -130,14 +130,18 @@ export function takenNow(
   if (seen === null) return ours[0] ? { piece: ours[0][0], lines: same } : null;
   const still = ours.find(([, p]) => wordsOf(p.lines, same) === seen);
   if (still) return { piece: still[0], lines: same };
-  const found = ours.flatMap(([piece, p]) =>
-    p.lines.flatMap((l) => {
-      const start = l[side];
-      if (start === null) return [];
-      const lines = { side, from: start, to: start + to - from };
-      return wordsOf(p.lines, lines) === seen ? [{ piece, lines }] : [];
-    }),
-  );
+  const said = seen.split('\n');
+  const found: { piece: number; lines: Lines }[] = [];
+  for (const [piece, p] of ours) {
+    const shown = p.lines.filter((l) => l[side] !== null);
+    for (const [i, line] of shown.entries()) {
+      const start = line[side] ?? 0;
+      const here = said.every(
+        (text, k) => shown[i + k]?.text === text && shown[i + k]?.[side] === start + k,
+      );
+      if (here) found.push({ piece, lines: { side, from: start, to: start + to - from } });
+    }
+  }
   return found.length === 1 ? (found[0] ?? null) : null;
 }
 
@@ -207,6 +211,22 @@ export function spotOf(
     if (found) return { ...found, piece };
   }
   return null;
+}
+
+/**
+ * In one column, a comment on removed lines stands below the whole change they are part of, so that
+ * what went and what came in its place are read together.
+ */
+export function belowChange(lines: readonly ShownLine[], spot: Spot): Spot {
+  let i = lines.findIndex((l) => l[spot.side] === spot.line);
+  if (lines[i]?.new !== null) return spot;
+  for (let next = lines[i + 1]; next?.hunk === lines[i]?.hunk; next = lines[i + 1]) {
+    if (next?.old !== null && next?.new !== null) break;
+    i++;
+  }
+  const last = lines[i];
+  if (typeof last?.new === 'number') return { side: 'new', line: last.new };
+  return typeof last?.old === 'number' ? { side: 'old', line: last.old } : spot;
 }
 
 /** In which of a file's sections a comment stands: where it was written, else where the file is. */

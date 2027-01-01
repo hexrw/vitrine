@@ -1721,11 +1721,24 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 .diff-host tr[data-taken] > td {
   background-image: linear-gradient(var(--accent-selection), var(--accent-selection));
 }
+.diff-host
+  tr[data-taken]
+  :is([data-line-num], [data-line-old-num], [data-line-new-num], .diff-line-num > div) {
+  color: var(--foreground);
+}
+/* A long line goes on under itself between words, as in the chat's diffs. */
+.diff-host :is(.diff-line-content-item, .diff-line-hunk-content > *) {
+  /* biome-ignore lint/complexity/noImportantStyles: the viewer sets it on the element */
+  word-break: normal !important;
+  overflow-wrap: anywhere;
+}
 .diff-host [data-takes] :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num) {
   cursor: pointer;
 }
 /* They are pressed now, so they read as well as any: the viewer pales those of unchanged lines. */
-.diff-host [data-takes] :is([data-line-num], [data-line-old-num], [data-line-new-num]) {
+.diff-host
+  [data-takes]
+  :is([data-line-num], [data-line-old-num], [data-line-new-num], .diff-line-num > div) {
   /* biome-ignore lint/complexity/noImportantStyles: the viewer sets it on the element */
   opacity: 1 !important;
 }
@@ -1747,7 +1760,8 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     color: var(--primary-foreground);
     font-size: 0.8125rem;
     line-height: 1;
-    transform: translate(50%, -50%);
+    /* Past the number, over the sign, which the ground says too. */
+    transform: translate(100%, -50%);
   }
 }
 @media (pointer: coarse) {

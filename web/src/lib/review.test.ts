@@ -3,6 +3,7 @@ import type { Review, ReviewComment, ReviewResponse } from '@shared/types';
 import { sinceWords, togetherWords, whereWords } from './glossary-review';
 import {
   againOf,
+  belowChange,
   linesBetween,
   linesField,
   type Piece,
@@ -167,6 +168,13 @@ describe('lines that were taken, in a diff that was drawn anew', () => {
     expect(takenNow([piece(twice)], null, taken)).toBeNull();
   });
 
+  test('lines with others between them now are not the ones that were taken', () => {
+    const apart = '@@ -1,1 +11,3 @@\n+THREE\n+more\n+AND\n@@ -30,1 +40,2 @@\n+THREE\n+AND';
+    expect(takenNow([piece(apart)], null, taken)?.lines).toEqual({ side: 'new', from: 40, to: 41 });
+    const hunks = '@@ -1,1 +11,1 @@\n+THREE\n@@ -30,1 +40,1 @@\n+AND';
+    expect(takenNow([piece(hunks)], null, taken)).toBeNull();
+  });
+
   test('of a commit, only in the piece of that commit', () => {
     const pieces = [piece(DIFF, 'a1'), piece(DIFF, 'b2')];
     expect(takenNow(pieces, 'b2', taken)?.piece).toBe(1);
@@ -217,6 +225,14 @@ describe('where a comment stands', () => {
   test('lines that begin above what is shown count by those that are', () => {
     const above = comment({ from: 20, to: 21, lines: 'hidden\ntwenty', lineNow: 20 });
     expect(spotOf(above, 'committed', whole)).toEqual({ piece: 0, side: 'new', line: 21 });
+  });
+
+  test('in one column, below the whole change its removed lines are part of', () => {
+    expect(belowChange(lines, { side: 'old', line: 2 })).toEqual({ side: 'new', line: 4 });
+    expect(belowChange(lines, { side: 'old', line: 21 })).toEqual({ side: 'old', line: 21 });
+    expect(belowChange(lines, { side: 'old', line: 4 })).toEqual({ side: 'old', line: 4 });
+    expect(belowChange(lines, { side: 'new', line: 2 })).toEqual({ side: 'new', line: 2 });
+    expect(belowChange(lines, { side: 'new', line: 99 })).toEqual({ side: 'new', line: 99 });
   });
 
   test('of a commit, in the piece of that commit', () => {
@@ -305,7 +321,8 @@ describe('the words', () => {
       togetherWords(all.map((since) => comment({ since })));
     expect(of('changed', 'gone')).toBe('the code changed at all of them since');
     expect(of('changed')).toBe('the code changed there since');
-    expect(of('changed', 'same', 'beside')).toBe('the code changed at one of them since');
+    expect(of('changed', 'same', 'beside')).toBe('the code at one of them has not changed yet');
+    expect(of('changed', 'beside')).toBe('the code changed at one of them since');
     expect(of('same')).toBe('the code has not changed there yet');
     expect(of('unknown', 'unknown')).toBe('');
   });

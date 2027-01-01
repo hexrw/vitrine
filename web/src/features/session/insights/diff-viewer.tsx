@@ -13,24 +13,46 @@ import {
 } from 'react';
 import { useDarkMode } from '@/hooks/use-dark-mode';
 import { type DiffPiece, diffPieces } from '@/lib/diff';
-import { type Lines, linesBetween, type ShownLine, type Side, type Spot } from '@/lib/review';
+import {
+  type Lines,
+  linesBetween,
+  type Piece,
+  type Side,
+  type Spot,
+  type Taken,
+  takenOf,
+} from '@/lib/review';
 
 export type DiffMode = 'unified' | 'split';
 
 /** What stands among the lines of one piece while its lines can be commented on. */
 export interface PieceNotes {
-  /** The piece's lines, which the taken ones are counted by. */
-  lines: readonly ShownLine[];
   /** By side, by the number of the line each stands under. */
-  under: Readonly<Record<Side, Readonly<Record<string, ReactNode>>>>;
+  under: Record<Side, Record<string, ReactNode[]>>;
   /** The lines being commented on. */
   taken: Lines | null;
   /** The one of them that was pressed first: a further press extends from it. */
   first: Spot | null;
 }
 
-/** Lines were pressed, or drawn over. `touch`: by a finger or a pen. */
-export type OnTake = (piece: number, taken: { first: Spot; lines: Lines; touch: boolean }) => void;
+/** Lines that were pressed, or drawn over. `touch`: by a finger or a pen. */
+export interface Press {
+  first: Spot;
+  at: Taken;
+  touch: boolean;
+}
+
+/** How the lines of a diff are commented on. */
+export interface Commenting {
+  /** Those of `text`. */
+  pieces: readonly Piece[];
+  /**
+   * What stands where in these pieces: while another text is prepared, the one before it is still
+   * shown, with its own lines.
+   */
+  notes: (pieces: readonly Piece[]) => readonly PieceNotes[];
+  onTake: (piece: Piece, press: Press) => void;
+}
 
 /** A piece's file, highlighted in the page's theme. */
 function prepare(piece: DiffPiece, path: string, oldPath: string | null, dark: boolean): DiffFile {
@@ -58,6 +80,9 @@ interface Prepared {
   text: string;
   path: string;
   dark: boolean;
+  /** Its lines among those of its text. */
+  pieces: readonly Piece[];
+  index: number;
 }
 
 /** The line under a pointer, when it is one of this piece's. */
@@ -78,7 +103,7 @@ function spotAt(target: Element | null, piece: Element): Spot | null {
 
 const NUMBER = '.diff-line-num, .diff-line-old-num, .diff-line-new-num';
 const draw = ({ data }: { data: ReactNode }) => data;
-const entries = (under: Readonly<Record<string, ReactNode>>) =>
+const entries = (under: Readonly<Record<string, ReactNode[]>>) =>
   Object.fromEntries(Object.entries(under).map(([line, data]) => [line, { data }]));
 
 /**
@@ -91,6 +116,7 @@ function Drawn({
   split,
   dark,
   wrap,
+  piece,
   notes,
   onTake,
 }: {
@@ -98,8 +124,9 @@ function Drawn({
   split: boolean;
   dark: boolean;
   wrap: boolean;
+  piece: Piece | undefined;
   notes: PieceNotes | undefined;
-  onTake: (taken: { first: Spot; lines: Lines; touch: boolean }) => void;
+  onTake: Commenting['onTake'] | undefined;
 }): ReactNode {
   const host = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState<Lines | null>(null);
@@ -132,29 +159,33 @@ function Drawn({
     () => (notes ? { oldFile: entries(notes.under.old), newFile: entries(notes.under.new) } : {}),
     [notes],
   );
+  const take = (first: Spot, lines: Lines, touch: boolean) => {
+    if (piece) onTake?.(piece, { first, at: takenOf(piece.lines, lines), touch });
+  };
 
   const press = (event: React.PointerEvent) => {
     touch.current = event.pointerType !== 'mouse';
     const el = host.current;
     const target = event.target as Element;
-    if (!notes || !el || touch.current || event.button !== 0 || !target.closest(NUMBER)) return;
+    if (!notes || !piece || !el || touch.current) return;
+    if (event.button !== 0 || !target.closest(NUMBER)) return;
     const spot = spotAt(target, el);
     if (!spot) return;
     event.preventDefault();
     const first = event.shiftKey && notes.first ? notes.first : spot;
-    let lines = linesBetween(notes.lines, first, spot, split);
+    let lines = linesBetween(piece.lines, first, spot, split);
     setDrawn(lines);
     const move = (e: PointerEvent) => {
       const over = spotAt(document.elementFromPoint(e.clientX, e.clientY), el);
       if (!over) return;
-      lines = linesBetween(notes.lines, first, over, split);
+      lines = linesBetween(piece.lines, first, over, split);
       setDrawn(lines);
     };
-    const end = (take: boolean) => {
+    const end = (taken: boolean) => {
       drop.current?.();
       drop.current = null;
       setDrawn(null);
-      if (take) onTake({ first, lines, touch: false });
+      if (taken) take(first, lines, false);
     };
     const up = () => end(true);
     const cancel = () => end(false);
@@ -173,11 +204,12 @@ function Drawn({
 
   const tap = (event: React.MouseEvent) => {
     const el = host.current;
-    if (!notes || !el || !touch.current || !document.getSelection()?.isCollapsed) return;
+    if (!notes || !piece || !el || !touch.current) return;
+    if (!document.getSelection()?.isCollapsed) return;
     const spot = spotAt(event.target as Element, el);
     if (!spot) return;
     const first = notes.first ?? spot;
-    onTake({ first, lines: linesBetween(notes.lines, first, spot, split), touch: true });
+    take(first, linesBetween(piece.lines, first, spot, split), true);
   };
 
   return (
@@ -218,8 +250,7 @@ export default function DiffViewer({
   mode,
   wrap = false,
   onDrawn,
-  notes,
-  onTake,
+  commenting,
 }: {
   text: string;
   path: string;
@@ -227,9 +258,8 @@ export default function DiffViewer({
   mode: DiffMode;
   wrap?: boolean;
   onDrawn?: () => void;
-  /** By piece (lib/diff.ts diffPieces); none where nothing can be commented on. */
-  notes?: readonly PieceNotes[];
-  onTake?: OnTake;
+  /** None where nothing can be commented on. */
+  commenting?: Commenting;
 }): ReactNode {
   const dark = useDarkMode();
   const pieces = diffPieces(text);
@@ -241,8 +271,7 @@ export default function DiffViewer({
     let cancelled = false;
     let timer = 0;
     const done: Prepared[] = [];
-    // What is drawn stays until what takes its place is ready: the page does not jump, and a comment
-    // being written keeps its box.
+    // What is drawn stays until what takes its place is ready: the page does not jump.
     const rest = (old: Prepared[]) =>
       old.filter(
         (r) =>
@@ -261,6 +290,8 @@ export default function DiffViewer({
         text,
         path,
         dark,
+        pieces: commenting?.pieces ?? [],
+        index: done.length,
       });
       const snapshot = [...done];
       // A transition: drawing a piece yields to input, and the next piece waits for it.
@@ -293,7 +324,10 @@ export default function DiffViewer({
   }, [view, ready.length]);
   const modeOf = (index: number) => (index < view.switched ? view.mode : view.previous);
 
-  const shown = new Map(ready.map((r) => [r.key, r.file]));
+  const shown = new Map(ready.map((r) => [r.key, r]));
+  const notes = new Map(
+    [...new Set(ready.map((r) => r.pieces))].map((of) => [of, commenting?.notes(of)]),
+  );
   const waiting = pieces.length - ready.filter(current).length;
   const missing = pieces.filter((p) => !shown.has(p.key)).length;
   useEffect(() => {
@@ -302,7 +336,7 @@ export default function DiffViewer({
   return (
     <div className="diff-host grid gap-2">
       {pieces.map((piece, index) => {
-        const file = shown.get(piece.key);
+        const drawn = shown.get(piece.key);
         return (
           <div key={piece.key} className="grid gap-1.5">
             {piece.first && piece.sha && (
@@ -312,14 +346,15 @@ export default function DiffViewer({
                 <span className="min-w-0 truncate text-foreground">{piece.subject}</span>
               </p>
             )}
-            {file ? (
+            {drawn ? (
               <Drawn
-                file={file}
+                file={drawn.file}
                 split={modeOf(index) === 'split'}
                 dark={dark}
                 wrap={wrap}
-                notes={notes?.[index]}
-                onTake={(taken) => onTake?.(index, taken)}
+                piece={drawn.pieces[drawn.index]}
+                notes={notes.get(drawn.pieces)?.[drawn.index]}
+                onTake={commenting?.onTake}
               />
             ) : null}
           </div>

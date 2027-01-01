@@ -42,31 +42,46 @@ export function Quote({ lines }: { lines: string }) {
 
 function Editor({ comment, onDone }: { comment: ShownComment['comment']; onDone: () => void }) {
   const { writes, edited, keepEdited } = useReview();
-  const { edit } = writes;
   const [text, setText] = useState(() => edited(comment.id) ?? comment.text);
+  const [going, setGoing] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = box.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
   }, []);
-  const ready = text.trim() !== '' && !edit.isPending;
-  const save = () => {
+  const ready = text.trim() !== '' && !going;
+  const save = async () => {
     if (!ready) return;
     if (text.trim() === comment.text) return onDone();
-    edit.mutate({ id: comment.id, text }, { onSuccess: onDone });
+    setGoing(true);
+    setFailed(null);
+    try {
+      // Another one can be saved meanwhile: each waits for its own answer.
+      await writes.edit.mutateAsync({ id: comment.id, text });
+      onDone();
+    } catch (error) {
+      setFailed((error as Error).message);
+      // Its words are kept; the box may be closed.
+      if (!box.current) {
+        toast.error(REVIEW.notSaved, { description: (error as Error).message });
+      }
+    } finally {
+      setGoing(false);
+    }
   };
   return (
     <form
       className="grid gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        save();
+        void save();
       }}
       onKeyDown={(event) => {
         if (modEnter(event.nativeEvent)) {
           event.preventDefault();
-          save();
+          void save();
         } else if (escapes(event.nativeEvent)) {
           event.preventDefault();
           event.stopPropagation();
@@ -77,6 +92,7 @@ function Editor({ comment, onDone }: { comment: ShownComment['comment']; onDone:
       <Textarea
         ref={box}
         value={text}
+        readOnly={going}
         rows={2}
         aria-label={REVIEW.composer}
         className="max-h-60"
@@ -85,9 +101,9 @@ function Editor({ comment, onDone }: { comment: ShownComment['comment']; onDone:
           keepEdited(comment.id, event.target.value);
         }}
       />
-      {edit.error && (
+      {failed && (
         <p role="alert" className="text-destructive text-xs">
-          {REVIEW.notSaved}: {edit.error.message}
+          {REVIEW.notSaved}: {failed}
         </p>
       )}
       <div className="flex gap-2">
@@ -110,17 +126,9 @@ export function CommentCard({
   /** lines: under them in the diff; file: over a file's diff; list: with its file. */
   place: 'lines' | 'file' | 'list';
 }) {
-  const { writes, review, target, reached, reveal, editing, setEditing } = useReview();
+  const { writes, review, reveal, editing, setEditing } = useReview();
   const at = place === 'list' ? 'list' : 'diff';
-  const open = draft && editing?.id === comment.id;
-  const ref = useRef<HTMLElement>(null);
-  const wanted = place !== 'list' && target === comment.id;
-  useEffect(() => {
-    if (!wanted) return;
-    ref.current?.scrollIntoView({ block: 'center' });
-    ref.current?.focus({ preventScroll: true });
-    reached();
-  }, [wanted, reached]);
+  const open = draft ? editing.get(comment.id) : undefined;
 
   const where = whereWords(comment);
   const changed = comment.since !== 'same';
@@ -138,7 +146,6 @@ export function CommentCard({
 
   return (
     <article
-      ref={ref}
       tabIndex={-1}
       data-review-comment={comment.id}
       aria-label={`${REVIEW.comment}, ${place === 'list' ? `${comment.path}, ` : ''}${where}`}
@@ -181,7 +188,7 @@ export function CommentCard({
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => setEditing({ id: comment.id, at })}
+              onClick={() => setEditing(comment.id, at)}
               className={TOUCH}
             >
               {REVIEW.edit}
@@ -199,8 +206,8 @@ export function CommentCard({
         )}
       </div>
       {place !== 'lines' && comment.from !== null && <Quote lines={comment.lines} />}
-      {open && editing.at === at ? (
-        <Editor comment={comment} onDone={() => setEditing(null)} />
+      {open === at ? (
+        <Editor comment={comment} onDone={() => setEditing(comment.id, null)} />
       ) : (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.text}</p>
       )}

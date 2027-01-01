@@ -37,7 +37,8 @@ export function ReviewBar(): ReactNode {
   const going = writes.send.isPending || draft.state === 'sending';
   const { hostedId, cannotSend } = review;
   // Words on their way, or being changed, would stay behind.
-  const held = writes.adding || editing !== null;
+  const changing = draft.comments.find((c) => editing.has(c.id));
+  const held = writes.adding || changing !== undefined;
   const send = () => {
     if (!hostedId || going || held) return;
     writes.send.mutate(
@@ -77,13 +78,13 @@ export function ReviewBar(): ReactNode {
           {REVIEW.count(n)}
         </Button>
         <p className="order-last min-w-0 basis-full px-2 pb-1 text-muted-foreground text-xs sm:order-none sm:flex-1 sm:basis-0 sm:p-0">
-          {editing && !cannotSend ? (
+          {changing && !cannotSend ? (
             <button
               type="button"
               className="rounded-sm text-left text-link outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
               onClick={() => {
                 setOpen(true);
-                setEditing({ id: editing.id, at: 'list' });
+                setEditing(changing.id, 'list');
               }}
             >
               {REVIEW.editFirst}

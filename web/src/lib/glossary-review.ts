@@ -52,6 +52,8 @@ export const REVIEW = {
   remove: 'Delete',
   removed: 'Comment deleted',
   notSaved: 'The comment was not saved',
+  /** Before why, when its box is not on the page. */
+  wordsKept: 'Its words are kept for the next try.',
   tryAgain: 'Try again',
   notRemoved: 'The comment was not deleted',
   /** Of a file, of the draft, of the last review. */
@@ -105,10 +107,13 @@ export const sinceWords = ({ since, side, from }: ReviewComment): string =>
 /** The same of a review's comments together, as far as git can say. */
 export function togetherWords(all: readonly ReviewComment[]): string {
   const n = all.length;
+  const some = (k: number) => (k === 1 ? 'one' : String(k));
+  const same = all.filter((c) => c.since === 'same').length;
   const changed = all.filter((c) => c.since === 'changed' || c.since === 'gone').length;
   if (all.every((c) => c.since === 'unknown')) return '';
   if (changed === 0) return 'the code has not changed there yet';
   if (n === 1) return 'the code changed there since';
-  const some = changed === n ? 'all' : changed === 1 ? 'one' : changed;
-  return `the code changed at ${some} of them since`;
+  // What is still to be done is what one comes back for.
+  if (same > 0) return `the code at ${some(same)} of them has not changed yet`;
+  return `the code changed at ${changed === n ? 'all' : some(changed)} of them since`;
 }

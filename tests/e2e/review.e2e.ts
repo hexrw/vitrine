@@ -198,6 +198,36 @@ test.describe('at a desk', () => {
         await expect(cart.getByRole('article', { name: 'Comment, Line 6' })).toBeVisible();
       });
 
+      await test.step('one that is not saved says so, and keeps its words', async () => {
+        const url = '**/review/comments';
+        let fail = () => {};
+        const held = new Promise<void>((done) => {
+          fail = done;
+        });
+        await page.route(url, async (route) => {
+          await held;
+          await route.fulfill({ status: 503, json: { error: 'The disk is full.' } });
+        });
+        await number(cart, 2).click();
+        await page.keyboard.type('Which module?');
+        await page.keyboard.press('ControlOrMeta+Enter');
+        // Its file is closed before the answer is there.
+        const row = cart.getByRole('button', { expanded: true }).first();
+        await row.click();
+        await expect(composer(page)).toBeHidden();
+        fail();
+        await expect(page.getByText('The comment was not saved', { exact: true })).toBeVisible();
+        await cart.getByRole('button', { expanded: false }).first().click();
+        await expect(composer(page).getByRole('alert')).toContainText('The disk is full.');
+        await expect(words(page)).toHaveValue('Which module?');
+        await page.unroute(url);
+        await composer(page).getByRole('button', { name: 'Add comment' }).click();
+        const said = cart.getByRole('article', { name: 'Comment, Line 2' });
+        await expect(said).toContainText('Which module?');
+        await said.getByRole('button', { name: 'Delete' }).click();
+        await expect(said).toBeHidden();
+      });
+
       await test.step('with the keys alone: the file’s button and the lines field', async () => {
         const tests = file(page, 'tests/cart.test.ts');
         await tests.getByRole('button', { expanded: false }).first().focus();
@@ -228,13 +258,22 @@ test.describe('at a desk', () => {
         const send = bar(page).getByRole('button', { name: 'Send to the session' });
         await expect(send).toBeDisabled();
         await page.keyboard.type(', not before');
+        // Another one is changed meanwhile: each keeps its own words.
+        const two = cart.getByRole('article', { name: 'Comment, Lines 3 to 4' });
+        await two.getByRole('button', { name: 'Edit' }).click();
+        await page.keyboard.type(' And its unit.');
         await one.getByRole('button', { name: 'Save' }).click();
+        await expect(one.getByRole('textbox')).toBeHidden();
+        await expect(send).toBeDisabled();
+        await two.getByRole('button', { name: 'Save' }).click();
+        await expect(two).toContainText('Say what the coupon is. And its unit.');
         await expect(send).toBeEnabled();
         await expect(one).toContainText('Round after the tax, not before');
         await one.getByRole('button', { name: 'Delete' }).click();
         await expect(one).toBeHidden();
         await expect(bar(page).getByRole('button', { name: '2 comments' })).toBeVisible();
-        await page.getByRole('button', { name: 'Undo' }).click();
+        // The newest of them comes first.
+        await page.getByRole('button', { name: 'Undo' }).first().click();
         await expect(one).toContainText('Round after the tax, not before');
       });
 
@@ -279,7 +318,7 @@ test.describe('at a desk', () => {
         );
         await openChanges(page, s.claude);
         const last = page.getByRole('region', { name: 'Your last review' });
-        await expect(last).toContainText('the code changed at one of them since');
+        await expect(last).toContainText('the code at one of them has not changed yet');
         await last.getByRole('button', { expanded: false }).click();
         await expect(
           last.getByRole('article', { name: `Comment, ${CHANGED_FILE}, Line 6` }),
@@ -292,15 +331,26 @@ test.describe('at a desk', () => {
         await expect(since.getByRole('article', { name: 'Comment, Line 6' })).toBeVisible();
         await number(since, 6).last().click();
         await expect(words(page)).toBeFocused();
-        await page.keyboard.type('Is the tax ');
-        // The session goes on meanwhile: the box follows its line, and keeps the words and the keys.
-        writeFileSync(path, `// The cart.\n${readFileSync(path, 'utf8')}`);
-        s.reply('A word on top of the file.');
-        await expect(field(page)).toHaveValue('7', { timeout: 25_000 });
+        let typed = 'Is the tax known here?';
+        await page.keyboard.type(typed);
+        // The session goes on meanwhile: the box follows its line, and no key is lost on the way.
+        writeFileSync(path, `${'// The cart.\n'.repeat(30)}${readFileSync(path, 'utf8')}`);
+        s.reply('Some words on top of the file.');
+        const until = Date.now() + 25_000;
+        while ((await field(page).inputValue()) !== '36' && Date.now() < until) {
+          await page.keyboard.type(' so', { delay: 20 });
+          typed += ' so';
+        }
+        await expect(field(page)).toHaveValue('36');
         await expect(words(page)).toBeFocused();
-        await page.keyboard.type('known here?');
+        await page.keyboard.type(' End.');
+        await expect(words(page)).toHaveValue(`${typed} End.`);
+        // A half-typed number goes on from where the line is now.
+        await field(page).fill('36-');
+        await expect(field(page)).toHaveValue('36-');
+        await field(page).fill('36');
         await composer(page).getByRole('button', { name: 'Add comment' }).click();
-        await expect(since.getByRole('article', { name: 'Comment, Line 7' })).toContainText(
+        await expect(since.getByRole('article', { name: 'Comment, Line 36' })).toContainText(
           'Is the tax known here?',
         );
         await expect(bar(page).getByRole('button', { name: '1 comment' })).toBeVisible();
