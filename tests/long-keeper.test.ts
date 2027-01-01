@@ -40,6 +40,7 @@ import { guardFile } from '../src/hooks/long-guard.ts';
 import { AfterSleep } from '../src/server/after-sleep.ts';
 import { LongKeeper } from '../src/server/long/keeper.ts';
 import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
+import { KEEP_WORDS } from '../src/shared/long-words.ts';
 import type { AppSettings, HostedSession, PlanHeld, PlanLimits } from '../src/shared/types.ts';
 
 // Each test runs dozens of ticks against a store on disk.
@@ -93,7 +94,10 @@ class FakeDaemon implements SchedulerDaemon {
     updateHosted(db, id, { state: 'sleeping' });
     return {};
   }
+  /** Whose screens were asked for. */
+  reads: string[] = [];
   async read(id: string) {
+    this.reads.push(id);
     return { draft: this.drafts.get(id) ?? null };
   }
   async send(): Promise<unknown> {
@@ -650,6 +654,51 @@ describe('when it stops', () => {
     const s = session([]);
     await pass(20 * MINUTE);
     expect([stands(s), texts(s), inbox()]).toEqual([['waiting', 'nothing-left'], [], []]);
+  });
+});
+
+describe('one that runs through the Agent SDK', () => {
+  const sdk = (steps?: string[]) => {
+    const s = session(steps);
+    updateHosted(db, s.row.id, { backing: 'chat' });
+    return s;
+  };
+
+  test('goes on as one in a terminal does, and its screen is never asked for', async () => {
+    const s = sdk();
+    await pass(2 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    expect(texts(s)[0]).toContain('Next: n1 "Fix the checkout total"');
+    expect(daemon.reads).toEqual([]);
+    // A card that waits on the owner holds it.
+    clock.now += 1000;
+    ends(s, 'Edit');
+    daemon.status.set(s.row.id, 'waiting');
+    await pass(20 * MINUTE);
+    expect(texts(s)).toHaveLength(1);
+    expect(stands(s)).toEqual(['waiting', 'dialog']);
+    expect(KEEP_WORDS.dialog).not.toContain('terminal');
+  });
+
+  test('a login or a model that is gone: what to do names no terminal of its own', async () => {
+    const [login, model, inTerminal] = [sdk(), sdk(), session()];
+    const failed = (s: Session, error: string) =>
+      transcriptOf(s.sid, clock.now, { isApiErrorMessage: true, error });
+    failed(login, 'authentication_failed');
+    failed(model, 'model_not_found');
+    failed(inTerminal, 'authentication_failed');
+    await pass(MINUTE);
+    expect([stands(login), stands(model)]).toEqual([
+      ['stopped', 'login'],
+      ['stopped', 'model'],
+    ]);
+    const bodies = inbox().map((i) => i.body);
+    expect(bodies).toHaveLength(3);
+    expect(bodies.filter((b) => b.includes('type /login in its terminal'))).toHaveLength(1);
+    expect(
+      bodies.filter((b) => b.includes('run claude in a terminal and type /login')),
+    ).toHaveLength(1);
+    expect(bodies.filter((b) => b.includes('in its bar'))).toHaveLength(1);
   });
 });
 
