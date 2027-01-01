@@ -75,7 +75,7 @@ cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' 
 - One way to draw a thing: `Line`, `StateShape`, `PageFrame`, `ListDetail`, `EmptyLine` (`web/src/components/`), `CardFace` for a session, `Group` and `Row` as in Settings, stock shadcn controls (`components/ui/`, never edited). Colours and sizes are tokens in `styles/app.css`. Orange means "waits on you"; a state has a shape or a word too, never colour alone.
 - `web/src/lib/` imports nothing from `components/` or `features/` and uses no DOM types: its tests are typechecked without either, and a `.ts` that reaches a `.tsx` fails CI with TS6142. `web/src/lib/imports.test.ts` names the line.
 - Every label comes from a glossary (`web/src/lib/glossary*.ts`) or the settings registry: one word per concept. Specs find things by these words, so search `tests/e2e` for the old ones.
-- The first load stays under 200 kB: pages load through `lazyRouteComponent`, heavy parts through `web/src/lazy.ts`, and what the shell imports is loaded whole.
+- The first load stays under 200 kB: pages load through `lazyRouteComponent`, heavy parts through `web/src/lazy.ts`, and what the shell imports is loaded whole: it takes words, modes and times from the small files `lib/first-load.test.ts` names.
 - `@xterm/xterm` and `@xterm/addon-webgl` are pinned and patched (`web/patches/`); an upgrade makes the patch again.
 
 **Tests**
@@ -97,7 +97,7 @@ Each that applies, in the same pull request:
 - [ ] Words in a glossary (`web/src/lib/glossary*.ts`)
 - [ ] The action where people look: the row's menu (`web/src/lib/<area>-menu.ts`), a button, the palette (`web/src/features/palette/command-palette.tsx`)
 - [ ] A key, when it is frequent: `web/src/lib/keymap.ts`, its words in `shortcuts.ts`
-- [ ] An answer for the simple mode and Advanced mode: `web/src/lib/modes.ts`
+- [ ] An answer for the simple mode and Advanced mode: `web/src/lib/modes.ts`, `modes-shell.ts`
 - [ ] It works at 390 px, by touch, by keyboard, in light and dark; a new page is in More (`web/src/lib/phone.ts`)
 - [ ] The guide's page: `guide/<area>/<task>.md`, which the Guide page, `vitrine guide`, the helper and the master read
 - [ ] A setting has its line in `guide/settings/`; a command its help, its line in `guide/commands/` and in the skill that needs it (`skills/`)

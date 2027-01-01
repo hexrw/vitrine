@@ -1,33 +1,28 @@
 // Times, durations and sizes as people read them. Times and dates follow the settings timeFormat,
 // dateFormat (Settings, Appearance) and weekStart (Settings, Scheduling) through the one formatter they share with the
-// server (src/shared/time-format.ts); the root sets them as the settings load (setTimePrefs).
+// server (src/shared/time-format.ts); the root sets them as the settings load (setTimePrefs,
+// time-prefs.ts).
 import {
   type ClockOptions,
   clockText,
   type DateOptions,
   dateText,
   dateTimeText,
-  type TimePrefs,
 } from '@shared/time-format';
+import { timePrefsNow } from './time-prefs';
+
+export { setTimePrefs, timePrefsNow } from './time-prefs';
 
 type Stamp = number | null | undefined;
 
-let prefs: TimePrefs = {};
-/** The settings that write times; the root passes them in as they load and change. */
-export function setTimePrefs(next: TimePrefs): void {
-  prefs = next;
-}
 /** The language times are written in when a caller names none: the browser's. */
 export const language = (): string => Intl.DateTimeFormat().resolvedOptions().locale;
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 function day(date: Date, now: Date, locale?: string): string {
-  return dateText(date.getTime(), prefs, { now: now.getTime() }, locale ?? language());
+  return dateText(date.getTime(), timePrefsNow(), { now: now.getTime() }, locale ?? language());
 }
-
-/** The settings that write times now (lib/format-when.ts reads them). */
-export const timePrefsNow = (): TimePrefs => prefs;
 
 /** How long ago, in the largest unit that reads naturally ("3 h ago"). */
 export function ago(ms: Stamp, now: number, locale?: string): string {
@@ -45,17 +40,17 @@ export function ago(ms: Stamp, now: number, locale?: string): string {
 
 /** A clock time, the one way the app writes it: "1:20 PM", "11:31 AM" (or "13:20"). */
 export function clockTime(ms: number, locale?: string): string {
-  return clockText(ms, prefs, locale ?? language());
+  return clockText(ms, timePrefsNow(), locale ?? language());
 }
 
 /** A clock time with its seconds, or a two-digit hour under automatic ("09:05:12 AM"). */
 export function formatClock(ms: number, options: ClockOptions & { locale?: string } = {}): string {
-  return clockText(ms, prefs, options.locale ?? language(), options);
+  return clockText(ms, timePrefsNow(), options.locale ?? language(), options);
 }
 
 /** A date as the settings write it: "17 Dec", "Thu 17 Dec", "Thursday 17 December". */
 export function formatDate(ms: number, options: DateOptions & { locale?: string } = {}): string {
-  return dateText(ms, prefs, options, options.locale ?? language());
+  return dateText(ms, timePrefsNow(), options, options.locale ?? language());
 }
 
 /** A date and a clock time as the settings write them: "17 Dec, 09:05". */
@@ -63,7 +58,7 @@ export function formatDateTime(
   ms: number,
   options: DateOptions & ClockOptions & { locale?: string } = {},
 ): string {
-  return dateTimeText(ms, prefs, options, options.locale ?? language());
+  return dateTimeText(ms, timePrefsNow(), options, options.locale ?? language());
 }
 
 /** A point in time: the clock time today, with the day before that. */

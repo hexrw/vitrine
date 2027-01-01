@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
 import { MODE } from '@/lib/glossary-mode';
-import { macPage, pageShows } from '@/lib/modes';
+import { macPage, pageShows } from '@/lib/modes-shell';
 
 /**
  * One quiet line under the page's bar when the simple mode hides the page on screen (opened by its

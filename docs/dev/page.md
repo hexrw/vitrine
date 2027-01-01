@@ -22,7 +22,7 @@
    Colours, sizes and shadows are tokens in `web/src/styles/app.css`. What each piece is for: [web.md](../web.md#design-system).
 
 4. **The logic**, `web/src/lib/<name>.ts` with `<name>.test.ts`: plain data in and out, no DOM types, no import from `components/` or `features/`. The tests are typechecked without JSX, so one that reaches a `.tsx` file fails CI with TS6142. The first load takes whole modules, so keep page-only logic out of a module the shell already imports.
-5. **The words**, `web/src/lib/glossary-<name>.ts`, loaded with the page; the page's name goes into `glossary.ts` when the column or the palette shows it. No label is typed into a component.
+5. **The words**, `web/src/lib/glossary-<name>.ts`, loaded with the page; the page's name goes into `glossary-shell.ts` when the column shows it, into `glossary.ts` when only the palette does. No label is typed into a component.
 6. **The data**, `web/src/api/<name>.ts` through TanStack Query. The server's change events refresh it; nothing polls.
 7. **Where people find it:**
 
@@ -32,7 +32,7 @@
 | The palette | `features/palette/command-palette.tsx`, with an `id` and the other words people type |
 | A key to it | `lib/keymap.ts` (the key), `lib/shortcuts.ts` (its words), `routes/root.tsx` (what it does) |
 | More, on a phone | `PAGE_PATH` in `lib/phone.ts` |
-| Simple or Advanced mode | `lib/modes.ts`: the route, the column's entry, the palette's, the key's. `modes.test.ts` fails for one without an answer |
+| Simple or Advanced mode | `lib/modes-shell.ts`: the route, the column's entry, the key's; `lib/modes.ts`: the palette's, a menu's. `modes.test.ts` fails for one without an answer |
 | The guide, for people and for the helper and the master | A page in `guide/<area>/`, by the rules in `guide/README.md` |
 
 8. **On a phone:** 390 px wide with nothing cut off, controls 44 px tall, menus as sheets, one scroll region ([web.md](../web.md#on-a-phone)).
@@ -44,7 +44,7 @@
 1. Put it where people look: the row's menu (`lib/<area>-menu.ts`), a visible button when it is a main action, the palette, and a key when it is frequent. One function runs it from all of them.
 2. One name from the glossary, everywhere; the `?` overlay's label begins with it.
 3. Destructive: last in the menu, and it asks first or offers Undo. Afterwards the focus lands on the next row.
-4. An answer in `lib/modes.ts`; the same on a phone.
+4. An answer in `lib/modes.ts` (a key's in `modes-shell.ts`); the same on a phone.
 
 The whole checklist: [web.md](../web.md#where-an-action-lives).
 

@@ -10,9 +10,12 @@ import type {
   SessionStatus,
 } from '@shared/types';
 import { CARD_SIZE, cardHeight, type RowSize } from './app';
+import { askingNow } from './board-shell';
 import { ASKING } from './glossary';
 import { type Counts, totalCount } from './kinds';
 import { lastActive, sessionName } from './names';
+
+export { askingNow, sessionsOfTicket } from './board-shell';
 
 export interface BoardFilters {
   query: string;
@@ -121,10 +124,15 @@ export interface BoardTally {
 
 /** What the board's title line says: how many wait on you, work, have something to show or something new. */
 export function boardTally(sessions: readonly SessionCard[]): BoardTally {
-  const tally: BoardTally = { waiting: 0, working: 0, withEvidence: 0, unread: 0, toCheck: 0 };
+  const tally = {
+    waiting: askingNow(sessions),
+    working: 0,
+    withEvidence: 0,
+    unread: 0,
+    toCheck: 0,
+  };
   for (const s of sessions) {
     if (s.archived) continue;
-    if (s.status === 'waiting') tally.waiting++;
     if (s.status === 'busy') tally.working++;
     if (totalCount(s.counts) > 0) tally.withEvidence++;
     if (s.unread) tally.unread++;
@@ -562,14 +570,6 @@ export function byStatus(entries: readonly BoardEntry[]): Record<SessionStatus, 
   };
   for (const entry of entries) columns[entry.status].push(entry);
   return columns;
-}
-
-/** Every session of one ticket, hidden ones too, most recently active first. */
-export function sessionsOfTicket(sessions: readonly SessionCard[], ticket: string): SessionCard[] {
-  const wanted = ticket.trim().toUpperCase();
-  return sessions
-    .filter((s) => s.ticket?.trim().toUpperCase() === wanted)
-    .sort((a, b) => activity(b) - activity(a));
 }
 
 /** The id of the work item a ticket key names, as the cards link it; null when none does. */

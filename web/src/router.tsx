@@ -31,12 +31,12 @@ import { movedInside, noteArrival } from '@/features/terminal/arrival';
 import '@/features/terminal/looking';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
-import { sessionsOfTicket } from '@/lib/board';
+import { sessionsOfTicket } from '@/lib/board-shell';
 import { crossFades } from '@/lib/cross-fade';
 import { parseDataSearch } from '@/lib/data-search';
-import { addDays, isoDay } from '@/lib/days';
 import { parseGuideSearch } from '@/lib/guide';
-import { modeOf, OWN_MODE_KEY, parseOwnMode, startIn } from '@/lib/modes';
+import { addDays, isoDay } from '@/lib/iso-day';
+import { modeOf, OWN_MODE_KEY, parseOwnMode, startIn } from '@/lib/modes-shell';
 import { parseBoardSearch } from '@/lib/search';
 // Keeps the on-demand chunks' shared modules in the first load (see lazy.ts).
 import '@/lazy';

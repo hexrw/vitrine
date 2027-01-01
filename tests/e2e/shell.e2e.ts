@@ -714,6 +714,9 @@ test('the header’s session switcher: the column folded, ⌘O opens it, typing 
     await expect.poll(() => path(page)).toBe(`/sessions/${bravo.id}`);
     await expect(popup).toHaveCount(0);
     await expect(page.locator('[data-terminal-title]')).toHaveText('Switcher bravo');
+    // Its terminal takes the focus as it attaches, which may be after the title shows. Ctrl+B pressed
+    // there is Claude Code's own key, so what follows waits until it has.
+    await expect(page.locator('[data-terminal] .xterm-helper-textarea')).toBeFocused();
 
     // With a session open its bar is the header, and its title is the switcher's button; the
     // list marks the open session.
@@ -754,5 +757,37 @@ test('the header’s session switcher: the column folded, ⌘O opens it, typing 
     await alpha.remove();
     await bravo.remove();
     await long.remove();
+  }
+});
+
+test('the session switcher opened before its list is here: the field has the focus once it comes', async ({
+  page,
+}) => {
+  const delta = await hosted(page, 'Switcher delta');
+  let send = () => {};
+  const held = new Promise<void>((resolve) => {
+    send = resolve;
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/assets/switcher-list-*.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/todo');
+    await expect(list(page)).toBeVisible();
+    await blur(page);
+    await page.keyboard.press(`${mod}+o`);
+    await expect(page.getByText('Loading the sessions…')).toBeVisible();
+    send();
+    const popup = page.locator('[data-switcher-list]');
+    await expect(popup.getByPlaceholder('Find a session')).toBeFocused();
+    await page.keyboard.type('switcher delta');
+    await expect(popup.locator('[data-switcher-row]')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => path(page)).toBe(`/sessions/${delta.id}`);
+  } finally {
+    send();
+    await delta.remove();
   }
 });

@@ -6,7 +6,7 @@ import { createQueryClient } from '@/api/queries';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppBoundary } from '@/features/errors/error-host';
 import { askWho, setWho } from '@/features/remote/caller';
-import { asksWho, firstScreen } from '@/lib/remote';
+import { asksWho, firstScreen } from '@/lib/first-screen';
 import { createAppRouter } from '@/router';
 import '@/styles/app.css';
 

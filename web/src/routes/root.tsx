@@ -45,10 +45,10 @@ import { useRootScale } from '@/hooks/use-root-scale';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { useTheme } from '@/hooks/use-theme';
 import { sidebarChoice, sidebarOpen } from '@/lib/app';
-import { boardTally } from '@/lib/board';
+import { askingNow } from '@/lib/board-shell';
 import { COLUMN_WIDTH_KEY, columnWidth, RAIL_WIDTH } from '@/lib/column';
-import { setTimePrefs } from '@/lib/format';
 import { barePage, shellParts } from '@/lib/phone';
+import { setTimePrefs } from '@/lib/time-prefs';
 
 // The Sessions list in the column on the other pages: the Sessions page's chunk, after the first
 // paint (features/terminal/sessions-host.tsx).
@@ -148,14 +148,12 @@ export function RootLayout(): ReactNode {
   useTheme(settings?.theme);
   useAppearance(settings);
   const sessions = useQuery(boardQuery).data?.sessions ?? [];
-  const waiting = useWindowTitle(boardTally(sessions).waiting);
+  const waiting = useWindowTitle(askingNow(sessions));
   useFaviconBadge(waiting);
   useFocusOnNavigate();
   // The key listener, which is no component, reads the mode from here (lib/modes.ts KEYS).
   publishMode(useMode().ctx);
-  // ⌘O opens the header's session switcher (features/switcher/).
   const bare = useBare();
-  useSwitcherKey(!bare);
   useShortcuts(bare ? 'everywhere' : null, { help: () => setShortcutsOpen(true) });
   useShortcuts(bare ? null : 'everywhere', {
     help: () => setShortcutsOpen(true),
@@ -244,6 +242,8 @@ function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }):
   // On a phone (lib/phone.ts) no column: the bar at the bottom instead (docs/web.md, "On a phone").
   const phone = usePhoneLayout();
   const bare = useBare();
+  // ⌘O opens the header's session switcher (features/switcher/), from the pending page's header too.
+  useSwitcherKey(!bare);
   const parts = shellParts(phone, bare);
   useLayoutEffect(() => {
     const root = document.documentElement;

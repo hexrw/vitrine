@@ -8,7 +8,7 @@ import { Component, type ErrorInfo, type ReactNode, useEffect, useSyncExternalSt
 import { Wordmark } from '@/components/brand';
 import { Button } from '@/components/ui/button';
 import { isPairedDevice } from '@/features/remote/caller';
-import { PLAIN_ERROR } from '@/lib/glossary';
+import { PLAIN_ERROR } from '@/lib/glossary-shell';
 import { cn } from '@/lib/utils';
 
 type Surfaces = typeof import('./surfaces');

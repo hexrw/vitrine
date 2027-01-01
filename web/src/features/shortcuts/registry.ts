@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import { currentMode } from '@/features/mode/mode-store';
 import type { ShortcutId, ShortcutScope } from '@/lib/keymap';
 import type { FocusTarget, Sequence } from '@/lib/keys';
-import { keyAnswers } from '@/lib/modes';
+import { keyAnswers } from '@/lib/modes-shell';
 
 type Engine = typeof import('./shortcut-engine');
 

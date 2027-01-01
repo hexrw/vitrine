@@ -8,7 +8,7 @@
 
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
 import type { SidebarItem } from '@shared/types';
-import { columnShows, type ModeContext } from './modes';
+import { columnShows, type ModeContext } from './modes-shell';
 
 /** The window's width, in px, below which a touch screen gets the phone layout (Tailwind's sm). */
 export const PHONE_WIDTH = 640;

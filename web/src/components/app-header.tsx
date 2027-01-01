@@ -7,7 +7,7 @@ import { HiddenPageLine } from '@/features/mode/hidden-page-line';
 import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { useSwitcherOpen } from '@/features/switcher/switcher-store';
 import { usePhoneLayout } from '@/hooks/use-phone';
-import { SESSIONS_PAGE } from '@/lib/glossary';
+import { SESSIONS_PAGE } from '@/lib/glossary-shell';
 import { switcherShown } from '@/lib/header';
 import { shellParts } from '@/lib/phone';
 import { BACK_LOOK, BackFace } from './bar-back';

@@ -71,8 +71,10 @@ import {
   railPages,
   WORDED,
 } from '@/lib/column';
+import { ADVANCED_MODE, MODE } from '@/lib/glossary-mode';
 import {
   ASK_HELPER,
+  CALENDAR_PAGE,
   COLUMN,
   EVERYTHING,
   IMPROVEMENTS_PAGE,
@@ -81,6 +83,7 @@ import {
   MAP_ABOUT,
   MAP_PAGE,
   MASTER,
+  ROUTINES_PAGE,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
   SKILLS_ABOUT,
@@ -89,11 +92,8 @@ import {
   TODO_ABOUT,
   TODO_PAGE,
   VAULT_PAGE,
-} from '@/lib/glossary';
-import { ADVANCED_MODE, MODE } from '@/lib/glossary-mode';
-import { CALENDAR_PAGE } from '@/lib/glossary-reminders';
-import { ROUTINES_PAGE } from '@/lib/glossary-routine-mark';
-import { columnShows, partShows } from '@/lib/modes';
+} from '@/lib/glossary-shell';
+import { columnShows, partShows } from '@/lib/modes-shell';
 import { ownOrder, sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
 import { oneTabStop } from './one-tab-stop';

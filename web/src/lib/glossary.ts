@@ -1,21 +1,16 @@
 // One label per concept, for every page outside the board. A screen that names one of these
-// takes the word from here, so the same thing is never called two names.
+// takes the word from here, so the same thing is never called two names. The words the first load
+// needs are in glossary-shell.ts and are exported here too: the shell's modules take them there, so
+// this file comes with the pages.
 import type { HumanActionCategory } from '@shared/types';
+import { INBOX_PAGE } from './glossary-shell';
 import type { SummarySource } from './overview';
 import type { BoardGroup, BoardLayout } from './search';
 
-/** Why an act is not offered on a paired device: what the server answers it (src/server/gate.ts). */
-export const ONLY_ON_MAC = 'Only on the Mac.';
-/** A setting's change the server refused or never got. */
-export const SETTING_NOT_SAVED = 'Could not save the setting';
+export * from './glossary-shell';
 
 /** The board's layout of sections, top to bottom (the default layout of Everything). */
 export const BOARD = 'Board';
-/**
- * The full history of what sessions produced, every session's card (`/everything`, the board's
- * page), and the root of the breadcrumbs of the pages under it: a session, a ticket.
- */
-export const EVERYTHING = 'Everything';
 
 /** Everything with no session in it: when one comes (one that waits to be trusted is not in yet). */
 export const NO_SESSIONS_YET = 'A session appears here once it has started working.';
@@ -77,7 +72,6 @@ export const SUMMARY_FROM: Record<SummarySource, string | null> = {
  * count and the home pane; on a session's page, that session's own.
  */
 export const NEEDS_YOU = 'Needs you';
-
 /**
  * A session's state while it asks something right now (a question, a permission, the folder's
  * trust): the Sessions list's filter and groups, the board's section, the sidebar's orange count.
@@ -87,49 +81,6 @@ export const ASKING = 'Asking now';
 /** How many ask now: a heading's count, the board's title line. */
 export const askingWords = (n: number): string =>
   n === 0 ? 'No session is asking now' : `${n} asking now`;
-
-/** The links first in the page, shown on focus: past the sidebar to the page, or to its list. */
-export const SKIP = {
-  content: 'Skip to content',
-  list: 'Skip to the list',
-  /** A chat's prompt box (the chat view), past its conversation. */
-  box: 'Skip to the message box',
-  /** The main sidebar, as a screen reader's landmarks name it. */
-  sidebar: 'Vitrine',
-} as const;
-
-/**
- * The app's one column (the sidebar): its row of page icons, the Sessions list below, its foot.
- * A page's name is its icon's tooltip and its name for screen readers.
- */
-export const COLUMN = {
-  pages: 'Pages',
-  foot: 'Settings and help',
-  more: 'More pages',
-  search: 'Search everything',
-  /** The word beside Search's icon, short for its name. */
-  searchWord: 'Search',
-  days: 'Day by day',
-  projects: 'Projects',
-  usage: 'Usage',
-  data: 'Data',
-  storage: 'Storage and backup',
-  trash: 'Trash',
-  guide: 'Guide',
-  settings: 'Settings',
-  shortcuts: 'Keyboard shortcuts',
-  /** The slot's name (SLOT in glossary-terminal.ts), which More offers while the rail has no mark. */
-  slot: 'Heavy slot',
-  hide: 'Hide the sidebar',
-  show: 'Show the sidebar',
-  /** The toggle's own name, as its key's line in the ? overlay and the menu's key name it. */
-  toggle: 'Sidebar',
-  resize: 'Resize the sidebar',
-  resizeHint: 'Drag, or use the arrow keys; double-click resets the width',
-  /** The line between a page's list and its detail (components/list-detail.tsx). */
-  resizeList: 'Resize the list',
-  theme: (now: string, next: string) => `Theme: ${now} (click for ${next})`,
-} as const;
 export const QUESTIONS = 'Questions for you';
 /** Answers the owner gave that wait for the session's next prompt (a board card's line). */
 export const ANSWERS_WAITING = {
@@ -311,57 +262,8 @@ export const CACHE = {
   aliveFilter: 'Cache alive',
 } as const;
 
-/**
- * The page of the Claude Code sessions Vitrine runs itself (hosted sessions), each shown in its
- * terminal (a chat view may join it). The board shows every Claude session's work; this page is
- * where the ones running here are worked with: SESSIONS_ABOUT says so wherever both could be
- * meant. Its own labels (the list, a terminal's states and actions, the dialogs that start or
- * import one) are in glossary-terminal.ts, which loads with the pages that show them.
- */
-export const SESSIONS_PAGE = 'Sessions';
-export const SESSIONS_ABOUT = 'Claude Code running in Vitrine';
-/** Starting one, from the Sessions page or from a ticket's page. */
-export const NEW_SESSION = 'New session';
-
-/** The phone layout's own words (components/phone-bar.tsx, docs/web.md "On a phone"). */
 /** The palette (⌘K), as its dialog, the shortcuts and a phone's More sheet name it. */
 export const PALETTE_NAME = 'Go to a session, a page or an action, or search everything';
-
-export const PHONE = {
-  /** The bottom bar, for a screen reader. */
-  bar: 'Pages',
-  /** The bar's last entry, which opens the sheet of the rest. */
-  more: 'More',
-  moreTitle: 'More pages and actions',
-  /** That sheet's two groups. */
-  morePages: 'Pages',
-  moreActions: 'Actions',
-  /** The palette there, in one line. */
-  palette: 'Go to or search anything',
-  /** Asks again for everything on screen: a phone has no pull to refresh. */
-  refresh: 'Refresh',
-  /** The header's one menu on a phone, holding the views and the session's actions. */
-  sessionMenu: 'Views and actions',
-  /** The views' group in that menu. */
-  views: 'View',
-  /** The bar's More while a session is open: the group that leads to its one menu. */
-  thisSession: 'This session',
-  /** Under a sheet of actions, on a card of its own: closes it. */
-  cancel: 'Cancel',
-} as const;
-/**
- * The header's session switcher (features/switcher/): the Sessions list in a popover, shown while
- * the column's list is out of sight. Its button, its key and the palette say its name.
- */
-export const SWITCHER = {
-  name: 'Switch session',
-  find: 'Find a session',
-  none: 'No session matches.',
-  loading: 'Loading the sessions…',
-  current: 'open now',
-  unseen: 'new since you looked',
-  all: 'All sessions',
-} as const;
 
 /**
  * What a session needs the owner to do outside the conversation (post a comment, send a
@@ -370,24 +272,10 @@ export const SWITCHER = {
  * the pages that show them.
  */
 export const ACTION_ITEMS = 'Action items';
-export const TODO_PAGE = 'To do';
-export const TODO_ABOUT = 'what sessions need you to do outside the chat, and their questions';
-
-/**
- * What happened that is worth knowing, as notifications read and dismissed: the sidebar's entry,
- * its count and the mark on a session's card and row. The rest of its words are in
- * glossary-inbox.ts, which loads with the Inbox's page.
- */
-export const INBOX_PAGE = 'Inbox';
-export const INBOX_ABOUT = 'what happened that is worth knowing';
 /** The mark on a session: unread notifications about it, a warning among them. */
 export const inboxMarkLabel = (n: number, warning: boolean) =>
   `${n} unread in ${INBOX_PAGE}${warning ? ', a warning among them' : ''}`;
 
-/**
- * The Claude Code skills this machine's sessions load: personal, each project's, each plugin's.
- * The rest of their words are in glossary-skills.ts, which loads with the Skills page.
- */
 /** The heavy-use mark on a session's card and row (docs/usage.md); the rest is in glossary-usage.ts. */
 export const HEAVY = {
   factor: (times: string) => `${times}x usual`,
@@ -398,12 +286,6 @@ export const HEAVY = {
   /** What the flame means, under its words on hover. */
   why: 'It uses far more tokens than your sessions usually do, so your plan’s limits come sooner.',
 };
-
-/**
- * What sessions suggest the sessions after them be told (docs/improvements.md): the column's
- * entry and the palette. The rest of its words are in glossary-improvements.ts.
- */
-export const IMPROVEMENTS_PAGE = 'Improvements';
 /**
  * The reviewer's two actions the palette offers, by the names the Improvements page's buttons
  * use (docs/improvements.md, "Deciding").
@@ -420,19 +302,8 @@ export const IMPROVE_ACTIONS = {
   auditNow: 'Audit now',
   auditNowWords: 'prompt audit doctor instructions skills claude md check outdated conflicting',
 } as const;
-
-/**
- * Logins and 2FA secrets in one encrypted file (docs/vault.md): the column's entry. The rest of
- * its words are in glossary-vault.ts.
- */
-export const VAULT_PAGE = 'Vault';
-
-export const SKILLS_PAGE = 'Skills';
-export const MAP_PAGE = 'Map';
 /** In the palette; on the Map itself it is under Show. */
 export const MAP_TIDY = 'Tidy up the map';
-export const MAP_ABOUT = 'All sessions at once, and how they relate';
-export const SKILLS_ABOUT = 'the skills Claude Code loads in your sessions';
 
 /**
  * What a running session is doing now, in two or three words, from its newest tool call (its row
@@ -462,34 +333,12 @@ export const USING_BROWSER = DOING.browser;
  * glossary-helper.ts, which loads with its panel.
  */
 export const HELPER = 'Helper';
-export const ASK_HELPER = 'Ask the helper';
-/** The helper's panel as a part of the page that can fail on its own (its error box). */
-export const HELPER_PART = 'The helper';
-
-/**
- * The master agent's page: one chat that knows every session and manages them. Its sidebar entry
- * and palette entry say this; the rest of its words are in glossary-master.ts, with its page.
- */
-export const MASTER = 'Master';
 /** The master's Memory page, as the palette names it; its own words are in glossary-master.ts. */
 export const MASTER_MEMORY = 'Master memory';
 /** The master's one-off check-in, as the Master page's button and the palette name it. */
 export const CHECK_IN_NOW = 'Check in now';
 /** What a failed Check in now says before why. */
 export const CHECK_IN_FAILED = 'No check-in';
-
-/**
- * The page when even the error page could not load (its chunk is away with the server): it loads
- * with the board. The other words of error surfaces are in glossary-errors.ts, which uses these.
- */
-export const PLAIN_ERROR = {
-  title: 'This page could not be shown',
-  hint: 'Reload to try again. If Vitrine’s server stopped, start it with vitrine serve.',
-  /** The same on a paired device. */
-  hintOnDevice: 'Reload to try again. The Mac may be asleep, or Vitrine stopped.',
-  reload: 'Reload',
-  part: 'This part of the page could not be shown.',
-};
 /** The board's own answer failed (its error box says why). */
 export const BOARD_FAILED = 'The board could not be loaded';
 

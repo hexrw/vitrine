@@ -1,26 +1,10 @@
-// Calendar days as the server writes them (YYYY-MM-DD), in local time; their names by the date
-// format setting through the one formatter (src/shared/time-format.ts).
+// The names of calendar days, by the date format setting through the one formatter
+// (src/shared/time-format.ts); the days themselves (YYYY-MM-DD) are in iso-day.ts.
 import { dateText } from '@shared/time-format';
 import { language, timePrefsNow } from './format';
+import { addDays, parseDay } from './iso-day';
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
-/** A moment's local calendar day, YYYY-MM-DD (as the server writes days). */
-export function isoDay(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function parseDay(day: string): Date {
-  const [y = 1970, m = 1, d = 1] = day.split('-').map(Number);
-  return new Date(y, m - 1, d);
-}
-
-/** The day `n` days after (or before) `day`, counted in calendar days. */
-export function addDays(day: string, n: number): string {
-  const d = parseDay(day);
-  return isoDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12).getTime());
-}
+export { addDays, isoDay } from './iso-day';
 
 /** "Today", "Yesterday", "Monday 30 November", with the year when it is not this one. */
 export function dayTitle(day: string, today: string, locale?: string): string {

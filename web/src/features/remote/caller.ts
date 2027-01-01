@@ -3,7 +3,7 @@
 // mode; every paired device never sends its terminal's size, and shows Mac-only rows read-only.
 import type { RemoteWhoamiResponse } from '@shared/types';
 import { linkFor, type SeenLink, type Viewer } from '@/lib/files';
-import { ONLY_ON_MAC } from '@/lib/glossary';
+import { ONLY_ON_MAC } from '@/lib/glossary-shell';
 
 let who: RemoteWhoamiResponse | null = null;
 
