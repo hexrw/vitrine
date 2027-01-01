@@ -429,6 +429,8 @@ export const VAULT_PAGE = 'Vault';
 
 export const SKILLS_PAGE = 'Skills';
 export const MAP_PAGE = 'Map';
+/** In the palette; on the Map itself it is under Show. */
+export const MAP_TIDY = 'Tidy up the map';
 export const MAP_ABOUT = 'All sessions at once, and how they relate';
 export const SKILLS_ABOUT = 'the skills Claude Code loads in your sessions';
 

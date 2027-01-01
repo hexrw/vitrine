@@ -16,7 +16,11 @@ const CHIP =
   'inline-flex h-7 max-w-full items-center gap-1.5 px-2 text-xs tabular-nums outline-none first:rounded-l-lg last:rounded-r-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11 pointer-coarse:px-3';
 
 /** A small state read from the camera: again at most ten times a second, a pass when it changed. */
-function useFollowed<T>(camera: MapCamera, read: () => T, equal: (a: T, b: T) => boolean): T {
+export function useFollowed<T>(
+  camera: MapCamera,
+  read: () => T,
+  equal: (a: T, b: T) => boolean,
+): T {
   const [value, setValue] = useState(read);
   const now = useRef({ read, equal });
   useEffect(() => {
@@ -124,7 +128,7 @@ export function TileLabel({
       ref={ref}
       aria-hidden="true"
       data-map-label={node.key}
-      className="pointer-events-none absolute top-0 left-0 z-10 grid max-w-72 gap-0.5 rounded-lg border border-border bg-card px-2.5 py-1.5 shadow-(--lift-shadow)"
+      className="pointer-events-none absolute top-0 left-0 z-10 grid max-w-72 in-[[data-arranging]]:hidden gap-0.5 rounded-lg border border-border bg-card px-2.5 py-1.5 shadow-(--lift-shadow)"
     >
       <span className="flex min-w-0 items-center gap-1.5 font-medium text-sm">
         <StateShape shape={node.shape} />

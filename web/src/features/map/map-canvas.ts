@@ -3,6 +3,7 @@
 // the person. Names and marks keep their size at every zoom. Nothing here measures the page. What a
 // line joins and which are drawn is lib/map/lines.ts; the colours are map-paint.ts.
 import { REGION_HEAD, REGION_PAD, type Rect } from '@shared/map-layout';
+import type { Held, Landing } from '@/lib/map/arrange';
 import type { Camera } from '@/lib/map/camera';
 import { rectInWindow, seenOf, toWindow } from '@/lib/map/camera';
 import type { Bundle, MapLine, Relation } from '@/lib/map/lines';
@@ -32,6 +33,19 @@ export interface Drawing {
   lit: ReadonlySet<string> | null;
   /** The word for a team that is held. */
   paused: string;
+  /** Where each region's name stands in the window, written as it is drawn: a hand takes it there. */
+  names: Map<string, Rect>;
+  /** What a hand puts elsewhere at the moment. */
+  carried: Carried | null;
+}
+
+export interface Carried {
+  held: Held;
+  landing: Landing;
+  /** Where on the map it is now, under the hand. */
+  at: Rect;
+  /** Why it does not land there, or what landing there asks. */
+  words: string | null;
 }
 
 const DIM = 0.35;
@@ -149,7 +163,7 @@ function ground(
 /** A region's name over its cells, and how many of its sessions wait. */
 function head(
   ctx: Ctx,
-  { paint, paused }: Drawing,
+  { paint, paused, names }: Drawing,
   r: MapRegion,
   at: Rect,
   zoom: number,
@@ -202,6 +216,8 @@ function head(
   const name = cut(ctx, r.name, Math.max(0, end - x - factsWide));
   const after = x + ctx.measureText(name).width + 8;
   clear(start, facts ? after + factsWide - 10 : after - 8);
+  // By the strip it is not taken: most of the region is out of sight then.
+  if (!strip) names.set(r.key, { x: start - 4, y: top, w: after - start, h: Math.max(14, room) });
   ctx.fillStyle = paint.ink;
   ctx.fillText(name, x, y);
   if (marked) {
@@ -359,6 +375,50 @@ export const strips = (scene: Scene, cam: Camera, width: number): [MapRegion, Re
     return strip ? [[r, strip] as [MapRegion, Rect]] : [];
   });
 
+/** An outline where something would land, or is in the way. */
+function outline(ctx: Ctx, at: Rect, zoom: number, colour: string, dashed: boolean): void {
+  box(ctx, inflate(at, -1), Math.max(4, Math.min(16, 32 * zoom)));
+  ctx.fillStyle = colour;
+  ctx.globalAlpha = 0.1;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 2;
+  ctx.setLineDash(dashed ? [6, 5] : []);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/** What a hand carries: where it would land, and the thing itself where it is no card of the page. */
+function carry(ctx: Ctx, cam: Camera, size: Size, d: Drawing, c: Carried): void {
+  const { scene, paint } = d;
+  const { landing, held } = c;
+  const on = (r: Rect) => rectInWindow(cam, r);
+  if (!landing.can && landing.why === 'taken') {
+    for (const r of landing.others) outline(ctx, on(r), cam.zoom, paint.failed, true);
+  }
+  const barred = !landing.can && (landing.why === 'taken' || landing.why === 'other');
+  const at = 'at' in landing ? on(landing.at) : on(c.at);
+  if (held.what === 'region') {
+    outline(ctx, at, cam.zoom, barred ? paint.failed : paint.ring, false);
+    const name = scene.region.get(held.key)?.name;
+    if (name && !c.words) label(ctx, paint, name, { x: at.x + at.w / 2, y: at.y });
+  } else {
+    if ('at' in landing) outline(ctx, at, cam.zoom, barred ? paint.quiet : paint.ring, barred);
+    const node = scene.node.get(held.key);
+    if (node && !d.cards.has(held.key)) {
+      const r = on(c.at);
+      tile(ctx, d, node, r);
+      mark(ctx, paint, node.shape, middle(r), Math.max(6, Math.min(14, r.w * 0.2)));
+    }
+  }
+  if (!c.words) return;
+  // Over what is carried, and always in the window.
+  const own = held.what === 'region' ? at : on(c.at);
+  const x = Math.max(100, Math.min(size.width - 100, own.x + own.w / 2));
+  label(ctx, paint, c.words, { x, y: Math.max(14, Math.min(size.height - 14, own.y - 14)) });
+}
+
 /**
  * On a canvas of its own over the cards: the lines of the session one points at or chose, and at
  * the window's top the names of the regions whose head is above it.
@@ -366,7 +426,9 @@ export const strips = (scene: Scene, cam: Camera, width: number): [MapRegion, Re
 export function drawOver(ctx: Ctx, cam: Camera, size: Size, density: number, d: Drawing): void {
   ctx.setTransform(density, 0, 0, density, 0, 0);
   ctx.clearRect(0, 0, size.width, size.height);
-  const said = d.over ? lines(ctx, cam, d) : [];
+  if (d.carried) carry(ctx, cam, size, d, d.carried);
+  // Its lines would still end where it stood.
+  const said = d.over && !d.carried ? lines(ctx, cam, d) : [];
   const lit = litRegions(d);
   for (const [r, strip] of strips(d.scene, cam, size.width)) {
     ctx.fillStyle = d.paint.region;
@@ -382,6 +444,8 @@ export function drawOver(ctx: Ctx, cam: Camera, size: Size, density: number, d: 
 
 export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: Drawing): void {
   const { scene, paint, cards, lit, focus } = d;
+  const inHand = d.carried?.held.what === 'node' ? d.carried.held.key : null;
+  d.names.clear();
   const { zoom } = cam;
   ctx.setTransform(density, 0, 0, density, 0, 0);
   ctx.clearRect(0, 0, size.width, size.height);
@@ -395,7 +459,7 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   };
 
   for (const r of regions) ground(ctx, d, r, at(r.rect), zoom, !litIn || litIn.has(r.key));
-  const tiles = nodes.filter((n) => !cards.has(n.key));
+  const tiles = nodes.filter((n) => !cards.has(n.key) && n.key !== inHand);
   for (const n of tiles) {
     fade(!lit || lit.has(n.key));
     tile(ctx, d, n, at(n.rect));
@@ -423,7 +487,7 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   }
   ctx.globalAlpha = 1;
   // A card wears its own ring.
-  const chosen = focus && !cards.has(focus) ? scene.node.get(focus) : undefined;
+  const chosen = focus && focus !== inHand && !cards.has(focus) ? scene.node.get(focus) : undefined;
   if (chosen) {
     const r = inflate(at(chosen.rect), 3);
     box(ctx, r, Math.max(4, 14 * Math.min(1, zoom * 1.4)));

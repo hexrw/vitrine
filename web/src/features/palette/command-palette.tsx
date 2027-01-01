@@ -115,6 +115,7 @@ import {
   INBOX_PAGE,
   LAYOUT_LABEL,
   MAP_PAGE,
+  MAP_TIDY,
   MASTER,
   MASTER_MEMORY,
   NEEDS_YOU,
@@ -707,6 +708,17 @@ export default function CommandPalette({
       icon: Network,
       hint: hintOf('goMap'),
       run: then(() => void navigate({ to: '/map' })),
+    },
+    {
+      id: 'map-tidy',
+      label: MAP_TIDY,
+      words: 'map arrange layout lay out sort regions',
+      icon: Network,
+      hint: null,
+      run: then(() => {
+        void navigate({ to: '/map' });
+        void import('@/features/map/use-arrange').then((m) => m.tidyUp(queryClient));
+      }),
     },
     {
       id: 'routines',

@@ -4,14 +4,20 @@
 // open and come Back to the same place, the next one that waits, the arrow keys, a right click, which
 // lines show, a session's own menu that leads here; what a screen reader gets, and a phone's width.
 // From near: twelve at most show live and none while the page is hidden, a message goes from a card,
-// nothing is allowed by accident, and one text goes to several.
+// nothing is allowed by accident, and one text goes to several. And arranging, on the real places:
+// what is put elsewhere stays there, what cannot be changes nothing, and a tidying up can be undone.
 import { expect, type Page, test } from '@playwright/test';
+import { nodeRect } from '../../src/shared/map-layout.ts';
 import type {
   ChatPromptRequest,
   ChatRequest,
+  HostedSessionResponse,
   MapPreviewEvent,
+  MapResponse,
+  ProjectsResponse,
   SettingsResponse,
 } from '../../src/shared/types.ts';
+import { hostedHeaders } from './hosted.ts';
 import { mapRows } from './map-rows.ts';
 import { resetState } from './reset.ts';
 
@@ -554,4 +560,147 @@ test('one text to several: who cannot take it says why, and a second press reach
   await expect(bar).toContainText('1 chosen');
   await page.keyboard.press('Escape');
   await expect(bar).toHaveCount(0);
+});
+
+// ------------------------------------------------------------------- arranging
+
+const placesNow = async (page: Page): Promise<MapResponse['places']> =>
+  ((await (await page.request.get('/api/map')).json()) as MapResponse).places;
+
+/** Drags from one point of the page to another, in steps as a hand does. */
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 10, from.y + 6, { steps: 2 });
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+}
+
+test('a session and a region go where they are put and stay there; tidied up, it can be undone', async ({
+  page,
+}) => {
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const ids: string[] = [];
+  for (const title of ['Map: the cart', 'Map: the receipt']) {
+    const data = { cwd: shop, title, cols: 100, rows: 30 };
+    const res = await page.request.post('/api/hosted-sessions', { headers, data });
+    expect(res.status()).toBe(201);
+    ids.push(((await res.json()) as HostedSessionResponse).session.id);
+  }
+  await expect.poll(async () => (await placesNow(page)).nodes.length).toBe(ids.length);
+  const before = await placesNow(page);
+  const region = before.regions.find((r) => before.nodes.some((n) => n.region === r.key));
+  const node = before.nodes.find((n) => n.region === region?.key);
+  if (!region || !node) throw new Error('nothing on the map');
+  const zoom = 50;
+  const middle = { x: region.x + 400, y: region.y + 400 };
+  await page.goto(`/map?at=${middle.x},${middle.y},${zoom}`);
+  const card = page.locator(`[data-map-card="${node.key}"]`);
+  await expect(card).toBeVisible();
+  /** A point of the map, on the page. */
+  const on = async (p: { x: number; y: number }) => {
+    const box = await stage(page).boundingBox();
+    const [x = 0, y = 0, percent = 100] = (new URL(page.url()).searchParams.get('at') ?? '')
+      .split(',')
+      .map(Number);
+    if (!box) throw new Error('no map');
+    return {
+      x: box.x + box.width / 2 + ((p.x - x) * percent) / 100,
+      y: box.y + box.height / 2 + ((p.y - y) * percent) / 100,
+    };
+  };
+  const half = (r: { x: number; y: number; w: number; h: number }) => ({
+    x: r.x + r.w / 2,
+    y: r.y + r.h / 2,
+  });
+  const own = nodeRect(region, node);
+  const cell = { col: node.col === 0 ? 1 : 0, row: node.row };
+  const there = nodeRect(region, cell);
+
+  // Not in focus, a drag on it moves the map.
+  await drag(page, await on(half(own)), await on({ x: half(own).x + 96, y: half(own).y }));
+  await page.mouse.up();
+  await expect.poll(async () => (await card.boundingBox())?.x ?? 0).toBeGreaterThan(0);
+  expect(await placesNow(page)).toEqual(before);
+
+  // In focus it goes along, and lands in the cell it is over.
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get('at'))
+    .not.toBe(`${middle.x},${middle.y},${zoom}`);
+  const at = await on(half(own));
+  await page.mouse.click(at.x, at.y);
+  await expect(chosen(page)).toHaveAttribute('data-map-card', node.key);
+  await drag(page, at, await on(half(there)));
+  await expect(stage(page)).toHaveAttribute('data-arranging', 'node');
+  // Escape gives up: nothing was moved.
+  await page.keyboard.press('Escape');
+  await expect(stage(page)).not.toHaveAttribute('data-arranging', /.*/);
+  await page.mouse.up();
+  await expect(chosen(page)).toHaveAttribute('data-map-card', node.key);
+  expect(await placesNow(page)).toEqual(before);
+  await drag(page, at, await on(half(there)));
+  await page.mouse.up();
+  const nodeNow = async () => (await placesNow(page)).nodes.find((n) => n.key === node.key);
+  await expect.poll(nodeNow).toMatchObject({ ...cell, by: 'person' });
+  const box = await card.boundingBox();
+  const corner = await on(there);
+  expect(Math.abs((box?.x ?? 0) - corner.x)).toBeLessThan(2);
+
+  // By the keys it goes back.
+  await page.keyboard.press(cell.col === 0 ? 'Alt+ArrowRight' : 'Alt+ArrowLeft');
+  await expect.poll(nodeNow).toMatchObject({ col: node.col, row: node.row, by: 'person' });
+
+  // The region by its name, a hundred or so to the left where nothing is.
+  const regionNow = async () =>
+    (await placesNow(page)).regions.find((r) => r.key === region.key) ?? region;
+  const name = await on({ x: region.x + 24 + 80, y: region.y + 48 });
+  await drag(page, name, { x: name.x - 120, y: name.y + 40 });
+  await expect(stage(page)).toHaveAttribute('data-arranging', 'region');
+  await page.mouse.up();
+  await expect.poll(async () => (await regionNow()).by).toBe('person');
+  const moved = await regionNow();
+  expect([Math.abs(moved.x % 24), Math.abs(moved.y % 24)]).toEqual([0, 0]);
+  expect(Math.abs(moved.x - (region.x - 240))).toBeLessThanOrEqual(24);
+
+  // It stays so for whoever opens the map again.
+  await page.reload();
+  await expect(links(page).first()).toBeAttached();
+  expect(await regionNow()).toEqual(moved);
+
+  // Tidied up, and undone.
+  const arranged = await placesNow(page);
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Tidy up/ }).click();
+  await expect(page.getByText('The map is tidied up')).toBeVisible();
+  expect((await placesNow(page)).regions.some((r) => r.by)).toBe(false);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => placesNow(page)).toEqual(arranged);
+  for (const id of ids) {
+    await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+  }
+});
+
+test('a small map shows where one is while the window has only a part, and goes there', async ({
+  page,
+}) => {
+  await open(page, MANY);
+  const small = page.locator('[data-map-small]');
+  await expect(small).toHaveCount(0);
+  await page.keyboard.press('1');
+  await expect(small).toBeVisible();
+  const frame = page.locator('[data-map-small-frame]');
+  const before = await frame.boundingBox();
+  const box = await small.boundingBox();
+  if (!box || !before) throw new Error('no small map');
+  await page.mouse.click(box.x + 20, box.y + 30);
+  await expect
+    .poll(async () => {
+      const now = await frame.boundingBox();
+      return now ? Math.round(now.x + now.width / 2 - box.x) : 0;
+    })
+    .toBeLessThanOrEqual(24);
+  await page.keyboard.press('0');
+  await expect(small).toHaveCount(0);
 });

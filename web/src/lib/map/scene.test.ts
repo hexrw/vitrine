@@ -13,7 +13,7 @@ import {
   found,
   linesOf,
   nextWaiting,
-  regionsMoved,
+  regionMoved,
   relationsInWords,
   type Scene,
   sceneOf,
@@ -326,7 +326,23 @@ test('a region that had to go elsewhere is told from one that only grew', () => 
     regions: [{ key: 'a', x, y: 0, cols, rows: 1 }],
     nodes: [],
   });
-  expect(regionsMoved(at(0, 2), at(480, 2))).toEqual(['a']);
-  expect(regionsMoved(at(0, 2), at(0, 3))).toEqual([]);
-  expect(regionsMoved(undefined, at(0, 3))).toEqual([]);
+  expect(regionMoved(at(0, 2), at(480, 3))).toBe('a');
+  expect(regionMoved(at(0, 2), at(0, 3))).toBeNull();
+  expect(regionMoved(undefined, at(0, 3))).toBeNull();
+  // The same size elsewhere: a person put it there, or all were laid out anew.
+  expect(regionMoved(at(0, 2), at(480, 2))).toBeNull();
+});
+
+test('a region a person put there is not drawn while nobody is in it, and its place is kept', () => {
+  const empty = { key: 'f:old', x: 4800, y: 0, cols: 2, rows: 1, by: 'person' as const };
+  const s = sceneOf({
+    list: { sessions: [hosted('a')], daemon: true } as never,
+    computers: undefined,
+    map: { places: { regions: [empty], nodes: [] }, starters: {} },
+    now: NOW,
+  });
+  expect(s.regions.map((r) => r.key)).not.toContain('f:old');
+  expect(s.regions).toHaveLength(1);
+  expect(s.places.regions).toContainEqual(empty);
+  expect((s.bounds?.x ?? 0) + (s.bounds?.w ?? 0)).toBeLessThan(4800);
 });

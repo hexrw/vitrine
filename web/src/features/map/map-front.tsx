@@ -201,7 +201,7 @@ function Box({
   return (
     <div
       ref={layer}
-      className="pointer-events-none absolute top-0 left-0 flex origin-top-left flex-col justify-end p-3"
+      className="pointer-events-none absolute top-0 left-0 flex origin-top-left flex-col justify-end p-3 in-[[data-arranging]]:opacity-0"
       style={{ width: rect.w * step, height: rect.h * step }}
     >
       <section

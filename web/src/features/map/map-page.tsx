@@ -2,8 +2,9 @@
 // computer together, with the lines between them. Far out each is a tile with its state; nearer, a
 // card. This file holds what is chosen, searched and shown, the bar and the keys; the drawing and
 // the hands are map-stage.tsx, where each session stands is the server's (src/core/map/places.ts).
-import { nodeKey } from '@shared/map-regions';
-import { useQuery } from '@tanstack/react-query';
+import { boundsOf, regionRect } from '@shared/map-layout';
+import { nodeKey, teamRegion } from '@shared/map-regions';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { Maximize, Minus, Network, Plus, Search, Waypoints, X } from 'lucide-react';
 import {
@@ -36,7 +37,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { type PaneView, usePaneView } from '@/features/chat/pane-switch';
-import { useShortcuts } from '@/features/shortcuts/registry';
+import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { askTeam } from '@/features/team/team-store';
 import { askRowMenu } from '@/features/terminal/row-menu-ask';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -47,10 +48,11 @@ import { boxState, canSend } from '@/lib/conversation';
 import { MAP_PAGE } from '@/lib/glossary';
 import { MAP, MAP_SEVERAL } from '@/lib/glossary-map';
 import { LIFECYCLE } from '@/lib/glossary-terminal';
+import { type Held, type Landing, nodeStep, regionStep } from '@/lib/map/arrange';
 import { centred, filled, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
 import { MID_FROM, NEAR_UNTIL } from '@/lib/map/levels';
 import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/map/lines';
-import { found, linesOf, type MapNode, nextWaiting, regionsMoved, sceneOf } from '@/lib/map/scene';
+import { found, linesOf, type MapNode, nextWaiting, regionMoved, sceneOf } from '@/lib/map/scene';
 import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/map/several';
 import { type Arrow, neighbour, seen } from '@/lib/map/view';
 import { parseMapSearch } from '@/lib/route-search';
@@ -59,8 +61,10 @@ import { nextStop } from '@/lib/zoom';
 import { MapCamera, still } from './map-camera';
 import { type CardActs, MapCards } from './map-card';
 import { MapList } from './map-list';
+import { Minimap } from './map-minimap';
 import { EdgeChips, TileLabel, ZoomNumber } from './map-overlay';
 import { type Hit, MapStage } from './map-stage';
+import { ownChanges, tidyUp, useArrange } from './use-arrange';
 import { useMapView } from './use-map-view';
 import { usePreviews } from './use-previews';
 import { useSaid } from './use-said';
@@ -93,9 +97,14 @@ export function MapPage(): ReactNode {
   const settings = useQuery(settingsQuery).data?.settings;
   // Without the places every session would stand elsewhere for a moment.
   const ready = list.data !== undefined && !places.isPending;
+  const { mine, put } = useArrange();
+  const map = useMemo(
+    () => (mine && places.data ? { ...places.data, places: mine } : places.data),
+    [mine, places.data],
+  );
   const scene = useMemo(
-    () => sceneOf({ list: ready ? list.data : undefined, computers, map: places.data, now }),
-    [ready, list.data, computers, places.data, now],
+    () => sceneOf({ list: ready ? list.data : undefined, computers, map, now }),
+    [ready, list.data, computers, map, now],
   );
   const said = useSaid(scene.waiting > 0, now);
 
@@ -173,9 +182,12 @@ export function MapPage(): ReactNode {
   useEffect(() => {
     let timer: number | undefined;
     let last = 0;
+    let kept = '';
     const keep = () => {
-      last = performance.now();
       const here = toAddress(camera.now, camera.size);
+      if (here === kept) return;
+      kept = here;
+      last = performance.now();
       void navigate({
         to: '/map',
         search: (was) => (was.at === here ? was : { ...was, at: here }),
@@ -273,8 +285,11 @@ export function MapPage(): ReactNode {
 
   // A region that had to go elsewhere says so: nothing on the map moves unseen.
   const before = useRef(places.data?.places);
+  const own = useRef(ownChanges());
   useEffect(() => {
-    const [key] = regionsMoved(before.current, places.data?.places);
+    const byUs = own.current !== ownChanges();
+    own.current = ownChanges();
+    const key = byUs ? null : regionMoved(before.current, places.data?.places);
     before.current = places.data?.places;
     const region = key ? scene.region.get(key) : undefined;
     if (!region) return;
@@ -467,6 +482,63 @@ export function MapPage(): ReactNode {
         )[0];
     if (next) choose(next.key);
   };
+
+  // ------------------------------------------------------------- putting elsewhere
+
+  const queryClient = useQueryClient();
+  /** What a key just did, for a reader. */
+  const [done, setDone] = useState('');
+  const onLand = (held: Held, landing: Landing) => {
+    if (landing.can) return put(landing);
+    const session = scene.node.get(held.key)?.session;
+    if (landing.why === 'team' && session) {
+      const name = scene.region.get(teamRegion(landing.team))?.name ?? MAP.region.team;
+      askTeam({ kind: 'add', sessions: [session], team: { id: landing.team, name } });
+    }
+  };
+  /** The session in focus a cell that way, or with Shift its whole region. */
+  const putBy = (arrow: Arrow, region: boolean): boolean => {
+    const node = focus ? scene.node.get(focus) : undefined;
+    if (!node) return false;
+    const made = region
+      ? regionStep(scene.places, scene.region, node.region, arrow)
+      : nodeStep(scene.places, node.key, arrow);
+    if (!made) {
+      setDone(MAP.atEdge);
+      return true;
+    }
+    put(made);
+    const { change } = made;
+    setDone(
+      'node' in change
+        ? MAP.putAt(node.title, change.col, change.row)
+        : MAP.putRegion(scene.region.get(node.region)?.name ?? ''),
+    );
+    camera.fly(reveal(camera.now, made.at, camera.size), still());
+    return true;
+  };
+  const putByNow = useRef(putBy);
+  useEffect(() => {
+    putByNow.current = putBy;
+  });
+  // The app's own keys leave Alt to the browser, where an arrow with it goes back a page.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !event.altKey || event.metaKey || event.ctrlKey) return;
+      if (!event.key.startsWith('Arrow') || dialogOpen()) return;
+      if (document.activeElement?.matches('input, textarea, [contenteditable="true"]')) return;
+      if (putByNow.current(event.key as Arrow, event.shiftKey)) event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const tidy = () => {
+    const was = camera.now;
+    void tidyUp(queryClient, (places) => {
+      const all = places && boundsOf(places.regions.map(regionRect));
+      camera.fly(all ? fit(all, camera.size) : was, still());
+    });
+  };
   const nextWaits = () => {
     const next = nextWaiting(scene.nodes, focus);
     if (next) goTo(next, Math.max(camera.now.zoom, 0.63));
@@ -614,6 +686,12 @@ export function MapPage(): ReactNode {
                 {drawn.more > 0 ? MAP.more(drawn.more) : MAP.ofOne}
               </p>
               <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={scene.nodes.length === 0} onSelect={tidy}>
+                <span className="grid">
+                  {MAP.tidy}
+                  <span className="text-muted-foreground text-xs">{MAP.tidyAbout}</span>
+                </span>
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() =>
                   void navigate({ to: '/sessions/{-$id}', params: { id: undefined } })
@@ -626,6 +704,9 @@ export function MapPage(): ReactNode {
         </div>
       }
     >
+      <p role="status" className="sr-only">
+        {done}
+      </p>
       <MapList
         scene={scene}
         focus={focus}
@@ -694,7 +775,9 @@ export function MapPage(): ReactNode {
         onEnter={onEnter}
         onMenu={menuFor}
         onPoint={setPointed}
+        onLand={onLand}
       >
+        <Minimap camera={camera} scene={scene} />
         {ready && scene.nodes.length === 0 && (
           <div data-map-over="" className="absolute inset-0 grid place-items-center">
             <EmptyState title={MAP.empty} icon={Network}>

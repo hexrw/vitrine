@@ -283,12 +283,29 @@ export function moveNode(
   return { ...places, nodes };
 }
 
+/** The regions one sees: a set of their keys, or a map by them. */
+export interface Shown {
+  has(key: string): boolean;
+}
+
 /** Where a region put down here would stand: on a multiple of 24. */
 export const snapped = (at: { x: number; y: number }): { x: number; y: number } => ({
   // Never -0, which is another number to whoever compares.
   x: Math.round(at.x / STEP) * STEP + 0,
   y: Math.round(at.y / STEP) * STEP + 0,
 });
+
+/** The regions a region put here would lie on, or too near. */
+export function inTheWay(
+  places: MapPlaces,
+  key: string,
+  to: { x: number; y: number },
+): RegionPlace[] {
+  const region = places.regions.find((r) => r.key === key);
+  if (!region) return [];
+  const rect = regionRect({ ...region, ...snapped(to) });
+  return places.regions.filter((r) => r.key !== key && tooNear(rect, regionRect(r)));
+}
 
 /**
  * A region put elsewhere, with all that stand in it. Null when there is none, or when it would lie
@@ -299,21 +316,18 @@ export function moveRegion(
   places: MapPlaces,
   key: string,
   to: { x: number; y: number },
-  shown: ReadonlySet<string>,
+  shown: Shown,
 ): MapPlaces | null {
   const region = places.regions.find((r) => r.key === key);
   if (!region) return null;
+  const others = new Set(inTheWay(places, key, to).map((r) => r.key));
+  if ([...others].some((other) => shown.has(other))) return null;
   const next: RegionPlace = { ...region, ...snapped(to), by: 'person' };
-  const rect = regionRect(next);
-  const inTheWay = new Set(
-    places.regions.filter((r) => r.key !== key && tooNear(rect, regionRect(r))).map((r) => r.key),
-  );
-  if ([...inTheWay].some((other) => shown.has(other))) return null;
   return {
     regions: places.regions
-      .filter((r) => !inTheWay.has(r.key))
+      .filter((r) => !others.has(r.key))
       .map((r) => (r.key === key ? next : r)),
-    nodes: places.nodes.filter((n) => !inTheWay.has(n.region)),
+    nodes: places.nodes.filter((n) => !others.has(n.region)),
   };
 }
 

@@ -29,7 +29,7 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   },
   map: {
     title: MAP_PAGE,
-    note: 'A wheel and a pinch zoom; two fingers and a drag move the map.',
+    note: 'A wheel and a pinch zoom; two fingers and a drag move the map. A drag on the session in focus, or on a region’s name, moves that.',
   },
   skills: { title: 'Skills' },
   inbox: { title: 'Inbox' },
@@ -204,6 +204,8 @@ const LABEL: Record<ShortcutId, string> = {
   'todo.leave':
     'From an answer or the field back to the list; in the list, clears what is found, then what is selected',
   'map.move': 'The nearest session that way',
+  'map.put': 'Put the session in focus a place that way (or drag it)',
+  'map.putRegion': 'Put its whole region that way, with any arrow (or drag its name)',
   'map.enter': 'Closer to the session in focus, then open it',
   'map.write': 'Write to the session in focus, or to all you chose',
   'map.choose': 'Choose the session in focus too, or leave it out (Shift and a click, or a drag)',
@@ -306,6 +308,7 @@ const LABELS: Record<string, string> = {
 /** A key that prints differently off a Mac. */
 const MAC_LABELS: Record<string, [mac: string, other: string]> = {
   Shift: ['⇧', 'Shift'],
+  Alt: ['⌥', 'Alt'],
 };
 
 /** A key as a keyboard prints it; Mod is ⌘ on a Mac and Ctrl elsewhere. */

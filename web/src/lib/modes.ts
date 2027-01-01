@@ -185,6 +185,7 @@ export const PALETTE = {
   remind: 'advanced',
   calendar: 'advanced',
   map: 'advanced',
+  'map-tidy': 'advanced',
   routines: 'advanced',
   'new-routine': 'advanced',
   agenda: 'advanced',
