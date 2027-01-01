@@ -91,6 +91,7 @@ import { callersLine, refusalSummary, traceSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
 import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { Running } from '../server/serve.ts';
+import { momentText } from '../shared/time-format.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { insideSession, isFile, missingLine, warn } from './common.ts';
@@ -453,7 +454,10 @@ async function awakeLine(): Promise<string> {
     });
     if (res.status === 404) return 'the server does not keep this computer awake (an older build)';
     if (!res.ok) return `cannot read it (${res.status})`;
-    return awakeDoctorLine(((await res.json()) as KeepAwakeResponse).keepAwake);
+    const now = Date.now();
+    return awakeDoctorLine(((await res.json()) as KeepAwakeResponse).keepAwake, (at) =>
+      momentText(at, now, {}),
+    );
   } catch (error) {
     return `cannot read it: ${error instanceof Error ? error.message : String(error)}`;
   }

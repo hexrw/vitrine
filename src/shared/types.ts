@@ -1805,6 +1805,12 @@ export interface AppSettings {
   keepMacAwake?: KeepMacAwake;
   /** Keep this Mac awake on battery too; off (the default): only while on mains power. */
   keepAwakeOnBattery?: boolean;
+  /** On battery it lets go under this share of charge, in %; 0: never for that. Default 20. */
+  keepAwakeBatteryFloor?: number;
+  /** When Keep this Mac awake ends, `YYYY-MM-DD HH:MM` in this computer's time; empty: no end. */
+  keepAwakeUntil?: string;
+  /** A long-living session about to go on by itself keeps this Mac awake too. Default false. */
+  keepAwakeLong?: boolean;
   /**
    * A new session made for a ticket with no prompt typed starts on it at once, with
    * `ticketStartPrompt` (src/shared/ticket-start.ts). Default true.
@@ -2263,24 +2269,33 @@ export type TimeFormat = 'auto' | '24h' | '12h';
 
 /** Carry on after the Mac slept: off (never), cache (only while the cache is alive), always. */
 export type AfterSleepChoice = 'off' | 'cache' | 'always';
-/** Keep this Mac awake: never, while a session works, while remote access is on, either, always. */
+/** Keep this Mac awake: never, while sessions work, while remote access is on, either, always. */
 export type KeepMacAwake = 'off' | 'sessions' | 'remote' | 'both' | 'always';
 /** Where the machine's power comes from; unknown counts as battery. */
 export type PowerSource = 'mains' | 'battery' | 'unknown';
 /**
  * Why Keep this Mac awake holds or not: `off` (the setting), `always`, `working` (a session
- * works), `remote` (remote access is on), `idle` (what the setting waits for is not so),
- * `battery` (on battery or unknown power, without the battery switch), `unsupported` (this
- * system has no way), `failed` (the hold's program did not start or stopped by itself: tried
+ * works), `routine` (a routine's run is going), `wake-up` (one, or a routine, is due within
+ * minutes), `long` (a long-living session is about to go on, where those count), `resting` (the
+ * last of these ended minutes ago), `remote` (remote access is on), `idle` (what the setting waits
+ * for is not so), `ended` (the time it was to end has passed), `battery` (on battery or unknown
+ * power, without the battery switch), `low-battery` (on battery, under the floor), `unsupported`
+ * (this system has no way), `failed` (the hold's program did not start or stopped by itself: tried
  * again at most once a minute, given up after three failures in ten minutes).
  */
 export type KeepAwakeWhy =
   | 'off'
   | 'always'
   | 'working'
+  | 'routine'
+  | 'wake-up'
+  | 'long'
+  | 'resting'
   | 'remote'
   | 'idle'
+  | 'ended'
   | 'battery'
+  | 'low-battery'
   | 'unsupported'
   | 'failed';
 /** What Keep this Mac awake does now (GET /api/settings/keep-awake, `vitrine doctor`). */
@@ -2293,13 +2308,27 @@ export interface KeepAwakeState {
   /** Hosted sessions working now. */
   working: number;
   remote: boolean;
-  /** Read only when it matters (a setting not off, the battery switch off); else unknown. */
+  /** Read only when it matters (something to hold for, and a condition on the power); else unknown. */
   power: PowerSource;
   /** Why it could not hold (`unsupported`, `failed`); else null. */
   problem: string | null;
   /** The hold's program, its process id, since when; null while nothing is held. */
   pid: number | null;
   since: number | null;
+  // Optional: a server of an older build does not send these.
+  /** Routines' runs going now. */
+  routines?: number;
+  /** The next wake-up or routine, when it is due within minutes. */
+  dueAt?: number | null;
+  /** Long-living sessions about to go on by themselves, where they count (`keepAwakeLong`). */
+  longWaiting?: number;
+  /** Once nothing works any more: when it lets go. */
+  restsUntil?: number | null;
+  /** When it ends (`keepAwakeUntil`); null: no end. */
+  until?: number | null;
+  /** The battery's share of charge in %, when it was read, and the floor it is let go under. */
+  battery?: number | null;
+  floor?: number;
 }
 export interface KeepAwakeResponse {
   keepAwake: KeepAwakeState;

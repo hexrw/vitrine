@@ -439,6 +439,30 @@ export function dueEntries(db: Db, now: number): ScheduleRow[] {
     .all();
 }
 
+/** What starts or wakes a session by itself at its time; a long-living session's nudges are apart. */
+const STARTS: readonly string[] = ['wake', 'after-sleep', 'routine'];
+
+/**
+ * When the next wake-up or routine is due, if that is within `around` ms of now, before or after: one
+ * overdue for longer is held back by something else.
+ */
+export function startDueAt(db: Db, now: number, around: number): number | null {
+  const row = db
+    .select({ at: t.schedules.nextAt })
+    .from(t.schedules)
+    .where(
+      and(
+        eq(t.schedules.state, 'active'),
+        inArray(t.schedules.kind, [...STARTS]),
+        gt(t.schedules.nextAt, now - around),
+        lte(t.schedules.nextAt, now + around),
+      ),
+    )
+    .orderBy(asc(t.schedules.nextAt))
+    .get();
+  return row?.at ?? null;
+}
+
 /** Queued entries of a Claude session, for its next prompt. */
 export function queuedFor(db: Db, sessionId: string, hostedId: string | null): ScheduleRow[] {
   return db

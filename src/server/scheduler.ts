@@ -107,6 +107,7 @@ import { startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
 import type { HostedBranchResponse, HostedSession, PlanHeld } from '../shared/types.ts';
 import type { AfterSleep } from './after-sleep.ts';
+import type { MacSlept } from './awake/slept.ts';
 import { type BranchAsked, branchSession } from './branch.ts';
 import type { LimitCarryOn } from './limit-carry-on.ts';
 import { resetClock } from './limits.ts';
@@ -192,6 +193,8 @@ export interface SchedulerOptions {
    * (src/server/awake/keeper.ts).
    */
   everyTick?: () => void;
+  /** Says once when this Mac slept while sessions were working (src/server/awake/slept.ts). */
+  slept?: Pick<MacSlept, 'tick'>;
 }
 
 /** How long a session must have been idle before it is put to sleep for its wake-up. */
@@ -278,6 +281,7 @@ export class Scheduler {
   readonly #limitCarryOn: SchedulerOptions['limitCarryOn'];
   readonly #plan: PlanAsk;
   readonly #everyTick: () => void;
+  readonly #slept: SchedulerOptions['slept'];
   readonly #checkIns: SchedulerOptions['checkIns'];
 
   constructor(options: SchedulerOptions) {
@@ -287,6 +291,7 @@ export class Scheduler {
     this.#limitCarryOn = options.limitCarryOn;
     this.#plan = options.plan ?? storedPlan(options.db);
     this.#everyTick = options.everyTick ?? (() => {});
+    this.#slept = options.slept;
     this.#db = options.db;
     this.#notify = options.notify;
     this.#daemon = options.daemon ?? daemonCalls();
@@ -414,6 +419,11 @@ export class Scheduler {
       if (gap) {
         addGap(this.#db, gap);
         report.gap = true;
+      }
+      try {
+        this.#slept?.tick(now, gap);
+      } catch (error) {
+        console.error(error);
       }
       // Nothing is delivered on the tick that saw a gap: after a dark wake the Mac may sleep again
       // within seconds (docs/scheduling.md); the next tick, a normal interval on, delivers.

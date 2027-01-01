@@ -298,6 +298,9 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
   'keepMacAwake',
   'keepAwakeOnBattery',
+  'keepAwakeBatteryFloor',
+  'keepAwakeUntil',
+  'keepAwakeLong',
   // Sessions read whole mailboxes, and Claude Code's allow rule for it is written here.
   'mailboxes',
   // A session ends or archives itself with nobody at the Mac.
