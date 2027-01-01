@@ -970,6 +970,19 @@ describe('accepted by itself', () => {
     home: '/Users/me',
   };
 
+  test('a call declined while the owner was away and allowed since runs at once, its ask rule or not', () => {
+    const allowed: SdkAuto = {
+      ...auto,
+      granted: (tool, input) => tool === 'Bash' && input.command === 'npm publish',
+    };
+    const asks = { matchedAskRule: { source: 'userSettings', toolName: 'Bash' } } as const;
+    const at = (over: Partial<SdkRequest>) =>
+      hold(bash(over), allowed).events[0]?.request?.auto?.at;
+    // From when it came, with no wait.
+    expect(at(asks)).toBe(5000);
+    expect(at({ ...asks, input: { command: 'npm publish --tag next' } })).toBeUndefined();
+  });
+
   test('the wait counts from when the request came, and the input goes back', () => {
     const { state, events } = hold(bash(), auto);
     expect(events[0]?.request?.auto).toEqual({ at: 25_000, rule: 'commands' });
