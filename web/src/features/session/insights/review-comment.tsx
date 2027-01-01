@@ -23,6 +23,10 @@ const SHAPE: Record<ShownComment['comment']['since'], Shape> = {
   unknown: 'asleep',
 };
 
+/** One on a whole file is not done because something in the file changed. */
+const shapeOf = ({ since, from }: ShownComment['comment']): Shape =>
+  from === null && since === 'changed' ? SHAPE.beside : SHAPE[since];
+
 /** A finger's size for the small buttons. */
 const TOUCH = 'pointer-coarse:min-h-11';
 
@@ -156,33 +160,39 @@ export function CommentCard({
         place === 'list' && 'px-3 py-2.5',
       )}
     >
-      <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-        {!draft && <StateShape shape={SHAPE[comment.since]} />}
-        {place === 'list' ? (
-          <button
-            type="button"
-            title={REVIEW.goTo}
-            onClick={() => reveal(comment)}
-            className="min-w-0 truncate rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="text-muted-foreground">{dir}</span>
-            {name}
-            <span className="text-muted-foreground">, {where.toLowerCase()}</span>
-          </button>
-        ) : (
-          <span className="font-semibold">{where}</span>
-        )}
-        {(!draft || changed) && comment.since !== 'unknown' && (
-          <span
-            className={cn(
-              'text-xs',
-              // What is still to be done is what one comes back for.
-              comment.since === 'same' ? 'font-semibold' : 'text-muted-foreground',
-            )}
-          >
-            {sinceWords(comment)}
-          </span>
-        )}
+      <div
+        className={cn('flex min-h-6 min-w-0 items-center gap-x-2 gap-y-0.5', draft && 'flex-wrap')}
+      >
+        {!draft && <StateShape shape={shapeOf(comment)} />}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+          {place === 'list' ? (
+            <button
+              type="button"
+              title={REVIEW.goTo}
+              onClick={() => reveal(comment)}
+              className="min-w-0 truncate rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+            >
+              <span className="text-muted-foreground">{dir}</span>
+              {name}
+              <span className="text-muted-foreground">, {where.toLowerCase()}</span>
+            </button>
+          ) : (
+            <span className="font-semibold">{where}</span>
+          )}
+          {(!draft || changed) && comment.since !== 'unknown' && (
+            <span
+              className={cn(
+                'text-xs',
+                // What is still to be done is what one comes back for.
+                comment.since !== 'same'
+                  ? 'text-muted-foreground'
+                  : place === 'list' && 'font-semibold',
+              )}
+            >
+              {sinceWords(comment)}
+            </span>
+          )}
+        </div>
         {draft && !open && (
           <span className="-mr-1.5 ml-auto flex">
             <Button

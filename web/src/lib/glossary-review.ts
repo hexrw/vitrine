@@ -80,7 +80,8 @@ export const REVIEW = {
   view: 'Which changes',
   all: 'All changes',
   since: 'Since your last review',
-  sinceWhen: (when: string) => `What changed after you began that review ${when}, committed or not`,
+  sinceWhen: (when: string) =>
+    `What changed since you began that review (${when}), committed or not`,
   nothingSince: 'Nothing changed since your last review.',
   leftOut: (n: number) =>
     `${n === 1 ? 'One new file is' : `${n} new files are`} left out of this comparison: too large, or too many at once.`,

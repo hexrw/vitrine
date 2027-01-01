@@ -12,12 +12,14 @@ import { useColdSend, useHosted } from '@/features/chat/cold-confirm';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { REVIEW, togetherWords } from '@/lib/glossary-review';
+import { cn } from '@/lib/utils';
 import { CommentCard } from './review-comment';
 import { useReview } from './review-tools';
 
 function Comments({ review }: { review: Review }): ReactNode {
   return (
-    <ul className="divide-y">
+    // In the bar the ground is lighter in the dark than a card's, where a card's line is lost.
+    <ul className={cn('divide-y', review.state !== 'sent' && 'divide-fill-strong')}>
       {review.comments.map((comment) => (
         <li key={comment.id}>
           <CommentCard shown={{ comment, draft: review.state === 'draft' }} place="list" />
@@ -55,55 +57,64 @@ export function ReviewBar(): ReactNode {
   const note =
     cannotSend ?? (draft.why ? `${REVIEW.lastTry} ${draft.why}` : (cost ?? REVIEW.waits));
   return (
-    <section
-      aria-label={REVIEW.bar}
-      data-review-bar=""
-      className="sticky bottom-3 z-20 grid overflow-clip rounded-(--card-radius) border bg-popover shadow-md"
-    >
-      {open && (
-        <div className="max-h-[45dvh] overflow-y-auto overscroll-contain border-b">
-          <Comments review={draft} />
+    // The gap under it is covered too: lines half seen there look like a fault.
+    <div className="sticky bottom-0 z-20 bg-card pb-3">
+      <section
+        aria-label={REVIEW.bar}
+        data-review-bar=""
+        className="grid overflow-clip rounded-(--card-radius) border bg-popover shadow-md"
+      >
+        {open && (
+          <div className="max-h-[45dvh] overflow-y-auto overscroll-contain border-b">
+            <Comments review={draft} />
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={open}
+            title={open ? REVIEW.hide(n) : REVIEW.show(n)}
+            onClick={() => setOpen((o) => !o)}
+            className="tabular-nums pointer-coarse:min-h-11"
+          >
+            <ChevronUp aria-hidden="true" className={open ? 'rotate-180' : undefined} />
+            {REVIEW.count(n)}
+          </Button>
+          <p
+            className={cn(
+              'order-last min-w-0 basis-full px-2 pb-1 text-muted-foreground text-xs sm:order-none sm:flex-1 sm:basis-0 sm:p-0',
+              // A phone has no room to say what the tab says already.
+              note === REVIEW.waits && !changing && 'max-sm:hidden',
+            )}
+          >
+            {changing && !cannotSend ? (
+              <button
+                type="button"
+                className="rounded-sm text-left text-link outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+                onClick={() => {
+                  setOpen(true);
+                  setEditing(changing.id, 'list');
+                }}
+              >
+                {REVIEW.editFirst}
+              </button>
+            ) : (
+              note
+            )}
+          </p>
+          <Button
+            size="sm"
+            className="ml-auto pointer-coarse:min-h-11"
+            disabled={going || held || cannotSend !== null || hostedId === null}
+            onClick={send}
+          >
+            {going && <Spinner />}
+            {going ? REVIEW.sending : REVIEW.send}
+          </Button>
         </div>
-      )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-expanded={open}
-          title={open ? REVIEW.hide(n) : REVIEW.show(n)}
-          onClick={() => setOpen((o) => !o)}
-          className="tabular-nums pointer-coarse:min-h-11"
-        >
-          <ChevronUp aria-hidden="true" className={open ? 'rotate-180' : undefined} />
-          {REVIEW.count(n)}
-        </Button>
-        <p className="order-last min-w-0 basis-full px-2 pb-1 text-muted-foreground text-xs sm:order-none sm:flex-1 sm:basis-0 sm:p-0">
-          {changing && !cannotSend ? (
-            <button
-              type="button"
-              className="rounded-sm text-left text-link outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-              onClick={() => {
-                setOpen(true);
-                setEditing(changing.id, 'list');
-              }}
-            >
-              {REVIEW.editFirst}
-            </button>
-          ) : (
-            note
-          )}
-        </p>
-        <Button
-          size="sm"
-          className="ml-auto pointer-coarse:min-h-11"
-          disabled={going || held || cannotSend !== null || hostedId === null}
-          onClick={send}
-        >
-          {going && <Spinner />}
-          {going ? REVIEW.sending : REVIEW.send}
-        </Button>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -140,7 +151,12 @@ export function LastReview(): ReactNode {
           {(review.hostedId || review.earlier > 0) && (
             <p className="flex flex-wrap gap-x-3 border-t px-3 py-2 text-muted-foreground text-xs">
               {review.hostedId && (
-                <Link to="/sessions/{-$id}" params={{ id: review.hostedId }} className="text-link">
+                <Link
+                  to="/sessions/{-$id}"
+                  params={{ id: review.hostedId }}
+                  data-touch=""
+                  className="text-link"
+                >
                   {REVIEW.openChat}
                 </Link>
               )}

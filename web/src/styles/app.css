@@ -1732,6 +1732,10 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   word-break: normal !important;
   overflow-wrap: anywhere;
 }
+/* Side by side: where the version before ends, whose long lines are cut there. */
+.diff-host .new-diff-table-wrapper {
+  border-left: 1px solid var(--border);
+}
 .diff-host [data-takes] :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num) {
   cursor: pointer;
 }
@@ -1749,7 +1753,8 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     > :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num)::after {
     content: "+";
     position: absolute;
-    top: 50%;
+    /* Beside the number, which stands at the first row of a line that goes on under itself. */
+    top: 0.125rem;
     right: 0;
     display: grid;
     width: 1rem;
@@ -1761,7 +1766,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     font-size: 0.8125rem;
     line-height: 1;
     /* Past the number, over the sign, which the ground says too. */
-    transform: translate(100%, -50%);
+    transform: translateX(100%);
   }
 }
 @media (pointer: coarse) {
