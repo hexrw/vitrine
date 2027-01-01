@@ -1,12 +1,22 @@
 // The session daemon restarted when nothing works (docs/sessions.md): when it is quiet, the one
 // request and who may change it, the wait on a moved clock with a daemon that restarts nothing, and
 // its words. No process is started; the service's part is daemon-service.test.ts.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { ask, askerOf, askRefusal, callOff, restartLines, waitOf } from '../src/cli/daemon.ts';
+import { Input } from '../src/cli/args.ts';
+import {
+  ask,
+  askerOf,
+  askRefusal,
+  callOff,
+  DAEMON,
+  restartLines,
+  waitOf,
+} from '../src/cli/daemon.ts';
+import { SESSION } from '../src/cli/session.ts';
 import {
   type QuietFacts,
   type QuietSession,
@@ -48,6 +58,8 @@ import type { DaemonWaitWhy, HostedSession, InboxNotification } from '../src/sha
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-daemon-restart-'));
 process.env.VITRINE_HOME = HOME;
 process.env.CLAUDE_CONFIG_DIR = join(HOME, 'claude');
+// No daemon answers here, whatever runs on this machine.
+process.env.VITRINE_SESSIONS_SOCKET = join(HOME, 'none.sock');
 
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -738,5 +750,46 @@ describe('the command', () => {
     expect(restartLines(db, null, NOW)[1]).toContain('asked by “Shop” at 02:10');
     expect(callOff(db, sessionA, NOW)).toContain('called off');
     expect(() => callOff(db, sessionA, NOW)).toThrow('no restart');
+  });
+
+  describe('at once', () => {
+    const SESSION_ENV = ['CLAUDE_CODE_SESSION_ID', 'VITRINE_TERMINAL'] as const;
+    const kept = SESSION_ENV.map((name) => process.env[name]);
+    const as = (env: Partial<Record<(typeof SESSION_ENV)[number], string>>) => {
+      for (const name of SESSION_ENV) {
+        if (env[name] === undefined) delete process.env[name];
+        else process.env[name] = env[name];
+      }
+    };
+    afterEach(() => as(Object.fromEntries(SESSION_ENV.map((name, i) => [name, kept[i]]))));
+
+    const run = async (name: string, flags: Record<string, boolean>) => {
+      const command = [...SESSION, ...DAEMON].find((c) => c.name === name);
+      await command?.run(new Input(name, flags));
+    };
+    const stop = () => run('session daemon', { stop: true });
+
+    test('a session stops no daemon, and is told how to ask for a quiet moment', async () => {
+      for (const env of [{ CLAUDE_CODE_SESSION_ID: A }, { VITRINE_TERMINAL: 'a-terminal' }]) {
+        as(env);
+        await expect(stop()).rejects.toThrow('a session never stops the session daemon at once');
+        await expect(stop()).rejects.toThrow('vitrine daemon restart --when-idle');
+        await expect(stop()).rejects.toThrow('outside any Claude Code session');
+      }
+      expect(notices()).toEqual([]);
+    });
+
+    test('nor does it restart one without a quiet moment', async () => {
+      as({ CLAUDE_CODE_SESSION_ID: A });
+      await expect(run('daemon restart', {})).rejects.toThrow(
+        'a session never restarts the session daemon at once',
+      );
+      expect(pendingRestart(db)).toBeNull();
+    });
+
+    test('the owner’s stop goes on to the daemon', async () => {
+      as({});
+      await expect(stop()).rejects.toThrow('not running');
+    });
   });
 });

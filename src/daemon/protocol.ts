@@ -293,7 +293,7 @@ export function modelRefusal(model: string, hello: Pick<Hello, 'features'> | nul
   if (!hello.features?.includes(MODEL_FEATURE)) {
     return (
       'the session daemon runs an older build that cannot choose the model: start without one, ' +
-      'or restart the daemon first (vitrine session daemon --stop; running sessions go to sleep)'
+      'or have the daemon restarted first, once nothing works (vitrine daemon restart --when-idle)'
     );
   }
   return null;
