@@ -32,6 +32,9 @@ async function withGivenTitle(page: Page) {
   for (const path of ['**/api/sessions', `**/api/sessions/${ID}`, '**/api/todo?*']) {
     await page.route(path, async (route) => {
       const res = await route.fetch();
+      // Unchanged since the page last asked (web/src/api/client.ts): an answer with no body, and the
+      // page goes on with the one it was given here.
+      if (res.status() === 304) return route.fulfill({ response: res });
       await route.fulfill({ response: res, json: give(await res.json()) });
     });
   }
