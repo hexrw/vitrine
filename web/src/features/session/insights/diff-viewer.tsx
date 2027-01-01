@@ -51,6 +51,15 @@ function prepare(piece: DiffPiece, path: string, oldPath: string | null, dark: b
   return file;
 }
 
+/** A piece ready to be drawn, and what it was made from. */
+interface Prepared {
+  key: string;
+  file: DiffFile;
+  text: string;
+  path: string;
+  dark: boolean;
+}
+
 /** The line under a pointer, when it is one of this piece's. */
 function spotAt(target: Element | null, piece: Element): Spot | null {
   const row = target?.closest<HTMLElement>('tr.diff-line[data-state="diff"]');
@@ -224,22 +233,38 @@ export default function DiffViewer({
 }): ReactNode {
   const dark = useDarkMode();
   const pieces = diffPieces(text);
-  const [ready, setReady] = useState<{ key: string; file: DiffFile }[]>([]);
+  const [ready, setReady] = useState<Prepared[]>([]);
+  const current = (r: Prepared) => r.text === text && r.path === path && r.dark === dark;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: pieces follow from text
   useEffect(() => {
     let cancelled = false;
     let timer = 0;
-    const done: { key: string; file: DiffFile }[] = [];
-    setReady([]);
+    const done: Prepared[] = [];
+    // What is drawn stays until what takes its place is ready: the page does not jump, and a comment
+    // being written keeps its box.
+    const rest = (old: Prepared[]) =>
+      old.filter(
+        (r) =>
+          r.path === path &&
+          pieces.some((p) => p.key === r.key) &&
+          !done.some((d) => d.key === r.key),
+      );
+    setReady(rest);
     const step = () => {
       if (cancelled) return;
       const piece = pieces[done.length];
       if (!piece) return;
-      done.push({ key: piece.key, file: prepare(piece, path, oldPath, dark) });
+      done.push({
+        key: piece.key,
+        file: prepare(piece, path, oldPath, dark),
+        text,
+        path,
+        dark,
+      });
       const snapshot = [...done];
       // A transition: drawing a piece yields to input, and the next piece waits for it.
-      startTransition(() => setReady(snapshot));
+      startTransition(() => setReady((old) => [...snapshot, ...rest(old)]));
       timer = window.setTimeout(step, 16);
     };
     timer = window.setTimeout(step, 0);
@@ -269,7 +294,8 @@ export default function DiffViewer({
   const modeOf = (index: number) => (index < view.switched ? view.mode : view.previous);
 
   const shown = new Map(ready.map((r) => [r.key, r.file]));
-  const waiting = pieces.length - ready.length;
+  const waiting = pieces.length - ready.filter(current).length;
+  const missing = pieces.filter((p) => !shown.has(p.key)).length;
   useEffect(() => {
     if (waiting === 0) onDrawn?.();
   }, [waiting, onDrawn]);
@@ -299,9 +325,9 @@ export default function DiffViewer({
           </div>
         );
       })}
-      {waiting > 0 && (
+      {missing > 0 && (
         <p role="status" className="text-muted-foreground text-xs">
-          Drawing the diff, {waiting} {waiting === 1 ? 'piece' : 'pieces'} to go…
+          Drawing the diff, {missing} {missing === 1 ? 'piece' : 'pieces'} to go…
         </p>
       )}
     </div>

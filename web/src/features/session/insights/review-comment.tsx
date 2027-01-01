@@ -29,11 +29,11 @@ const TOUCH = 'pointer-coarse:min-h-11';
 const QUOTED = 4;
 
 /** The lines it is on, as they were read: the first few. */
-function Quote({ lines }: { lines: string }) {
+export function Quote({ lines }: { lines: string }) {
   const all = lines.split('\n');
   const more = all.length - QUOTED;
   return (
-    <pre className="overflow-x-auto rounded-md bg-(--code-bg) px-2 py-1.5 font-mono text-xs leading-5">
+    <pre className="overflow-x-auto rounded-md bg-fill px-2 py-1.5 font-mono text-xs leading-5 pointer-coarse:whitespace-pre-wrap pointer-coarse:[overflow-wrap:anywhere]">
       {all.slice(0, QUOTED).join('\n')}
       {more > 0 && <span className="text-muted-foreground">{`\n${REVIEW.moreLines(more)}`}</span>}
     </pre>
@@ -41,8 +41,9 @@ function Quote({ lines }: { lines: string }) {
 }
 
 function Editor({ comment, onDone }: { comment: ShownComment['comment']; onDone: () => void }) {
-  const { edit } = useReview().writes;
-  const [text, setText] = useState(comment.text);
+  const { writes, edited, keepEdited } = useReview();
+  const { edit } = writes;
+  const [text, setText] = useState(() => edited(comment.id) ?? comment.text);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -79,7 +80,10 @@ function Editor({ comment, onDone }: { comment: ShownComment['comment']; onDone:
         rows={2}
         aria-label={REVIEW.composer}
         className="max-h-60"
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          keepEdited(comment.id, event.target.value);
+        }}
       />
       {edit.error && (
         <p role="alert" className="text-destructive text-xs">
@@ -106,8 +110,9 @@ export function CommentCard({
   /** lines: under them in the diff; file: over a file's diff; list: with its file. */
   place: 'lines' | 'file' | 'list';
 }) {
-  const { writes, review, target, reached, reveal } = useReview();
-  const [editing, setEditing] = useState(false);
+  const { writes, review, target, reached, reveal, editing, setEditing } = useReview();
+  const at = place === 'list' ? 'list' : 'diff';
+  const open = draft && editing?.id === comment.id;
   const ref = useRef<HTMLElement>(null);
   const wanted = place !== 'list' && target === comment.id;
   useEffect(() => {
@@ -161,22 +166,41 @@ export function CommentCard({
           <span className="font-semibold">{where}</span>
         )}
         {(!draft || changed) && comment.since !== 'unknown' && (
-          <span className="text-muted-foreground text-xs">{sinceWords(comment)}</span>
+          <span
+            className={cn(
+              'text-xs',
+              // What is still to be done is what one comes back for.
+              comment.since === 'same' ? 'font-semibold' : 'text-muted-foreground',
+            )}
+          >
+            {sinceWords(comment)}
+          </span>
         )}
-        {draft && !editing && (
+        {draft && !open && (
           <span className="-mr-1.5 ml-auto flex">
-            <Button size="sm" variant="ghost" onClick={() => setEditing(true)} className={TOUCH}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setEditing({ id: comment.id, at })}
+              className={TOUCH}
+            >
               {REVIEW.edit}
             </Button>
-            <Button size="sm" variant="ghost" disabled={writes.remove.isPending} onClick={remove}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={writes.remove.isPending}
+              onClick={remove}
+              className={TOUCH}
+            >
               {REVIEW.remove}
             </Button>
           </span>
         )}
       </div>
       {place !== 'lines' && comment.from !== null && <Quote lines={comment.lines} />}
-      {editing && draft ? (
-        <Editor comment={comment} onDone={() => setEditing(false)} />
+      {open && editing.at === at ? (
+        <Editor comment={comment} onDone={() => setEditing(null)} />
       ) : (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.text}</p>
       )}

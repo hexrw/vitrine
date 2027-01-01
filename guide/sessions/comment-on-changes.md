@@ -16,7 +16,7 @@ Instead of describing in the chat which line you mean, write on the line itself.
 3. Choose the lines:
    - With a mouse, press a line's number. For several lines, drag over the numbers, or press the first one and then the last one with Shift.
    - On a phone, tap the line. Tap another one to take in all between.
-   - With the keyboard, go to **Comment** above the file's changes and write the lines into **Lines**: `12`, or `12-18`. Left empty, the comment is on the whole file.
+   - With the keyboard, go to **Comment on the file** above its changes and write the lines into **Lines**: `12`, or `12-18`. Left empty, the comment is on the whole file.
 4. Write it and press **Add comment** (Cmd+Enter, Ctrl+Enter elsewhere than on a Mac). Esc closes the box and keeps your words for the next one you open.
 
 Lines the session removed take a comment too. Until you send it, a comment has **Edit** and **Delete**.
@@ -25,7 +25,7 @@ Lines the session removed take a comment too. Until you send it, a comment has *
 
 At the foot of the changes stands how many comments wait, "3 comments". Press it to read them together. **Send to the session** types them as one prompt. A session that works takes it when its turn ends, as any prompt you send; one that sleeps wakes for it.
 
-Nothing is lost when it cannot be sent: the comments stay, and the bar says why. They also stay when you close the page, and **Changes** says "3 comments not sent" before you open it.
+Nothing is lost when it cannot be sent: the comments stay, and the bar says why. They also stay when you close the page, and **Changes** says "3 not sent" before you open it.
 
 ## See what became of them
 
@@ -33,7 +33,7 @@ Nothing is lost when it cannot be sent: the comments stay, and the bar says why.
 
 - **These lines changed since**: most likely dealt with. Look at it once.
 - **Something next to these lines changed since**: within three lines of them.
-- **Not changed since**: the session may have answered in the chat instead.
+- **Not changed yet**: the session may have answered in the chat instead.
 
 **Since your last review** shows only what changed after you began that review, committed or not. Comment there as anywhere else, and send the next round.
 

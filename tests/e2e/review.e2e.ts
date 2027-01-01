@@ -4,7 +4,7 @@
 // what changed since. On a phone a tap on a line begins a comment, and a second one takes in the
 // lines between. The fake claude; the shop's repository on the cart branch (seed.ts).
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
@@ -28,6 +28,8 @@ interface Started {
   claude: string;
   hosted: string;
   shop: string;
+  /** The session goes on: one more reply in its transcript. */
+  reply: (text: string) => void;
   end: () => Promise<void>;
 }
 
@@ -116,6 +118,10 @@ async function start(page: Page): Promise<Started> {
     claude,
     hosted,
     shop,
+    reply: (text) => {
+      const line = said('a-3', 0, [{ type: 'text', text }]);
+      appendFileSync(transcript, `${JSON.stringify({ parentUuid: 'a-2', ...line })}\n`);
+    },
     end: async () => {
       await page.request.delete(`/api/hosted-sessions/${hosted}`, { headers });
       rmSync(transcript, { force: true });
@@ -198,7 +204,7 @@ test.describe('at a desk', () => {
         await page.keyboard.press('Enter');
         await page.keyboard.press('Tab');
         await expect(
-          tests.getByRole('button', { name: 'Comment on tests/cart.test.ts' }),
+          tests.getByRole('button', { name: 'Comment on the file tests/cart.test.ts' }),
         ).toBeFocused();
         await page.keyboard.press('Enter');
         await expect(words(page)).toBeFocused();
@@ -218,8 +224,12 @@ test.describe('at a desk', () => {
         const one = cart.getByRole('article', { name: 'Comment, Line 6' });
         await one.getByRole('button', { name: 'Edit' }).click();
         await expect(one.getByRole('textbox')).toBeFocused();
+        // What is being changed would be sent as it was.
+        const send = bar(page).getByRole('button', { name: 'Send to the session' });
+        await expect(send).toBeDisabled();
         await page.keyboard.type(', not before');
         await one.getByRole('button', { name: 'Save' }).click();
+        await expect(send).toBeEnabled();
         await expect(one).toContainText('Round after the tax, not before');
         await one.getByRole('button', { name: 'Delete' }).click();
         await expect(one).toBeHidden();
@@ -230,7 +240,7 @@ test.describe('at a desk', () => {
 
       await test.step('a reload keeps them, and the Changes say so before they are opened', async () => {
         await page.reload();
-        await expect(page.getByRole('tab', { name: /3 comments not sent/ })).toBeVisible();
+        await expect(page.getByRole('tab', { name: /3 not sent/ })).toBeVisible();
         await openChanges(page, s.claude);
         await bar(page).getByRole('button', { name: '3 comments' }).click();
         await bar(page).getByRole('button', { name: 'tests/cart.test.ts, lines 4 to 6' }).click();
@@ -244,7 +254,7 @@ test.describe('at a desk', () => {
         await expect(page.getByText('3 comments sent', { exact: true })).toBeVisible();
         await expect(bar(page)).toBeHidden();
         const last = page.getByRole('region', { name: 'Your last review' });
-        await expect(last).toContainText('no lines they were on changed since');
+        await expect(last).toContainText('the code has not changed there yet');
         expect((await review(page, s.claude)).draft).toBeNull();
         // What was typed there, read from its terminal.
         await page.goto(`/sessions/${s.hosted}?view=terminal`);
@@ -269,7 +279,7 @@ test.describe('at a desk', () => {
         );
         await openChanges(page, s.claude);
         const last = page.getByRole('region', { name: 'Your last review' });
-        await expect(last).toContainText('1 of 3 on lines that changed since');
+        await expect(last).toContainText('the code changed at one of them since');
         await last.getByRole('button', { expanded: false }).click();
         await expect(
           last.getByRole('article', { name: `Comment, ${CHANGED_FILE}, Line 6` }),
@@ -282,8 +292,17 @@ test.describe('at a desk', () => {
         await expect(since.getByRole('article', { name: 'Comment, Line 6' })).toBeVisible();
         await number(since, 6).last().click();
         await expect(words(page)).toBeFocused();
-        await page.keyboard.type('Is the tax known here?');
+        await page.keyboard.type('Is the tax ');
+        // The session goes on meanwhile: the box follows its line, and keeps the words and the keys.
+        writeFileSync(path, `// The cart.\n${readFileSync(path, 'utf8')}`);
+        s.reply('A word on top of the file.');
+        await expect(field(page)).toHaveValue('7', { timeout: 25_000 });
+        await expect(words(page)).toBeFocused();
+        await page.keyboard.type('known here?');
         await composer(page).getByRole('button', { name: 'Add comment' }).click();
+        await expect(since.getByRole('article', { name: 'Comment, Line 7' })).toContainText(
+          'Is the tax known here?',
+        );
         await expect(bar(page).getByRole('button', { name: '1 comment' })).toBeVisible();
         expect((await review(page, s.claude)).draft?.comments[0]?.place).toBe('since');
       });

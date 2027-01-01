@@ -7,7 +7,7 @@ const comments = (n: number): string => (n === 1 ? '1 comment' : `${n} comments`
 const LINES_SINCE: Record<ReviewSince, string> = {
   changed: 'These lines changed since',
   beside: 'Something next to these lines changed since',
-  same: 'Not changed since',
+  same: 'Not changed yet',
   gone: 'The file is gone',
   unknown: 'Git cannot say whether these lines changed',
 };
@@ -23,15 +23,16 @@ const REMOVED_SINCE: Record<ReviewSince, string> = {
 const FILE_SINCE: Record<ReviewSince, string> = {
   changed: 'The file changed since',
   beside: 'The file changed since',
-  same: 'The file did not change since',
+  same: 'The file has not changed yet',
   gone: 'The file is gone',
   unknown: 'Git cannot say whether the file changed',
 };
 
 export const REVIEW = {
-  /** The button over an opened file's diff. */
   comment: 'Comment',
-  commentOn: (path: string) => `Comment on ${path}`,
+  /** The button over an opened file's diff. */
+  onFile: 'Comment on the file',
+  commentOn: (path: string) => `Comment on the file ${path}`,
   /** The composer, for a screen reader. */
   composer: 'Your comment',
   words: 'What should change here?',
@@ -40,6 +41,7 @@ export const REVIEW = {
   /** Beside the field: the numbers are those of the version before the change. */
   oldSide: 'before the change',
   moreLines: (n: number) => (n === 1 ? '1 more line' : `${n} more lines`),
+  linesGone: 'These lines changed while you wrote. The comment keeps what they said.',
   linesBad: 'Write one line as 12 or several as 12-18, or nothing for the whole file.',
   dragHint: 'Drag over the numbers, or Shift and a click, for several lines.',
   tapHint: 'Tap another line to take in all between.',
@@ -50,11 +52,16 @@ export const REVIEW = {
   remove: 'Delete',
   removed: 'Comment deleted',
   notSaved: 'The comment was not saved',
+  tryAgain: 'Try again',
   notRemoved: 'The comment was not deleted',
   /** Of a file, of the draft, of the last review. */
   count: comments,
-  /** The row's line, and the index's. */
-  notSent: (n: number) => `${comments(n)} not sent`,
+  /** On the tab. */
+  notSent: (n: number) => `${n} not sent`,
+  /** Beside the number of comments in the bar. */
+  waits: 'Not sent yet',
+  /** Why they cannot be sent now; a press shows it. */
+  editFirst: 'Save or cancel the comment you are changing first',
   show: (n: number) => `Show ${comments(n)}`,
   hide: (n: number) => `Hide ${comments(n)}`,
   send: 'Send to the session',
@@ -71,11 +78,10 @@ export const REVIEW = {
   view: 'Which changes',
   all: 'All changes',
   since: 'Since your last review',
+  sinceWhen: (when: string) => `What changed after you began that review ${when}, committed or not`,
   nothingSince: 'Nothing changed since your last review.',
   leftOut: (n: number) =>
-    n === 1
-      ? 'One large new file is left out of this comparison.'
-      : `${n} large new files are left out of this comparison.`,
+    `${n === 1 ? 'One new file is' : `${n} new files are`} left out of this comparison: too large, or too many at once.`,
   goTo: 'Show in the changes',
 } as const;
 
@@ -96,12 +102,13 @@ export function whereWords({
 export const sinceWords = ({ since, side, from }: ReviewComment): string =>
   (from === null ? FILE_SINCE : side === 'old' ? REMOVED_SINCE : LINES_SINCE)[since];
 
-/** The same of a review's comments together: "2 changed, 1 not". */
+/** The same of a review's comments together, as far as git can say. */
 export function togetherWords(all: readonly ReviewComment[]): string {
   const n = all.length;
   const changed = all.filter((c) => c.since === 'changed' || c.since === 'gone').length;
-  if (n === 0) return '';
-  if (changed === n) return n === 1 ? 'its lines changed since' : 'all their lines changed since';
-  if (changed === 0) return 'no lines they were on changed since';
-  return `${changed} of ${n} on lines that changed since`;
+  if (all.every((c) => c.since === 'unknown')) return '';
+  if (changed === 0) return 'the code has not changed there yet';
+  if (n === 1) return 'the code changed there since';
+  const some = changed === n ? 'all' : changed === 1 ? 'one' : changed;
+  return `the code changed at ${some} of them since`;
 }

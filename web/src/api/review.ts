@@ -2,7 +2,7 @@
 // and the writes. Every answer is the whole of it, which the page then shows. Sending types into the
 // session, so it goes over the terminal bridge, with its token.
 import type { DiffResponse, ReviewCommentRequest, ReviewResponse } from '@shared/types';
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
 import { bridgeApi, HOSTED_KEY } from './hosted';
 
@@ -50,7 +50,9 @@ export function useReviewWrites(sessionId: string) {
   };
   const comment = (id: string) => `${path(sessionId)}/comments/${encodeURIComponent(id)}`;
 
+  const addKey = ['review-add', sessionId];
   const add = useMutation({
+    mutationKey: addKey,
     mutationFn: (body: ReviewCommentRequest) =>
       api<ReviewResponse>(`${path(sessionId)}/comments`, { method: 'POST', body: jsonBody(body) }),
     ...answered,
@@ -76,5 +78,7 @@ export function useReviewWrites(sessionId: string) {
     ...answered,
     onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
   });
-  return { add, edit, remove, send };
+  /** A comment is on its way, this composer's or one before it. */
+  const adding = useIsMutating({ mutationKey: addKey }) > 0;
+  return { add, adding, edit, remove, send };
 }

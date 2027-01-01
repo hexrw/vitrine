@@ -1659,7 +1659,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   line-height: 1.125rem;
   tab-size: 4;
 }
-.diff-line {
+.diff-lines .diff-line {
   display: grid;
   grid-template-columns: calc(var(--diff-digits) * 1ch + 1.25rem) 2ch minmax(0, 1fr);
   padding-right: 0.75rem;
@@ -1669,13 +1669,13 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   grid-template-columns: 2ch minmax(0, 1fr);
   padding-left: 0.625rem;
 }
-.diff-line[data-kind="add"] {
+.diff-lines .diff-line[data-kind="add"] {
   background: color-mix(in srgb, var(--busy) 13%, transparent);
 }
-.diff-line[data-kind="del"] {
+.diff-lines .diff-line[data-kind="del"] {
   background: color-mix(in srgb, var(--destructive) 11%, transparent);
 }
-.diff-line[data-kind="gap"] {
+.diff-lines .diff-line[data-kind="gap"] {
   color: var(--muted-foreground);
 }
 .diff-n {
@@ -1687,7 +1687,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 .diff-sign {
   color: var(--muted-foreground);
 }
-.diff-line code {
+.diff-lines .diff-line code {
   font: inherit;
 }
 .diff-lines[data-wrap] {
@@ -1723,6 +1723,11 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 }
 .diff-host [data-takes] :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num) {
   cursor: pointer;
+}
+/* They are pressed now, so they read as well as any: the viewer pales those of unchanged lines. */
+.diff-host [data-takes] :is([data-line-num], [data-line-old-num], [data-line-new-num]) {
+  /* biome-ignore lint/complexity/noImportantStyles: the viewer sets it on the element */
+  opacity: 1 !important;
 }
 @media (hover: hover) and (pointer: fine) {
   .diff-host

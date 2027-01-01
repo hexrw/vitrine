@@ -1,16 +1,27 @@
 import type { DiffFile, DiffRepository, DiffResponse } from '@shared/types';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, GitBranch, GitCommitHorizontal, MessageSquare } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useMemo, useState } from 'react';
 import { diffQuery, fileDiffQuery } from '@/api/page-queries';
 import { diffSinceQuery } from '@/api/review';
 import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useNow } from '@/hooks/use-now';
 import { useStored } from '@/hooks/use-stored';
 import { loadDiffViewer } from '@/lazy';
 import { diffPieces, FILE_STATUS, repositoriesOf, splitPath, unavailableText } from '@/lib/diff';
+import { ago } from '@/lib/format';
 import { REVIEW } from '@/lib/glossary-review';
-import { fileKey, type Section, type Side, sectionOf, shownLines, spotOf } from '@/lib/review';
+import {
+  fileKey,
+  type Section,
+  type Side,
+  sectionOf,
+  shownLines,
+  spotOf,
+  takenNow,
+  takenOf,
+} from '@/lib/review';
 import { cn } from '@/lib/utils';
 import type { OnTake, PieceNotes } from './diff-viewer';
 import { OpenFile } from './open-file';
@@ -86,7 +97,12 @@ function FileDiff({
   /** The file is in the other list of its repository too. */
   elsewhere: boolean;
 }) {
-  const { data, error, refetch } = useQuery(fileQuery(list, file.path));
+  // Asked again as the session goes on: what stands is shown until the answer is there.
+  const { data, error, refetch } = useQuery({
+    ...fileQuery(list, file.path),
+    placeholderData: keepPreviousData,
+  });
+  const mobile = useIsMobile();
   const comments = useFileComments(list, file, elsewhere);
   const { composing, compose } = useReview();
   const key = fileKey(list.repository, list.section, file.path);
@@ -97,15 +113,30 @@ function FileDiff({
   );
   const mine = composing?.file === key ? composing : null;
 
+  const sha = mine?.on.sha ?? null;
+  const stands = mine?.at ? takenNow(pieces, sha, mine.at) : null;
+  const taken = mine?.lines ? takenNow(pieces, sha, mine.lines) : null;
   const notes = pieces.map((piece, i): PieceNotes => {
-    const own = mine?.piece === i ? mine : null;
+    const first = stands?.piece === i ? (mine?.first ?? null) : null;
+    const by = stands && mine?.at ? stands.lines.from - mine.at.from : 0;
     return {
       lines: piece.lines,
       under: { old: {}, new: {} },
-      taken: own?.lines ?? (pieces.length === 1 && mine ? mine.lines : null),
-      first: own?.first ?? null,
+      taken: taken?.piece === i ? taken.lines : null,
+      // It moved with the lines; the other side's number says nothing then.
+      first:
+        first && by !== 0 && first.side !== stands?.lines.side
+          ? null
+          : first && { side: first.side, line: first.line + by },
     };
   });
+  const composer = mine && (
+    <ReviewComposer
+      key={mine.turn}
+      shown={pieces.filter((p) => p.sha === sha).flatMap((p) => p.lines)}
+      now={taken?.lines ?? null}
+    />
+  );
   const under = new Map<string, ReactNode[]>();
   const put = (piece: number, side: Side, line: number, what: ReactNode) => {
     const at = `${piece} ${side} ${line}`;
@@ -119,10 +150,7 @@ function FileDiff({
     put(spot.piece, spot.side, spot.line, card);
     return false;
   });
-  if (mine && mine.piece !== null && mine.at) {
-    const lines = pieces[mine.piece]?.lines ?? [];
-    put(mine.piece, mine.at.side, mine.at.to, <ReviewComposer key="composer" lines={lines} />);
-  }
+  if (stands) put(stands.piece, stands.lines.side, stands.lines.to, composer);
   for (const [at, what] of under) {
     const [piece = '', side, line = ''] = at.split(' ');
     const note = notes[Number(piece)];
@@ -130,7 +158,8 @@ function FileDiff({
   }
 
   const onTake: OnTake = (piece, { first, lines, touch }) => {
-    const sha = pieces[piece]?.sha ?? null;
+    const { sha, lines: shown } = pieces[piece] ?? { sha: null, lines: [] };
+    const at = takenOf(shown, lines);
     compose({
       file: key,
       on: {
@@ -140,10 +169,9 @@ function FileDiff({
         sha,
         since: list.since,
       },
-      piece,
       first,
-      lines,
-      at: lines,
+      lines: at,
+      at,
       focus: !touch,
     });
   };
@@ -156,16 +184,15 @@ function FileDiff({
     );
   }
   const plain = (words: string) => <p className="text-muted-foreground text-sm">{words}</p>;
+  // The ones to send over the diff; what was sent is read after it.
+  const cards = (some: typeof over) =>
+    some.map((shown) => <CommentCard key={shown.comment.id} shown={shown} place="file" />);
   return (
     <div className="grid min-w-0 gap-2">
-      {mine?.piece === null && (
-        <div className="overflow-clip rounded-lg border [&>form]:border-y-0">
-          <ReviewComposer lines={pieces.length === 1 ? (pieces[0]?.lines ?? []) : []} />
-        </div>
+      {composer && !stands && (
+        <div className="overflow-clip rounded-lg border [&>form]:border-y-0">{composer}</div>
       )}
-      {over.map((shown) => (
-        <CommentCard key={shown.comment.id} shown={shown} place="file" />
-      ))}
+      {cards(over.filter((c) => c.draft))}
       {data.state === 'unavailable' ? (
         plain(data.reason ? unavailableText(data.reason) : 'This diff cannot be shown.')
       ) : data.binary || !data.diff ? (
@@ -187,12 +214,14 @@ function FileDiff({
               path={file.path}
               oldPath={file.oldPath}
               mode={mode}
+              wrap={mobile}
               notes={notes}
               onTake={onTake}
             />
           </Suspense>
         </>
       )}
+      {cards(over.filter((c) => !c.draft))}
     </div>
   );
 }
@@ -277,7 +306,7 @@ function FileRow({
         </span>
       </button>
       {open && (
-        <div className="pt-1 pb-3 pl-2 sm:pl-7">
+        <div className="pt-1 pr-2 pb-3 pl-2 sm:pl-7">
           <div className="-ml-2.5 flex flex-wrap gap-1 pb-1">
             <Button
               variant="ghost"
@@ -294,7 +323,6 @@ function FileRow({
                     sha: null,
                     since: list.since,
                   },
-                  piece: null,
                   first: null,
                   lines: null,
                   at: null,
@@ -302,7 +330,8 @@ function FileRow({
                 })
               }
             >
-              {REVIEW.comment}
+              <MessageSquare aria-hidden="true" />
+              {REVIEW.onFile}
             </Button>
             <OpenFile sessionId={list.sessionId} file={file} folder={list.folder} />
           </div>
@@ -502,26 +531,55 @@ export function ChangesBody({ sessionId, commits }: { sessionId: string; commits
   const newest = last?.compares ? last.id : null;
   if (asked !== newest) setAsked(newest);
   if (view === 'since' && newest === null) setView('all');
+  const mobile = useIsMobile();
+  const [stored, setMode] = useStored<DiffMode>('vitrine.diff-mode', (raw) =>
+    raw === 'split' ? 'split' : 'unified',
+  );
+  // Side by side needs the width; a phone always reads it unified.
+  const mode: DiffMode = mobile ? 'unified' : stored;
+  const any = repositories.some(
+    (r) => r.state === 'ready' && r.files.length + r.uncommitted.length > 0,
+  );
+  const about = any && <About repositories={repositories} since={since !== null} />;
+  const modes = any && !mobile && (
+    <Chips
+      label="Show diffs"
+      value={mode}
+      options={[
+        { value: 'unified', label: 'Unified' },
+        { value: 'split', label: 'Side by side' },
+      ]}
+      onChange={setMode}
+    />
+  );
   return (
     <ReviewProvider value={tools}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         <LastReview />
-        {newest && (
-          <Chips
-            label={REVIEW.view}
-            value={view}
-            options={[
-              { value: 'all', label: REVIEW.all },
-              { value: 'since', label: REVIEW.since },
-            ]}
-            onChange={(next) => {
-              tools.close();
-              setView(next);
-            }}
-          />
+        {(newest || about) && (
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+            {newest ? (
+              <Chips
+                label={REVIEW.view}
+                value={view}
+                options={[
+                  { value: 'all', label: REVIEW.all },
+                  { value: 'since', label: REVIEW.since },
+                ]}
+                onChange={(next) => {
+                  tools.close();
+                  setView(next);
+                }}
+              />
+            ) : (
+              about
+            )}
+            {modes}
+          </div>
         )}
+        {newest && about}
         {data ? (
-          <Changes sessionId={sessionId} data={data} since={since} />
+          <Changes sessionId={sessionId} data={data} since={since} mode={mode} />
         ) : error ? (
           <RowError what="the changes" error={error} onRetry={() => void refetch()} />
         ) : (
@@ -533,21 +591,39 @@ export function ChangesBody({ sessionId, commits }: { sessionId: string; commits
   );
 }
 
+/** What the changes are of: a branch and its base, several repositories, or the time since a review. */
+function About({
+  repositories,
+  since,
+}: {
+  repositories: readonly DiffRepository[];
+  since: boolean;
+}) {
+  const now = useNow();
+  const [only, ...more] = repositories;
+  const at = since ? repositories.find((r) => r.since)?.since?.at : undefined;
+  if (at !== undefined) {
+    return <p className="text-muted-foreground text-sm">{REVIEW.sinceWhen(ago(at, now))}</p>;
+  }
+  if (only && more.length === 0) return <Where diff={only} showRepository />;
+  return (
+    <p className="text-muted-foreground text-sm">
+      In {repositories.length} repositories, each with its own changes.
+    </p>
+  );
+}
+
 function Changes({
   sessionId,
   data,
   since,
+  mode,
 }: {
   sessionId: string;
   data: DiffResponse;
   since: string | null;
+  mode: DiffMode;
 }) {
-  const mobile = useIsMobile();
-  const [stored, setMode] = useStored<DiffMode>('vitrine.diff-mode', (raw) =>
-    raw === 'split' ? 'split' : 'unified',
-  );
-  // Side by side needs the width; a phone always reads it unified.
-  const mode: DiffMode = mobile ? 'unified' : stored;
   const repositories = repositoriesOf(data);
   const ready = repositories.filter((r) => r.state === 'ready');
   if (ready.length === 0) {
@@ -565,25 +641,10 @@ function Changes({
     );
   }
   const several = repositories.length > 1;
-  const modeChips = !mobile && (
-    <Chips
-      label="Show diffs"
-      value={mode}
-      options={[
-        { value: 'unified', label: 'Unified' },
-        { value: 'split', label: 'Side by side' },
-      ]}
-      onChange={setMode}
-    />
-  );
   if (!several) {
     const [only = data] = repositories;
     return (
       <div className="grid gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-          <Where diff={only} showRepository />
-          {modeChips}
-        </div>
         <RepositoryChanges
           sessionId={sessionId}
           diff={only}
@@ -597,12 +658,6 @@ function Changes({
   }
   return (
     <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <p className="text-muted-foreground text-sm">
-          In {repositories.length} repositories, each with its own changes.
-        </p>
-        {modeChips}
-      </div>
       {repositories.map((repo, i) => {
         const id = `${sessionId}-repo-${i}`;
         return (

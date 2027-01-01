@@ -13,12 +13,12 @@ import { reviewQuery, useReviewWrites } from '@/api/review';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import {
   fileKey,
-  type Lines,
   type Section,
   type ShownComment,
   type Spot,
   sectionOf,
   shownComments,
+  type Taken,
 } from '@/lib/review';
 
 /** Where a comment is being written. */
@@ -27,18 +27,28 @@ export interface Composing {
   file: string;
   /** What the request says beside the lines and the words. */
   on: Pick<ReviewCommentRequest, 'repository' | 'path' | 'place' | 'sha' | 'since'>;
-  /** The piece of the diff it stands in; null over the diff. */
-  piece: number | null;
   /** The line that was pressed first, which another press extends from. */
   first: Spot | null;
   /** Null: the whole file. */
-  lines: Lines | null;
-  /** The lines as they were pressed: it stands under these, whatever the field says since. */
-  at: Lines | null;
-  /** Writing starts at once: not after a tap, where the keys would cover the lines to choose. */
+  lines: Taken | null;
+  /**
+   * The lines as they were pressed: it stands under these, whatever the field says since. Null: it
+   * was opened for the file, and stands over its diff.
+   */
+  at: Taken | null;
+  /**
+   * Writing starts at once, and goes on when the diff is drawn anew: not after a tap, where the
+   * keys would cover the lines to choose.
+   */
   focus: boolean;
   /** One press of a line or a button: what was typed into the lines field counts until the next. */
   turn: number;
+}
+
+/** The comment whose words are being changed, and where: in the bar's list or among the lines. */
+export interface Editing {
+  id: string;
+  at: 'list' | 'diff';
 }
 
 export interface ReviewTools {
@@ -48,11 +58,21 @@ export interface ReviewTools {
   comments: readonly ShownComment[];
   composing: Composing | null;
   compose: (at: Omit<Composing, 'turn'>) => void;
-  setLines: (lines: Lines | null) => void;
+  setLines: (lines: Taken | null) => void;
+  /** The box has the focus now, which it keeps. */
+  writing: () => void;
   close: () => void;
+  /** Whether the composer opened by that press is open still. */
+  isOpen: (turn: number) => boolean;
   /** The words of the composer, kept while it is closed, moved or the page is left. */
   words: () => string;
   keepWords: (words: string) => void;
+  /** Of a comment not sent yet, as long as there is one. */
+  editing: Editing | null;
+  setEditing: (editing: Editing | null) => void;
+  /** Its new words, kept while the diff is drawn anew or the list is closed. */
+  edited: (id: string) => string | null;
+  keepEdited: (id: string, words: string) => void;
   writes: ReturnType<typeof useReviewWrites>;
   openFiles: ReadonlySet<string>;
   setFile: (key: string, open: boolean) => void;
@@ -82,7 +102,10 @@ export function useReviewTools(
   const [composing, setComposing] = useState<Composing | null>(null);
   const [openFiles, setOpenFiles] = useState<ReadonlySet<string>>(() => new Set());
   const [target, setTarget] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const turn = useRef(0);
+  const open = useRef<number | null>(null);
+  const edited = useRef<{ id: string; words: string } | null>(null);
   const stored = `vitrine.review-words.${sessionId}`;
   const comments = useMemo(() => shownComments(review), [review]);
 
@@ -101,10 +124,16 @@ export function useReviewTools(
     composing,
     compose: (at) => {
       turn.current++;
+      open.current = turn.current;
       setComposing({ ...at, turn: turn.current });
     },
     setLines: (lines) => setComposing((now) => now && { ...now, lines }),
-    close: () => setComposing(null),
+    writing: () => setComposing((now) => (now && !now.focus ? { ...now, focus: true } : now)),
+    close: () => {
+      open.current = null;
+      setComposing(null);
+    },
+    isOpen: (one) => open.current === one,
     words: () => readStored(stored) ?? '',
     keepWords: (words) => {
       if (words) writeStored(stored, words);
@@ -115,6 +144,15 @@ export function useReviewTools(
           // Nothing was kept then.
         }
       }
+    },
+    editing: editing && review?.draft?.comments.some((c) => c.id === editing.id) ? editing : null,
+    setEditing: (next) => {
+      if (next?.id !== edited.current?.id) edited.current = null;
+      setEditing(next);
+    },
+    edited: (id) => (edited.current?.id === id ? edited.current.words : null),
+    keepEdited: (id, words) => {
+      edited.current = { id, words };
     },
     writes,
     openFiles,

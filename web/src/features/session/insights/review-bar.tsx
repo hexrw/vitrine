@@ -28,7 +28,7 @@ function Comments({ review }: { review: Review }): ReactNode {
 }
 
 export function ReviewBar(): ReactNode {
-  const { review, writes } = useReview();
+  const { review, writes, editing, setEditing } = useReview();
   const [open, setOpen] = useState(false);
   const { words: cost } = useColdSend(useHosted(review?.hostedId ?? null));
   const draft = review?.draft;
@@ -36,8 +36,10 @@ export function ReviewBar(): ReactNode {
   const n = draft.comments.length;
   const going = writes.send.isPending || draft.state === 'sending';
   const { hostedId, cannotSend } = review;
+  // Words on their way, or being changed, would stay behind.
+  const held = writes.adding || editing !== null;
   const send = () => {
-    if (!hostedId || going) return;
+    if (!hostedId || going || held) return;
     writes.send.mutate(
       { hostedId, review: draft.id },
       {
@@ -49,7 +51,8 @@ export function ReviewBar(): ReactNode {
       },
     );
   };
-  const note = cannotSend ?? (draft.why ? `${REVIEW.lastTry} ${draft.why}` : cost);
+  const note =
+    cannotSend ?? (draft.why ? `${REVIEW.lastTry} ${draft.why}` : (cost ?? REVIEW.waits));
   return (
     <section
       aria-label={REVIEW.bar}
@@ -73,15 +76,26 @@ export function ReviewBar(): ReactNode {
           <ChevronUp aria-hidden="true" className={open ? 'rotate-180' : undefined} />
           {REVIEW.count(n)}
         </Button>
-        {note && (
-          <p className="order-last min-w-0 basis-full px-2 pb-1 text-muted-foreground text-xs sm:order-none sm:flex-1 sm:basis-0 sm:p-0">
-            {note}
-          </p>
-        )}
+        <p className="order-last min-w-0 basis-full px-2 pb-1 text-muted-foreground text-xs sm:order-none sm:flex-1 sm:basis-0 sm:p-0">
+          {editing && !cannotSend ? (
+            <button
+              type="button"
+              className="rounded-sm text-left text-link outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+              onClick={() => {
+                setOpen(true);
+                setEditing({ id: editing.id, at: 'list' });
+              }}
+            >
+              {REVIEW.editFirst}
+            </button>
+          ) : (
+            note
+          )}
+        </p>
         <Button
           size="sm"
           className="ml-auto pointer-coarse:min-h-11"
-          disabled={going || cannotSend !== null || hostedId === null}
+          disabled={going || held || cannotSend !== null || hostedId === null}
           onClick={send}
         >
           {going && <Spinner />}

@@ -11,6 +11,8 @@ import {
   shownComments,
   shownLines,
   spotOf,
+  takenNow,
+  takenOf,
   wordsOf,
 } from './review';
 
@@ -109,6 +111,12 @@ describe('the lines a pointer takes', () => {
     expect(pick(['new', 1], ['new', 5], true)).toEqual({ side: 'new', from: 1, to: 5 });
   });
 
+  test('side by side, lines that stand in both are those of the new version, in either column', () => {
+    expect(pick(['old', 1], ['old', 1], true)).toEqual({ side: 'new', from: 1, to: 1 });
+    expect(pick(['old', 4], ['old', 5], true)).toEqual({ side: 'new', from: 5, to: 6 });
+    expect(pick(['old', 2], ['old', 3], true)).toEqual({ side: 'old', from: 2, to: 3 });
+  });
+
   test('never past the hunk it began in: the lines between two are not shown', () => {
     expect(pick(['new', 5], ['new', 22])).toEqual({ side: 'new', from: 5, to: 6 });
     expect(pick(['new', 22], ['new', 5])).toEqual({ side: 'old', from: 20, to: 22 });
@@ -124,6 +132,51 @@ describe('the lines a pointer takes', () => {
     expect(readLines('7')).toEqual({ from: 7, to: 7 });
     expect(readLines('')).toBe('whole');
     for (const bad of ['a', '0', '12-', '-3', '1,2']) expect(readLines(bad)).toBeNull();
+  });
+});
+
+describe('lines that were taken, in a diff that was drawn anew', () => {
+  const taken = takenOf(lines, { side: 'new', from: 3, to: 4 });
+  const piece = (diff: string, sha: string | null = null): Piece => ({
+    sha,
+    lines: shownLines(diff),
+  });
+
+  test('they stand where they were while they say the same', () => {
+    expect(taken.seen).toBe('THREE\nAND');
+    expect(takenNow([piece(DIFF)], null, taken)).toEqual({
+      piece: 0,
+      lines: { side: 'new', from: 3, to: 4 },
+    });
+  });
+
+  test('moved by lines that came before them, they are found by what they say', () => {
+    const more = DIFF.replace(
+      '@@ -1,5 +1,6 @@ export\n one',
+      '@@ -1,5 +1,8 @@ export\n+a\n+b\n one',
+    );
+    expect(takenNow([piece(more)], null, taken)).toEqual({
+      piece: 0,
+      lines: { side: 'new', from: 5, to: 6 },
+    });
+  });
+
+  test('changed, or in two places, they stand nowhere', () => {
+    expect(takenNow([piece(DIFF.replace('+AND', '+OR'))], null, taken)).toBeNull();
+    const twice = '@@ -1,1 +1,5 @@\n+x\n+THREE\n+AND\n+THREE\n+AND';
+    expect(takenNow([piece(twice)], null, taken)).toBeNull();
+  });
+
+  test('of a commit, only in the piece of that commit', () => {
+    const pieces = [piece(DIFF, 'a1'), piece(DIFF, 'b2')];
+    expect(takenNow(pieces, 'b2', taken)?.piece).toBe(1);
+    expect(takenNow(pieces, null, taken)).toBeNull();
+  });
+
+  test('lines the diff did not show are taken as they were typed', () => {
+    const typed = takenOf(lines, { side: 'new', from: 12, to: 13 });
+    expect(typed.seen).toBeNull();
+    expect(takenNow([piece(DIFF)], null, typed)?.lines).toEqual({ side: 'new', from: 12, to: 13 });
   });
 });
 
@@ -246,13 +299,14 @@ describe('the words', () => {
     expect(sinceWords(comment({ since: 'changed' }))).toBe('These lines changed since');
     expect(sinceWords(comment({ side: 'old', since: 'changed' }))).toBe('These lines are back');
     expect(sinceWords(comment({ from: null, to: null, since: 'same' }))).toBe(
-      'The file did not change since',
+      'The file has not changed yet',
     );
     const of = (...all: ReviewComment['since'][]) =>
       togetherWords(all.map((since) => comment({ since })));
-    expect(of('changed', 'gone')).toBe('all their lines changed since');
-    expect(of('changed')).toBe('its lines changed since');
-    expect(of('changed', 'same', 'beside')).toBe('1 of 3 on lines that changed since');
-    expect(of('same')).toBe('no lines they were on changed since');
+    expect(of('changed', 'gone')).toBe('the code changed at all of them since');
+    expect(of('changed')).toBe('the code changed there since');
+    expect(of('changed', 'same', 'beside')).toBe('the code changed at one of them since');
+    expect(of('same')).toBe('the code has not changed there yet');
+    expect(of('unknown', 'unknown')).toBe('');
   });
 });

@@ -62,7 +62,8 @@ const only = ({ side, line }: Spot): Lines => ({ side, from: line, to: line });
 /**
  * The lines from one that was pressed to another, whichever comes first, within the first one's
  * hunk. A comment is on one version of the file: the new one, unless every line taken was removed
- * or stands unchanged among removed ones. `apart`: side by side, where a column is one version.
+ * or stands unchanged among removed ones. `apart`: side by side, where a column is one version, and
+ * its lines that stand in both are those of the new one all the same.
  */
 export function linesBetween(
   lines: readonly ShownLine[],
@@ -76,13 +77,14 @@ export function linesBetween(
   const hunk = lines[a]?.hunk;
   if (hunk === undefined || b < 0) return only(first);
   const taken = lines.slice(Math.min(a, b), Math.max(a, b) + 1).filter((l) => l.hunk === hunk);
-  const side: Side = apart
-    ? first.side
-    : taken.some((l) => l.old === null)
-      ? 'new'
-      : taken.some((l) => l.new === null)
-        ? 'old'
-        : first.side;
+  const ours = apart ? taken.filter((l) => l[first.side] !== null) : taken;
+  const side: Side = ours.every((l) => l.old !== null && l.new !== null)
+    ? 'new'
+    : apart
+      ? first.side
+      : taken.some((l) => l.old === null)
+        ? 'new'
+        : 'old';
   const numbers = taken.flatMap((l) => l[side] ?? []);
   const from = numbers[0];
   const to = numbers.at(-1);
@@ -99,6 +101,44 @@ export function wordsOf(lines: readonly ShownLine[], { side, from, to }: Lines):
     out.push(text);
   }
   return out.join('\n');
+}
+
+/** Lines that were taken, with what they said then; null when the diff did not show all of them. */
+export interface Taken extends Lines {
+  seen: string | null;
+}
+
+export const takenOf = (lines: readonly ShownLine[], at: Lines): Taken => ({
+  side: at.side,
+  from: at.from,
+  to: at.to,
+  seen: wordsOf(lines, at),
+});
+
+/**
+ * Where lines that were taken stand in the diff as it is shown now, which another version of the
+ * file may have moved: by what they said, never by their numbers alone. Null when they are not
+ * shown any more, or in several places. `sha`: of the one commit they were taken in.
+ */
+export function takenNow(
+  pieces: readonly Piece[],
+  sha: string | null,
+  { seen, side, from, to }: Taken,
+): { piece: number; lines: Lines } | null {
+  const ours = [...pieces.entries()].filter(([, p]) => p.sha === sha);
+  const same = { side, from, to };
+  if (seen === null) return ours[0] ? { piece: ours[0][0], lines: same } : null;
+  const still = ours.find(([, p]) => wordsOf(p.lines, same) === seen);
+  if (still) return { piece: still[0], lines: same };
+  const found = ours.flatMap(([piece, p]) =>
+    p.lines.flatMap((l) => {
+      const start = l[side];
+      if (start === null) return [];
+      const lines = { side, from: start, to: start + to - from };
+      return wordsOf(p.lines, lines) === seen ? [{ piece, lines }] : [];
+    }),
+  );
+  return found.length === 1 ? (found[0] ?? null) : null;
 }
 
 /** The lines field: "12", "12-18", "12 to 18"; empty is the whole file; null is none of these. */

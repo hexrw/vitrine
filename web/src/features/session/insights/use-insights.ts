@@ -75,8 +75,7 @@ export function useInsights(
         : null;
   const review = useQuery({ ...reviewBriefQuery(sessionId), enabled: changes !== null }).data;
   const notSent = review?.draft ? REVIEW.notSent(review.draft.comments.length) : null;
-  const changesSource =
-    changes && notSent ? { summary: `${changes.summary}, ${notSent}`, short: notSent } : changes;
+  const changesSource = changes && notSent ? { summary: changes.summary, short: notSent } : changes;
 
   const usageSource =
     usage && usage.total.replies > 0
