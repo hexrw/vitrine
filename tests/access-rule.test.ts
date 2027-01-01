@@ -5,6 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ACCESS_RULE } from '../src/core/access.ts';
+import { ALL_ON, textOf } from '../src/core/instructions/compose.ts';
 import { routineSessionPrompt } from '../src/core/routines.ts';
 import { ALLOW_RULES } from '../src/hooks/settings.ts';
 import { systemPrompt as helperPrompt } from '../src/server/helper/prompt.ts';
@@ -39,16 +40,14 @@ describe('the rule in every prompt Vitrine builds', () => {
 });
 
 describe('the installed instructions and skill', () => {
-  test('instructions.md: the rule comes first among the rules, emphasised, and is passed on to subagents', () => {
-    const text = readFileSync(join(ROOT, 'instructions.md'), 'utf8');
-    const bullets = text.split('\n').filter((line) => line.startsWith('- '));
-    const first = bullets[0] ?? '';
-    expect(first).toStartWith('- **Before you say anything is missing, look in Vitrine.**');
-    expect(first).toContain('`vitrine access "<what you need>"`');
-    expect(first).toContain('say in your question to me that you looked');
-    expect(first).toContain('every brief you write for a subagent');
+  test('the rule comes first among the rules, emphasised, and every subagent is told it', () => {
+    const text = textOf('full', ALL_ON);
+    const first = text.split('\n').find((line) => line.startsWith('- ')) ?? '';
+    expect(first).toMatch(/^- \*\*Before you say a login, .* is missing, run `vitrine access /);
+    expect(first).toContain('say you looked');
     // The vault's line is folded into it: said once.
     expect(text.match(/vitrine vault run/g)?.length).toBe(1);
+    expect(textOf('subagent', ALL_ON)).toContain('run `vitrine access "<what you need>"`');
   });
 
   test('the vitrine-ask skill sends to vitrine access before asking for a login or a tool', () => {

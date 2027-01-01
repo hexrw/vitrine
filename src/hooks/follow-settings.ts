@@ -1,103 +1,60 @@
-// What a switch of a setting changes outside the store, at once. The vault (docs/vault.md) and the
-// mailboxes (docs/mail.md): each one's allow rules in Claude Code's settings.json (ruleEdit, only
-// where Vitrine's hooks are). The Vitrine block of the global instructions (refreshBlock, only
-// where the block is) holds the parts marked for the vault, the mailboxes, the heavy slot,
-// improvements, the question tool, Composio's apps and the master only while each is on, as
-// install.sh writes it, so a switch of any of them writes the block again. The `instructions` setting is the block's
-// form: a change of it writes the block in that form, there before or not, or takes it out
-// (writeForm). Run by the settings'
-// routes (src/server/settings-routes.ts) and `vitrine settings set|reset`; the heavy slot's switch
-// (`vitrine slot on|off`, the slot's config route) runs followSlot.
+// What a switch of a setting changes outside the store, at once. The vault (docs/vault.md), the
+// mailboxes (docs/mail.md) and Composio: each one's allow rules in Claude Code's settings.json
+// (ruleEdit, only where Vitrine's hooks are). What sessions are told follows every setting by itself,
+// since a hook composes it when a session starts (src/hooks/instructions-note.ts). Only where a block
+// of it still stands in Claude Code's global instructions (an older install's, or the one of
+// `vitrine instructions --as-block`) is that block written again, or taken out when the text is
+// switched off. Run by the settings' routes (src/server/settings-routes.ts) and
+// `vitrine settings set|reset`; the heavy slot's switch (`vitrine slot on|off`, the slot's config
+// route) runs followSlot.
 import { join } from 'node:path';
-import { claudeDir, rootDir } from '../core/paths.ts';
+import type { TextSettings } from '../core/instructions/compose.ts';
+import { claudeDir } from '../core/paths.ts';
 import { readConfig } from '../core/slot-config.ts';
-import type { AppSettings } from '../shared/types.ts';
-import { type BlockFlags, type BlockForm, refreshBlock, writeForm } from './instructions.ts';
+import { blockBody, keptAsBlock, refreshBlock, writeBlock } from './instructions-move.ts';
 import { COMPOSIO_RULE, editSettingsFile, MAIL_RULE, ruleEdit, VAULT_RULES } from './settings.ts';
 
 export interface FollowPlaces {
   /** Claude Code's folder: settings.json and CLAUDE.md (tests: a temporary one). */
   claude?: string;
-  /** The checkout whose instructions.md or instructions-short.md the block is written from. */
+  /** The checkout or release whose texts the block is written from; this program's when not given. */
   root?: string;
   /** Whether the heavy slot is on; read from its config when not given. */
   slot?: boolean;
 }
 
-/** The settings the block follows: its form, and its marked parts' features. */
-export type BlockSettings = Pick<
-  AppSettings,
-  | 'instructions'
-  | 'vault'
-  | 'mailboxes'
-  | 'improvements'
-  | 'questionTool'
-  | 'composio'
-  | 'master'
-  | 'masterTalk'
->;
-
-/** The block's form from the settings: full when unset. */
-export const blockForm = (settings: BlockSettings): BlockForm => settings.instructions ?? 'full';
-
-/** The block's features from the settings (each at its default when unset) and the slot's switch. */
-export const blockFlags = (settings: BlockSettings, slot: boolean): BlockFlags => ({
-  vault: settings.vault === true,
-  // The mailboxes' sentence needs the vault on too: they live in it.
-  mailboxes: settings.vault === true && settings.mailboxes === true,
-  slot,
-  improvements: settings.improvements !== false,
-  questionTool: settings.questionTool !== false,
-  composio: settings.composio === true,
-  masterTalk: settings.master !== false && settings.masterTalk !== false,
-});
+/** The settings that change something here when they are switched. */
+export type FollowedSettings = TextSettings;
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Writes the block again with `flags`; its line, or none when the block is not there or the same. */
-function rewriteBlock(
-  form: BlockForm,
-  flags: BlockFlags,
-  claude: string,
-  root: string,
-  what: string,
+/**
+ * Writes a block that is there again when its text changed, and the one the owner keeps there or
+ * not; its line, or none.
+ */
+function followBlock(
+  was: [FollowedSettings, boolean],
+  now: [FollowedSettings, boolean],
+  { claude = claudeDir(), root }: FollowPlaces,
 ): string[] {
   const memory = join(claude, 'CLAUDE.md');
   try {
-    return refreshBlock(memory, root, form, flags)
-      ? [`the Vitrine block in ${memory} ${what}`]
-      : [];
+    const body = blockBody(...now, root);
+    if (body === blockBody(...was, root)) return [];
+    const did = keptAsBlock() ? writeBlock(memory, body) : refreshBlock(memory, body);
+    return did ? [did] : [];
   } catch (error) {
     return [`${memory} left as it is: ${message(error)}`];
   }
 }
-
-/** Writes the block in the form just chosen, or takes it out; its line, or none when it was so. */
-function changeForm(form: BlockForm, flags: BlockFlags, claude: string, root: string): string[] {
-  const memory = join(claude, 'CLAUDE.md');
-  try {
-    if (writeForm(memory, root, form, flags) === null) return [];
-    return [
-      form === 'off'
-        ? `the Vitrine block taken out of ${memory}`
-        : `the Vitrine block in ${memory} written in its ${form} form`,
-    ];
-  } catch (error) {
-    return [`${memory} left as it is: ${message(error)}`];
-  }
-}
-
-/** What a feature's switch says of the block. */
-const said = (on: boolean, feature: string) => `${on ? 'now names' : 'no longer names'} ${feature}`;
 
 /** What the switch changed, one line each; nothing when no setting the block follows changed. */
 export function followSettings(
-  before: BlockSettings,
-  after: BlockSettings,
-  { claude = claudeDir(), root = rootDir(), slot }: FollowPlaces = {},
+  before: FollowedSettings,
+  after: FollowedSettings,
+  places: FollowPlaces = {},
 ): string[] {
-  const was = blockFlags(before, false);
-  const now = blockFlags(after, false);
+  const { claude = claudeDir(), slot = readConfig().enabled } = places;
   const lines: string[] = [];
   // Each allow rule follows its own setting: the vault's `vault`, the mailboxes' `mailboxes`, the
   // relayed reading tools' `composio`.
@@ -119,37 +76,12 @@ export function followSettings(
       lines.push(`${settings} left as it is: ${message(error)}`);
     }
   }
-  const changed = [
-    was.vault !== now.vault ? said(now.vault, 'the vault') : null,
-    was.mailboxes !== now.mailboxes ? said(now.mailboxes, 'the mailboxes') : null,
-    was.improvements !== now.improvements ? said(now.improvements, 'improvements') : null,
-    was.questionTool !== now.questionTool ? said(now.questionTool, 'the ask_owner tool') : null,
-    was.composio !== now.composio ? said(now.composio, 'the Composio apps') : null,
-    was.masterTalk !== now.masterTalk ? said(now.masterTalk, 'writing to the master') : null,
-  ].filter((part): part is string => part !== null);
-  const form = blockForm(after);
-  const reformed = form !== blockForm(before);
-  if (!reformed && changed.length === 0) return lines;
-  const flags = { ...now, slot: slot ?? readConfig().enabled };
-  return [
-    ...lines,
-    ...(reformed
-      ? changeForm(form, flags, claude, root)
-      : rewriteBlock(form, flags, claude, root, changed.join(', '))),
-  ];
+  return [...lines, ...followBlock([before, slot], [after, slot], places)];
 }
 
-/** The heavy slot switched `on` or off: the block's line about it follows. */
-export function followSlot(
+/** The heavy slot switched `on` or off: a block's line about it follows. */
+export const followSlot = (
   on: boolean,
-  settings: BlockSettings,
-  { claude = claudeDir(), root = rootDir() }: FollowPlaces = {},
-): string[] {
-  return rewriteBlock(
-    blockForm(settings),
-    blockFlags(settings, on),
-    claude,
-    root,
-    said(on, 'the heavy slot'),
-  );
-}
+  settings: FollowedSettings,
+  places: FollowPlaces = {},
+): string[] => followBlock([settings, !on], [settings, on], places);

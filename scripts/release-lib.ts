@@ -13,7 +13,9 @@ export const ARCHIVED = [
   'install.sh',
   'instructions.md',
   'instructions-short.md',
-  'src/hooks/instructions.ts', // install.sh writes the block in CLAUDE.md through it
+  'instructions-outside.md',
+  'instructions-subagent.md',
+  'src/hooks/instructions.ts', // install.sh finds an old block in CLAUDE.md through it
   'guide',
   'skills',
   'capture',

@@ -9,6 +9,9 @@
 //                  session id
 //   long-start     the second answer to the same event: a long-living session's charter and
 //                  playbook (src/hooks/long.ts); nothing for any other session
+//   instructions   the third: what Vitrine tells every session, by where it was started
+//                  (src/hooks/instructions-note.ts); again after a compaction and /clear
+//   subagent-start two sentences of it for a subagent
 // A claude started from inside another session (a `claude -p` that a tool call or a subagent
 // ran; see nestedSession) gets none of it: no card, no report, no classifier, no reminders.
 //   prompt         adds the owner's answers that wait for the session's next prompt, once
@@ -65,7 +68,7 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { promptAnswers, takeForPrompt } from '../core/answers.ts';
 import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
@@ -122,6 +125,8 @@ import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { correctionNote, failureNote } from '../hooks/improve.ts';
 import { settingsPlan } from '../hooks/install-plan.ts';
+import { moveBlock } from '../hooks/instructions-move.ts';
+import { hookAnswers, instructionsNote, subagentNote } from '../hooks/instructions-note.ts';
 import { limitsPromptNote } from '../hooks/limits.ts';
 import {
   beforeCompact,
@@ -1022,6 +1027,8 @@ async function memoryNews(sid: string, said: number): Promise<string | null> {
 const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string | null> }> = {
   'session-start': { name: 'SessionStart', run: sessionStart },
   'long-start': { name: 'SessionStart', run: longStart },
+  instructions: { name: 'SessionStart', run: instructionsNote },
+  'subagent-start': { name: 'SubagentStart', run: async (data) => subagentNote(data) },
   prompt: { name: 'UserPromptSubmit', run: prompt },
   'post-tool': { name: 'PostToolUse', run: postTool },
   'post-tool-failure': { name: 'PostToolUseFailure', run: postToolFailure },
@@ -1155,6 +1162,7 @@ async function hooksCommand(input: Input): Promise<void> {
       if (mcp.note)
         warn(`ask_owner not ${ask || composio ? 'registered' : 'taken out'}: ${mcp.note}`);
       for (const part of parts) console.log(part);
+      if (install) sayMove(await moved(file, after, bin, true));
       return;
     }
     // First, so install.sh, which reads the first word, sees a change made only here.
@@ -1169,6 +1177,11 @@ async function hooksCommand(input: Input): Promise<void> {
     const result = editSettingsFile(file, edit, { dryRun });
     const copy = result.backup ? ` (copy of the old one: ${result.backup})` : '';
     console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${copy}`);
+    // The hooks carry what sessions are told, so the block an older version wrote goes, once they do.
+    if (install) {
+      const now = existsSync(file) ? readFileSync(file, 'utf8') : '';
+      sayMove(await moved(file, now, bin, dryRun));
+    }
     // Not refused: install.sh takes the hooks out by this, in a session too. The owner hears of it.
     if (!install && result.changed && !dryRun) tellOfAct('hooks-uninstall');
     // Uninstalling leaves nothing of the install behind, the copy it made included.
@@ -1180,6 +1193,20 @@ async function hooksCommand(input: Input): Promise<void> {
     if (error instanceof SettingsError) die(`hooks: ${file}: ${error.message}`, 1);
     throw error;
   }
+}
+
+/** moveBlock for the instructions file beside the settings file `file`. */
+const moved = (file: string, settings: string, bin: string, dryRun: boolean) =>
+  moveBlock(join(dirname(file), 'CLAUDE.md'), {
+    settings,
+    answers: () => hookAnswers(bin),
+    dryRun,
+  });
+
+/** One line each, with a word in front that install.sh reads. */
+function sayMove({ did, kept }: Awaited<ReturnType<typeof moveBlock>>): void {
+  if (did) console.log(`instructions: ${did}`);
+  if (kept) console.log(`instructions kept: ${kept}`);
 }
 
 /** The plan's line for the ask_owner entry in Claude Code's user-scope MCP servers. */
@@ -1197,7 +1224,8 @@ export const HOOK: CommandSpec[] = [
     details: [
       'install.sh runs this. It writes command hooks, each running `vitrine hook <event>`: ' +
         "SessionStart (a typed session's card, also after " +
-        "compaction, with the session's handoff), UserPromptSubmit (the owner's answers that " +
+        "compaction, with the session's handoff; what Vitrine tells every session, see `vitrine " +
+        "instructions`), SubagentStart (two sentences of that), UserPromptSubmit (the owner's answers that " +
         'wait for the next prompt; the task-type classifier on a real prompt, until a run finds ' +
         'a type), PostToolUse on Bash, file edits and MCP tools (a reminder to record changes ' +
         'outside version control; once, after a pull request is opened, a word on how the work ' +
@@ -1220,7 +1248,9 @@ export const HOOK: CommandSpec[] = [
         'marker is the X-Vitrine-Hook header. The marker of the others is the command text ' +
         "itself (the rule's own string): installing again changes nothing, uninstall (or " +
         'remove) removes only these. Formatting and every other setting stay; the first change ' +
-        'keeps settings.json.vitrine-backup, which uninstall removes. --plan prints what would ' +
+        'keeps settings.json.vitrine-backup, which uninstall removes. Once the hooks are in and ' +
+        'answer, install takes the block an older version wrote out of the CLAUDE.md beside the ' +
+        'settings file, and nothing else in it, and keeps a copy of that file. --plan prints what would ' +
         'change, one line per part (add, update or remove), and nothing when nothing would.',
     ],
     args: [
@@ -1275,7 +1305,7 @@ export const HOOK: CommandSpec[] = [
     args: [
       {
         name: 'event',
-        help: 'session-start, long-start, prompt, post-tool, post-tool-failure, pre-compact, stop, pre-tool or session-end',
+        help: 'session-start, long-start, instructions, subagent-start, prompt, post-tool, post-tool-failure, pre-compact, stop, pre-tool or session-end',
       },
     ],
     run: hook,

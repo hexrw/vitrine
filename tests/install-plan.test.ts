@@ -52,7 +52,7 @@ describe('settingsPlan', () => {
     for (const rule of rules) expect(lines).toContain(`add allow rule ${rule}`);
     expect(lines).toHaveLength(events.length + rules.length);
     expect(lines).toContain(
-      `add hook SessionStart: runs ${BIN} hook session-start and hook long-start`,
+      `add hook SessionStart: runs ${BIN} hook session-start, hook long-start and hook instructions`,
     );
     expect(lines).toContain(
       `add hook PreToolUse on Bash|AskUserQuestion: runs ${BIN} hook pre-tool`,

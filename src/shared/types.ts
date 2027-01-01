@@ -2235,10 +2235,12 @@ export interface AppSettings {
   /** The task-type classifier runs on sessions' first prompts (src/core/classify.ts). Default true. */
   classifier?: boolean;
   /**
-   * The form of Vitrine's block in Claude Code's global instructions (src/hooks/instructions.ts).
-   * Default 'full'.
+   * What Vitrine tells each session it runs as it starts (src/core/instructions/compose.ts); off is
+   * off for every session. Default 'full'.
    */
   instructions?: 'full' | 'short' | 'off';
+  /** The same for a session started outside Vitrine: a pointer, the full text, none. Default 'pointer'. */
+  instructionsOutside?: 'pointer' | 'full' | 'off';
   /** Sessions get the ask_owner tool (a user-scope MCP entry; docs/questions.md). Default true. */
   questionTool?: boolean;
   /** The PreToolUse hook refuses AskUserQuestion, pointing at ask_owner. Default false. */
