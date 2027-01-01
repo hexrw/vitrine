@@ -85,6 +85,9 @@ test('two computers are linked by a code; a change there is here; a row opens th
   page,
   browser,
 }) => {
+  // A server stopped, missed and started again, each with its own wait: more than a minute on a slow
+  // machine.
+  test.setTimeout(120_000);
   const context = await browser.newContext({ baseURL: second.url });
   const there = await context.newPage();
   try {
@@ -152,46 +155,50 @@ test('two computers are linked by a code; a change there is here; a row opens th
       });
     }
 
-    // The open page hears of a change there by a kind of its own.
-    await page.evaluate(() => {
-      const heard: string[] = [];
-      Object.assign(window, { heard });
-      new EventSource('/api/events').addEventListener('change', (event) => {
-        heard.push(String((event as MessageEvent).data));
-      });
-    });
-    // Told in one burst with something else, it is said as anything: the news of the session deleted
-    // above goes first.
-    const heardNow = () =>
-      page.evaluate(() => (window as unknown as { heard: string[] }).heard.length);
-    await expect
-      .poll(async () => {
-        const before = await heardNow();
-        await page.waitForTimeout(700);
-        return (await heardNow()) - before;
-      })
-      .toBe(0);
-    child?.stdin?.write(`${JSON.stringify({ title: 'Changed on the second' })}\n`);
-    await expect
-      .poll(async () => (await other(page))?.sessions.map((s) => s.title), { timeout: 5000 })
-      .toContain('Changed on the second');
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { heard: string[] }).heard.join()))
-      .toContain('"only":["computers"]');
+    // The open page hears of a change there by a kind of its own. Its stream is open first: a change
+    // told before that reaches nobody.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const heard: string[] = [];
+          Object.assign(window, { heard });
+          const events = new EventSource('/api/events');
+          events.addEventListener('change', (event) => {
+            heard.push(String((event as MessageEvent).data));
+          });
+          events.addEventListener('open', () => resolve(), { once: true });
+        }),
+    );
+    // Told in one burst with something else here (the session deleted above, the machine's load), it
+    // is said as anything, and that one is not told again. So each round makes another change there.
+    let round = 0;
+    let changed = '';
+    await expect(async () => {
+      changed = `Changed on the second, round ${++round}`;
+      child?.stdin?.write(`${JSON.stringify({ title: changed })}\n`);
+      await expect
+        .poll(async () => (await other(page))?.sessions.map((s) => s.title), { timeout: 10_000 })
+        .toContain(changed);
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { heard: string[] }).heard.join()), {
+          timeout: 1000,
+        })
+        .toContain('"only":["computers"]');
+    }).toPass({ timeout: 30_000 });
 
     // Its page is on its own computer.
     const computer = await other(page);
     await there.goto(`${computer?.url}${row?.path}`);
-    await expect(there.getByText('Changed on the second').first()).toBeVisible();
+    await expect(there.getByText(changed).first()).toBeVisible();
 
     // Away: the last rows stay, with when they were right; back, it is live.
     const port = Number(new URL(second.url).port);
     await stopSecond();
     await expect.poll(async () => (await other(page))?.state, { timeout: 15_000 }).toBe('away');
-    expect((await other(page))?.sessions.map((s) => s.title)).toContain('Changed on the second');
+    expect((await other(page))?.sessions.map((s) => s.title)).toContain(changed);
     expect((await other(page))?.seenAt).not.toBeNull();
     await expect(listed.getByRole('heading', { level: 2 })).toContainText('last seen');
-    await expect(listed.locator('[data-computer-link]')).toContainText('Changed on the second');
+    await expect(listed.locator('[data-computer-link]')).toContainText(changed);
     await startSecond(port);
     await expect.poll(async () => (await other(page))?.state, { timeout: 40_000 }).toBe('live');
 
