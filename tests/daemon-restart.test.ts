@@ -437,6 +437,17 @@ describe('the wait', () => {
     ]);
   });
 
+  test('a quiet minute that ends at the latest moment still counts', async () => {
+    const { daemon, ticks } = waiting();
+    const shop = runs('Shop', A);
+    daemon.sessions = [{ ...shop, status: 'busy' }];
+    made(owner, 5 * MIN);
+    await ticks(NOW, NOW + 4 * MIN - 15 * SEC);
+    daemon.sessions = [shop];
+    await ticks(NOW + 4 * MIN, NOW + 5 * MIN);
+    expect(daemon.restarts).toEqual([100]);
+  });
+
   test('Restart anyway is off by default, and the owner’s alone', async () => {
     expect(settingOf('daemonRestartAnyway')).toMatchObject({ default: false, helper: 'never' });
     setSettings(db, { daemonRestartAnyway: true });
@@ -480,6 +491,31 @@ describe('the wait', () => {
     made(owner);
     await ticks(NOW, NOW + MIN);
     expect(daemon.woken).toEqual([shop.id]);
+  });
+
+  test('one cut off in the middle of a turn is brought back saying so', async () => {
+    setSettings(db, { daemonRestartAnyway: true });
+    const { daemon, ticks } = waiting();
+    const shop = runs('Shop', A, { status: 'busy' });
+    daemon.sessions = [shop];
+    db.insert(t.activity)
+      .values({
+        sessionId: A,
+        version: 1,
+        cacheAt: NOW,
+        cacheLifetime: HOUR,
+        cacheTokens: 9000,
+      })
+      .run();
+    made(owner, 5 * MIN);
+    await ticks(NOW, NOW + 5 * MIN);
+    await Promise.resolve();
+    expect(daemon.woken).toEqual([shop.id]);
+    const row = getHosted(db, shop.id);
+    expect(row && toHosted(row)).toMatchObject({
+      cutBusy: true,
+      restartResumedAt: NOW - HOUR,
+    });
   });
 
   test('a restart that fails is told at once, with the command to look', async () => {

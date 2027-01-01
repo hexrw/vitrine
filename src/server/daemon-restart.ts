@@ -22,7 +22,7 @@ import {
 } from '../core/daemon-restart-store.ts';
 import { noticeKey, RESTART_SETTING, tellCalledOff } from '../core/daemon-restart-told.ts';
 import type { Db } from '../core/db.ts';
-import { listHosted, updateHosted, withSdkStatus } from '../core/hosted.ts';
+import { getHosted, listHosted, updateHosted, withSdkStatus } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { raiseQuietly, rewordNotification } from '../core/inbox.ts';
 import { lastLoad } from '../core/load-file.ts';
@@ -68,6 +68,7 @@ export interface RestartDaemon {
   list(): Promise<HostedSession[]>;
   /** What a session would lose besides a turn: one reader per look. */
   looseEnds(): ReturnType<typeof looseEndsOf>;
+  /** Resumes one, in its turn in the daemon's queue; settles once it has started. */
   wake(id: string): Promise<unknown>;
   /** Whether a service runs it, which starts it again after a stop. */
   served(pid: number): Promise<boolean>;
@@ -78,7 +79,7 @@ export const restartDaemon = (): RestartDaemon => ({
   hello: () => hello(),
   list: async () => (await call('list', {}, { timeoutMs: 10_000 })).map(withSdkStatus),
   looseEnds: () => looseEndsOf(),
-  wake: (id) => call('queueWake', { id }),
+  wake: (id) => call('wake', { id }, { timeoutMs: 300_000 }),
   served: async (pid) => (await serviceOf(pid)) !== null,
   restart: (pid) => restartRunning(pid, 'when-idle'),
 });
@@ -160,15 +161,15 @@ export class DaemonRestart {
     if (daemon && !(await this.#isServed(daemon.pid))) return this.#fail(request, NOT_SERVED, now);
     await this.#look(now, daemon);
     this.#quiet = settled ? quietSince(this.#quiet, this.#waits, now) : null;
+    if (daemon && this.#quiet !== null && now - this.#quiet >= SETTLE_MS) {
+      return this.#go(request, daemon, now);
+    }
     if (now >= request.until) {
       const anyway = request.by === 'owner' && getSettings(this.#db).daemonRestartAnyway === true;
       if (anyway && daemon && now - request.until < ANYWAY_LATE_MS) {
         return this.#go(request, daemon, now);
       }
       return this.#expire(request, now);
-    }
-    if (daemon && this.#quiet !== null && now - this.#quiet >= SETTLE_MS) {
-      return this.#go(request, daemon, now);
     }
     return this.#reword(request, now);
   }
@@ -278,7 +279,7 @@ export class DaemonRestart {
     try {
       const done = await this.#daemon.restart(daemon.pid);
       if ('failed' in done) return this.#fail(request, done.failed, this.#now());
-      const resumed = await this.#resume(running, now);
+      const resumed = this.#resume(running, now);
       const end: DaemonRestartEnd = {
         at: now,
         how: 'done',
@@ -298,9 +299,9 @@ export class DaemonRestart {
 
   /**
    * Wakes the sessions a forced restart would resume: those whose prompt cache is alive, as many as
-   * the setting says, by the daemon's own queue. The rest sleep until opened. How many were asked.
+   * the setting says, marked as those are. The rest sleep until opened. How many.
    */
-  async #resume(running: { id: string; busy: boolean }[], now: number): Promise<number> {
+  #resume(running: { id: string; busy: boolean }[], now: number): number {
     const settings = getSettings(this.#db);
     const rows = new Map(listHosted(this.#db).map((r) => [r.id, r]));
     const claudeIds = running.flatMap((r) => rows.get(r.id)?.claudeSessionId ?? []);
@@ -319,18 +320,22 @@ export class DaemonRestart {
       { limit: settings.sessionEagerResume ?? 3, withinMs: 3_600_000 },
       now,
     );
-    let asked = 0;
     for (const { id, busy } of plan.resume) {
-      try {
-        // Cut off in the middle of a turn, with "Restart anyway": its page offers Continue.
-        if (busy) updateHosted(this.#db, id, { cutBusy: 1 });
-        await this.#daemon.wake(id);
-        asked++;
-      } catch (error) {
-        console.error(`vitrine: waking ${id} after the session daemon’s restart:`, error);
-      }
+      // Cut off in the middle of a turn, with "Restart anyway": its page offers Continue.
+      updateHosted(this.#db, id, { cutBusy: busy ? 1 : 0 });
+      // One at a time in the daemon's queue, which the tick does not wait for.
+      this.#daemon
+        .wake(id)
+        .then(() => {
+          const startedAt = getHosted(this.#db, id)?.startedAt ?? now;
+          updateHosted(this.#db, id, { restartResumedAt: startedAt });
+          this.#notify();
+        })
+        .catch((error: unknown) =>
+          console.error(`vitrine: waking ${id} after the session daemon’s restart:`, error),
+        );
     }
-    return asked;
+    return plan.resume.length;
   }
 
   #clock(at: number): string {
@@ -350,7 +355,7 @@ export class DaemonRestart {
       return true;
     }
     const counted = end.resumed !== undefined;
-    const idle = this.#waits.length === 0;
+    const idle = counted && this.#waits.length === 0;
     raiseQuietly(this.#db, {
       kind: 'daemon-restart',
       title: `The session daemon was restarted at ${at}${idle ? ' while nothing worked' : ''}`,
