@@ -111,6 +111,7 @@ import type { HostedBranchResponse, HostedSession, PlanHeld } from '../shared/ty
 import type { AfterSleep } from './after-sleep.ts';
 import type { MacSlept } from './awake/slept.ts';
 import { type BranchAsked, branchSession } from './branch.ts';
+import type { DaemonRestart } from './daemon-restart.ts';
 import type { LimitCarryOn } from './limit-carry-on.ts';
 import { resetClock } from './limits.ts';
 import type { LongKeeper } from './long/keeper.ts';
@@ -190,6 +191,8 @@ export interface SchedulerOptions {
   teamPost?: Pick<TeamPost, 'tick'>;
   /** Sessions that asked to sleep or be archived once their turn ends (src/server/self-control.ts). */
   selfControl?: Pick<SelfControl, 'tick'>;
+  /** The restart of the session daemon that waits for a quiet moment (src/server/daemon-restart.ts). */
+  daemonRestart?: Pick<DaemonRestart, 'tick'>;
   /**
    * The master's check-ins on the same clock (Master.checkInTick): true when one was decided.
    * Called on every tick with whether it is settled; it starts a turn and never waits for it.
@@ -288,6 +291,7 @@ export class Scheduler {
   readonly #selfControl: SchedulerOptions['selfControl'];
   readonly #teamPost: SchedulerOptions['teamPost'];
   readonly #limitCarryOn: SchedulerOptions['limitCarryOn'];
+  readonly #daemonRestart: SchedulerOptions['daemonRestart'];
   readonly #plan: PlanAsk;
   readonly #everyTick: () => void;
   readonly #slept: SchedulerOptions['slept'];
@@ -299,6 +303,7 @@ export class Scheduler {
     this.#selfControl = options.selfControl;
     this.#teamPost = options.teamPost;
     this.#limitCarryOn = options.limitCarryOn;
+    this.#daemonRestart = options.daemonRestart;
     this.#plan = options.plan ?? storedPlan(options.db);
     this.#everyTick = options.everyTick ?? (() => {});
     this.#slept = options.slept;
@@ -488,6 +493,13 @@ export class Scheduler {
       } catch (error) {
         console.error('vitrine: carrying on after a plan limit:', error);
       }
+      // The session daemon's restart, once what starts by itself on this tick has started. Waited for:
+      // nothing below is delivered to a daemon that is going.
+      const restarted = await this.#daemonRestart?.tick(now, settled).catch((error: unknown) => {
+        console.error('vitrine: the session daemon’s restart:', error);
+        return false;
+      });
+      if (restarted) this.#notify();
       const all = openWakes(this.#db, null);
       if (all.length === 0 && openRuns(this.#db).length === 0) return report;
       let views: HostedSession[];

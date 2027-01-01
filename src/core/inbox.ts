@@ -57,6 +57,7 @@ import type {
   InboxSummary,
   SessionInboxMark,
 } from '../shared/types.ts';
+import { pendingRestart } from './daemon-restart-store.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { givenTitleOf } from './given-titles.ts';
 import { findRecord, getRecord } from './records.ts';
@@ -622,6 +623,22 @@ export function raiseNotification(
   });
 }
 
+/** Other words for a stored notice whose matter moved on: read or not, it stays as it was. */
+export function rewordNotification(
+  db: Db,
+  key: string,
+  words: { title?: string; body?: string },
+): void {
+  const { title, body } = words;
+  db.update(t.notifications)
+    .set({
+      ...(title === undefined ? {} : { title: oneLine(title) }),
+      ...(body === undefined ? {} : { body: bodyText(body) }),
+    })
+    .where(eq(t.notifications.key, key))
+    .run();
+}
+
 /** Raises one, and tells the pages of its session; errors are logged, never thrown. */
 export function raiseQuietly(
   db: Db,
@@ -847,6 +864,13 @@ export function actsOf(
         .where(eq(t.teams.id, id))
         .get();
       return only('endTeam', team && team.ended === null ? id : null);
+    }
+    case 'daemon-restart': {
+      // Cancel while it waits; what the notice says after that is how it ended.
+      const waits = pendingRestart(db);
+      return waits?.id === id && waits.goingAt === undefined
+        ? [{ act: 'cancelRestart', id }]
+        : undefined;
     }
     default:
       return undefined;

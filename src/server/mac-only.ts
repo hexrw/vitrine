@@ -67,6 +67,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // The terminal's unsent text is the Mac's own: a device may read it (to say both are sent
   // together, docs/remote.md "Two devices, one box") but never take it out of the box.
   ['POST', '/api/hosted-sessions/:id/chat/draft/take'],
+  // The restart of the session daemon, which ends every session's process here.
+  ['writes', '/api/session-daemon/*'],
   // The heavy slot's configuration, which keeps the machine from overload.
   ['PATCH', '/api/slot/config'],
   // Logins: Composio's key and every provider's token (Settings, Connections).
@@ -217,6 +219,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/machine'],
   // How loaded this computer is, and which programs of sessions make it so: a read.
   ['GET', '/api/machine/load'],
+  // Whether the session daemon waits to be restarted, and for which sessions: a read.
+  ['GET', '/api/session-daemon'],
   // That a session waits for the owner's word on this computer, as To do shows it: a read.
   ['GET', '/api/system/requests'],
   // Reads: usage, days, search, storage, the user guide, icons, Skills, logins' list, the slot's configuration.
@@ -307,6 +311,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'longWakesPerDay',
   // What every session is told of this machine: whether a person sits at it (docs/machine.md).
   'thisComputer',
+  // A restart of the session daemon that ends what works.
+  'daemonRestartAnyway',
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
   'keepMacAwake',
   'keepAwakeOnBattery',

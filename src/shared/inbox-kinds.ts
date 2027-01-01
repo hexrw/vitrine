@@ -220,6 +220,16 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'daemon-restart',
+    label: 'Session daemon restart',
+    description:
+      'A session asked to restart the session daemon when nothing works, with what that waits for and Cancel; that it was restarted, and how many sessions were brought back; that no quiet moment came in time, or that it failed. One per request.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
     kind: 'after-sleep',
     label: 'Carry on held',
     description:

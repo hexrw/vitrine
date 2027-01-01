@@ -157,6 +157,7 @@ import {
   type ConnectionOptions,
   connectionRoutes,
 } from './connection-routes.ts';
+import { DAEMON_PREFIX, type DaemonRestart, daemonRestartRoutes } from './daemon-restart.ts';
 import { internalError } from './errors.ts';
 import { startFresh } from './fresh.ts';
 import {
@@ -289,6 +290,8 @@ export interface TerminalBridgeOptions {
   awayDecline?: Pick<AwayDecline, 'allow'>;
   /** What sessions asked for themselves: the owner's Cancel (src/server/self-control.ts). */
   selfControl?: Pick<SelfControl, 'cancel'>;
+  /** The session daemon's restart at a quiet moment (src/server/daemon-restart.ts). */
+  daemonRestart?: Pick<DaemonRestart, 'view' | 'refusal'>;
   /** The When box's small-model reader (src/server/routine-when.ts); unavailable when not given. */
   whenReader?: WhenReader;
   /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
@@ -465,6 +468,9 @@ export class TerminalBridge {
     if (path === ACCESS_PREFIX) return true;
     if (path === MAP_PREVIEWS) return this.#options.chat !== undefined;
     if (path === TEAMS_PREFIX || path.startsWith(`${TEAMS_PREFIX}/`)) return true;
+    if (path === DAEMON_PREFIX || path.startsWith(`${DAEMON_PREFIX}/`)) {
+      return this.#options.daemonRestart !== undefined;
+    }
     if (
       this.#options.computers !== undefined &&
       (path === COMPUTERS_PREFIX ||
@@ -1162,6 +1168,13 @@ export class TerminalBridge {
     if (this.#options.awayDecline) awayDeclineRoutes(app, this.#options.awayDecline);
     // A session's sleep or archive of its own, still to come: the owner's Cancel.
     if (this.#options.selfControl) selfControlRoutes(app, this.#options.selfControl);
+
+    // The session daemon restarted when nothing works: asked for, called off, and what it waits for.
+    if (this.#options.daemonRestart) {
+      daemonRestartRoutes(app, db, this.#options.daemonRestart, jsonBody, () =>
+        this.#options.hub?.notify(),
+      );
+    }
     // Routines: the page's list, one with its runs, making, Run now, pause and the rest
     // (src/server/routine-routes.ts); behind these checks, as the routes that start sessions.
     if (this.#options.scheduler) {

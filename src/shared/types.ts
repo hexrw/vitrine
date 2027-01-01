@@ -1840,6 +1840,11 @@ export interface AppSettings {
   /** Rule C: a session cut off in the middle of a turn gets a short continue prompt once resumed. Default false. */
   sessionContinueAfterRestart?: boolean;
   /**
+   * A restart of the session daemon the owner asked for goes ahead at its latest moment even while
+   * sessions work (default false: it is given up and the Inbox says so).
+   */
+  daemonRestartAnyway?: boolean;
+  /**
    * What this computer is (docs/machine.md): decided by itself (`auto`, the default), the person's
    * own, or a server nobody sits at. Agents are told by it. Mac-only, never the helper's.
    */
@@ -2489,6 +2494,78 @@ export interface LoadProcess {
   name: string;
   hosted: string | null;
 }
+// ------------------------------------------------ restarting the session daemon when nothing works
+
+/** Why the session daemon is not restarted now (src/core/daemon-quiet.ts). */
+export type DaemonWaitWhy =
+  | 'daemon'
+  | 'working'
+  | 'waits'
+  | 'starting'
+  | 'typed'
+  | 'draft'
+  | 'background'
+  | 'moving'
+  | 'routine'
+  | 'due'
+  | 'load';
+
+/** One thing a restart of the session daemon waits for. */
+export interface DaemonWait {
+  why: DaemonWaitWhy;
+  /** How many sessions or runs; 1 where nothing is counted. */
+  count: number;
+  /** The sessions' titles, all of them; empty where it is not about sessions. */
+  names: string[];
+}
+
+/** The one restart asked for, kept until it is done, called off or past its latest moment. */
+export interface DaemonRestartRequest {
+  id: string;
+  by: 'owner' | 'session';
+  /** The Claude session that asked, with its title then; null for the owner. */
+  sessionId: string | null;
+  title: string | null;
+  askedAt: number;
+  /** Past it nothing is restarted, unless the owner asked and `daemonRestartAnyway` is on. */
+  until: number;
+  /** Set as the restart begins: a server that ends in the middle of it knows at its next start. */
+  goingAt?: number;
+}
+
+/** How the last request ended. */
+export interface DaemonRestartEnd {
+  at: number;
+  /** other: the daemon was restarted some other way meanwhile. */
+  how: 'done' | 'cancelled' | 'expired' | 'failed' | 'other';
+  /** failed: why, in a sentence. */
+  why?: string;
+  /** done: the sessions resumed, those that sleep until opened, and the daemon's new features. */
+  resumed?: number;
+  asleep?: number;
+  features?: string[];
+}
+
+/**
+ * GET /api/session-daemon; POST /api/session-daemon/restart ({ byMs?: number }: how long from now it
+ * may wait at most) and DELETE /api/session-daemon/restart answer it too.
+ */
+export interface DaemonRestartResponse {
+  /** The daemon that runs; null when none answers. */
+  daemon: {
+    startedAt: number;
+    /** It started before the installed build was made, so it runs an older one. */
+    older: boolean;
+    /** What this build's daemon can do and the running one cannot, by their names in its hello. */
+    lacks: string[];
+  } | null;
+  request: DaemonRestartRequest | null;
+  /** waits: for `waits`; quiet: nothing works, for less than a minute yet; restarting: now. */
+  state: 'waits' | 'quiet' | 'restarting' | null;
+  waits: DaemonWait[];
+  last: DaemonRestartEnd | null;
+}
+
 /** GET /api/machine/load; `history` (oldest first) and `top` only with ?detail=1. */
 export interface MachineLoadResponse {
   load: MachineLoad;
@@ -8969,10 +9046,20 @@ export interface InboxMember {
  * What the owner may do about a notification without leaving the Inbox. run, resume, accept and
  * decline: a routine, by its id; wake and carryOn: a held entry (`schedules`), by its id; allow: a
  * permission prompt declined while the person was away, by the decline's id; endTeam: a team a session
- * made, by its id (DELETE /api/teams/:id).
+ * made, by its id (DELETE /api/teams/:id); cancelRestart: the restart of the session daemon that waits
+ * (DELETE /api/session-daemon/restart).
  */
 export interface InboxAct {
-  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn' | 'allow' | 'endTeam';
+  act:
+    | 'run'
+    | 'resume'
+    | 'accept'
+    | 'decline'
+    | 'wake'
+    | 'carryOn'
+    | 'allow'
+    | 'endTeam'
+    | 'cancelRestart';
   id: string;
 }
 

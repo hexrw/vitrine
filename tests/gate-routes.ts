@@ -87,6 +87,14 @@ export const COMPUTER_NEVER: readonly (readonly [what: string, routes: readonly 
     ],
   ],
   ['the slot’s configuration', ['GET /api/slot/config', 'PATCH /api/slot/config']],
+  [
+    'the session daemon’s restart',
+    [
+      'GET /api/session-daemon',
+      'POST /api/session-daemon/restart',
+      'DELETE /api/session-daemon/restart',
+    ],
+  ],
   ['the settings', ['PATCH /api/settings', 'POST /api/settings/reset']],
   [
     'going on to a third computer',
@@ -195,6 +203,8 @@ export const SESSION_READS: readonly string[] = [
   '/api/settings/registry',
   '/api/machine',
   '/api/machine/load',
+  // What a restart of the session daemon waits for, as vitrine daemon status says it.
+  '/api/session-daemon',
   '/api/slot/config',
   '/api/never-run',
   '/api/skills',

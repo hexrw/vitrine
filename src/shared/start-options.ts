@@ -176,7 +176,7 @@ export const OWNER_ONLY =
 
 /** Why the running session daemon cannot apply start options, and what applies them. */
 export const RESTART_FIRST =
-  'These apply once the session daemon has been restarted: vitrine session daemon --stop on this Mac (the service starts it again; running sessions go to sleep and resume when opened)';
+  'These apply once the session daemon has been restarted: vitrine daemon restart --when-idle waits until nothing works, vitrine session daemon --stop on this Mac ends what works now (the service starts it again; running sessions go to sleep and resume when opened)';
 
 /** What a session can run in (HostedBacking), in the words of the dialog and the setting. */
 export const BACKINGS: readonly { value: HostedBacking; label: string }[] = [

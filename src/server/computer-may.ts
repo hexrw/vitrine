@@ -398,6 +398,14 @@ export const RELAY_MAY: readonly RelayRow[] = [
   },
   {
     may: 'never',
+    what: 'restarting the session daemon here',
+    rules: [
+      ['GET', '/api/session-daemon'],
+      ['writes', '/api/session-daemon/*'],
+    ],
+  },
+  {
+    may: 'never',
     what: 'this computer’s settings',
     rules: [
       ['writes', '/api/settings'],

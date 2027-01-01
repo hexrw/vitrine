@@ -57,10 +57,12 @@ export const ACT_ROUTES: Record<InboxAct['act'], (id: string) => string> = {
   carryOn: (id) => `/api/hosted-sessions/after-sleep/${id}/carry-on`,
   allow: (id) => `/api/hosted-sessions/declined/${id}/allow`,
   endTeam: (id) => `/api/teams/${id}`,
+  // There is one at a time, so its route names none.
+  cancelRestart: () => '/api/session-daemon/restart',
 };
 
 /** The acts that take something away: a DELETE of their route. */
-const ACT_DELETES: ReadonlySet<InboxAct['act']> = new Set(['endTeam']);
+const ACT_DELETES: ReadonlySet<InboxAct['act']> = new Set(['endTeam', 'cancelRestart']);
 
 export const actMethod = (act: InboxAct['act']): 'POST' | 'DELETE' =>
   ACT_DELETES.has(act) ? 'DELETE' : 'POST';
