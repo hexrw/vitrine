@@ -153,9 +153,7 @@ export function RootLayout(): ReactNode {
   useFocusOnNavigate();
   // The key listener, which is no component, reads the mode from here (lib/modes.ts KEYS).
   publishMode(useMode().ctx);
-  // ⌘O opens the header's session switcher (features/switcher/).
   const bare = useBare();
-  useSwitcherKey(!bare);
   useShortcuts(bare ? 'everywhere' : null, { help: () => setShortcutsOpen(true) });
   useShortcuts(bare ? null : 'everywhere', {
     help: () => setShortcutsOpen(true),
@@ -244,6 +242,8 @@ function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }):
   // On a phone (lib/phone.ts) no column: the bar at the bottom instead (docs/web.md, "On a phone").
   const phone = usePhoneLayout();
   const bare = useBare();
+  // ⌘O opens the header's session switcher (features/switcher/), from the pending page's header too.
+  useSwitcherKey(!bare);
   const parts = shellParts(phone, bare);
   useLayoutEffect(() => {
     const root = document.documentElement;

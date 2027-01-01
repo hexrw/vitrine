@@ -32,6 +32,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - Routines: **Last day** and **At most, runs** end a routine by itself. It is then **Finished**, and you are told once.
 - A session's Overview and Activity are groups of rows on a grey ground; the index beside the Overview reads as a sidebar, with the chosen entry filled.
 - The command palette and the session switcher show a session as its card, with the icon and colour it has in the Sessions list.
+- The session switcher (Cmd+O) takes what you type also when it was opened before its list had loaded.
 - New session: Enter in the prompt starts the session, Shift+Enter adds a line. Under the prompt stand the project, where, the model, the permissions and the ticket, a row for each with what is set at its right; what a choice needs opens under its row.
 - Settings shows one group at a time, with a search over its index and a list of what you changed. Its settings stand in cards on a grey page, as in the system's own settings.
 - The message box is one rounded field with its buttons inside it, and the chat is read at a larger size.
