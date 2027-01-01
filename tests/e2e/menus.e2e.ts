@@ -247,13 +247,30 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     expect(868 - height).toBeGreaterThanOrEqual(3 * 32);
     // What is rarely needed is one step further, under More, with its key.
     await menu.getByRole('menuitem', { name: 'More', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'New session here' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Remind me…' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Make a routine from this…' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Choose' })).toHaveAttribute(
+    const under = page.getByRole('menu', { name: 'More', exact: true });
+    await expect(under.getByRole('menuitem', { name: 'New session here' })).toBeVisible();
+    await expect(under.getByRole('menuitem', { name: 'Remind me…' })).toBeVisible();
+    await expect(under.getByRole('menuitem', { name: 'Make a routine from this…' })).toBeVisible();
+    await expect(under.getByRole('menuitem', { name: 'Change icon…' })).toBeVisible();
+    await expect(under.getByRole('menuitem', { name: 'Choose' })).toHaveAttribute(
       'aria-keyshortcuts',
       'x',
     );
+    // It stands whole inside the window, off its edge as the menu is, though it opens beside one of
+    // the menu's last entries.
+    await atRest(under);
+    const inside = await under.boundingBox();
+    expect(inside && inside.y >= 8 && inside.y + inside.height <= 900 - 8).toBe(true);
+    expect(await under.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect(under).toBeHidden();
+    // How it goes on with nobody there is under another, On its own.
+    await menu.getByRole('menuitem', { name: 'On its own' }).click();
+    const own = page.getByRole('menu', { name: 'On its own' });
+    await expect(own.getByRole('menuitem', { name: 'Make long-living…' })).toBeVisible();
+    await expect(
+      own.getByRole('menuitemcheckbox', { name: 'Carry on after a limit' }),
+    ).toBeVisible();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
@@ -294,6 +311,9 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
           .getByRole('menu', { name: 'Actions for Menu one' })
           .or(small.getByRole('dialog', { name: 'Actions for Menu one' })),
       ).toBeVisible();
+      // The sheet lists what the desk keeps under More, each entry one tap away.
+      await small.getByRole('button', { name: 'Change icon…' }).tap();
+      await expect(small.getByRole('dialog', { name: 'Change icon' })).toBeVisible();
     } finally {
       await phone.close();
     }

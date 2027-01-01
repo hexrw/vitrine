@@ -225,6 +225,25 @@ describe('secondLine: only a session with something to say has one', () => {
     expect(line({ state: 'running', status: 'busy', wakeUps })?.text).not.toContain('Waits for');
   });
 
+  test('a member of a team that is blocked says so whatever it does, but what it asks comes first', () => {
+    const team = { id: 't', role: 'member', word: 'blocked', said: 'no sandbox key' } as const;
+    const said = { text: 'Blocked: no sandbox key', tone: 'blocked' } as const;
+    const at = (over: Partial<HostedSession>) => {
+      const s = hosted({ team, ...over });
+      return secondLine(s, rowLine(s, null, true, NOW), NOW);
+    };
+    expect(at({})).toEqual(said);
+    expect(at({ state: 'running', status: 'idle' })).toEqual(said);
+    expect(at({ state: 'running', status: 'busy' })).toEqual(said);
+    expect(at({ state: 'running', status: 'waiting' })?.tone).toBe('waiting');
+    expect(at({ archivedAt: NOW })).toBeNull();
+    // Another word is in the details only.
+    const done = hosted({ team: { ...team, role: 'lead', word: 'done', said: null } });
+    expect(secondLine(done, rowLine(done, null, true, NOW), NOW)).toBeNull();
+    expect(rowDetails(done, {}, null, true, NOW)).toContain('Leads the team');
+    expect(rowDetails(done, {}, null, true, NOW)).toContain('Done');
+  });
+
   test('no second line, and no line of a comfortable list, says Idle or Sleeping', () => {
     for (const quiet of [
       { state: 'running', status: 'idle' },

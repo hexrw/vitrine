@@ -49,6 +49,7 @@ Stored in `notifications` (migration 19):
 | `routine-failed` | `run` | The routine is active |
 | `routine-paused` | `resume` | It is still the pause this one tells of |
 | `routine-proposed` | `accept`, `decline` | It is still proposed |
+| `team-made` | `endTeam` | The team stands; its id is the act's |
 | `wake-held` | `wake` | The wake-up is held, and Vitrine runs its session |
 | `plan-held` | `wake` | Its wake-up is still open (a routine's has none here: Run now is on its page) |
 | `after-sleep` | `carryOn` | A stop of that session is held; the newest one's id |
@@ -184,6 +185,9 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `routine-finished`, `routine-failed`, `routine-waiting`, `routine-paused` | Routine finished, Routine failed, Routine waits for you, Routine paused itself | info, the rest notice | yes | The routines' runner (`#raise` in `src/server/routine-runner.ts`): how a run ended (`routine-finished:<run>`, `routine-failed:<run>`, `routine-limit:<run>`; refused by a cap: `routine-refused:<run>`), one that has waited an hour (`routine-waiting:<run>`), a routine that paused itself after three failures (`routine-paused:<routine>:<when>`); about the run's session, else the setting that refused it, else the routine ([scheduling.md](scheduling.md), "Routines") |
 | `routine-missed` | Routine missed its time | notice | yes | The same: a time missed while the clock had stopped, of a routine set to ask (`routine-missed:<entry>`), about the routine |
 | `routine-proposed` | Routine proposed | notice | yes | `vitrine routine propose` (`src/cli/routine.ts`), once per proposal (`routine-proposed:<routine>`), about the routine and on its session |
+| `team-made` | Team made | notice | yes | `sessionMakes` in `src/core/teams.ts`: a session made a team of itself and of sessions it started, once per team; Undo ends the team ([teams.md](teams.md)) |
+| `team-limit` | Team writes a lot | notice | yes | `src/core/team-messages.ts`: a team's sessions wrote as often as they may, once per team and hour |
+| `team-paused` | Team paused | notice | yes | `src/core/team-money.ts`: its budget for the day is used, once per team and day |
 | `master-limit` | Master limit | notice | yes | The master: the day's `masterDailyBudgetUsd` used up, once a day |
 | `auto-accepted` | Accepted by itself | info | yes | `tellAccepted` in `src/core/auto-accept.ts`: a permission prompt was accepted by itself; one a day per session, counting them |
 | `auto-declined` | Declined while away | notice | yes | `tellDeclined` in `src/core/refusal-notices.ts`: a permission prompt nobody answered was declined while the person was away; one per session and call (`auto-declined:<session>:<call>`) |

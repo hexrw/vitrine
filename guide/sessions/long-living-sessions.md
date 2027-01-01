@@ -44,7 +44,7 @@ The download button beside **Memory** saves all three as one Markdown file.
 
 **Next**, over the Memory block, lists the steps it has left. The session keeps the list, and **Add a step** adds one of yours. A step's menu puts it first, edits, closes or drops it.
 
-While a step is left, Vitrine has the session go on two minutes after its turn has ended, at most once in ten minutes. It waits while you write or type, while a draft stands in its box, and while a usage limit is reached. It also waits, and goes on by itself after, while this computer is under load and while little of your plan's 5-hour window is left ([Plan limits](../usage/plan-limits.md)). A step can wait for your answer to a question: the others go on meanwhile.
+While a step is left, Vitrine has the session go on two minutes after its turn has ended, at most once in ten minutes. It waits while you write or type, while a draft stands in its box, and while a usage limit is reached. It also waits, and goes on by itself after, while this computer is under load and while little of your plan's 5-hour window is left ([Plan limits](../usage/plan-limits.md)). A step can wait for your answer to a question, or for a teammate to finish its task ([Teams](teams.md)): the others go on meanwhile.
 
 The line under **Next** says how it stands and why, how often it went on today and what that cost.
 
@@ -106,6 +106,6 @@ Open a lesson's menu to **Edit** it, **Pin** it so that it always comes back fir
 
 ## Make it short-living again
 
-Press its type at the top of its page and choose **Short-living**, or choose **Make short-living** in its menu. Everything stays on its page and nothing of it comes back to the session, until you make it long-living again.
+Press its type at the top of its page and choose **Short-living**, or choose **Make short-living** in its menu (under **On its own** in the Sessions list). Everything stays on its page and nothing of it comes back to the session, until you make it long-living again.
 
 A branch of a long-living session is short-living. A session in your own terminal, which Vitrine does not run, can be long-living too: use `vitrine session mode long <id>` ([Session commands](../commands/session-commands.md)).

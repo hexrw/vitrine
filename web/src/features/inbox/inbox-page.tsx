@@ -21,6 +21,7 @@ import {
   Play,
   SquareArrowOutUpRight,
   Undo2,
+  Users,
   VolumeX,
   X,
 } from 'lucide-react';
@@ -81,7 +82,7 @@ import {
   stepTo,
   UNDO_MS,
 } from '@/lib/inbox';
-import { actsOf, keyAct } from '@/lib/inbox-acts';
+import { actsOf, keyAct, teamOfNotice } from '@/lib/inbox-acts';
 import {
   canDismiss,
   canMute,
@@ -138,7 +139,9 @@ function InboxRowMenu({
       case 'accept':
       case 'decline':
       case 'wake':
-      case 'carryOn': {
+      case 'carryOn':
+      case 'allow':
+      case 'endTeam': {
         const act = actsOf(n).find((a) => a.act === id);
         if (act?.act === 'accept') actions.show(n.id);
         else if (act) actions.act(n, act);
@@ -150,6 +153,11 @@ function InboxRowMenu({
       case 'go':
         actions.go(n);
         return;
+      case 'openTeam': {
+        const team = teamOfNotice(n);
+        if (team) actions.goTo(n, `/team/${encodeURIComponent(team)}`);
+        return;
+      }
       case 'read':
         actions.read(n, n.readAt === null);
         return;
@@ -197,6 +205,8 @@ function InboxRowMenu({
             decline: X,
             wake: AlarmClock,
             carryOn: Play,
+            endTeam: Undo2,
+            openTeam: Users,
             open: PanelTopOpen,
             go: SquareArrowOutUpRight,
             read: n.readAt ? Mail : MailOpen,

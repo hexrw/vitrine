@@ -9,6 +9,7 @@ import type { AppSettings } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import * as t from './schema.ts';
 import type { Sender } from './session-sends.ts';
+import { teamCapOf } from './teams.ts';
 
 /** Who starts one: the owner, or another starter by its own name. */
 export type Starter = 'owner' | `session:${string}` | `routine:${string}` | 'master';
@@ -94,14 +95,44 @@ const startedOf = (running: Running): number =>
 
 const NOTHING = 'Nothing was started, and nothing is queued.';
 
+/**
+ * The number its owner gave the team of a session that starts another: how many that the team's
+ * sessions started run at once. It stands in place of the setting for each alone; null: none given.
+ */
+export interface TeamCap {
+  name: string;
+  most: number;
+  running: number;
+}
+
+export function teamCap(db: Db, running: Running, starter: Starter): TeamCap | null {
+  if (!starter.startsWith('session:')) return null;
+  const team = teamCapOf(db, starter.slice('session:'.length));
+  if (!team) return null;
+  const by = (hostedId: string) => running.by.get(`session:${hostedId}`) ?? 0;
+  return {
+    name: team.name,
+    most: team.most,
+    running: team.members.reduce((sum, id) => sum + by(id), 0),
+  };
+}
+
 /** Why `starter` may not start one more now, in words; null when it may. */
-export function capRefusal(caps: Caps, running: Running, starter: Starter): string | null {
+export function capRefusal(
+  caps: Caps,
+  running: Running,
+  starter: Starter,
+  team: TeamCap | null = null,
+): string | null {
   if (caps.all > 0 && running.all >= caps.all) {
     return `${running.all} of ${caps.all} sessions run now, the most at once (Settings, This machine’s load: Running sessions, yours too). ${NOTHING} Stop one or let it sleep first.`;
   }
   if (starter === 'owner') return null;
   const own = running.by.get(starter) ?? 0;
-  if (own >= caps.each) {
+  if (team && team.running >= team.most) {
+    return `${team.running} of ${team.most} sessions that the team “${team.name}” started run now, the most its owner gave it (the team’s page: Limits). ${NOTHING} Wait until one is done and stop it, or do the work here.`;
+  }
+  if (!team && own >= caps.each) {
     const who =
       starter === 'master'
         ? 'the Master'
@@ -118,6 +149,13 @@ export function capRefusal(caps: Caps, running: Running, starter: Starter): stri
 }
 
 /** What a session reads after it started one: how many run, of how many. `running` is with it. */
-export const capLine = (caps: Caps, running: Running, starter: Starter): string =>
-  `running now: ${running.by.get(starter) ?? 0} of ${caps.each} this session may start, ` +
+export const capLine = (
+  caps: Caps,
+  running: Running,
+  starter: Starter,
+  team: TeamCap | null = null,
+): string =>
+  (team
+    ? `running now: ${team.running} of ${team.most} this team may start, `
+    : `running now: ${running.by.get(starter) ?? 0} of ${caps.each} this session may start, `) +
   `${startedOf(running)} of ${caps.started} that sessions, routines and the Master started`;

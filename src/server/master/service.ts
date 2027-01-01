@@ -33,6 +33,7 @@ import { MASTER_FOLDER } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { mayStartByItself, type PlanAsk, type StartHold } from '../../core/start-gate.ts';
 import { tellHeld } from '../../core/start-held.ts';
+import { dissolveTeam, TeamError } from '../../core/teams.ts';
 import { timed } from '../../core/timed.ts';
 import { APART_MS, checkInTimes, dueSlot, nextSlot } from '../../shared/check-ins.ts';
 import { remoteAnswerRefusal } from '../../shared/sdk-control.ts';
@@ -1414,6 +1415,8 @@ export class Master {
       return this.state();
     }
     const run = await runCard(this.#deps(), taken, 'press', choice);
+    // A team is in the store alone: no daemon tells the pages that the sessions' list changed.
+    if (taken.kind === 'team' || taken.kind === 'team_act') this.#o.notify();
     this.#emitState();
     if (run.state === 'stale') {
       throw new MasterError(`This card is stale: ${run.outcome}. Nothing was done.`, 409);
@@ -1446,6 +1449,14 @@ export class Master {
       // One of its own instructions: the version before comes back (memory.ts).
       const why = undoRule(db, plan, this.#now());
       if (why) throw new MasterError(why, 409);
+    } else if (plan.kind === 'team') {
+      try {
+        dissolveTeam(db, plan.team, 'owner', this.#now());
+      } catch (error) {
+        if (error instanceof TeamError) throw new MasterError(error.message, 409);
+        throw error;
+      }
+      this.#o.notify();
     } else await this.#undoAct(plan);
     const at = this.#now();
     markUndone(db, action.id, at);
@@ -1462,7 +1473,12 @@ export class Master {
             ? (plan.before?.text ?? null)
             : null,
       approvedBy: 'undo',
-      outcome: plan.kind === 'start' ? 'Stopped and archived.' : 'Put back.',
+      outcome:
+        plan.kind === 'start'
+          ? 'Stopped and archived.'
+          : plan.kind === 'team'
+            ? 'Ended the team.'
+            : 'Put back.',
       now: at,
     });
     this.#emitState();
@@ -1499,7 +1515,7 @@ export class Master {
   }
 
   /** Puts back an act on a session, checked against the session now. */
-  async #undoAct(plan: Exclude<Undo, { kind: 'rule' }>): Promise<void> {
+  async #undoAct(plan: Exclude<Undo, { kind: 'rule' | 'team' }>): Promise<void> {
     const now = (await this.#o.hosted()).find((h) => h.id === plan.hosted) ?? null;
     if (!now) throw new MasterError('The session is gone; nothing to put back.', 409);
     const changed = 'It was changed since; left as it is.';

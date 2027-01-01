@@ -17,7 +17,7 @@ The name shows everywhere, and Claude Code's own title no longer replaces it. An
 
 A session picks an icon for itself early on. Until then its row shows its project's icon, or a letter.
 
-1. In its menu, choose **Change icon…**.
+1. In its menu, choose **Change icon…** (under **More** in the Sessions list).
 2. Search with a word, such as "cart" or "rocket", or take one under **Suggested for it**.
 3. Pick a **Colour**. The **Preview** shows how it looks.
 4. Press **Save**.

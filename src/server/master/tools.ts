@@ -29,6 +29,17 @@ import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import type { StartHold } from '../../core/start-gate.ts';
 import { getSession } from '../../core/store.ts';
+import {
+  findTeam,
+  getTeam,
+  memberNow,
+  membersOf,
+  nameOf,
+  TEAM_GOAL_MAX,
+  TEAM_NAME_MAX,
+  TeamError,
+  teamRules,
+} from '../../core/teams.ts';
 import { ticketPromptOf } from '../../core/ticket-start.ts';
 import { type ColdRule, coldSend } from '../../shared/cold-send.ts';
 import type {
@@ -45,6 +56,8 @@ import type {
   MasterMessage,
   MasterSendTarget,
   MasterTarget,
+  MasterTeamAct,
+  TeamBrief,
 } from '../../shared/types.ts';
 import type { Caller } from '../gate.ts';
 import { GUIDE_TOOL_NAMES } from '../guide-tools.ts';
@@ -364,6 +377,8 @@ const ACT_VERB: Record<MasterCardKind, string> = {
   answer_permission: 'answer',
   answer_plan: 'answer',
   remember: 'remember',
+  team: 'put into a team',
+  team_act: 'change the team of',
 };
 
 /** A session Vitrine runs, by the tools' id or title, as the daemon sees it now; refused otherwise. */
@@ -390,6 +405,128 @@ const targetOf = (f: Found, h: HostedSession): MasterTarget => ({
   title: f.row.title,
   project: f.project,
 });
+
+/**
+ * A team of sessions Vitrine runs: always a card (docs/teams.md). Being in a team gives a session
+ * nothing over another one, but its members read each other's names, tasks and words, so the owner
+ * says who is in it.
+ */
+async function runMakeTeam(
+  ctx: MasterContext,
+  args: { name: string; goal?: string; sessions?: string[]; lead?: string },
+) {
+  const line = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+  const rules = teamRules(getSettings(ctx.db));
+  if (rules.teams === 'off') throw new ToolRefusal('Teams are off (Settings, Sessions: Teams).');
+  const name = line(args.name);
+  if (!name) throw new ToolRefusal('A team needs a name.');
+  const goal = line(args.goal) || null;
+  const never = neverInText(name) ?? (goal ? neverInText(goal) : null);
+  if (never) throw new ToolRefusal(never);
+  const members = new Map<string, MasterTarget>();
+  const put = async (ref: string) => {
+    const { found, hosted } = await hostedTarget(ctx, ref, 'team');
+    const place = memberNow(ctx.db, hosted.id);
+    if (place) {
+      throw new ToolRefusal(
+        `"${found.row.title}" is in the team "${getTeam(ctx.db, place.teamId).name}" already, and a session is in one at a time. The owner moves it, on the Sessions page.`,
+      );
+    }
+    members.set(hosted.id, targetOf(found, hosted));
+    if (!ctx.message.rows.some((r) => r.path === found.row.path)) ctx.message.rows.push(found.row);
+    return hosted.id;
+  };
+  const lead = args.lead ? await put(args.lead) : null;
+  for (const ref of args.sessions ?? []) await put(ref);
+  if (members.size > rules.most) {
+    throw new ToolRefusal(`A team has at most ${rules.most} sessions.`);
+  }
+  const why = 'a team is made on your press';
+  ctx.message.steps.push({ tool: 'team', subject: clipped(name, 60) });
+  addCard(ctx.db, {
+    messageId: ctx.message.id,
+    kind: 'team',
+    state: 'open',
+    payload: { target: null, team: { id: null, name, goal, members: [...members.values()], lead } },
+    why,
+    now: ctx.now(),
+  });
+  ctx.changed();
+  return {
+    card: 'team',
+    done: false,
+    why,
+    note: 'The owner sees a card with this team and presses it; nothing has happened yet.',
+  };
+}
+
+/**
+ * A team paused, let go on, stopped or archived: always a card, since each is the owner's own act on
+ * several sessions at once. The card names them; one that joins later is not reached by it.
+ */
+async function runTeamAct(ctx: MasterContext, args: { team: string; act: MasterTeamAct }) {
+  if (teamRules(getSettings(ctx.db)).teams === 'off') {
+    throw new ToolRefusal('Teams are off (Settings, Sessions: Teams).');
+  }
+  const { act: what } = args;
+  let team: TeamBrief;
+  try {
+    team = findTeam(ctx.db, args.team);
+  } catch (error) {
+    if (error instanceof TeamError) throw new ToolRefusal(`${error.message}. See list_teams.`);
+    throw error;
+  }
+  if (what === 'pause' && team.paused?.by === 'owner') {
+    throw new ToolRefusal(`"${team.name}" is paused already.`);
+  }
+  if (what === 'go_on' && !team.paused) throw new ToolRefusal(`"${team.name}" is not paused.`);
+  if (what === 'go_on' && team.paused?.by === 'vitrine') {
+    throw new ToolRefusal(
+      `"${team.name}" used its budget for today: it goes on tomorrow, or once the owner raises the budget on its page.`,
+    );
+  }
+  const hosted = new Map((await ctx.hosted()).map((h) => [h.id, h]));
+  const members = membersOf(ctx.db, team.id).flatMap((m): MasterTarget[] => {
+    const h = hosted.get(m.hostedId);
+    if (!h || h.archivedAt != null) return [];
+    if (what === 'stop' && !(h.state === 'running' && h.status === 'busy')) return [];
+    return [{ hosted: h.id, title: nameOf(ctx.db, h.id).title, project: null }];
+  });
+  if (members.length === 0 && (what === 'stop' || what === 'archive')) {
+    throw new ToolRefusal(
+      what === 'stop'
+        ? `No session of "${team.name}" works now: nothing to stop.`
+        : `No session of "${team.name}" is left to archive.`,
+    );
+  }
+  const why = 'what reaches a whole team is done on your press';
+  ctx.message.steps.push({ tool: 'team_act', subject: clipped(team.name, 60) });
+  addCard(ctx.db, {
+    messageId: ctx.message.id,
+    kind: 'team_act',
+    state: 'open',
+    payload: {
+      target: null,
+      team: {
+        id: team.id,
+        name: team.name,
+        goal: null,
+        members,
+        lead: members.some((m) => m.hosted === team.leadId) ? team.leadId : null,
+        act: what,
+      },
+    },
+    why,
+    now: ctx.now(),
+  });
+  ctx.changed();
+  return {
+    card: 'team_act',
+    done: false,
+    why,
+    note: 'The owner sees a card and presses it; nothing has happened yet.',
+  };
+}
 
 /** What makes an act pointless now, in words, or null. */
 function cannot(
@@ -1525,6 +1662,34 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
           rename: { from: hosted.title, to },
         });
       },
+    },
+    {
+      name: 'make_team',
+      summary: 'make a team of sessions that work on one goal (a card you press)',
+      description:
+        'Propose a team: sessions Vitrine runs that work on one goal, shown together in the Sessions list and on a page of their own. name; goal: one or two sentences; sessions: their ids, none in another team; lead: the id of the one that leads it, only when the owner named it or one plainly does. Always a card. Being in a team lets no session act on another, and nobody is told anything by it.',
+      readOnly: false,
+      acts: true,
+      input: {
+        name: z.string().min(1).max(TEAM_NAME_MAX),
+        goal: z.string().max(TEAM_GOAL_MAX).optional(),
+        sessions: z.array(ID).max(50).optional(),
+        lead: ID.optional(),
+      },
+      run: (args) => runMakeTeam(ctx, args as never),
+    },
+    {
+      name: 'team_act',
+      summary: 'pause a team, let it go on, stop or archive its sessions (a card you press)',
+      description:
+        'Propose one act on a whole team. team: its id or name (list_teams). act: pause (nothing starts by itself in its sessions, what works goes on to its end), go_on, stop (ends the turns that run now), archive (puts its sessions away). Always a card, also under Act right away. For one session of it use that session’s own tool.',
+      readOnly: false,
+      acts: true,
+      input: {
+        team: z.string().min(1).max(TEAM_NAME_MAX),
+        act: z.enum(['pause', 'go_on', 'stop', 'archive']),
+      },
+      run: (args) => runTeamAct(ctx, args as never),
     },
     ...memoryTools(ctx),
   ];

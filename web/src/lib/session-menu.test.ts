@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { HostedAutoAccept, HostedSession, LongWord, Session, WakeUpView } from '@shared/types';
 import { ROW_MENU } from './glossary-menus';
 import { FRESH, STOPPED_EARLY } from './glossary-terminal';
+import { menuIn, modeContext } from './modes';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
 import {
@@ -15,6 +16,7 @@ import {
   sessionMenu,
   withMore,
 } from './session-menu';
+import type { TeamChoices } from './team';
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   id: 'h1',
@@ -867,6 +869,81 @@ describe('moving rows between their project’s groups', () => {
   });
 });
 
+describe('teams', () => {
+  const teams = (over: Partial<TeamChoices> = {}): TeamChoices => ({
+    to: [{ id: 't1', name: 'Checkout' }],
+    in: null,
+    inTeam: false,
+    canLead: false,
+    ...over,
+  });
+  /** What the row's one entry on teams holds, with its label. */
+  const about = (entries: readonly MenuEntry[]) => {
+    const own = entries.find((e) => e.id === 'team');
+    return own ? [own.label, ...(own.sub ?? []).map((e) => e.arg ?? e.id)] : [];
+  };
+
+  test('Add to team: the teams it may go to, then New team…, in one submenu', () => {
+    const add = sessionMenu(hosted(), ctx({ teams: teams() })).find((e) => e.id === 'team');
+    expect(add?.label).toBe('Add to team');
+    expect(add?.sub?.map((e) => [e.id, e.arg ?? null, e.label])).toEqual([
+      ['addToTeam', 't1', 'Checkout'],
+      ['newTeam', null, 'New team…'],
+    ]);
+  });
+
+  test('in a team: Make lead unless it leads, Take out of team, and its team in Open elsewhere', () => {
+    const mine = { in: 't2', inTeam: true };
+    const menu = sessionMenu(hosted(), ctx({ teams: teams({ ...mine, canLead: true }) }));
+    expect(about(menu)).toEqual(['Team', 't1', 'newTeam', 'makeLead', 'leaveTeam']);
+    expect(entry(menu, 'openElsewhere')?.sub?.map((e) => e.id)).toContain('openTeam');
+    const lead = sessionMenu(hosted(), ctx({ teams: teams(mine) }));
+    expect(about(lead)).toEqual(['Team', 't1', 'newTeam', 'leaveTeam']);
+    // Archived, it goes into none and leads none; out of one it can still be taken.
+    const archived = hosted({ state: 'sleeping', archivedAt: 1 });
+    expect(about(sessionMenu(archived, ctx({ teams: teams({ ...mine, canLead: true }) })))).toEqual(
+      ['Team', 'leaveTeam'],
+    );
+    expect(about(sessionMenu(archived, ctx({ teams: teams() })))).toEqual([]);
+  });
+
+  test('with teams off nothing is offered: the menu is as it was', () => {
+    expect(about(sessionMenu(hosted(), ctx()))).toEqual([]);
+    expect(entry(sessionMenu(hosted(), ctx()), 'openTeam')).toBeUndefined();
+    expect(about(choiceMenu([hosted()], { daemon: true }))).toEqual([]);
+  });
+
+  test('several rows: into a team or out of theirs; a lead is one session', () => {
+    const menu = choiceMenu([hosted(), hosted({ id: 'h2' })], {
+      daemon: true,
+      teams: teams({ inTeam: true }),
+    });
+    expect(ids(menu)).toEqual(['stopAll', 'keepAwakeAll', 'doneAll', 'team', 'leaveOut', 'clear']);
+  });
+
+  test('a team’s heading: fold, its page, a new session in it, its name, End team last', () => {
+    const menu = headingMenu({ kind: 'team', collapsed: false });
+    expect(menu.map((e) => [e.id, e.label, e.group])).toEqual([
+      ['fold', 'Collapse', 'open'],
+      ['openTeam', 'Open the team', 'open'],
+      ['newInTeam', 'New session in it', 'organise'],
+      ['renameTeam', 'Rename team', 'organise'],
+      ['endTeam', 'End team', 'danger'],
+    ]);
+    // A server that lets it be written to and paused says whether it is.
+    const work = ids(headingMenu({ kind: 'team', collapsed: false, paused: null }));
+    expect(work.slice(2, 4)).toEqual(['messageTeam', 'pauseTeam']);
+  });
+
+  test('a group’s heading makes a team of its sessions, where teams are on', () => {
+    const group = { kind: 'group', collapsed: false, first: true, last: true } as const;
+    expect(ids(headingMenu(group))).not.toContain('teamOfGroup');
+    expect(entry(headingMenu({ ...group, team: true }), 'teamOfGroup')?.label).toBe(
+      'Make a team of this group',
+    );
+  });
+});
+
 describe('a heading’s menu', () => {
   test('a project’s: fold it, its page, a new session in it, a new group in it, its icon', () => {
     const menu = headingMenu({
@@ -1040,13 +1117,30 @@ describe('the session page’s menu (/s/$id)', () => {
 });
 
 describe('More, what is rarely needed', () => {
-  const rare = ['list', 'remind', 'makeRoutine', 'newHere', 'choose'];
+  const rare = ['list', 'changeIcon', 'remind', 'makeRoutine', 'newHere', 'choose'];
+  // All that a server says of a session, so every switch it brings to the menu is there.
+  const full = (over: Partial<HostedSession> = {}) =>
+    hosted({
+      limitCarryOn: false,
+      declinedWhenAway: true,
+      long: null,
+      autoAccept: auto(),
+      ...over,
+    });
+  const lists: Partial<SessionMenuContext> = {
+    groups: { shown: true, to: [], inGroup: false, off: null },
+    teams: { to: [{ id: 't1', name: 'Checkout' }], in: null, inTeam: false, canLead: false },
+  };
+  const running = sessionMenu(full(), ctx(lists));
+  const long = sessionMenu(full({ long: { mode: 'long', state: 'going' } }), ctx());
   const states: [string, MenuEntry<BarAction>[]][] = [
-    ['running', sessionMenu(hosted(), ctx())],
-    ['open', sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, list: 'shown' }))],
-    ['asleep', sessionMenu(hosted({ state: 'sleeping', status: null }), ctx())],
-    ['archived', sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx())],
+    ['running', running],
+    ['open', sessionMenu(full({ status: 'busy' }), ctx({ open: true, list: 'shown' }))],
+    ['long-living', long],
+    ['asleep', sessionMenu(full({ state: 'sleeping', status: null }), ctx())],
+    ['archived', sessionMenu(full({ state: 'sleeping', archivedAt: 1 }), ctx())],
   ];
+  const under = (drawn: readonly MenuEntry[]) => ids(drawn.find((e) => e.id === 'more')?.sub ?? []);
 
   test('holds them in every state, last before the destructive ones, as they are', () => {
     for (const [state, entries] of states) {
@@ -1056,9 +1150,10 @@ describe('More, what is rarely needed', () => {
       expect(more?.sub).toEqual(entries.filter((e) => rare.includes(e.id)));
       expect(drawn.filter((e) => rare.includes(e.id))).toEqual([]);
       expect(drawn[drawn.findIndex((e) => e.id === 'more') + 1]?.id).toBe('remove');
-      // Nothing is lost, and nothing else moves.
-      expect(ids(drawn).filter((id) => id !== 'more')).toEqual(
-        ids(entries).filter((id) => !rare.includes(id)),
+      // Nothing is lost, and nothing else moves but what is under On its own.
+      const own = ids(drawn.find((e) => e.id === 'byItself')?.sub ?? []);
+      expect(ids(drawn).filter((id) => id !== 'more' && id !== 'byItself')).toEqual(
+        ids(entries).filter((id) => !rare.includes(id) && !own.includes(id)),
       );
     }
   });
@@ -1086,6 +1181,63 @@ describe('More, what is rarely needed', () => {
     // One alone needs no submenu.
     const one = entries.filter((e) => ['open', 'makeLong'].includes(e.id));
     expect(withMore(one)).toEqual(one);
+  });
+
+  test('a running session’s menu holds what is done often, in both modes', () => {
+    const drawn = (mode: 'simple' | 'advanced') =>
+      withMore(menuIn(running, 'session', modeContext(mode, true, false)));
+    expect(ids(drawn('advanced'))).toEqual([
+      'open',
+      'showTerminal',
+      'full',
+      'activity',
+      'openElsewhere',
+      'stop',
+      'compact',
+      'keepAwake',
+      'byItself',
+      'rename',
+      'branch',
+      'ask',
+      'moveToGroup',
+      'team',
+      'done',
+      'copy',
+      'more',
+      'remove',
+    ]);
+    expect(under(drawn('advanced'))).toEqual([
+      'changeIcon',
+      'remind',
+      'makeRoutine',
+      'newHere',
+      'choose',
+    ]);
+    // What the simple mode leaves out is not under its More either.
+    expect(ids(drawn('simple'))).toEqual([
+      'open',
+      'showTerminal',
+      'full',
+      'openElsewhere',
+      'stop',
+      'keepAwake',
+      'byItself',
+      'rename',
+      'branch',
+      'done',
+      'copy',
+      'more',
+      'remove',
+    ]);
+    expect(under(drawn('simple'))).toEqual(['changeIcon', 'newHere', 'choose']);
+  });
+
+  test('a long-living session keeps Pause in sight; what makes it short-living again is under On its own', () => {
+    const drawn = withMore(long);
+    expect(ids(drawn)).toContain('pauseLong');
+    expect(ids(drawn)).not.toContain('backToNormal');
+    const own = drawn.find((e) => e.id === 'byItself');
+    expect(ids(own?.sub ?? [])).toContain('backToNormal');
   });
 
   test('a submenu is one level deep, and one entry makes none', () => {

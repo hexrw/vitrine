@@ -76,6 +76,7 @@ import { createWake } from '../src/core/schedule-store.ts';
 import * as schema from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { createTeam, goOnTeam, pauseTeam } from '../src/core/teams.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
 import { daemonCalls, Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
@@ -688,6 +689,28 @@ describe('a session routine', () => {
     expect(daemon.created).toHaveLength(1);
     expect(daemon.typed.map((x) => x.id)).toEqual([first?.hostedId as string]);
     expect(daemon.typed[0]?.text).toContain('Last time: Wed 16 Dec 09:00, done');
+  });
+
+  test('continued, its session’s team paused: it runs once the team goes on, late or not', async () => {
+    const r = createRoutine(db, daily({ sessionMode: 'continued', missed: 'skip' }), T0);
+    const s = scheduler();
+    clock.now = NINE + 1000;
+    await tick(s);
+    const id = runsOf(db, r.id)[0]?.hostedId as string;
+    await finish(s, id);
+    const team = createTeam(
+      db,
+      { name: 'Shop', lead: id, members: [id] },
+      { by: 'owner', move: true, most: 12 },
+      T0,
+    );
+    pauseTeam(db, team, 'owner', null, clock.now);
+    await jump(s, NINE + 24 * HOUR - 5 * MINUTE);
+    await advance(s, 3 * HOUR);
+    expect(daemon.typed).toEqual([]);
+    goOnTeam(db, team, clock.now);
+    await advance(s, MINUTE);
+    expect(daemon.typed.map((x) => x.id)).toEqual([id]);
   });
 
   test('a question makes it wait on the owner: its time stops, and after an hour the Inbox says so once', async () => {

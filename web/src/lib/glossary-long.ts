@@ -149,6 +149,7 @@ export const LONG_NEXT = {
   step: 'The step',
   adding: 'Add',
   waitsFor: (ref: string) => `waits for ${ref}`,
+  waitsForTeammate: 'waits for a teammate’s task',
   notBefore: (when: string) => `not before ${when}`,
   started: 'started',
   yours: 'yours',

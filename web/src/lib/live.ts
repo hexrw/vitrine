@@ -29,6 +29,7 @@ export const LIVE_KEYS = [
   'providers',
   'hosted-sessions',
   'hosted-replies',
+  'team',
   'todo',
   'record-versions',
   'inbox',
@@ -133,9 +134,10 @@ export function isStale(
 /**
  * Answers large enough to be asked again at most every LARGE_MS when the server names the sessions
  * that changed: the board, a session with its items and records, its activity and spend, the usage
- * pages, To do. A busy session's transcript changes every second or two. The small answers are
- * asked at once; an unchanged answer costs a 304 with no body. Changes that name no session are
- * gathered into rounds that ask for everything (lib/change-rounds.ts).
+ * pages, To do, a team with what each member last wrote. A busy session's transcript changes every
+ * second or two. The small answers are asked at once; an unchanged answer costs a 304 with no body.
+ * Changes that name no session are gathered into rounds that ask for everything
+ * (lib/change-rounds.ts).
  */
 const LARGE_KEYS: readonly string[] = [
   'board',
@@ -147,6 +149,7 @@ const LARGE_KEYS: readonly string[] = [
   'usage-history',
   'days',
   'todo',
+  'team',
 ];
 export const LARGE_MS = 10_000;
 

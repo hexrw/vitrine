@@ -2165,6 +2165,18 @@ export interface AppSettings {
   /** The most running that one of them started. Default 3. */
   startedSessionsEach?: number;
   /**
+   * Teams (docs/teams.md): on, owner (only you make them, no session does), or off. Default 'on'.
+   */
+  teams?: 'on' | 'owner' | 'off';
+  /** A session that a session of a team starts joins that team. Default true. */
+  teamJoinStarted?: boolean;
+  /** The most sessions in one team. Default 12. */
+  teamMembersMax?: number;
+  /** The most messages a day between the sessions of one team. Default 60. */
+  teamMessagesDay?: number;
+  /** A teammate's message wakes a session that sleeps, within the caps. Default false. */
+  teamWakes?: boolean;
+  /**
    * Percent of the 5-hour window used on every account from which work that starts by itself waits
    * for the reset (src/core/plan-share.ts); 0: never. Default 85.
    */
@@ -5353,6 +5365,11 @@ export interface HostedSession {
    * web server; absent from older ones.
    */
   groupId?: string | null;
+  /**
+   * The team it is in (TeamBrief), its part there and its own word on its work; null in none. Added
+   * by the web server; absent from older ones, and while teams are off.
+   */
+  team?: HostedTeam | null;
   /** Its Claude session's icon (Session.icon). Added by the web server; absent from older ones. */
   icon?: IconChoice | null;
   /**
@@ -5834,6 +5851,181 @@ export interface SessionGroupRemoved {
   sessions: string[];
 }
 
+// ------------------------------------------------------------------------ teams
+// A team is hosted sessions that work on one goal, with one lead at most (src/core/teams.ts,
+// docs/teams.md). On the bridge, with its checks; every write is the owner's, a session has
+// `vitrine team`.
+//
+//   GET    /api/teams/:id                         -> TeamResponse
+//   POST   /api/teams          TeamCreate         -> TeamResponse (201)
+//   PATCH  /api/teams/:id      TeamPatch          -> TeamResponse
+//   PUT    /api/teams/:id/members TeamMembersPut  -> TeamResponse
+//   DELETE /api/teams/:id                         -> TeamResponse (dissolved; its sessions stay)
+//   POST   /api/teams/:id/messages  TeamSend      -> TeamSent (201)
+//   POST   /api/teams/:id/pause     TeamPausePost -> TeamResponse
+//   POST   /api/teams/:id/go-on                   -> TeamResponse
+//   PATCH  /api/teams/:id/limits    TeamLimits    -> TeamResponse (on this computer alone)
+
+export type TeamRole = 'lead' | 'member';
+/** A member's own word on its work. */
+export type TeamWord = 'on' | 'blocked' | 'done';
+export type TeamMadeBy = 'owner' | 'master' | 'session';
+
+/** A hosted session's place in its team, on its row. */
+export interface HostedTeam {
+  id: string;
+  role: TeamRole;
+  word: TeamWord | null;
+  /** What it said with its word. */
+  said: string | null;
+}
+
+export interface TeamBrief {
+  id: string;
+  name: string;
+  goal: string | null;
+  /** Null: the default mark. */
+  icon: IconChoice | null;
+  madeBy: TeamMadeBy;
+  /** Its lead's hosted session; null for a team without one. */
+  leadId: string | null;
+  /** How many sessions are in it now, archived ones too. */
+  members: number;
+  position: number;
+  createdAt: number;
+  /** Nothing starts by itself in its sessions while it is set. Absent from older servers. */
+  paused?: TeamPause | null;
+}
+
+export interface TeamPause {
+  at: number;
+  /** vitrine: the day's budget is used up; it goes on by itself the next day. */
+  by: 'owner' | 'session' | 'vitrine';
+  why: string | null;
+}
+
+export type TeamMessageKind = 'task' | 'message' | 'report';
+/** with-next: given with the session's next prompt; dropped: it reaches nobody any more. */
+export type TeamMessageState = 'waits' | 'typing' | 'typed' | 'with-next' | 'refused' | 'dropped';
+
+/** What one session, or the owner, wrote to one session of the team. */
+export interface TeamMessage {
+  id: string;
+  /** One press or command: what went to many has it in common. */
+  batch: string;
+  kind: TeamMessageKind;
+  from: { by: 'owner' | 'session'; hostedId: string | null; title: string | null };
+  to: { hostedId: string; title: string | null };
+  text: string;
+  state: TeamMessageState;
+  /** Why it waits, was refused or dropped: a word of TeamMessageWhy, or a sentence. */
+  why: string | null;
+  createdAt: number;
+  /** When it got to where it is. */
+  at: number;
+}
+
+/** What a team's sessions cost at list price, from the day each joined. */
+export interface TeamCost {
+  todayUsd: number;
+  sinceUsd: number;
+  /** Today, in turns the owner did not start: what the budget counts. */
+  byItselfUsd: number;
+  /** Its part of what every session here cost in the last 7 days, 0 to 1; null: nothing did. */
+  weekShare: number | null;
+  /** By hosted session: the same per member. */
+  members: Record<string, { todayUsd: number; sinceUsd: number }>;
+}
+
+export interface TeamLimits {
+  /** How many sessions that its sessions started run at once; null: the setting for each alone. */
+  maxRunning?: number | null;
+  /** The most its sessions spend a day in turns the owner did not start; null: no such limit. */
+  budgetUsd?: number | null;
+}
+
+/** A message from the owner's page. `to`: a hosted session of the team, its lead, or all. */
+export interface TeamSend {
+  text: string;
+  to: 'all' | 'lead' | { hostedId: string };
+  /** As a task: recorded as what the session is to do. */
+  task?: boolean;
+  /** Wakes those asleep; without it it is typed once they run again. */
+  wake?: boolean;
+  sendId?: string;
+}
+
+export interface TeamSent {
+  messages: TeamMessage[];
+}
+
+export interface TeamPausePost {
+  /** Interrupts what works now as well (Esc to each). */
+  interrupt?: boolean;
+}
+
+export interface TeamMember extends HostedTeam {
+  /** Its hosted session; the state and the rest of it are on that row. */
+  hostedId: string;
+  /** Its Claude session, whose page can be opened; null before it has one. */
+  sessionId: string | null;
+  title: string;
+  /** Who put it in: `start` when a session of the team started it. */
+  addedBy: TeamMadeBy | 'start';
+  task: string | null;
+  taskAt: number | null;
+  wordAt: number | null;
+  joinedAt: number;
+  leftAt: number | null;
+  /** Why it left: taken out, by itself, moved to another computer, the team ended, or another team. */
+  leftWhy: 'owner' | 'self' | 'moved' | 'dissolved' | 'other-team' | null;
+  /** The start of what Claude last wrote in it; null when nothing is known. */
+  lastWords: string | null;
+}
+
+export interface TeamResponse {
+  team: TeamBrief & { dissolvedAt: number | null; madeByTitle: string | null };
+  /** Who is in it: the lead first, then as they joined. */
+  members: TeamMember[];
+  /** Who was, the last to leave first. */
+  past: TeamMember[];
+  /** The most sessions one team may have (the setting teamMembersMax). */
+  most: number;
+  /** The newest first, at most 100. This and the next two: absent from older servers. */
+  messages?: TeamMessage[];
+  cost?: TeamCost;
+  limits?: Required<TeamLimits>;
+}
+
+/** A new team with these sessions in it, each taken out of the team it was in. */
+export interface TeamCreate {
+  name: string;
+  goal?: string | null;
+  icon?: IconChoiceBody | null;
+  members?: string[];
+  lead?: string | null;
+}
+
+/** What changes; `dissolved: false` brings a dissolved team back with who was in it at the end. */
+export interface TeamPatch {
+  name?: string;
+  goal?: string | null;
+  icon?: IconChoiceBody | null;
+  dissolved?: false;
+}
+
+/** Hosted sessions put in or taken out, and the lead (null: none). */
+export interface TeamMembersPut {
+  add?: string[];
+  remove?: string[];
+  lead?: string | null;
+  /**
+   * Undo of taking `add` out: each one's stay goes on as it was, with who had added it, in place of
+   * a new one. An older server ignores it.
+   */
+  undo?: boolean;
+}
+
 /**
  * Why a hosted session was put to sleep, when a rule or the owner did it: idle, the idle rule
  * (sessionSleepAfterHours); archived, archiving stopped it; wake-up, it sleeps until a wake-up it
@@ -6106,6 +6298,8 @@ export interface HostedSessionsResponse {
   daemon: boolean;
   /** The groups the owner made on the Sessions list (SessionGroup). Absent from older servers. */
   groups?: SessionGroup[];
+  /** The teams there are, in their order. Absent from older servers, and while teams are off. */
+  teams?: TeamBrief[];
   /** Up to when the owner read each session, on any device. Absent from older servers. */
   readMarks?: ReadMarks;
   /**
@@ -6198,6 +6392,12 @@ export interface HostedSessionCreate {
   long?: boolean;
   /** With a long-living session: what it is for, the first line of its charter. */
   purpose?: string | null;
+  /**
+   * The team it starts in (docs/teams.md): one that exists by its id, or a new one by its name, which
+   * the session then leads. Refused (409) while teams are off and when the team is full or has ended.
+   * An older server ignores it.
+   */
+  team?: { id: string } | { name: string } | null;
   /**
    * The start options for this session (src/shared/start-options.ts), the whole record: absent,
    * the defaults (the settings startPermissionMode, startEffort, startAddDirs). Refused (409) when
@@ -8210,7 +8410,11 @@ export type MasterCardKind =
   /** An answer to a held plan: approve into a mode, or keep planning. */
   | 'answer_plan'
   /** A memory kept at once (done, with Undo), or a rule kept only when the owner presses Keep. */
-  | 'remember';
+  | 'remember'
+  /** A team made of sessions (docs/teams.md): always a card, with Undo once pressed. */
+  | 'team'
+  /** A team paused, let go on, stopped or archived (`team.act`): always a card. */
+  | 'team_act';
 
 /** open: waits for a press; done; refused: dismissed; stale: the target changed; failed. */
 export type MasterCardState = 'open' | 'done' | 'refused' | 'stale' | 'failed';
@@ -8281,11 +8485,28 @@ export interface MasterCard {
   answer?: MasterAnswer | null;
   /** remember: what is kept; id null while a rule waits for Keep; gone once forgotten. */
   memory?: MasterCardMemory | null;
+  /** team: what a press makes; `id` once it is made. team_act: whose, and what. Absent from older servers. */
+  team?: MasterCardTeam | null;
   /**
    * send: a message waiting for the session's turn to end ("send when idle"), sent then by the
    * server with no model call, until `until`; Cancel dismisses it. Absent from older servers.
    */
   pending?: { until: number } | null;
+}
+
+/** What a team_act card does to a team: stop ends the turns that run, archive puts its sessions away. */
+export type MasterTeamAct = 'pause' | 'go_on' | 'stop' | 'archive';
+
+/** The team a card proposes: its sessions, and which of them leads. */
+export interface MasterCardTeam {
+  id: string | null;
+  name: string;
+  goal: string | null;
+  members: MasterTarget[];
+  /** The hosted id of its lead; null: none. */
+  lead: string | null;
+  /** team_act alone: what a press does to these sessions of it. */
+  act?: MasterTeamAct;
 }
 
 /** The memory a remember card shows. */
@@ -8697,10 +8918,11 @@ export interface InboxMember {
 /**
  * What the owner may do about a notification without leaving the Inbox. run, resume, accept and
  * decline: a routine, by its id; wake and carryOn: a held entry (`schedules`), by its id; allow: a
- * permission prompt declined while the person was away, by the decline's id.
+ * permission prompt declined while the person was away, by the decline's id; endTeam: a team a session
+ * made, by its id (DELETE /api/teams/:id).
  */
 export interface InboxAct {
-  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn' | 'allow';
+  act: 'run' | 'resume' | 'accept' | 'decline' | 'wake' | 'carryOn' | 'allow' | 'endTeam';
   id: string;
 }
 
@@ -12685,11 +12907,14 @@ export interface LongItem {
   text: string;
   state: LongItemState;
   by: LongAuthor;
-  /** The question or action item it waits for (q3, a2), and the time it waits for. */
+  /**
+   * What it waits for: a question or action item (q3, a2), or a teammate's task (`team:` and the start
+   * of its id); and the time it waits for.
+   */
   waits: string | null;
   until: number | null;
-  /** What holds it back now: the owner, a time, or nothing. */
-  held: 'owner' | 'time' | null;
+  /** What holds it back now: the owner, a teammate's task, a time, or nothing. */
+  held: 'owner' | 'team' | 'time' | null;
   proof: string | null;
   why: string | null;
   createdAt: number;

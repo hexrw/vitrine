@@ -1,5 +1,5 @@
 // Change icon…, from wherever it is offered (a session's menus and page, the palette, a project's
-// page and heading): one dialog for sessions and projects, loaded the first time it is wanted
+// page and heading, a team's page): one dialog for all of them, loaded the first time it is wanted
 // (icon-picker.tsx). This host is all the first load carries of it.
 import type { IconChoice } from '@shared/types';
 import {
@@ -11,8 +11,8 @@ import {
 } from 'react';
 
 export interface PickerTarget {
-  kind: 'session' | 'project';
-  /** A session's Claude session id, or a project's id. */
+  kind: 'session' | 'project' | 'team';
+  /** A session's Claude session id, a project's id or a team's. */
   id: string;
   /** Its name, as it shows. */
   label: string;
@@ -33,8 +33,8 @@ const listeners = new Set<() => void>();
 const loadPicker = () => import('./icon-picker');
 
 /**
- * Opens the picker for a session or a project. `from` gets the focus back when it closes; without
- * it, what has the focus now (an entry of a menu that is closing has none to give back).
+ * Opens the picker for a session, a project or a team. `from` gets the focus back when it closes;
+ * without it, what has the focus now (an entry of a menu that is closing has none to give back).
  */
 export function openIconPicker(target: PickerTarget, from?: HTMLElement | null): void {
   opener = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);

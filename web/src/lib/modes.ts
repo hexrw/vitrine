@@ -20,6 +20,7 @@ import type { LessonAction, StepAction } from './long';
 import type { PreparedAction } from './prepared-prompts';
 import type { SavedAction } from './saved-prompts';
 import type { BarAction, ChoiceAction, HeadingAction, PageAction } from './session-menu';
+import type { MemberAction, TeamPageAction } from './team-page';
 import type { TodoAction } from './todo-menu';
 
 export type Mode = 'simple' | 'advanced';
@@ -68,6 +69,9 @@ export const PAGES = {
   // A ticket's and a work item's page: reached from a session, a search hit or To do.
   '/t/$ticket': 'both',
   '/w/$id': 'both',
+  // A team's page: reached from its heading on the Sessions list and a session's bar. A session can
+  // make a team by itself, so whoever meets one can look into it.
+  '/team/$id': 'both',
   '/sessions/{-$id}': 'both',
   // The old address of Sessions, which sends on to it.
   '/terminals/{-$id}': 'both',
@@ -221,6 +225,10 @@ export const PALETTE = {
   // A project's page, and a new session in a project's folder.
   'project:': 'advanced',
   'new-in:': 'both',
+  // A team's page; making one is arranging the list, as a group is.
+  'team:': 'both',
+  'new-team': 'advanced',
+  'message-team:': 'both',
   // Carry on after the Mac slept, one entry per session with a held carry-on.
   'carry-on:': 'both',
 } as const satisfies Table<string>;
@@ -235,6 +243,8 @@ export const MENUS: {
   session: Table<BarAction>;
   choice: Table<ChoiceAction>;
   heading: Table<HeadingAction>;
+  team: Table<TeamPageAction>;
+  member: Table<MemberAction>;
   page: Table<PageAction>;
   todo: Table<TodoAction>;
   inbox: Table<InboxAction>;
@@ -327,6 +337,15 @@ export const MENUS: {
     moveToGroup: 'advanced',
     newGroup: 'advanced',
     leaveGroup: 'advanced',
+    // Teams: making and arranging them is Advanced mode's; what a session made can be opened, and a
+    // session taken out of it, in both.
+    // The submenu, which goes with its entries.
+    team: 'both',
+    addToTeam: 'advanced',
+    newTeam: 'advanced',
+    makeLead: 'advanced',
+    leaveTeam: 'both',
+    openTeam: 'both',
     choose: 'both',
     markRead: 'both',
     done: 'both',
@@ -352,6 +371,11 @@ export const MENUS: {
     moveToGroup: 'advanced',
     newGroup: 'advanced',
     leaveGroup: 'advanced',
+    // The submenu, which goes with its entries.
+    team: 'both',
+    addToTeam: 'advanced',
+    newTeam: 'advanced',
+    leaveTeam: 'both',
     leaveOut: 'both',
     clear: 'both',
     removeForGoodAll: 'both',
@@ -368,6 +392,37 @@ export const MENUS: {
     moveUp: 'advanced',
     moveDown: 'advanced',
     remove: 'both',
+    // A team's heading, whoever made the team.
+    openTeam: 'both',
+    newInTeam: 'both',
+    renameTeam: 'both',
+    endTeam: 'both',
+    messageTeam: 'both',
+    pauseTeam: 'both',
+    goOnTeam: 'both',
+    teamOfGroup: 'advanced',
+  },
+  // A team's page. A session can make a team by itself, so whoever meets one can write to it, hold it
+  // and stop all of it, whatever the mode.
+  team: {
+    newInTeam: 'both',
+    messageTeam: 'both',
+    pauseTeam: 'both',
+    goOnTeam: 'both',
+    stopTeam: 'both',
+    archiveTeam: 'both',
+    renameTeam: 'both',
+    changeIcon: 'both',
+    endTeam: 'both',
+  },
+  // A member's card there. Who leads it is arranging the team, as on the list.
+  member: {
+    open: 'both',
+    sessionPage: 'both',
+    giveTask: 'both',
+    messageMember: 'both',
+    makeLead: 'advanced',
+    leaveTeam: 'both',
   },
   // A session's own page.
   page: {
@@ -415,6 +470,9 @@ export const MENUS: {
     wake: 'both',
     carryOn: 'both',
     allow: 'both',
+    // A team a session made: opened, or ended again.
+    endTeam: 'both',
+    openTeam: 'both',
     open: 'both',
     go: 'both',
     read: 'both',
@@ -595,7 +653,17 @@ export function settingShows(group: string, key: string, ctx: ModeContext): bool
 }
 
 /** Parts of pages the simple mode shows that it leaves out (each reads this, not the mode). */
-export const PARTS: Table<'activity' | 'slot' | 'load' | 'listView' | 'herdr'> = {
+export const PARTS: Table<
+  | 'activity'
+  | 'slot'
+  | 'load'
+  | 'listView'
+  | 'herdr'
+  | 'teamsFirst'
+  | 'teamArrange'
+  | 'teamLimits'
+  | 'teamWake'
+> = {
   // The Activity panel beside a session.
   activity: 'advanced',
   // The heavy slot's mark over the Sessions list and its panel.
@@ -606,6 +674,15 @@ export const PARTS: Table<'activity' | 'slot' | 'load' | 'listView' | 'herdr'> =
   listView: 'advanced',
   // Bringing sessions over from herdr (Settings' Sessions group).
   herdr: 'advanced',
+  // Teams first, in the View menu: how the list is grouped.
+  teamsFirst: 'advanced',
+  // On a team's page and in New session: putting sessions into a team, and who leads it.
+  teamArrange: 'advanced',
+  // A team's budget and how many sessions it starts: a used budget pauses it and the Inbox sends the
+  // owner there, in either mode.
+  teamLimits: 'both',
+  // Wake them too, writing to a team: without it nothing reaches one that sleeps, as Wake is in both.
+  teamWake: 'both',
 };
 
 /** Whether something that belongs where it does shows; one with no answer shows in Advanced mode only. */

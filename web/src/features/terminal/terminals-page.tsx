@@ -54,7 +54,6 @@ import {
   useReorderHosted,
 } from '@/api/hosted';
 import {
-  useArchiveHosted,
   useCancelSelfControl,
   useCompactHosted,
   useContinueHosted,
@@ -154,10 +153,7 @@ import {
   hostedTitle,
   sawSession,
   sawSessions,
-  shortName,
   shortPath,
-  stoppable,
-  UNDO_TOAST_MS,
   waitingWords,
 } from '@/lib/hosted';
 import { switchRefusal } from '@/lib/kind-switch';
@@ -181,6 +177,7 @@ import { kindOffer, noTerminal, paneOf, removeWords } from '@/lib/session-kind';
 import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
 import { type SessionView, viewEntries } from '@/lib/session-views';
 import { slotRole } from '@/lib/slot';
+import { hasTeamHeadings, teamChoices, teamFilter, teamOfKey, teamSeed } from '@/lib/team';
 import {
   barState,
   DEFAULT_VIEW,
@@ -217,6 +214,8 @@ import { usePauseAll } from '../long/use-pause';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
 import { StoppedEarlyStrip } from '../session/stopped-early';
 import { Keys, onMac } from '../shortcuts/keys-view';
+import { askTeam } from '../team/team-store';
+import { useTeamActions } from '../team/use-team-actions';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
 import { putOnClipboard } from './clipboard';
 import { ColdNotice } from './cold-notice';
@@ -237,10 +236,12 @@ import { type GroupActions, rowLink, SessionList, type SessionListActions } from
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
+import { TeamMark, TeamSheet } from './team-mark';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { ThreadEntries, ThreadMark } from './thread-mark';
 import { useArrivalFocus } from './use-arrival-focus';
 import { useSeen } from './use-seen';
+import { useSessionEnds } from './use-session-ends';
 import { useWakeOnOpen } from './use-wake-on-open';
 import { WakeUpMark } from './wake-up-mark';
 
@@ -555,7 +556,11 @@ export function TerminalsPage({
   const hereToo = passesComputer(computer, null);
   const view: ListView = {
     ...stored,
-    filters: { ...stored.filters, computer: computer === 'all' ? undefined : computer },
+    filters: {
+      ...stored.filters,
+      computer: computer === 'all' ? undefined : computer,
+      team: teamFilter(stored.filters.team, list.data),
+    },
   };
   const setView = (next: ListView) => setStoredView(viewWord(next, listDefaults));
   // The Archived view, from a toast that outlives this render.
@@ -568,6 +573,8 @@ export function TerminalsPage({
   const filtering = hasFilters(view.filters);
   // By project, the owner's groups inside each project (lib/session-groups.ts).
   const sessionGroups = list.data?.groups;
+  // The teams, whose headings come first (docs/teams.md); absent while they are off.
+  const teams = list.data?.teams;
   // By ticket, the headings name each ticket's title as the board's cards know it.
   const cards = useQuery({ ...boardQuery, enabled: view.group === 'ticket' }).data?.sessions;
   // Filtered, ordered, grouped: the same function draws the header's session switcher.
@@ -578,9 +585,12 @@ export function TerminalsPage({
       sessionGroups,
       stateLabel: TERMINAL.state,
       titles: ticketTitles(cards ?? []),
+      teams,
     },
     query,
   );
+  // A team just made has its heading before it has a session.
+  const listed = sorted.length > 0 || hasTeamHeadings(groups);
   // The Archived view's rows shown under the filter: what Remove for good offers to take, on the
   // Mac only (src/server/mac-only.ts), so a paired device has none.
   const archivedShown =
@@ -660,11 +670,12 @@ export function TerminalsPage({
     sessionGroups
       ? groupChoices([s], [projectKey(s)], sessionGroups, view.group === 'project')
       : undefined;
+  const teamActions = useTeamActions();
+  const teamById = (team: string) => teams?.find((t) => t.id === team);
   const openHosted = useOpenHosted();
   const keepAwake = useKeepAwake();
   const limitCarryOn = useLimitCarryOn();
   const continueHosted = useContinueHosted();
-  const archiveHosted = useArchiveHosted();
   const sendAnswer = useSendAnswer();
   const compactHosted = useCompactHosted();
   const wakeUpAction = useWakeUpAction();
@@ -735,72 +746,16 @@ export function TerminalsPage({
       (row ?? document.querySelector<HTMLElement>('[data-new-session]'))?.focus();
     });
   };
-  const archive = (targets: readonly HostedSession[], archived: boolean, undo = true) => {
-    const ids = targets.map((s) => s.id);
-    const one = targets.length === 1 ? targets[0] : undefined;
-    archiveHosted.mutate(
-      { ids, archived },
-      {
-        onSuccess: () => {
-          setChosen((was) => was.filter((c) => !ids.includes(c)));
-          if (archived && id && ids.includes(id)) go(null, false);
-          // Done leaves the list, Bring back the Archived view; Undo brings them back.
-          if (undo) focusNext(ids);
-          const words = archived
-            ? one
-              ? LIFECYCLE.archivedToast(shortName(hostedTitle(one)))
-              : LIFECYCLE.archivedToastMany(ids.length)
-            : one
-              ? LIFECYCLE.backToast(shortName(hostedTitle(one)))
-              : LIFECYCLE.backToastMany(ids.length);
-          toast.success(words, {
-            // Long enough to reach Undo; the one after Undo itself goes as any other.
-            duration: undo ? UNDO_TOAST_MS : undefined,
-            action: undo
-              ? { label: LIFECYCLE.undo, onClick: () => archive(targets, !archived, false) }
-              : undefined,
-            // Where they went: the Archived view, beside Undo.
-            cancel:
-              undo && archived
-                ? { label: LIFECYCLE.showArchived, onClick: () => showArchived.current() }
-                : undefined,
-          });
-        },
-        onError: fail(archived ? LIFECYCLE.archiveFailed : LIFECYCLE.bringBackFailed),
-      },
-    );
-  };
-  /**
-   * Stop: puts the ones that run to sleep, as the list has them now (one that fell asleep since its
-   * menu opened has nothing to stop). The toast names it, or how many, and Wake takes it back.
-   */
-  const putToSleep = (targets: readonly HostedSession[]) => {
-    const run = (list: readonly HostedSession[], what: 'stop' | 'wake') =>
-      Promise.all(
-        list.map((s) =>
-          action.mutateAsync({ id: s.id, action: what }).then(
-            () => [s],
-            (error: Error) => {
-              fail(`${TERMINAL[what]}: ${hostedTitle(s)}`)(error);
-              return [];
-            },
-          ),
-        ),
-      ).then((done) => done.flat());
-    void run(stoppable(targets, sessions), 'stop').then((slept) => {
-      const one = slept[0];
-      if (!one) return;
-      toast.success(
-        slept.length === 1
-          ? LIFECYCLE.sleptToast(shortName(hostedTitle(one)))
-          : LIFECYCLE.sleptToastMany(slept.length),
-        {
-          duration: UNDO_TOAST_MS,
-          action: { label: TERMINAL.wake, onClick: () => void run(slept, 'wake') },
-        },
-      );
-    });
-  };
+  const { archive, stop: putToSleep } = useSessionEnds({
+    sessions,
+    onMoved: (ids, { archived, undone }) => {
+      setChosen((was) => was.filter((c) => !ids.includes(c)));
+      if (archived && id && ids.includes(id)) go(null, false);
+      // Done leaves the list, Bring back the Archived view; Undo brings them back.
+      if (!undone) focusNext(ids);
+    },
+    showArchived: () => showArchived.current(),
+  });
   /** Done on the rows chosen, else on the open session. */
   const doneWith = (fallback: HostedSession | undefined) => {
     const picked = sessions.filter((s) => chosen.includes(s.id) && !isArchived(s));
@@ -868,7 +823,8 @@ export function TerminalsPage({
       ),
     remove: (s) => setRemoving(s),
     reorder: (ids) => reorder.mutate(ids, { onError: fail(TERMINAL.reorder) }),
-    newSession: (seed, from) => openNewSession(seed, from),
+    newSession: (seed, from) =>
+      openNewSession(seed.team ? { ...teamSeed(seed.team, sessions), ...seed } : seed, from),
     show: (s, then) => {
       const here = s.id === id;
       if (here && then === 'full') return setFull((f) => !f);
@@ -992,6 +948,31 @@ export function TerminalsPage({
         },
       );
     },
+    addToTeam: (list, id, ask) => {
+      const team = teamById(id);
+      if (!team || list.length === 0) return;
+      if (ask) askTeam({ kind: 'add', sessions: list, team });
+      else teamActions.add(list, team);
+    },
+    newTeam: (list) => askTeam({ kind: 'new', sessions: list }),
+    // Those of it under Needs you or a team's heading too: the group is where it says it is.
+    teamOfGroup: (group) =>
+      askTeam({
+        kind: 'new',
+        name: group.name,
+        sessions: sessions.filter((s) => s.groupId === group.id && !isArchived(s)),
+      }),
+    leaveTeam: teamActions.takeOut,
+    makeLead: teamActions.makeLead,
+    openTeam: teamActions.open,
+    renameTeam: teamActions.rename,
+    endTeam: (id) => {
+      const team = teamById(id);
+      if (team) teamActions.end(team);
+    },
+    messageTeam: (id) => teamActions.message(id, 'all'),
+    pauseTeam: teamActions.pause,
+    goOnTeam: teamActions.goOn,
   };
 
   /** What a group's heading menu does: rename it, move it among its project's, remove it. */
@@ -1110,13 +1091,13 @@ export function TerminalsPage({
   });
   // o: folds the group of the heading in focus, else the chosen session's.
   const foldGroup = () => {
-    if (view.group === 'none') return false;
     const heading = document.activeElement?.getAttribute('data-group-heading');
     // The innermost: the chosen session's group when it is in one, else its heading.
     const key =
       heading ??
       (current ? (innerKey(groups, current.id) ?? groupKeyOf(current, view.group)) : null);
-    if (!key) return false;
+    // Not grouped, the teams alone fold.
+    if (!key || (view.group === 'none' && !teamOfKey(key))) return false;
     toggleGroup(key);
     if (!heading && current && !view.collapsed.includes(key)) {
       // The chosen row folds away: the focus waits on its heading.
@@ -1418,9 +1399,10 @@ export function TerminalsPage({
         sdkOn={settingsRead.data?.settings.sdkSessions === true}
         groupKeys={
           view.group === 'none'
-            ? []
+            ? groups.filter((g) => g.team).map((g) => g.key)
             : groups.flatMap((g) => [g.key, ...(g.folders ?? []).map((f) => f.key)])
         }
+        teams={teams}
         inputRef={filterInput}
         openHidden={Boolean(id && current && filtering && !sorted.some((s) => s.id === id))}
         // With one computer chosen, linked ones' rows count too; else the count is this one's.
@@ -1491,7 +1473,7 @@ export function TerminalsPage({
               )}
             </div>
           )
-        ) : !hereToo && linkedShown.length > 0 ? null : sorted.length === 0 ? (
+        ) : !hereToo && linkedShown.length > 0 ? null : !listed ? (
           <div role="status" className="grid justify-items-start gap-2 px-3 py-3 text-sm">
             <p className="text-muted-foreground">{empty.text}</p>
             <Button
@@ -1532,6 +1514,7 @@ export function TerminalsPage({
             paneView={paneView}
             sessionGroups={sessionGroups}
             groupActions={groupActions}
+            teams={teams}
             renamingGroup={renamingGroup}
             onRenamingGroup={setRenamingGroup}
             openProject={(project) => void navigate({ to: '/p/$id', params: { id: project } })}
@@ -1541,7 +1524,7 @@ export function TerminalsPage({
         {/* A linked computer's sessions are listed too where this one has none to list. */}
         {list.data !== undefined &&
           !refused &&
-          sorted.length === 0 &&
+          !listed &&
           computers.map((group) => (
             <ComputerGroup
               key={group.key}
@@ -1632,6 +1615,7 @@ export function TerminalsPage({
         list: listState,
         view: paneView,
         groups: groupsOf(of),
+        teams: teamChoices([of], teams),
         phoneFit,
       }}
       actions={actions}
@@ -1792,6 +1776,7 @@ export function TerminalsPage({
             {/* Kept: a button (it opens the answers waiting), then the cache and the context. */}
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
             <ThreadMark session={current} sessions={sessions} />
+            <TeamMark session={current} sessions={sessions} teams={teams} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
             <ContextMeter
               context={current.context}
@@ -1942,6 +1927,7 @@ export function TerminalsPage({
                       view === 'overview' ? openOverview(current) : showView(current, view)
                     }
                   />
+                  <TeamSheet session={current} sessions={sessions} teams={teams} />
                   <ThreadEntries session={current} sessions={sessions} />
                   {barMenuBody(current)}
                 </SheetMenu>
@@ -2188,6 +2174,7 @@ export function TerminalsPage({
           list: listState,
           view: paneView,
           groups: current ? groupsOf(current) : undefined,
+          teams: current ? teamChoices([current], teams) : undefined,
           phoneFit,
         }}
         actions={actions}

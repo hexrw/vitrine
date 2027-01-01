@@ -88,9 +88,15 @@ import * as t from '../../core/schema.ts';
 import { selfCommand } from '../../core/self-command.ts';
 import { pidAlive, readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
-import { mayStartByItself, type PlanAsk, type StartHold } from '../../core/start-gate.ts';
+import {
+  mayStartByItself,
+  type PausedTeam,
+  type PlanAsk,
+  type StartHold,
+} from '../../core/start-gate.ts';
 import { tellHeld } from '../../core/start-held.ts';
 import { getSession } from '../../core/store.ts';
+import { teamHolds } from '../../core/teams.ts';
 import { endOfTurn, type TurnEnd, transcriptEnd } from '../../core/turn-end.ts';
 import { withLifecycle } from '../../daemon/archive.ts';
 import { DaemonUnavailable } from '../../daemon/client.ts';
@@ -130,10 +136,11 @@ export function mayNudge(
   facts: KeepFacts,
   plan: PlanAsk,
   kind: 'nudge' | 'look-back' = 'nudge',
+  team: PausedTeam = null,
 ): NudgeHeld | null {
   const why = heldBack(facts);
   if (why) return { why, hold: null };
-  const hold = mayStartByItself(kind, facts.now, plan);
+  const hold = mayStartByItself(kind, facts.now, plan, team);
   return hold && { why: hold.why, hold };
 }
 
@@ -778,7 +785,8 @@ export class LongKeeper {
     const types = ['nudge', 'check-in', 'compact', 'look'].includes(verdict.do);
     if (types && typed) return { changed: false, typed: false };
     const look = verdict.do === 'look';
-    const held = types ? mayNudge(f, this.#plan, look ? 'look-back' : 'nudge') : null;
+    const team = types ? teamHolds(db).get(seen.row.id) : undefined;
+    const held = types ? mayNudge(f, this.#plan, look ? 'look-back' : 'nudge', team) : null;
     if (held && look) {
       // It waits; what else there is to do for the session is decided without it.
       f.look = NO_LOOK;
@@ -897,7 +905,7 @@ export class LongKeeper {
       tellHeld(db, hold, `the long-living session ${title}`);
       return;
     }
-    if (!changed) return;
+    if (!changed || hold.why === 'team-paused') return;
     const { until } = hold;
     try {
       raiseNotification(
@@ -1150,7 +1158,7 @@ export class LongKeeper {
     const state = statesOf(db, memory.id, 1)[0]?.at ?? 0;
     if (!f.session.running || end.error !== null || state >= (f.endedAt ?? 0)) return;
     if (!this.#warm(seen)) return;
-    if (mayNudge(f, this.#plan) === null)
+    if (mayNudge(f, this.#plan, 'nudge', teamHolds(db).get(row.id)) === null)
       this.#type(seen, 'last-word', lastWordText(words), now, { item: null });
   }
 

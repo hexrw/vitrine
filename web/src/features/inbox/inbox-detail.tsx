@@ -11,6 +11,7 @@ import {
   MessageSquareOff,
   SquareArrowOutUpRight,
   Undo2,
+  Users,
   VolumeX,
   X,
 } from 'lucide-react';
@@ -22,8 +23,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { isPairedDevice } from '@/features/remote/caller';
 import { stamp } from '@/lib/format';
 import { INBOX, kindLabel } from '@/lib/glossary-inbox';
+import { TEAM } from '@/lib/glossary-team';
 import { appPath, type InboxLine, kindsOf, namedLines, senderOfNotice } from '@/lib/inbox';
-import { ACTS, actsOf, keyAct, proposalOf, settled } from '@/lib/inbox-acts';
+import { ACTS, actsOf, keyAct, proposalOf, settled, teamOfNotice } from '@/lib/inbox-acts';
 import { canDismiss, canMute } from '@/lib/inbox-menu';
 import type { ShortcutId } from '@/lib/keymap';
 import { keyHint } from '@/lib/row-menu';
@@ -187,6 +189,7 @@ export function NoticeDetail({
   const gone = !!n.dismissedAt;
   const acts = actsOf(n);
   const main = keyAct(n);
+  const team = teamOfNotice(n);
   // A proposal is read before it is accepted: no Accept until all of it stands here.
   const proposed = proposalOf(n);
   const proposal = useQuery({ ...routineQuery(proposed ?? ''), enabled: proposed !== null });
@@ -208,11 +211,21 @@ export function NoticeDetail({
               {INBOX.bringBack}
             </Button>
           )}
+          {team && (
+            <Button
+              size="sm"
+              className={TOUCH}
+              onClick={() => actions.goTo(n, `/team/${encodeURIComponent(team)}`)}
+            >
+              <Users aria-hidden="true" />
+              {TEAM.open}
+            </Button>
+          )}
           {acts.map((a, i) => (
             <Button
               key={a.act}
               size="sm"
-              variant={i === 0 ? 'default' : 'outline'}
+              variant={i === 0 && !team ? 'default' : 'outline'}
               data-inbox-act={a.act}
               className={TOUCH}
               disabled={actions.acting || (a.act === 'accept' && !proposal.data)}

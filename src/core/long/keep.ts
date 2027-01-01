@@ -26,12 +26,13 @@ const DAY = 24 * HOUR;
 
 // ------------------------------------------------------------------ what is left
 
-/** next: a step that can be taken; criterion: none, but the goal is not met; owner and time: all wait. */
+/** next: a step that can be taken; criterion: none, but the goal is not met; the others: all wait. */
 export type Left =
   | { kind: 'next'; item: LongItem; more: number }
   | { kind: 'criterion'; ref: string; text: string; more: number }
   | { kind: 'owner'; items: LongItem[] }
   | { kind: 'time'; until: number }
+  | { kind: 'team' }
   | { kind: 'none' };
 
 /**
@@ -55,9 +56,9 @@ export function workLeft(
   if (open.length > 0) {
     // One that waits for a time goes on by itself; only when all the others wait for the owner too.
     const until = open.flatMap((i) => (i.held === 'time' && i.until !== null ? [i.until] : []));
-    return until.length > 0
-      ? { kind: 'time', until: Math.min(...until) }
-      : { kind: 'owner', items: open };
+    if (until.length > 0) return { kind: 'time', until: Math.min(...until) };
+    // So does one that waits for a teammate, whose done ends it.
+    return open.some((i) => i.held === 'team') ? { kind: 'team' } : { kind: 'owner', items: open };
   }
   const [first] = card.criteria;
   if (first && !card.asked && card.questions === 0) {
@@ -333,6 +334,7 @@ export function decideKeep(f: KeepFacts): KeepVerdict {
   if (f.error !== 'cut') {
     if (f.left.kind === 'owner') return { do: 'stop', why: 'owner' };
     if (f.left.kind === 'time') return wait('time');
+    if (f.left.kind === 'team') return wait('teammate');
     if (f.left.kind === 'none') return wait('nothing-left');
   }
   if (nudges.failed >= FAILED_PROMPTS) return { do: 'stop', why: 'unreachable' };

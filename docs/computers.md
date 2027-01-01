@@ -80,7 +80,7 @@ The gate finds the key before it asks anything else about who calls, whatever wa
 | What waits, entry by entry | no | yes | yes |
 | The person's arrangements, both ways, where that computer lets this one work on it too | no | yes | yes |
 | Conversations, cards, files, usage; the settings, to read | no | yes | yes |
-| Answer, prompt, ask, a terminal, stop, wake, archive, a card's name and records, To do, reminders, the Inbox, drafts | no | yes | yes |
+| Answer, prompt, ask, a terminal, stop, wake, archive, a card's name and records, To do, reminders, the Inbox, drafts, the teams of its sessions | no | yes | yes |
 | Start a session, or a branch, with this computer's default start options or tighter, with what New session asks; routines | no | no | yes |
 | The vault, mailboxes, logins and tokens, the plan's limits, Composio, the backup, Data and SQL, the projects' worktrees, remote access, pairing, linking and levels, hooks, skills and plugins, the accept switch, deleting for good, the slot's configuration, the computer's settings, what sessions ask the desktop app to do with its allow list, the saved actions, the Mac-only list | never | never | never |
 | Going on to a third computer | never | never | never |

@@ -402,6 +402,36 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     ownerMarks: true,
   },
   {
+    kind: 'team-made',
+    label: 'Team made',
+    description:
+      'A session made a team of itself and of sessions it started; Undo ends the team, its sessions stay.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'team-limit',
+    label: 'Team writes a lot',
+    description:
+      'The sessions of a team wrote to one another as often as they may in an hour or a day; what came after was refused. Once per team and hour.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'team-paused',
+    label: 'Team paused',
+    description:
+      'A team used up its budget for the day, so nothing starts by itself in its sessions until the next day, or until you say so.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
     kind: 'improve-applied',
     label: 'Improvements applied',
     description:

@@ -2668,3 +2668,80 @@ describe('upgrading to long-living sessions that look back', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to team messages', () => {
+  // What a team's sessions write to one another (src/core/team-messages.ts), one new table.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('team_messages'));
+
+  test('the step is schema 68, after the teams, and makes its one table', () => {
+    expect(STEP).toBe(67);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store with teams gains it, a second run keeps what it holds, and one press comes once', () => {
+    const path = join(HOME, 'before-team-messages.db');
+    const before = open(path);
+    before.sqlite.exec(`INSERT INTO teams (id, name) VALUES ('t-1', 'Checkout');
+       DROP TABLE team_messages; PRAGMA user_version = ${STEP};`);
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'team_messages')).toEqual(describeSchema(schema.teamMessages));
+    const press = (id: string) =>
+      `INSERT INTO team_messages (id, team_id, to_hosted_id, send_id) VALUES ('${id}', 't-1', 'h-1', 's-1');`;
+    up.sqlite.exec(`${press('x-1')} PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state, quiet FROM team_messages').all()).toEqual([
+      { id: 'x-1', state: 'waits', quiet: 0 },
+    ]);
+    expect(() => again.sqlite.exec(press('x-2'))).toThrow(/UNIQUE/);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to teams', () => {
+  // A team and who is or was in it (src/core/teams.ts), one step of new tables alone.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('team_members'));
+  const TABLES = [
+    ['team_members', schema.teamMembers],
+    ['teams', schema.teams],
+  ] as const;
+
+  test('the step is schema 67 and makes only its two tables', () => {
+    expect(STEP).toBe(66);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-teams.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name]) => `DROP TABLE ${name};`).join(' ')} PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO teams (id, name) VALUES ('t-kept', 'Checkout');
+       INSERT INTO team_members (id, team_id, hosted_id) VALUES ('m-kept', 't-kept', 'h-1');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, made_by, dissolved_at FROM teams').all()).toEqual([
+      { id: 't-kept', made_by: 'owner', dissolved_at: null },
+    ]);
+    // One team at a time, held by the store itself.
+    expect(() =>
+      again.sqlite.exec(
+        "INSERT INTO team_members (id, team_id, hosted_id) VALUES ('m-2', 't-kept', 'h-1')",
+      ),
+    ).toThrow(/UNIQUE/);
+    again.sqlite.close();
+  });
+});

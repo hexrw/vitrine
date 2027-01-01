@@ -9,7 +9,14 @@ import type { AppSettings, LongMay, LongWord } from '../../shared/types.ts';
 import { atomic, type Db, newId } from '../db.ts';
 import { hostedIdsOf } from '../hosted.ts';
 import { redact } from '../redact.ts';
-import { addRun, LONG_KIND, type RunRow, type ScheduleRow, updateRun } from '../schedule-store.ts';
+import {
+  addRun,
+  createTyped,
+  LONG_KIND,
+  type RunRow,
+  type ScheduleRow,
+  updateRun,
+} from '../schedule-store.ts';
 import * as t from '../schema.ts';
 import { getSettings } from '../settings.ts';
 import { spentByItself } from './keep.ts';
@@ -383,38 +390,18 @@ export function createNudge(
   n: { memoryId: string; hostedId: string; sessionId: string | null; after: string; note: string },
   now: number,
 ): ScheduleRow | null {
-  const row = {
-    id: nudgeId(n.memoryId, n.after),
-    kind: LONG_KIND,
-    action: 'wake',
-    payload: JSON.stringify({ memory: n.memoryId }),
-    targetKind: 'hosted',
-    targetId: n.hostedId,
-    sessionId: n.sessionId,
-    ruleKind: 'once',
-    rule: String(now),
-    tz: null,
-    followMacTz: 0,
-    nextAt: null,
-    lastAt: null,
-    state: 'active',
-    why: null,
-    missed: 'skip',
-    lateMs: 0,
-    note: n.note.slice(0, 300),
-    chain: 0,
-    condition: null,
-    machine: '',
-    createdBy: 'vitrine',
-    createdByRef: null,
-    createdVia: 'api',
-    createdAt: now,
-    updatedAt: now,
-    cancelledAt: null,
-    cancelledBy: null,
-  } satisfies ScheduleRow;
-  const done = db.insert(t.schedules).values(row).onConflictDoNothing().run();
-  return done.changes > 0 ? row : null;
+  return createTyped(
+    db,
+    {
+      id: nudgeId(n.memoryId, n.after),
+      kind: LONG_KIND,
+      payload: { memory: n.memoryId },
+      hostedId: n.hostedId,
+      sessionId: n.sessionId,
+      note: n.note,
+    },
+    now,
+  );
 }
 
 /** The run of a long-living session's nudge that is still open: its turns are not the owner's. */

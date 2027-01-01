@@ -1,6 +1,7 @@
 // What a long-living session has left to do (docs/long-living.md, "Next"): its steps in their order,
 // kept by the session with `vitrine next` and by its owner on the page. A step may wait for a question
-// or an action item of the session, or for a time. Nothing in a step is an approval: it is data.
+// or an action item of the session, for a teammate's task, or for a time. Nothing in a step is an
+// approval: it is data.
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { QUEUE_MAX, STEP_MAX } from '../../shared/long-keep.ts';
 import type { LongAuthor, LongItem, LongItemState } from '../../shared/types.ts';
@@ -9,6 +10,7 @@ import { atomic, type Db, newId } from '../db.ts';
 import { findRecord } from '../records.ts';
 import { redact } from '../redact.ts';
 import * as t from '../schema.ts';
+import { teammateRef, teammateTask } from '../team-messages.ts';
 import { LongError, type MemoryRow } from './memory.ts';
 
 export type QueueRow = typeof t.longQueue.$inferSelect;
@@ -35,7 +37,14 @@ function refOpen(db: Db, sessionId: string | null, ref: string): boolean {
   return record !== null && record.closedAt === null;
 }
 
-const toItem = (db: Db, sessionId: string | null, row: QueueRow, now: number): LongItem => ({
+/** What a step waits for: the owner's answer, a teammate's task, or nothing that is still open. */
+function waitsOn(db: Db, memory: Whose, ref: string): 'owner' | 'team' | null {
+  const mate = teammateRef(ref);
+  if (mate) return teammateTask(db, memory.hostedId, mate).state === 'open' ? 'team' : null;
+  return refOpen(db, memory.sessionId, ref) ? 'owner' : null;
+}
+
+const toItem = (db: Db, memory: Whose, row: QueueRow, now: number): LongItem => ({
   id: row.id,
   ref: `n${row.n}`,
   text: row.text,
@@ -45,22 +54,19 @@ const toItem = (db: Db, sessionId: string | null, row: QueueRow, now: number): L
   until: row.untilAt,
   held: !isOpen(row)
     ? null
-    : row.waits && refOpen(db, sessionId, row.waits)
-      ? 'owner'
-      : row.untilAt !== null && row.untilAt > now
-        ? 'time'
-        : null,
+    : ((row.waits ? waitsOn(db, memory, row.waits) : null) ??
+      (row.untilAt !== null && row.untilAt > now ? 'time' : null)),
   proof: row.proof,
   why: row.why,
   createdAt: row.createdAt,
   closedAt: row.closedAt,
 });
 
-type Whose = Pick<MemoryRow, 'id' | 'sessionId'>;
+type Whose = Pick<MemoryRow, 'id' | 'sessionId' | 'hostedId'>;
 
 /** The open steps, in order. */
 export const openItems = (db: Db, memory: Whose, now = Date.now()): LongItem[] =>
-  rowsOf(db, memory.id).map((row) => toItem(db, memory.sessionId, row, now));
+  rowsOf(db, memory.id).map((row) => toItem(db, memory, row, now));
 
 /** The last ones closed, newest first. */
 export const closedItems = (
@@ -81,7 +87,7 @@ export const closedItems = (
     .orderBy(desc(t.longQueue.closedAt), desc(t.longQueue.n))
     .limit(limit)
     .all()
-    .map((row) => toItem(db, memory.sessionId, row, now));
+    .map((row) => toItem(db, memory, row, now));
 
 /** When the steps last changed; 0 without any. */
 export const queueChangedAt = (db: Db, memoryId: string): number =>
@@ -136,12 +142,25 @@ export function findItem(db: Db, memory: Whose, ref: string): QueueRow {
   return row;
 }
 
-/** What a step waits for, checked: a question or an action item of the session that is open. */
+/** What a step waits for, checked: an open question or action item of the session, or a teammate's task. */
 export function checkWaits(db: Db, memory: Whose, ref: string): string {
   const own = ref.trim().toLowerCase();
+  const mate = teammateRef(own);
+  if (mate) {
+    const { state, ref: short, title } = teammateTask(db, memory.hostedId, mate);
+    if (state === 'open') return short;
+    throw new LongError(
+      state === 'none'
+        ? `${own} is no one teammate of this session (vitrine team lists them).`
+        : `“${title}” has no open task to wait for: vitrine team assign gives one.`,
+      state === 'none' ? 404 : 409,
+    );
+  }
   const short = parseRef(own);
   if (!short || (short.kind !== 'question' && short.kind !== 'action')) {
-    throw new LongError(`--waits names a question or an action item of this session: q3, a2.`);
+    throw new LongError(
+      '--waits names a question or an action item of this session (q3, a2), or a teammate whose task it waits for (team:1a2b3c4d).',
+    );
   }
   if (!refOpen(db, memory.sessionId, own)) {
     throw new LongError(`${own} is not open here (vitrine card lists them).`, 409);
@@ -210,7 +229,7 @@ export function addItem(
     };
     db.insert(t.longQueue).values(row).run();
     reorder(db, step.top ? [row, ...open] : [...open, row], now);
-    return toItem(db, memory.sessionId, row, now);
+    return toItem(db, memory, row, now);
   });
 }
 

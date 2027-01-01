@@ -202,6 +202,11 @@ describe('what the clock does for a session', () => {
 describe('when it stops', () => {
   rows([
     ['every step waits for the owner', { left: OWNER }, 'stop: owner'],
+    [
+      'a step waits for a teammate, whose done ends it',
+      { left: { kind: 'team' } },
+      'wait: teammate',
+    ],
     ['its budget is used', { spend: { usd: 40 } }, 'stop: budget'],
     ['the budget of all is used', { spend: { allUsd: 80 } }, 'stop: budget-all'],
     ['the week 10 points ahead', { pace: { ahead: 10 } }, 'stop: week'],
@@ -325,12 +330,15 @@ describe('what work is left', () => {
     });
   });
 
-  test('all waiting: for the owner, or until the first of the times', () => {
+  test('all waiting: for the owner, for a teammate, or until the first of the times', () => {
     const q = step(1, { waits: 'q3', held: 'owner' });
     expect(workLeft([q], card).kind).toBe('owner');
     const later = step(2, { until: NOW + 2 * HOUR, held: 'time' });
     const soon = step(3, { until: NOW + HOUR, held: 'time' });
     expect(workLeft([q, later, soon], card)).toEqual({ kind: 'time', until: NOW + HOUR });
+    // A teammate’s done lets it go on without the owner.
+    const mate = step(4, { waits: 'team:1a2b3c4d', held: 'team' });
+    expect(workLeft([q, mate], card).kind).toBe('team');
   });
 
   test('without steps an open criterion stands for one, once, and not beside an open question', () => {

@@ -32,6 +32,7 @@ const TONE: Record<LineTone, string> = {
   plain: 'text-muted-foreground',
   waiting: 'text-waiting-ink',
   failed: 'text-destructive',
+  blocked: 'text-foreground',
 };
 
 /** The card's menu button takes the age's place on hover and focus; a finger has both. */

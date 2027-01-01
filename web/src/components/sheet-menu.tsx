@@ -27,11 +27,14 @@ export function SheetMenu({
   open,
   onOpenChange,
   label,
+  ofRow = false,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   label: string;
+  /** A row's menu (row-menu.tsx): a dialog an entry opens gives the focus back to that row. */
+  ofRow?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -40,6 +43,7 @@ export function SheetMenu({
         side="bottom"
         showCloseButton={false}
         data-sheet-menu=""
+        data-row-menu={ofRow ? '' : undefined}
         aria-describedby={undefined}
         className="grouped-float [--group-words:2.75rem] max-h-[85dvh] gap-0 rounded-t-2xl bg-(--group-ground) pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         onCloseAutoFocus={(event) => {
@@ -80,6 +84,7 @@ export function SheetEntries<Id extends string>({
   heading,
   about,
   icons,
+  mark,
 }: {
   entries: readonly MenuEntry<Id>[];
   run: (id: Id, arg?: string) => void;
@@ -88,6 +93,8 @@ export function SheetEntries<Id extends string>({
   /** What is known of the row, one line each, above the entries. */
   about?: readonly string[];
   icons?: Partial<Record<Id, LucideIcon>>;
+  /** What stands in the icon's place: a session's state. Null: its icon. */
+  mark?: (entry: MenuEntry<Id>) => ReactNode;
 }) {
   const close = useContext(InSheet);
   const choose = (entry: MenuEntry<Id>) => {
@@ -136,6 +143,7 @@ export function SheetEntries<Id extends string>({
                 key={`${entry.id}:${entry.arg ?? ''}`}
                 entry={entry}
                 icon={icons?.[entry.id]}
+                mark={mark?.(entry)}
                 onChoose={() => choose(entry)}
               />
             ),
@@ -149,10 +157,12 @@ export function SheetEntries<Id extends string>({
 function SheetItem<Id extends string>({
   entry,
   icon: Icon,
+  mark = null,
   onChoose,
 }: {
   entry: MenuEntry<Id>;
   icon?: LucideIcon;
+  mark?: ReactNode;
   onChoose: () => void;
 }) {
   const off = Boolean(entry.disabled);
@@ -171,7 +181,11 @@ function SheetItem<Id extends string>({
       )}
       onClick={onChoose}
     >
-      {Icon ? <Icon aria-hidden="true" className="size-5" /> : <span className="w-5 shrink-0" />}
+      {Icon ? (
+        <Icon aria-hidden="true" className="size-5" />
+      ) : (
+        <span className="grid w-5 shrink-0 place-items-center">{mark}</span>
+      )}
       <span className="grid min-w-0 flex-1">
         <span className="break-words">{entry.label}</span>
         {below && <span className="text-muted-foreground text-xs leading-4">{below}</span>}

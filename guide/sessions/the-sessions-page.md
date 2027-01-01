@@ -19,6 +19,7 @@ Before your first session, the page says how to begin: **New session**, and `vit
 ## The list
 
 - **Needs you** is its first group: the sessions that ask you something now, the longest wait on top, and beside its name how many ("3 asking now"; To do's count holds more, such as open items and work to check). The rest is grouped by project. In Advanced mode, **View** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
+- Your [teams](teams.md) stand right under **Needs you**, a heading each with its sessions, the lead first.
 - **Filter sessions** narrows by title, folder, ticket or project; it opens from its icon or with /. **View** beside it shows **All**, **Running**, **Asking now** or **Archived**, and its **Filters** pick projects, states and the **Long-living** ones. What is on stands under them, each with its way off, and **Clear filters** resets them.
 - **Archived** in **View** lists the archived ones ([Archive and bring back](archive-and-bring-back.md)).
 - In Advanced mode you can make your own groups within a project: **Move to group** in a row's menu, then **New group…**.
@@ -47,7 +48,7 @@ A branch is a copy of a session's conversation that goes on as a session of its 
 
 ## Actions
 
-Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Keep awake**, **Rename**, **Change icon…**, **Branch**, **Mark as read**, **Done** or **Bring back**, **Copy**, **Open elsewhere** and **Remove terminal**. Under **On its own**, how it goes on with nobody there: **Carry on after a limit** and **Make long-living…**. Under **More**: **New session here** and **Choose**. Advanced mode adds **Activity**, **Compact**, **Ask**, **Move to group**, **Accept prompts by itself** under **On its own** and, under **More**, **Remind me…** and **Make a routine from this…**; a phone has **Ask** too. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
+Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Keep awake**, **Rename**, **Branch**, **Mark as read**, **Done** or **Bring back**, **Copy**, **Open elsewhere** and **Remove terminal**. Under **On its own**, how it goes on with nobody there: **Carry on after a limit** and **Make long-living…**. Under **More** is what you need now and then: **Change icon…**, **New session here** and **Choose**. Advanced mode adds **Activity**, **Compact**, **Ask**, **Move to group**, **Accept prompts by itself** and, while that setting is on, **Decline prompts while I am away** under **On its own** and, under **More**, **Remind me…** and **Make a routine from this…**; a phone has **Ask** too. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
 
 ## When one session types into another
 

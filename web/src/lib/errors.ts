@@ -89,6 +89,7 @@ const ROUTE_THING: Readonly<Record<string, Thing>> = {
   '/t/$ticket': 'ticket',
   '/w/$id': 'work',
   '/p/$id': 'project',
+  '/team/$id': 'team',
 };
 
 /** What a route's page is about, for a 404 on it: the session of `/s/$id`; else the page. */

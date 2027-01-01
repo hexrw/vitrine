@@ -194,7 +194,7 @@ export function RowMenu<T>({
   };
   if (phone) {
     return (
-      <SheetMenu key={state.seq} open onOpenChange={close} label={label(state.target)}>
+      <SheetMenu key={state.seq} open onOpenChange={close} label={label(state.target)} ofRow>
         {children(state.target)}
       </SheetMenu>
     );
@@ -413,6 +413,14 @@ function About({ text, children }: { text: string; children: ReactElement }) {
   );
 }
 
+/**
+ * Whether a line stands between two entries of a submenu: after those run with an argument (the
+ * groups by name), and where the kind of entry changes (More's switches, then what organises).
+ */
+const apart = (before: MenuEntry | undefined, entry: MenuEntry): boolean =>
+  before !== undefined &&
+  ((!entry.arg && before.arg !== undefined) || before.group !== entry.group);
+
 function Entry<Id extends string>({
   entry,
   run,
@@ -474,11 +482,14 @@ function Entry<Id extends string>({
           <span className="min-w-0 flex-1 truncate">{entry.label}</span>
         </kit.SubTrigger>
         <kit.Portal>
-          <kit.SubContent data-row-menu="" className={cn(SIZE, TALL, 'overflow-y-auto')}>
+          <kit.SubContent
+            collisionPadding={EDGE}
+            data-row-menu=""
+            className={cn(SIZE, TALL, 'overflow-y-auto')}
+          >
             {entry.sub.map((sub, i) => (
               <Fragment key={`${sub.id}:${sub.arg ?? ''}`}>
-                {/* Entries run with an argument (the groups by name), then the rest. */}
-                {i > 0 && !sub.arg && entry.sub?.[i - 1]?.arg !== undefined && <kit.Separator />}
+                {apart(entry.sub?.[i - 1], sub) && <kit.Separator />}
                 <Entry
                   entry={sub}
                   run={run}

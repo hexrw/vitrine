@@ -33,6 +33,7 @@ import { SETTINGS_COMMANDS } from './settings.ts';
 import { SLOT } from './slot.ts';
 import { SUGGEST } from './suggest.ts';
 import { SYSTEM, systemHelp } from './system.ts';
+import { TEAM } from './team.ts';
 import { UNINSTALL } from './uninstall.ts';
 import { UPDATE } from './update.ts';
 import { USAGE } from './usage.ts';
@@ -62,13 +63,13 @@ export const ORDER = [
   'master status', 'master on', 'master off', 'master tell', 'master ask', 'master answer',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
-  'session mode', 'session memory', 'charter', 'lesson', 'next',
+  'session mode', 'session memory', 'charter', 'lesson', 'next', 'team',
   'session import-herdr', 'session daemon',
 ];
 // biome-ignore format: a list
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, sessionMoveCommand, ...LONG, ...NEXT, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
+  ...SESSION, sessionMoveCommand, ...LONG, ...NEXT, ...TEAM, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
   ...GUIDE, ...PRESENCE, ...LIMITS, ...USAGE, ...SYSTEM, ...WORKTREES,
   ...accessCommands(() => COMMANDS),
 ].sort(

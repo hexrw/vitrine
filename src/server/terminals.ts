@@ -22,7 +22,14 @@ import { CloneError } from '../core/clone.ts';
 import { type Db, storeVersion } from '../core/db.ts';
 import { recordDeviceAction, recordDeviceOpening } from '../core/devices.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
-import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../core/hosted.ts';
+import {
+  findHosted,
+  HostedError,
+  hasTerminal,
+  listHosted,
+  toHosted,
+  withSdkStatus,
+} from '../core/hosted.ts';
 import { boardFactsFiles, withBoardFacts } from '../core/hosted-rows.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
@@ -58,6 +65,14 @@ import {
   startInfo,
   startTickets,
 } from '../core/start.ts';
+import {
+  addStarted,
+  forgetTeammate,
+  TeamError,
+  type TeamForNew,
+  teamForNew,
+  teamsShown,
+} from '../core/teams.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
 import { inParts, part, timed } from '../core/timed.ts';
@@ -189,6 +204,8 @@ import type { SelfControl } from './self-control.ts';
 import { selfControlRoutes } from './self-control-routes.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 import { folderRefusal, sdkRefusal, startKind, switchRefusal } from './start-kind.ts';
+import type { TeamPost } from './team-post.ts';
+import { TEAMS_PREFIX, teamRoutes } from './team-routes.ts';
 import { vaultAgentRoutes } from './vault-agent-routes.ts';
 import { VAULT_PREFIX, vaultRoutes } from './vault-routes.ts';
 
@@ -261,6 +278,8 @@ export interface TerminalBridgeOptions {
   pairing?: Pairing;
   /** The scheduler (src/server/scheduler.ts); the wake-up routes are left out when not given. */
   scheduler?: Scheduler;
+  /** Types the messages of teams: told when the owner wrote one (src/server/team-routes.ts). */
+  teamPost?: Pick<TeamPost, 'press'>;
   /** Carrying on after the Mac slept (src/server/after-sleep.ts); its Carry on route is left out when not given. */
   afterSleep?: Pick<AfterSleep, 'carryOn'>;
   /** Prompts declined while the person was away: the owner's Allow (src/server/away-decline.ts). */
@@ -369,10 +388,13 @@ function statusOf(error: unknown): 400 | 403 | 404 | 409 | 500 | 503 {
     error instanceof DaemonError ||
     error instanceof HostedError ||
     error instanceof CloneError ||
-    error instanceof LongError
+    error instanceof LongError ||
+    error instanceof TeamError
       ? error.status
       : 500;
-  return status === 400 || status === 404 || status === 409 || status === 503 ? status : 500;
+  return status === 400 || status === 403 || status === 404 || status === 409 || status === 503
+    ? status
+    : 500;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -438,6 +460,7 @@ export class TerminalBridge {
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
     if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
     if (path === ACCESS_PREFIX) return true;
+    if (path === TEAMS_PREFIX || path.startsWith(`${TEAMS_PREFIX}/`)) return true;
     if (
       this.#options.computers !== undefined &&
       (path === COMPUTERS_PREFIX ||
@@ -703,7 +726,8 @@ export class TerminalBridge {
         error instanceof DaemonError ||
         error instanceof HostedError ||
         error instanceof CloneError ||
-        error instanceof LongError;
+        error instanceof LongError ||
+        error instanceof TeamError;
       if (status === 500 && !known) return internalError(c, error);
       return c.json({ error: message(error) }, status);
     });
@@ -757,6 +781,7 @@ export class TerminalBridge {
               sessions: part('rows', () => withBoardFacts(db, sessions())),
               daemon: given !== null,
               groups: listGroups(db),
+              ...teamsShown(db, getSettings(db)),
               readMarks: listReadMarks(db),
               ...(claudeFound === undefined ? {} : { claudeFound }),
             } satisfies HostedSessionsResponse,
@@ -822,6 +847,8 @@ export class TerminalBridge {
         own: this.#options.ownFeatures,
       });
       if (notSdk) return c.json({ error: notSdk }, 409);
+      // The team it starts in, or a new one's name: refused before anything starts.
+      const team: TeamForNew | null = teamForNew(db, body.team, settings);
       // The owner's own cap, off until they set one: they started it, so nothing else holds it.
       const caps = sessionCaps(settings);
       if (caps.all > 0) {
@@ -852,6 +879,7 @@ export class TerminalBridge {
         },
         opts,
       );
+      if (team) addStarted(db, team, session.id, prompt, settings);
       if (typeof body.limitCarryOn === 'boolean') {
         setLimitSwitch(db, session.id, body.limitCarryOn);
       }
@@ -1129,8 +1157,20 @@ export class TerminalBridge {
         sessions: withBoardFacts(db, sessions),
         daemon: true,
         groups: listGroups(db),
+        ...teamsShown(db, getSettings(db)),
         readMarks: listReadMarks(db),
       } satisfies HostedSessionsResponse);
+    });
+
+    // Teams: a team's page, making one, who is in it (src/server/team-routes.ts).
+    teamRoutes(app, db, jsonBody, {
+      notify: () => this.#options.hub?.notify(),
+      press: () => void this.#options.teamPost?.press().catch((error) => console.error(error)),
+      interrupt: async (ids) => {
+        const works = (await call('list', {}, opts)).map(withSdkStatus);
+        const now = works.filter((s) => ids.includes(s.id) && s.status === 'busy');
+        await Promise.allSettled(now.map((s) => call('send', { id: s.id, data: '\x1b' }, opts)));
+      },
     });
 
     // Groups inside a project on the Sessions list (src/core/session-groups.ts): made, renamed,
@@ -1328,6 +1368,7 @@ export class TerminalBridge {
       const claude = listHosted(db).find((r) => r.id === c.req.param('id'))?.claudeSessionId;
       await call('remove', { id: c.req.param('id') }, opts);
       forgetMember(db, c.req.param('id'));
+      forgetTeammate(db, c.req.param('id'));
       forgetReadMark(db, c.req.param('id'));
       forgetDraft(db, c.req.param('id'));
       // Removed for good: its open questions and action items are dropped, with why.

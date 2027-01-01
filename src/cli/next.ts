@@ -45,7 +45,9 @@ const clock = (at: number) =>
 export function stepLine(item: LongItem): string {
   const holds = [
     item.state === 'doing' ? 'started' : null,
-    item.waits && item.held === 'owner' ? `waits for ${item.waits}` : null,
+    item.waits && (item.held === 'owner' || item.held === 'team')
+      ? `waits for ${item.waits}`
+      : null,
     item.until !== null && item.held === 'time' ? `not before ${clock(item.until)}` : null,
     item.state === 'done' ? `done${item.proof ? `, ${item.proof}` : ''}` : null,
     item.state === 'dropped' ? `dropped${item.why ? `: ${item.why}` : ''}` : null,
@@ -174,7 +176,8 @@ export const NEXT: CommandSpec[] = [
         'and nobody is there: after 2 minutes, at most once in 10. Without steps it asks once about an open ' +
         'criterion, then waits.',
       'add writes a step, --top before the others. wait holds one until a question or action item of the session is ' +
-        'settled (--waits q3) or a time (--until "tomorrow 9:00"); without either it waits for nothing any more. ' +
+        'settled (--waits q3), a teammate said its task is done (--waits team:1a2b3c4d, its id in vitrine team) or a ' +
+        'time (--until "tomorrow 9:00"); without any it waits for nothing any more. ' +
         'The others go on meanwhile. start marks the one at hand; done closes it, --proof names what shows it (a ' +
         'record, a commit, a pull request); drop closes it unread, --why says why; move puts it at a place, from 1.',
     ],
@@ -190,7 +193,7 @@ export const NEXT: CommandSpec[] = [
         name: 'waits',
         type: 'string',
         metavar: 'REF',
-        help: 'with add and wait: the question or action item it waits for (q3, a2)',
+        help: 'with add and wait: the question, action item or teammate’s task it waits for (q3, a2, team:1a2b3c4d)',
       },
       {
         name: 'until',

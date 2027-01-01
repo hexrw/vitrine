@@ -119,6 +119,12 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   // Project sections and session groups it is in.
   'session_sections.session_id': gone(),
   'session_group_members.hosted_id': gone('hosted'),
+  // The team it is or was in, and the one it made (src/core/teams.ts).
+  'team_members.hosted_id': gone('hosted'),
+  'teams.made_by_hosted_id': unlink('a team outlives the session that made it', 'hosted'),
+  // What its team wrote to it goes; what it wrote stays with who has it, by its title.
+  'team_messages.to_hosted_id': gone('hosted'),
+  'team_messages.from_hosted_id': unlink('what it wrote stays with who got it', 'hosted'),
   // What it was branched from. Its own branches keep its id as their parent (parent_id), which
   // then reads as a session Vitrine does not have.
   'session_links.session_id': gone(),

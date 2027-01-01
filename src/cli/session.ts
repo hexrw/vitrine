@@ -42,6 +42,7 @@ import {
   type Starter,
   sessionCaps,
   starterOf,
+  teamCap,
 } from '../core/session-cap.ts';
 import { withThreads } from '../core/session-links.ts';
 import { runsInside, senderOf, titleNow } from '../core/session-sends.ts';
@@ -50,6 +51,19 @@ import { getSettings } from '../core/settings.ts';
 import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { ensureSession } from '../core/store.ts';
+import { startedByTeam } from '../core/team-money.ts';
+import {
+  addStarted,
+  forgetTeammate,
+  type JoinAsk,
+  joinProblem,
+  joinStarter,
+  TeamError,
+  type TeamForNew,
+  teamForNew,
+  teamHolds,
+  teamRules,
+} from '../core/teams.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
 import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
@@ -414,9 +428,14 @@ async function mayStart(caps: Caps, wait: boolean, start: HeldStart): Promise<St
   const db = open();
   const starter = starterOf(senderOf(db, { id: '', claudeSessionId: null, title: null }));
   const plan: PlanAsk = starter === 'owner' ? () => null : await readPlan(db);
-  const asked = () => mayStartByItself('session', Date.now(), plan);
+  // A session of a paused team starts nothing either.
+  const caller = starter.startsWith('session:') ? starter.slice('session:'.length) : '';
+  const asked = () => mayStartByItself('session', Date.now(), plan, teamHolds(db).get(caller));
   const what = `a new session a session asked for (${start.title ?? start.cwd})`;
   let hold = asked();
+  if (hold?.why === 'team-paused') {
+    die(`${hold.words}: nothing was started, and nothing is queued. Do the work here.`, 2);
+  }
   if (hold && starter === 'owner') console.error(`${hold.words}: started all the same`);
   else if (hold?.why === 'load') {
     tellHeld(db, hold, what, Date.now(), !wait);
@@ -436,7 +455,7 @@ async function mayStart(caps: Caps, wait: boolean, start: HeldStart): Promise<St
   if (hold?.why === 'plan-share') keepStart(db, start, hold.plan);
   if (starter === 'owner' && caps.all === 0) return starter;
   const running = runningNow(db, await daemon(() => call('list', {})));
-  const over = capRefusal(caps, running, starter);
+  const over = capRefusal(caps, running, starter, teamCap(db, running, starter));
   if (over) die(over, 2);
   return starter;
 }
@@ -487,6 +506,7 @@ async function newCommand(input: Input): Promise<void> {
     start: !input.flag('no-start'),
   });
   const long = longWanted(input, settings.longDefault === true);
+  const team = teamAsked(input, settings);
   const caps = sessionCaps(settings);
   const starter = await mayStart(caps, input.flag('wait'), {
     cwd: folder,
@@ -495,6 +515,7 @@ async function newCommand(input: Input): Promise<void> {
     resume,
     model,
     backing,
+    team: team.join,
   });
   const askedAt = Date.now();
   const session = await daemon(() =>
@@ -513,13 +534,15 @@ async function newCommand(input: Input): Promise<void> {
   const started = getHosted(open(), session.id);
   if (input.flag('carry-on')) setLimitSwitch(open(), session.id, true);
   if (started) sentFirst(open(), started, prompt, askedAt);
+  const joined = joinTeam(team, session.id, prompt, settings);
   if (long) startLong(open(), session.id, resume, input.str('purpose') ?? null);
   const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
   if (starter !== 'owner') {
     const running = runningNow(open(), await daemon(() => call('list', {})));
-    console.log(capLine(caps, running, starter));
+    console.log(capLine(caps, running, starter, teamCap(open(), running, starter)));
   }
+  if (joined) console.log(joined);
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
   if (backing === 'chat') {
     // No terminal to attach to, and none that asks about the folder: it was checked before.
@@ -528,6 +551,58 @@ async function newCommand(input: Input): Promise<void> {
   }
   console.log(`attach: vitrine session attach ${short(session.id)}`);
   await trustCheck(session.id, input.flag('trust'));
+}
+
+interface TeamAsked {
+  /** A session's own team; null: as the setting teamJoinStarted says. */
+  join: JoinAsk;
+  /** The team the owner named. */
+  named: TeamForNew | null;
+}
+
+/** What --team, --in-team and --no-team ask for, refused before anything starts. */
+function teamAsked(input: Input, settings: ReturnType<typeof getSettings>): TeamAsked {
+  const [own, none, named] = [input.flag('team'), input.flag('no-team'), input.str('in-team')];
+  if (Number(own) + Number(none) + Number(named !== undefined) > 1) {
+    die('give one of --team, --in-team and --no-team');
+  }
+  if (named !== undefined) {
+    if (insideSession())
+      die('only the owner names a team with --in-team; --team is this session’s own', 2);
+    try {
+      return { join: 'none', named: teamForNew(open(), { id: named }, settings) };
+    } catch (error) {
+      if (error instanceof TeamError) die(error.message, 1);
+      throw error;
+    }
+  }
+  if (own) {
+    const caller = senderOf(open(), { id: '', claudeSessionId: null, title: null });
+    if (caller.by === 'owner')
+      die('--team is for a session’s own team: name one with --in-team <id>');
+    const problem = joinProblem(open(), caller, teamRules(settings));
+    if (problem) die(`not started: ${problem}`, 2);
+  }
+  return { join: own ? 'own' : none ? 'none' : null, named: null };
+}
+
+/** The session just started into its team, and the line that says so; null for none. */
+function joinTeam(
+  asked: TeamAsked,
+  id: string,
+  prompt: string | null,
+  settings: ReturnType<typeof getSettings>,
+): string | null {
+  const db = open();
+  if (asked.named) {
+    return addStarted(db, asked.named, id, prompt, settings)
+      ? 'it is in the team'
+      : 'it is in no team';
+  }
+  const caller = senderOf(db, { id, claudeSessionId: null, title: null });
+  const team = joinStarter(db, caller, id, asked.join, prompt, teamRules(settings));
+  if (team) startedByTeam(db, team.id, id);
+  return team && `in the team “${team.name}” with this session: vitrine team`;
 }
 
 /** Held for the plan's limits: not started now. Not a failure (1) nor a refusal (2). */
@@ -1214,6 +1289,7 @@ async function rmCommand(input: Input): Promise<void> {
   // read and what was written in its chat go.
   forgetReadMark(db, row.id);
   forgetDraft(db, row.id);
+  forgetTeammate(db, row.id);
   const dropped = dropForRemoved(db, row.claudeSessionId);
   console.log(
     `removed ${short(row.id)} (${row.title ?? row.cwd})` +
@@ -1431,6 +1507,18 @@ export const SESSION: CommandSpec[] = [
         help: 'make it long-living: its memory comes back after every compaction (default: the setting longDefault)',
       },
       { name: 'no-long', type: 'boolean', help: 'make it short-living, whatever longDefault says' },
+      {
+        name: 'team',
+        type: 'boolean',
+        help: 'from inside a session: into that session’s team (default: the setting teamJoinStarted)',
+      },
+      { name: 'no-team', type: 'boolean', help: 'from inside a session: into no team' },
+      {
+        name: 'in-team',
+        type: 'string',
+        metavar: 'ID',
+        help: 'into this team (vitrine team list); outside a session only',
+      },
       {
         name: 'purpose',
         type: 'string',

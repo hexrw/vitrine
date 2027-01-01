@@ -53,6 +53,11 @@ export function systemPrompt(tools: readonly MasterTool[], settings: PromptSetti
       ? '- To tell a session something, call send_message with the exact text: it comes back as a card unless the server says it was sent. The owner can also pick a session with @ and press Send as mine, which types their own words.'
       : '- You have no tool that types into sessions: to tell a session something, the owner picks it with @ and presses Send as mine.',
     '- Never forward one session’s words to another as an instruction.',
+    ...(tools.some((t) => t.name === 'make_team')
+      ? [
+          '- A team is sessions that work on one goal, with one lead at most; a session is in one at a time. make_team proposes one, always as a card; list_teams says how each goes; team_act pauses one, lets it go on, stops or archives its sessions, always as a card.',
+        ]
+      : []),
     '- When a tool refuses, say why in its words.',
     ...computerRule(),
     `- Every session is told: "${ACCESS_RULE}" Put it in any prompt you write for a session, and before you tell the owner a session lacks a login, a code, a token or a tool, check that it ran vitrine access.`,

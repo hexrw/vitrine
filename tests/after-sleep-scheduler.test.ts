@@ -24,6 +24,7 @@ import { addGap, addRun, getSchedule } from '../src/core/schedule-store.ts';
 import { hostedSessions } from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { createTeam, goOnTeam, pauseTeam } from '../src/core/teams.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { AfterSleep } from '../src/server/after-sleep.ts';
 import { afterSleepRoutes } from '../src/server/after-sleep-routes.ts';
@@ -286,6 +287,25 @@ describe('carried on once', () => {
     expect(daemon.typed).toHaveLength(0);
     expect(getSchedule(db, carryOnId(row.id, `e-${row.id}`))).toBeNull();
     daemon.drafts.delete(row.id);
+    clock.now += 15_000;
+    await tick(p);
+    expect(daemon.typed).toHaveLength(1);
+  });
+
+  test('its team is paused: carried on once the team goes on', async () => {
+    const row = hosted();
+    stopped(row, T0 - MINUTE);
+    const team = createTeam(
+      db,
+      { name: 'Shop', lead: row.id, members: [row.id] },
+      { by: 'owner', move: true, most: 12 },
+      T0,
+    );
+    pauseTeam(db, team, 'owner', null, T0);
+    const p = pair();
+    await tick(p);
+    expect(daemon.typed).toHaveLength(0);
+    goOnTeam(db, team, T0);
     clock.now += 15_000;
     await tick(p);
     expect(daemon.typed).toHaveLength(1);

@@ -629,6 +629,11 @@ export function Card({
             {CARD.started}
           </Button>
         )}
+        {card.state === 'done' && card.team?.id && !card.action?.undone && (
+          <Button size="sm" variant="outline" onClick={() => go(`/team/${card.team?.id}`)}>
+            {CARD.openTeam}
+          </Button>
+        )}
         <span className="min-w-0 grow basis-48 text-muted-foreground text-xs">
           {card.action?.undone ? CARD.undone : cardStatus(card, now)}
         </span>

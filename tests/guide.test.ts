@@ -91,6 +91,8 @@ const norm = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/(…|\.\.\.|[.:])$/, '')
+    // The words before a count: "Stop all (3)…" is quoted as Stop all.
+    .replace(/ \($/, '')
     .trim()
     .toLowerCase();
 

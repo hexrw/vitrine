@@ -127,6 +127,7 @@ tests/suggest-cli.test.ts
 tests/suggest-hooks.test.ts
 tests/suggestions.test.ts
 tests/system-cli.test.ts
+tests/team-cli.test.ts
 tests/terminal-bridge.test.ts
 tests/ticket-search.test.ts
 tests/uninstall-cli.test.ts

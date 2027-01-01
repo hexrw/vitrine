@@ -124,6 +124,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['DELETE', '/api/work-items/:id'],
   ['DELETE', '/api/trash'],
   ['DELETE', '/api/trash/:id'],
+  // What a team may spend in a day and how many sessions it runs, as the settings beside them are.
+  ['PATCH', '/api/teams/:id/limits'],
   // Check in now spends the owner's usage on a master turn nobody typed (master/routes.ts).
   ['POST', '/api/master/check-in'],
 ];
@@ -177,6 +179,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['all', '/api/improve/*'],
   ['all', '/api/routines'],
   ['all', '/api/routines/*'],
+  // Teams: their page, making one, who is in it. Nothing of it does anything to a session.
+  ['GET', '/api/teams/:id'],
+  ['writes', '/api/teams'],
+  ['writes', '/api/teams/*'],
   // The Inbox, To do, records, items, trash, reminders, suggestions.
   ['all', '/api/inbox'],
   ['all', '/api/inbox/*'],
@@ -340,6 +346,13 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'sessionsAtOnce',
   'startedSessionsAtOnce',
   'startedSessionsEach',
+  // Whether sessions make teams by themselves, what joins one, how large it gets, how much its
+  // sessions write to one another, and whether that wakes one that sleeps: each message is a turn.
+  'teams',
+  'teamJoinStarted',
+  'teamMembersMax',
+  'teamMessagesDay',
+  'teamWakes',
   // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',

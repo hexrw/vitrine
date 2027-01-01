@@ -81,6 +81,8 @@ export type ScheduleWhy =
   | 'previous'
   // a long-living session's own wake-up while a bound of its is reached (paused: it, or all of them)
   | 'bound'
+  // its session is in a team that is paused (src/core/teams.ts)
+  | 'team-paused'
   | 'day-runs'
   | 'routine-runs'
   // a carry-on after the Mac slept (src/core/after-sleep.ts): waiting while a plan limit is hit;
@@ -134,6 +136,8 @@ export interface HeldStart {
   resume: string | null;
   model: string | null;
   backing: 'terminal' | 'chat';
+  /** Whether it joins its starter's team (src/core/teams.ts, JoinAsk); absent: as the setting says. */
+  team?: 'own' | 'none' | null;
 }
 
 /** A wake-up's id: w- and eight hex digits. */

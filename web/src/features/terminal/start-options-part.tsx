@@ -58,20 +58,20 @@ import { ROW, ROW_VALUE, RowName } from './dialog-parts';
 
 const FOLDER = new RegExp(FOLDER_PATTERN);
 /** 44 px for a finger; a minimum, as the stock trigger's own height is the stronger rule. */
-const TOUCH = 'pointer-coarse:min-h-11';
+export const TOUCH = 'pointer-coarse:min-h-11';
 /**
  * A select drawn as a row of the group: no edge and no fill of its own but the group's, and the
  * arrow of the rows beside it (Arrow) in place of the field's.
  */
-const ROW_SELECT = cn(
+export const ROW_SELECT = cn(
   ROW,
   'border-0 hover:bg-fill data-[size=sm]:h-(--group-row-h) dark:bg-transparent dark:hover:bg-fill [&>svg:last-child]:hidden',
 );
-const Arrow = () => (
+export const Arrow = () => (
   <ChevronsUpDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
 );
 /** Its list, under what is set and as wide as its words. */
-const ROW_LIST = 'min-w-56 [&_[data-radix-select-viewport]]:min-w-0';
+export const ROW_LIST = 'min-w-56 [&_[data-radix-select-viewport]]:min-w-0';
 
 /** The part's state: what is chosen for this session, and the record a create sends. */
 export function useStartOptions() {

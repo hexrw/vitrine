@@ -229,6 +229,8 @@ describe('a line’s mark and second line', () => {
     expect(mark('work-finished')).toBe('done');
     expect(mark('done')).toBe('done');
     expect(mark('note')).toBe('idle');
+    // A team made is news: nothing failed, nothing ended, nothing waits.
+    expect(mark('team-made')).toBe('idle');
     expect(mark('a-kind-of-a-later-build')).toBe('idle');
   });
 
