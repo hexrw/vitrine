@@ -378,7 +378,7 @@ For people who work on Vitrine or want to know what it does inside. Where to beg
 | Sessions: terminals, sleep, branches, the command | [docs/sessions.md](docs/sessions.md) |
 | The chat, permission prompts | [docs/chat.md](docs/chat.md) |
 | Records, checks, and what each hook adds to a session | [docs/records.md](docs/records.md), [docs/project-sections.md](docs/project-sections.md) |
-| Questions, the Inbox | [docs/questions.md](docs/questions.md), [docs/inbox.md](docs/inbox.md) |
+| Questions, the Inbox, system notifications | [docs/questions.md](docs/questions.md), [docs/inbox.md](docs/inbox.md), [docs/notifications.md](docs/notifications.md) |
 | Compaction; wake-ups, routines, reminders | [docs/compaction.md](docs/compaction.md), [docs/scheduling.md](docs/scheduling.md) |
 | The helper and the master | [docs/helper.md](docs/helper.md), [docs/master.md](docs/master.md) |
 | The vault, mailboxes, access, connected apps | [docs/vault.md](docs/vault.md), [docs/mail.md](docs/mail.md), [docs/access.md](docs/access.md), [docs/composio.md](docs/composio.md) |

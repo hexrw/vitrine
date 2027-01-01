@@ -10,6 +10,7 @@ import type { NoticeFacts } from '../core/notices.ts';
 import { clip, redact } from '../core/redact.ts';
 import { getSettings } from '../core/settings.ts';
 import {
+  ageWords,
   answered,
   asked,
   type Due,
@@ -35,8 +36,14 @@ export interface UnansweredOptions {
   /** Whether a page shows the session's chat now. */
   watched: (sessionId: string) => boolean;
   lease: Pick<DesktopLease, 'app' | 'toldElsewhere'>;
-  /** Shows one on the system; `over`: whether what it tells of has been answered since. */
-  tell: (facts: Omit<NoticeFacts, 'id' | 'at'>, over: () => boolean) => unknown;
+  /**
+   * Shows one on the system. `over`: whether what it tells of has been answered since; `asks`: the
+   * session whose dialog it is, which it may then answer.
+   */
+  tell: (
+    facts: Omit<NoticeFacts, 'id' | 'at'>,
+    options: { over: () => boolean; asks: string | null },
+  ) => unknown;
   notify: (sessions?: readonly string[]) => void;
   now?: () => number;
 }
@@ -141,8 +148,12 @@ export class Unanswered {
     if (!first) return;
     const over = () => ours.every((w) => answered(db, w.key));
     if (ours.length === 1) {
-      const text = `${clip(first.text, 110)} ${first.line}`;
-      tell({ kind: 'again', session: nameOf(first.sessionId), text }, over);
+      const what = `Still waits, asked ${ageWords(now - first.from)} ago`;
+      const asks = first.kind === 'dialog' ? first.sessionId : null;
+      tell(
+        { kind: 'again', session: nameOf(first.sessionId), what, text: first.text },
+        { over, asks },
+      );
       return;
     }
     tell(
@@ -154,7 +165,7 @@ export class Unanswered {
         group: 'unanswered',
         to: '/todo',
       },
-      over,
+      { over, asks: null },
     );
   }
 }

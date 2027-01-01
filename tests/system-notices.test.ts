@@ -328,6 +328,16 @@ describe('a button pressed in the app', () => {
     expect(given).toHaveLength(1);
   });
 
+  test('told again later, it has the same buttons and answers the same; not once that is over', async () => {
+    const facts = { kind: 'again', session: null, title: 'Session a', text: 'x' } as const;
+    await notices.tell(facts, { asks: 'a' });
+    const again = shown().find((n) => n.kind === 'again');
+    expect([again?.body, again?.actions.length]).toEqual(['Bash: bun test', 2]);
+    expect(await notices.press(again?.id ?? '', 'deny', null)).toBe('done');
+    expect(given).toEqual([['r-a', { kind: 'deny' }]]);
+    expect(await notices.press(again?.id ?? '', 'deny', null)).toBe('gone');
+  });
+
   test('nothing for a notification that is not known, or a button it did not have', async () => {
     expect(await notices.press('ask:b:1', 'allow', null)).toBe('gone');
     expect(await notices.press(id, 'reply', 'yes')).toBe('gone');

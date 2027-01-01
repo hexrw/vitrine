@@ -66,6 +66,15 @@ interface Asked {
   over: boolean;
 }
 
+/** One that another part of the server found. */
+interface Told {
+  until: number;
+  /** Whether it has been answered since, so that the app takes it back. */
+  over: () => boolean;
+  /** The session whose dialog it tells again: it has the buttons that dialog's own had. */
+  asks: string | null;
+}
+
 interface ForApp {
   notice: SystemNotice;
   until: number;
@@ -121,7 +130,7 @@ export class SystemNotices {
   #sent: { at: number; group: string }[] = [];
   readonly #forApp = new Map<string, ForApp>();
   /** Told by others here: open until then, or until it says that it is over. */
-  readonly #open = new Map<string, { until: number; over: () => boolean }>();
+  readonly #open = new Map<string, Told>();
   /** Offered to the pages: what to do once one claims it, or none does. */
   readonly #offered = new Map<string, { notice: SystemNotice; claimed: () => void }>();
   /** The newest Inbox notification looked at. */
@@ -420,14 +429,20 @@ export class SystemNotices {
   }
 
   /**
-   * One that another part of the server found: by the same way, past the limits. `over`: whether it
-   * has been answered since, so that the app takes it back.
+   * One that another part of the server found: by the same way, past the limits. `over` and `asks`:
+   * Told.
    */
-  tell(facts: Omit<NoticeFacts, 'id' | 'at'>, over = () => false): Promise<Shown> {
+  tell(
+    facts: Omit<NoticeFacts, 'id' | 'at'>,
+    { over = () => false, asks = null }: Partial<Pick<Told, 'over' | 'asks'>> = {},
+  ): Promise<Shown> {
     const now = this.#now();
     const id = `${facts.kind}:${now}-${++this.#made}`;
-    this.#open.set(id, { until: now + OPEN_MS, over });
-    return this.#send({ ...facts, id, at: now });
+    this.#open.set(id, { until: now + OPEN_MS, over, asks });
+    // It shows what it may answer, whole.
+    const offer = asks === null ? null : this.#asked?.get(asks)?.offer;
+    const again = offer?.whole ? { offer, text: offer.text } : {};
+    return this.#send({ ...facts, ...again, id, at: now });
   }
 
   async #send(
@@ -506,7 +521,10 @@ export class SystemNotices {
    */
   async press(id: string, action: string, text: string | null): Promise<Pressed> {
     const { db, live, notify } = this.#options;
-    const asked = [...(this.#asked?.values() ?? [])].find((a) => a.id === id);
+    const asks = this.#open.get(id)?.asks;
+    const asked = asks
+      ? this.#asked?.get(asks)
+      : [...(this.#asked?.values() ?? [])].find((a) => a.id === id);
     const { request, offer } = asked ?? {};
     if (!request || !offer) return 'gone';
     const held = live.requests().find((r) => r.id === request);

@@ -729,7 +729,7 @@ export function serve({
     presence: () => self.presence(),
     watched: (id) => chat.watched(id),
     lease,
-    tell: (facts, over) => notices.tell(facts, over),
+    tell: (facts, options) => notices.tell(facts, options),
     notify: (ids) => hub.notify(ids),
   });
   unanswered.start();

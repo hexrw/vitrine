@@ -81,9 +81,9 @@ async function setUp() {
       },
       watched: () => person.watching,
       lease: { app: () => lease.app, toldElsewhere: () => lease.elsewhere },
-      tell: (facts, isOver) => {
+      tell: (facts, options) => {
         said.push(facts);
-        over = isOver;
+        over = options.over;
       },
       notify: () => {},
       now: () => now,
@@ -141,7 +141,8 @@ describe('a question a session asked', () => {
     expect(s.said[0]).toMatchObject({
       kind: 'again',
       session: { id: 'cart', hostedId: 'h-cart', title: 'Fix the cart' },
-      text: 'Red or blue? Asked 15 min ago, told twice.',
+      what: 'Still waits, asked 15 min ago',
+      text: 'Red or blue?',
     });
     expect(s.over()).toBe(false);
     await s.pass(3 * HOUR);
@@ -200,7 +201,8 @@ describe('a question a session asked', () => {
     s.person.watching = false;
     await s.pass(HOUR);
     expect(s.said).toHaveLength(1);
-    expect(s.said[0]?.text).toContain('told twice');
+    expect(s.said[0]?.what).toBe('Still waits, asked 1 h ago');
+    expect(s.inbox()[0]?.body).toContain('told twice');
     // Nobody was asked where the person is while nothing was due.
     expect(s.person.asked).toBe(2);
   });
@@ -227,7 +229,8 @@ describe('a question a session asked', () => {
     expect(s.said).toHaveLength(1);
     await s.pass(10 * MIN);
     expect(s.said).toHaveLength(2);
-    expect(s.said[1]?.text).toContain('told three times');
+    expect(s.said[1]?.what).toBe('Still waits, asked 1 h ago');
+    expect(s.inbox()[0]?.body).toContain('told three times');
   });
 
   test('one its session went on without is told once more and no last time', async () => {
