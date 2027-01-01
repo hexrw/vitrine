@@ -3,27 +3,21 @@ import type { PlanLimitsAccount, PlanLimitsResponse, PlanLimitWindow } from '@sh
 import { setTimePrefs } from './format';
 import { USAGE } from './glossary-usage';
 import {
-  accountFolds,
   accountLabel,
-  accountLine,
   accountName,
   accountRows,
   accountsOf,
-  combinedWeekly,
-  foldedLimits,
+  askedLine,
+  fromLine,
   heldNote,
-  isStale,
-  limitRows,
   limitsMark,
   limitsState,
   limitsSummary,
-  readText,
+  overviewLine,
   resetText,
-  STALE_AFTER,
-  severalAccounts,
+  subscriptionsOf,
   timeLeft,
   toneOf,
-  weeklyLine,
   windowLabel,
 } from './plan-limits';
 
@@ -114,13 +108,8 @@ describe('plan limits in words', () => {
     setTimePrefs({ timeFormat: '24h' });
   });
 
-  test('how old the read is', () => {
-    expect(readText(NOW - 3 * MINUTE, NOW)).toBe('read 3 min ago');
-    expect(readText(NOW - 10_000, NOW)).toBe('read just now');
-  });
-
   test('rows: rounded shares, tones and resets', () => {
-    expect(limitRows(response(), 'en-GB')).toEqual([
+    expect(accountRows({ windows: response().limits?.windows ?? [] }, 90, NOW, 'en-GB')).toEqual([
       {
         key: 'five_hour',
         label: '5-hour window',
@@ -173,13 +162,12 @@ describe('plan limits in words', () => {
       windows,
       source: 'sdk' as const,
     };
-    const rows = limitRows({ ...base, accounts: [account] }, 'en-GB');
+    const rows = accountRows(account, 90, NOW, 'en-GB');
     expect(rows.map((r) => [r.even, r.forecast])).toEqual([
       [57, 'At this rate spent at 13:20, 40 min before it resets'],
       [45, 'Lasts to the reset at this rate; 18 points ahead of an even pace'],
       [null, null],
     ]);
-    expect(accountRows(account, 90, NOW, 'en-GB')[0]).toMatchObject({ even: 57 });
     // Past the reset the old figure says nothing.
     expect(accountRows(account, 90, AT_TWO, 'en-GB')[0]).toMatchObject({
       even: null,
@@ -286,51 +274,94 @@ describe('several accounts', () => {
     expect(accountName({ label: null })).toBe(USAGE.limits.accounts.unknown);
   });
 
-  test('one account: the block as before, no line across accounts', () => {
-    // An older server's answer, without accounts: its limits are the one account.
+  test('an older server’s answer: its limits are the one account', () => {
     const old = response();
-    expect(severalAccounts(old)).toBe(false);
     expect(accountsOf(old)).toHaveLength(1);
     expect(accountsOf(old)[0]).toMatchObject({ key: 'unknown', active: true, source: 'sdk' });
-    expect(combinedWeekly(old)).toBeNull();
-    const one = response({ accounts: [account({})] });
-    expect(severalAccounts(one)).toBe(false);
-    expect(combinedWeekly(one)).toBeNull();
-    expect(limitRows(one)).toEqual(limitRows(old));
     expect(accountsOf(response({ limits: null }))).toEqual([]);
+    // Nothing it does not say is made up.
+    expect(subscriptionsOf(old).map((s) => [s.name, s.active])).toEqual([
+      ['Unknown account', 'active now'],
+    ]);
+    expect(fromLine(old)).toBeNull();
   });
 
-  test('the line across accounts: the mean weekly share, a reset week counting as 0', () => {
-    const several = response({
+  test('a card each: the active one, one from the file, one never read', () => {
+    const spent = win({ usedPercent: 100 });
+    const r = response({
       accounts: [
-        account({}),
+        account({ windows: [spent] }),
         account({
           key: 'grace@example.com',
           label: 'gr…@example.com',
           active: false,
-          windows: [
-            win({
-              key: 'seven_day',
-              kind: 'weekly',
-              label: 'Weekly',
-              usedPercent: 32,
-              resetsAt: TUESDAY,
-            }),
-          ],
+          plan: null,
+          readAt: NOW - 6 * MINUTE,
+          windows: [win({ usedPercent: 10 })],
           source: 'file',
         }),
-        account({ key: 'unknown', label: null, active: false }),
       ],
+      unread: [{ key: 'lin@example.org', label: 'li…@example.org' }],
+      activeReadAt: NOW - 3 * MINUTE,
     });
-    expect(severalAccounts(several)).toBe(true);
-    expect(combinedWeekly(several)).toEqual({
-      count: 2,
-      percent: 41,
-      text: 'Weekly, across 2 accounts: 41% used',
+    const [ada, grace, lin] = subscriptionsOf(r, 'en-GB');
+    expect(ada).toMatchObject({
+      name: 'ad…@example.com',
+      plan: 'Max',
+      active: 'active now',
+      word: 'Spent until 14:00',
+      why: 'The 5-hour window is used up',
+      shape: 'failed',
+      tone: 'critical',
+      source: 'Read 3 min ago by Claude Code',
+      forgettable: false,
     });
-    // Both weeks have reset since: each counts as 0.
-    expect(combinedWeekly({ ...several, now: TUESDAY + MINUTE })?.percent).toBe(0);
-    expect(combinedWeekly(response({ reason: 'off', accounts: several.accounts }))).toBeNull();
+    expect(grace).toMatchObject({
+      plan: null,
+      active: null,
+      word: 'Fine',
+      why: null,
+      shape: 'done',
+      tone: 'normal',
+      source: 'From the account switcher’s file, 6 min ago',
+      forgettable: true,
+    });
+    expect(lin).toMatchObject({ word: 'Never read', rows: [], forgettable: false });
+    expect(lin?.source).toContain('Log in to Claude Code as it once');
+    expect(overviewLine(r, 'en-GB')).toBe(
+      '3 subscriptions · 1 usable now · 1 not known now · next reset 14:00',
+    );
+    const off = { ...r, reason: 'off' as const };
+    expect([subscriptionsOf(off), overviewLine(off)]).toEqual([[], null]);
+    expect(overviewLine(response({ limits: null }))).toBeNull();
+  });
+
+  test('the page’s clock moves on between two answers: old, then reset', () => {
+    const r = response({ accounts: [account({})], activeReadAt: NOW - 3 * MINUTE });
+    const at = (now: number) => subscriptionsOf({ ...r, now })[0];
+    expect(at(NOW)?.active).toBe('active now');
+    expect(at(NOW + 2 * HOUR)).toMatchObject({
+      word: 'Old reading',
+      active: 'active when last read',
+      shape: 'asleep',
+    });
+    expect(at(AT_TWO + MINUTE)).toMatchObject({ word: 'Reset', shape: 'idle' });
+  });
+
+  test('when it was asked, and where the others come from', () => {
+    expect(askedLine(response())).toBe(
+      'Claude Code was last asked at 11:47; it can be asked again from 11:52.',
+    );
+    expect(askedLine(response({ nextReadAt: NOW }))).toBe('Claude Code was last asked at 11:47.');
+    expect(askedLine(response({ checkedAt: null }))).toBeNull();
+    const words = USAGE.limits.from;
+    const path = '~/switcher/usage.json';
+    expect(fromLine(response({ accountsFrom: null }))).toBe(words.none);
+    expect(fromLine(response({ accountsFrom: { path, found: true } }))).toBe(words.found(path));
+    expect(fromLine(response({ accountsFrom: { path, found: false } }))).toBe(words.named(path));
+    expect(
+      fromLine(response({ accountsFrom: { path, found: false }, accountsFileProblem: 'no' })),
+    ).toBe(words.problem(path, 'no'));
   });
 
   test('an account’s rows: a window reset since shows 0% and says so', () => {
@@ -339,102 +370,5 @@ describe('several accounts', () => {
       ['five_hour', 0, 'normal', USAGE.limits.resetPassed],
       ['seven_day', 50, 'normal', resetText(TUESDAY, AT_TWO + MINUTE)],
     ]);
-  });
-});
-
-describe('the block folded to one line', () => {
-  const old = NOW - 2 * DAY;
-  const calm = [
-    win({ usedPercent: 10 }),
-    win({ key: 'seven_day', kind: 'weekly', label: 'Weekly', usedPercent: 41, resetsAt: TUESDAY }),
-  ];
-  const one = (readAt: number, windows = calm) =>
-    response({ limits: { readAt, windows }, now: NOW });
-
-  test('a reading is stale once a whole 5-hour window has passed since it', () => {
-    expect(isStale(NOW - STALE_AFTER + 1, NOW)).toBe(false);
-    expect(isStale(NOW - STALE_AFTER, NOW)).toBe(true);
-  });
-
-  test('a fresh reading starts open, a stale one folded, with its age and the weekly share', () => {
-    expect(foldedLimits(one(NOW - 3 * MINUTE))?.folded).toBe(false);
-    expect(foldedLimits(one(old))).toEqual({
-      folded: true,
-      readAt: old,
-      text: 'Weekly, all models: 41% used',
-      tone: 'normal',
-    });
-  });
-
-  test('a limit near its end stays open however old the read; no reading and off fold nothing', () => {
-    const near = calm.map((w) => (w.kind === 'weekly' ? { ...w, usedPercent: 97 } : w));
-    expect(foldedLimits(one(old, near))).toMatchObject({
-      folded: false,
-      text: 'Weekly, all models: 97% used',
-      tone: 'warning',
-    });
-    expect(foldedLimits(response({ limits: null }))).toBeNull();
-    expect(foldedLimits({ ...one(old), reason: 'off' })).toBeNull();
-  });
-
-  test('with several accounts the newest reading decides, and the share is theirs together', () => {
-    const account = (key: string, readAt: number, usedPercent: number): PlanLimitsAccount => ({
-      key,
-      label: key,
-      active: key === 'ada@example.com',
-      readAt,
-      plan: 'max',
-      windows: calm.map((w) => (w.kind === 'weekly' ? { ...w, usedPercent } : w)),
-      source: 'sdk',
-    });
-    const both = (first: number) => ({
-      ...one(first),
-      accounts: [account('ada@example.com', first, 40), account('ben@example.com', old, 60)],
-    });
-    expect(foldedLimits(both(NOW - MINUTE))?.folded).toBe(false);
-    expect(foldedLimits(both(old))).toMatchObject({
-      folded: true,
-      text: 'Weekly, across 2 accounts: 50% used',
-    });
-  });
-
-  test('a limit near its end on another account opens the block and that account', () => {
-    const account = (
-      key: string,
-      readAt: number,
-      windows: PlanLimitWindow[],
-    ): PlanLimitsAccount => ({
-      key,
-      label: key,
-      active: key === 'ada@example.com',
-      readAt,
-      plan: 'max',
-      windows,
-      source: 'sdk',
-    });
-    const opus = win({
-      key: 'model:Fable',
-      kind: 'weekly-model',
-      label: 'Fable',
-      usedPercent: 98,
-      resetsAt: TUESDAY,
-    });
-    const ada = account('ada@example.com', old, calm);
-    const ben = account('ben@example.com', old, [...calm, opus]);
-    const r = { ...one(old), accounts: [ada, ben] };
-    expect(foldedLimits(r)).toMatchObject({ folded: false, tone: 'warning' });
-    expect(foldedLimits(r)?.text).toStartWith('ben@example.com · ');
-    expect(foldedLimits(r)?.text).toEndWith(': 98% used');
-    expect(accountFolds(ada, r.warnAt, NOW)).toBe(true);
-    expect(accountFolds(ben, r.warnAt, NOW)).toBe(false);
-    expect(accountLine(ben, r.warnAt, NOW)?.tone).toBe('warning');
-    // Once it has reset, its old share warns of nothing.
-    const reset = account('ben@example.com', old, [...calm, { ...opus, resetsAt: NOW - MINUTE }]);
-    expect(accountFolds(reset, r.warnAt, NOW)).toBe(true);
-    expect(accountLine(reset, r.warnAt, NOW)?.text).toBe('Weekly, all models: 41% used');
-  });
-
-  test('an account with no weekly window has no line', () => {
-    expect(weeklyLine({ windows: [win({})] }, NOW)).toBeNull();
   });
 });

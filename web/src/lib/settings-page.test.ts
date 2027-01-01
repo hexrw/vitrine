@@ -237,13 +237,10 @@ describe('sectionsOf: a long group’s settings under titles', () => {
   const inGroup = (id: string) => SETTINGS.filter((d) => d.group === id);
   const sectioned = SETTING_GROUPS.filter((g) => sectionsOf(inGroup(g.id)).length > 0);
 
-  test('every group of more than ten settings has sections, Sessions among them; and two shorter ones', () => {
+  test('every group of more than ten settings has sections, Sessions among them; and a shorter one', () => {
     const long = SETTING_GROUPS.filter((g) => inGroup(g.id).length > 10).map((g) => g.id);
-    // Usage is shorter, and holds three things: heavy use, how long it is kept, the plan's limits.
-    // So do Permission prompts: accepted, declined, and what never runs.
-    expect(sectioned.map((g) => g.id).sort()).toEqual(
-      [...long, 'usage' as const, 'permissions' as const].sort(),
-    );
+    // Permission prompts are fewer, and hold three things: accepted, declined, and what never runs.
+    expect(sectioned.map((g) => g.id).sort()).toEqual([...long, 'permissions' as const].sort());
     expect(long).toContain('sessions');
   });
 

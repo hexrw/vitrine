@@ -1,4 +1,4 @@
-// `vitrine limits` (docs/usage.md, "The Limits screen"): every Claude subscription known here, a line
+// `vitrine limits` (docs/usage.md, "The screen"): every Claude subscription known here, a line
 // each: how it stands in a word, the share used of its windows and when they reset, how old that is.
 // From the readings Vitrine keeps and the account switcher's file: it asks nobody and changes
 // nothing, so a session may run it too. `vitrine usage` has the forecasts and what waits.
@@ -141,7 +141,7 @@ export const LIMITS: CommandSpec[] = [
         'Old reading (too old to say how it is now); Never read. Then the share used of its 5-hour ' +
         'window, its week and each model’s week, when each resets, and where the figures come ' +
         'from and how old they are.',
-      'It asks Claude Code nothing. Read now on the page (Usage, Limits) reads them anew. ' +
+      'It asks Claude Code nothing. Read now on the page (Usage, Plan limits) reads them anew. ' +
         '`vitrine usage` says when each window runs out at this rate and what waits for it.',
     ],
     examples: ['vitrine limits', 'vitrine limits --json'],

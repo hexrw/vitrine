@@ -520,6 +520,7 @@ const PAGES = [
   'projects',
   'project',
   'usage',
+  'limits',
   'days',
   'search',
   'trash',
@@ -581,6 +582,9 @@ async function runOpenPage(
     }
     case 'usage':
       [path, title] = ['/usage', pageName('usage')];
+      break;
+    case 'limits':
+      [path, title] = ['/usage/limits', 'Plan limits'];
       break;
     case 'days':
       [path, title] = ['/days', pageName('days')];
@@ -1707,7 +1711,7 @@ export function helperTools(ctx: HelperContext): HelperTool[] {
       name: 'open_page',
       summary: 'open a page of Vitrine',
       description:
-        'A page of Vitrine for the owner. page: board, session (id), sessions (the sessions Vitrine runs, with terminals), todo, inbox (notifications), skills, plugins, settings (setting: a key, to show that one), projects, project (id or name), usage, days, search (text), trash, storage, data. now: true when the owner asked to go there ("take me to", "open", "show me"); otherwise the page is offered as a link.',
+        'A page of Vitrine for the owner. page: board, session (id), sessions (the sessions Vitrine runs, with terminals), todo, inbox (notifications), skills, plugins, settings (setting: a key, to show that one), projects, project (id or name), usage, limits (how each Claude subscription stands: usable now or not, shares, resets), days, search (text), trash, storage, data. now: true when the owner asked to go there ("take me to", "open", "show me"); otherwise the page is offered as a link.',
       readOnly: true,
       input: {
         page: z.enum(PAGES),

@@ -1694,7 +1694,7 @@ const DEFINITIONS: {
     type: 'boolean',
     label: 'Show every subscription an account switcher knows',
     description:
-      'When a tool Vitrine knows switches you between several Claude subscriptions, each one’s limits are read from the file that tool keeps them in, at its usual place; Usage, Limits says which file. Names, shares and reset times only, at most once a minute, and nothing is written. Off: only what Claude Code said while it was logged in as each.',
+      'When a tool Vitrine knows switches you between several Claude subscriptions, each one’s limits are read from the file that tool keeps them in, at its usual place; Plan limits, under Usage, says which. Names, shares and reset times only, at most once a minute, and nothing is written. Off: only what Claude Code said while it was logged in as each.',
     default: true,
     helper: 'never',
   },

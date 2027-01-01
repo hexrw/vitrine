@@ -57,6 +57,7 @@ import {
   accountKey,
   accountLabel,
   hasReset,
+  toldApart,
   UNKNOWN_ACCOUNT,
   usedNow,
 } from '../shared/plan-accounts.ts';
@@ -316,8 +317,8 @@ export function noteLimits(
           title: planLimitTitle(w, level, now, account.named, prefs),
           body:
             level === 'reached'
-              ? 'Claude Code refuses new requests on this window until it resets. Usage, Limits has every subscription.'
-              : `${Math.round(w.usedPercent)}% of it is used, as Claude Code reports it. Usage, Limits has every subscription.`,
+              ? 'Claude Code refuses new requests on this window until it resets. Plan limits, under Usage, has every subscription.'
+              : `${Math.round(w.usedPercent)}% of it is used, as Claude Code reports it. Plan limits, under Usage, has every subscription.`,
           severity: 'warning',
           about: { type: 'page', id: 'limits' },
           key,
@@ -424,7 +425,7 @@ export function mergeAccounts(kept: Kept, file: readonly FileAccount[]): Merged[
         : f.limits,
     });
   }
-  return [...byKey.values()].sort(
+  return toldApart([...byKey.values()]).sort(
     (a, b) =>
       Number(b.active) - Number(a.active) ||
       Number(a.key === UNKNOWN_ACCOUNT) - Number(b.key === UNKNOWN_ACCOUNT) ||

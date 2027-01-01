@@ -414,6 +414,7 @@ describe('what the simple mode shows', () => {
       '/search',
       '/settings',
       '/usage',
+      '/usage/limits',
     ])
       expect(pageShows(path, SIMPLE)).toBe(true);
     for (const path of [

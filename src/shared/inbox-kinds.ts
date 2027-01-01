@@ -507,7 +507,7 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   days: { label: 'Day by day', path: '/days' },
   usage: { label: 'Usage', path: '/usage' },
   /** Every Claude subscription's limits, a page under Usage. */
-  limits: { label: 'Limits', path: '/usage/limits' },
+  limits: { label: 'Plan limits', path: '/usage/limits' },
   storage: { label: 'Storage and backup', path: '/storage' },
   trash: { label: 'Trash', path: '/trash' },
   settings: { label: 'Settings', path: '/settings' },

@@ -544,6 +544,14 @@ export default function CommandPalette({
       run: then(() => void navigate({ to: '/usage' })),
     },
     {
+      id: 'limits',
+      label: 'Plan limits',
+      words:
+        'limits subscriptions accounts claude usage left spent reset 5-hour five hour weekly window quota',
+      icon: ChartColumn,
+      run: then(() => void navigate({ to: '/usage/limits' })),
+    },
+    {
       id: 'data',
       label: 'Data',
       words: 'database tables rows sql query browser',

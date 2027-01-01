@@ -133,6 +133,7 @@ export const USAGE = {
   // The plan's limits (GET /api/usage/limits; lib/plan-limits.ts): the Usage page's block, the
   // sidebar entry's mark and the heavy-use notice's line.
   limits: {
+    /** The screen with every subscription, under Usage (/usage/limits), and the line to it. */
     title: 'Plan limits',
     intro:
       'How much of your Claude plan’s limits is used and when each resets, as Claude Code reports it.',
@@ -142,25 +143,37 @@ export const USAGE = {
       weeklyModel: (model: string) => `Weekly, ${model}`,
     },
     used: (pct: number) => `${pct}% used`,
-    // One account's weekly share in one line, while its windows are folded.
-    line: (label: string, pct: number) => `${label}: ${pct}% used`,
     resetsIn: (left: string, at: string) => `resets in ${left} (${at})`,
     resetPassed: 'has reset since it was read',
     underMinute: 'under a minute',
-    read: (ago: string) => `read ${ago}`,
-    refresh: 'Refresh',
-    refreshing: 'Reading…',
-    refreshWait: (at: string) => `Read at most every 5 minutes: again from ${at}.`,
+    readNow: 'Read now',
+    reading: 'Reading…',
+    /** Under the summary: the last time Claude Code was asked, and the next it may be. */
+    asked: (at: string, again: string | null) =>
+      `Claude Code was last asked at ${at}${again ? `; it can be asked again from ${again}` : ''}.`,
+    loading: 'Reading the limits',
+    failed: 'The limits could not be loaded',
+    /** Where the other subscriptions come from. */
+    from: {
+      found: (path: string) =>
+        `The other subscriptions are read from ${path}, which your account switcher keeps. Vitrine only reads it.`,
+      named: (path: string) =>
+        `The other subscriptions are read from ${path}, the accounts file set in Settings.`,
+      problem: (path: string, why: string) => `${path} gave no other subscription: ${why}.`,
+      none: 'This is the subscription Claude Code is logged in as. Others appear once their limits were read while it was logged in as them, or from the file of an account switcher Vitrine knows.',
+      settings: 'Settings',
+      guide: 'How it works',
+    },
     lastFailed: 'The last read failed; these are the figures from before it.',
     tones: { normal: 'normal', warning: 'near the limit', critical: 'limit reached' },
     state: {
-      notYet: 'Not known yet. Press Refresh to ask Claude Code.',
+      notYet: 'Not known yet. Press Read now to ask Claude Code.',
       notSubscription:
         'This login is not a Claude subscription (an API key or a cloud provider): there are no plan limits to show.',
       noLogin: 'Claude Code is not logged in on this machine, so it cannot read the plan’s limits.',
       unsupported: 'This version of Claude Code does not report the plan’s limits.',
       unavailable:
-        'Claude Code could not read the plan’s limits just now. Try Refresh in a few minutes.',
+        'Claude Code could not read the plan’s limits just now. Try Read now in a few minutes.',
       none: 'Claude Code reports no limits for this plan.',
       off: 'Reading plan limits is turned off in Settings, Usage.',
     },
@@ -170,10 +183,9 @@ export const USAGE = {
       `Routines, wake-ups and sessions that other sessions start wait ${until ? `until ${until}` : 'until the plan has room'}, so that the rest stays yours. How much is in Settings, Scheduling.`,
     summary: (label: string, pct: number) => `Your plan: ${label} at ${pct}%`,
     accounts: {
-      active: 'active',
       unknown: 'Unknown account',
-      fromFile: 'from the accounts file',
-      combined: (count: number, pct: number) => `Weekly, across ${count} accounts: ${pct}% used`,
+      fromClaude: (ago: string) => `Read ${ago} by Claude Code`,
+      fromFile: (ago: string) => `From the account switcher’s file, ${ago}`,
       forget: 'Forget',
       forgetLabel: (name: string) => `Forget the limits of ${name}`,
       forgetFailed: 'Could not forget this account. Try again.',

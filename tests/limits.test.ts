@@ -41,7 +41,7 @@ import {
   REFRESH_EVERY_MS,
   resetClock,
 } from '../src/server/limits.ts';
-import { accountKey, accountLabel } from '../src/shared/plan-accounts.ts';
+import { accountKey, accountLabel, toldApart } from '../src/shared/plan-accounts.ts';
 import type { PlanLimitsRead, PlanLimitsResponse } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-limits-'));
@@ -1271,6 +1271,19 @@ describe('the accounts file', () => {
     await service.poll();
     expect(service.response().accountsFileProblem).toContain('cannot be read');
   });
+});
+
+test('two e-mails that shorten to the same are told apart', () => {
+  const labels = (keys: string[]) =>
+    toldApart(keys.map((key) => ({ key, label: accountLabel({ email: key }) }))).map(
+      (a) => a.label,
+    );
+  expect(labels(['ada.one@example.com', 'ada.two@example.com', GRACE])).toEqual([
+    'ad…ne@example.com',
+    'ad…wo@example.com',
+    'gr…@example.com',
+  ]);
+  expect(labels(['ada.one@example.com', GRACE])).toEqual(['ad…@example.com', 'gr…@example.com']);
 });
 
 describe('the file found at a switcher’s own place', () => {
