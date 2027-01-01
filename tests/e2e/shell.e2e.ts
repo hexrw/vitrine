@@ -228,6 +228,7 @@ test('every page icon goes to its page, by a click and by its key', async ({ pag
     ['Sessions', '/sessions', 'c'],
     ['Skills', '/skills', 'k'],
     ['Day by day', '/days', 'd'],
+    ['Map', '/map', 'w'],
     ['Projects', '/projects', 'p'],
     ['Usage', '/usage', 'y'],
     ['Data', '/data', 'a'],
