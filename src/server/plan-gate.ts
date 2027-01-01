@@ -1,7 +1,8 @@
 // What the plan's limits say to the gate every start nobody pressed passes (mayStartByItself in
 // src/core/start-gate.ts; docs/scheduling.md, "The plan's share kept for you"). The rule is
 // src/core/plan-share.ts; here it gets the readings: the running service's (serve.ts), the kept ones
-// for a scheduler with no service beside it, or, in the command, those and the accounts file.
+// for a scheduler with no service beside it, or, in the command, those and the accounts file the
+// owner named.
 import type { Db } from '../core/db.ts';
 import { heldByPlan, planShareRules } from '../core/plan-share.ts';
 import { getSettings } from '../core/settings.ts';
@@ -22,6 +23,6 @@ export const storedPlan =
 export async function readPlan(db: Db, at = Date.now()): Promise<PlanAsk> {
   const rules = planShareRules(getSettings(db));
   if (rules.keepFrom <= 0 && rules.weekAhead <= 0) return () => null;
-  const { merged } = await readLimitsNow(db, at);
-  return (kind, now) => heldByPlan(kind, { accounts: merged, rules, now });
+  const { counted } = await readLimitsNow(db, at);
+  return (kind, now) => heldByPlan(kind, { accounts: counted, rules, now });
 }

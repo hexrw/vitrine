@@ -1498,7 +1498,7 @@ async function planLimitsNow(db: Db, now: number): Promise<string[]> {
   const read = await readLimitsNow(db, now);
   if (settings.planLimits === false || read.accounts.length === 0) return [planLimitsLine(db, now)];
   const rules = planShareRules(settings);
-  const held = heldByPlan('routine', { accounts: read.merged, rules, now });
+  const held = heldByPlan('routine', { accounts: read.counted, rules, now });
   return usageLines(read, { now, held, keepFrom: rules.keepFrom, prefs: timePrefs(settings) });
 }
 

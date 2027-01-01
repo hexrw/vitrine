@@ -1,6 +1,7 @@
 // The plan's limits of every account, from the cache file an account switcher keeps (docs/usage.md,
-// "Plan limits", "The accounts file"). Off unless the planLimitsAccountsFile setting names a file.
-// The file is only read: at most once per FILE_EVERY_MS, and only when its modification time
+// "Plan limits", "The accounts file"): the one the planLimitsAccountsFile setting names, else, with
+// planLimitsFindAccounts on, the one at the place the switcher below keeps it by default, and no
+// other. The file is only read: at most once per FILE_EVERY_MS, and only when its modification time
 // changed; it is size-capped and every field is checked, and a file that cannot be read or is not
 // one Vitrine knows gives no accounts and one plain reason, never an error.
 //
@@ -8,12 +9,13 @@
 // account an `email`, an `organizationUuid`, `fetchedAt` (seconds) and `lastGood` with
 // `five_hour`, `seven_day` and `scoped[]` (each `pct`, 0 to 100, and `resets_at`, ISO; a scoped
 // row also its `name`). Only those fields are read; the file holds no credential, and any other
-// field (its claims, back-off and fingerprint bookkeeping) is never looked at.
+// field (its claims, back-off and fingerprint bookkeeping) is never looked at. An account with no
+// reading yet is told of by its e-mail alone.
 import { open, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { accountKey, accountLabel } from '../../shared/plan-accounts.ts';
-import type { PlanLimits, PlanLimitWindow } from '../../shared/types.ts';
+import type { PlanAccountsFrom, PlanLimits, PlanLimitWindow } from '../../shared/types.ts';
 import { timeOf, windowName } from './limits.ts';
 
 /** The least time between two looks at the file. */
@@ -32,7 +34,12 @@ export interface FileAccount {
   limits: PlanLimits;
 }
 
-export type FileRead = { ok: true; accounts: FileAccount[] } | { ok: false; why: string };
+/** An account the file knows and holds no reading of. */
+export type FileUnread = Pick<FileAccount, 'key' | 'label'>;
+
+export type FileRead =
+  | { ok: true; accounts: FileAccount[]; unread: FileUnread[] }
+  | { ok: false; why: string };
 
 type Fields = Record<string, unknown>;
 const fieldsOf = (v: unknown): Fields | null =>
@@ -57,6 +64,38 @@ export function expandPath(path: string, home: string): string | null {
   return isAbsolute(p) ? p : null;
 }
 
+/** Where a known switcher keeps its file by default: the path to read and how it is said. */
+export interface KnownPlace {
+  path: string;
+  said: string;
+}
+
+/**
+ * claude-swap's own default places: `~/.claude-swap-backup`, on Linux its folder in the data home
+ * (XDG_DATA_HOME, else `~/.local/share`) and then the older one.
+ */
+export function knownPlaces(
+  home: string,
+  platform: string = process.platform,
+  dataHome?: string,
+): KnownPlace[] {
+  const file = (folder: string): KnownPlace => {
+    const path = join(folder, 'cache', 'usage.json');
+    return { path, said: path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path };
+  };
+  const old = file(join(home, '.claude-swap-backup'));
+  if (platform !== 'linux') return [old];
+  const data = dataHome ? expandPath(dataHome, home) : null;
+  return [file(join(data ?? join(home, '.local', 'share'), 'claude-swap')), old];
+}
+
+/**
+ * The home folder the files are looked for under: the person's, or VITRINE_SWITCHER_HOME, which the
+ * tests set so that none of them reads the files of whoever runs them.
+ */
+const switcherHome = (): string =>
+  process.env.VITRINE_SWITCHER_HOME || process.env.HOME || homedir();
+
 function swapWindow(
   key: string,
   name: { kind: PlanLimitWindow['kind']; label: string },
@@ -78,9 +117,9 @@ function swapWindow(
 }
 
 /**
- * claude-swap's cache file, parsed, as every account's reading. Accounts without an e-mail, a
- * time read or a window are left out; a file without `accounts` is foreign. `now` caps a time
- * read in the future.
+ * claude-swap's cache file, parsed, as every account's reading. Accounts without an e-mail are left
+ * out, those without a time read or a window are `unread`; a file without `accounts` is foreign.
+ * `now` caps a time read in the future.
  */
 export function accountsOfClaudeSwap(data: unknown, now: number): FileRead {
   const d = fieldsOf(data);
@@ -89,14 +128,14 @@ export function accountsOfClaudeSwap(data: unknown, now: number): FileRead {
   if (d.schemaVersion !== undefined && typeof d.schemaVersion !== 'number') {
     return { ok: false, why: FOREIGN };
   }
-  const found: { email: string; org: string | null; limits: PlanLimits }[] = [];
+  const found: { email: string; org: string | null; limits: PlanLimits | null }[] = [];
   for (const value of Object.values(accounts).slice(0, MAX_ACCOUNTS)) {
     const a = fieldsOf(value);
     const email = textOf(a?.email, 320);
-    const good = fieldsOf(a?.lastGood);
-    const fetched = timeOf(a?.fetchedAt);
-    if (!a || !email || !EMAIL.test(email) || !good || fetched === null) continue;
-    const readAt = Math.round(Math.min(fetched, now));
+    if (!a || !email || !EMAIL.test(email)) continue;
+    const good = fieldsOf(a.lastGood) ?? {};
+    const fetched = timeOf(a.fetchedAt);
+    const readAt = Math.round(Math.min(fetched ?? now, now));
     const windows: PlanLimitWindow[] = [];
     for (const key of ['five_hour', 'seven_day']) {
       const w = swapWindow(key, windowName(key), good[key], readAt);
@@ -110,31 +149,31 @@ export function accountsOfClaudeSwap(data: unknown, now: number): FileRead {
         if (w) windows.push(w);
       }
     }
-    if (windows.length === 0) continue;
     const org = textOf(a.organizationUuid, 64);
     found.push({
       email,
       org: org && ORG_ID.test(org) ? org : null,
-      limits: { readAt, plan: null, windows },
+      limits: fetched === null || windows.length === 0 ? null : { readAt, plan: null, windows },
     });
   }
   // One e-mail in two organizations: each is its own account, told apart by its organization.
   const count = new Map<string, number>();
   for (const f of found)
     count.set(f.email.toLowerCase(), (count.get(f.email.toLowerCase()) ?? 0) + 1);
-  return {
-    ok: true,
-    accounts: found.map((f) => {
-      const key = accountKey({ email: f.email }) ?? f.email.toLowerCase();
-      const label = accountLabel({ email: f.email });
-      const twice = (count.get(f.email.toLowerCase()) ?? 0) > 1 && f.org !== null;
-      return {
-        key: twice ? `${key}#${f.org?.slice(0, 8)}` : key,
-        label: twice && label ? `${label} (${f.org?.slice(0, 4)})` : label,
-        limits: f.limits,
-      };
-    }),
-  };
+  const read: FileAccount[] = [];
+  const unread: FileUnread[] = [];
+  for (const f of found) {
+    const key = accountKey({ email: f.email }) ?? f.email.toLowerCase();
+    const label = accountLabel({ email: f.email });
+    const twice = (count.get(f.email.toLowerCase()) ?? 0) > 1 && f.org !== null;
+    const named = {
+      key: twice ? `${key}#${f.org?.slice(0, 8)}` : key,
+      label: twice && label ? `${label} (${f.org?.slice(0, 4)})` : label,
+    };
+    if (f.limits) read.push({ ...named, limits: f.limits });
+    else unread.push(named);
+  }
+  return { ok: true, accounts: read, unread };
 }
 
 /** Reads at most `max` bytes of a file; throws when it holds more. */
@@ -156,19 +195,29 @@ async function readCapped(path: string, max: number): Promise<string> {
 }
 
 export interface AccountsFileOptions {
-  /** The home folder `~` stands for (tests hand a temporary one). */
+  /** The home folder `~` and the known places stand under (tests hand a temporary one). */
   home?: () => string;
+  /** The system, for the known places. */
+  platform?: string;
   /** Reads the file's text, at most `max` bytes (tests count the reads). */
   read?: (path: string, max: number) => Promise<string>;
 }
 
+/** The setting's two halves: the file named, and whether to look at the known places without one. */
+export interface AccountsAsk {
+  file?: string | null;
+  find?: boolean;
+}
+
 /** The accounts file as last read: looked at at most once a minute, read when it changed. */
 export class AccountsFile {
-  #path: string | null = null;
-  #setting = '';
+  #places: KnownPlace[] = [];
+  #setting: string | null = null;
+  #from: PlanAccountsFrom | null = null;
   #mtime: number | null = null;
   #lookedAt: number | null = null;
   #accounts: FileAccount[] = [];
+  #unread: FileUnread[] = [];
   #problem: string | null = null;
 
   constructor(readonly o: AccountsFileOptions = {}) {}
@@ -178,58 +227,100 @@ export class AccountsFile {
     return this.#accounts;
   }
 
-  /** Why the file gave nothing, in plain words; null when it is off or was read. */
+  /** The accounts it knows and has no reading of. */
+  get unread(): readonly FileUnread[] {
+    return this.#unread;
+  }
+
+  /** Why the file gave nothing, in plain words; null when it is off, not there to find, or read. */
   get problem(): string | null {
     return this.#problem;
   }
 
-  #fail(why: string): void {
+  /** The file as the setting names it, or the one found; null with neither. */
+  get from(): PlanAccountsFrom | null {
+    return this.#from;
+  }
+
+  #clear(why: string | null): void {
     this.#accounts = [];
+    this.#unread = [];
     this.#problem = why;
     this.#mtime = null;
   }
 
+  #state(): string {
+    return JSON.stringify([this.#accounts, this.#unread, this.#problem, this.#from]);
+  }
+
   /**
-   * Looks at the file the setting names when a minute has passed since the last look (or the
-   * setting changed), and reads it only when its modification time changed. Never throws.
-   * Returns whether what it gives changed.
+   * Looks at the file the setting names, or without one at the known places (`find`), when a minute
+   * has passed since the last look (or the setting changed), and reads it only when its
+   * modification time changed. Never throws. Returns whether what it gives changed.
    */
-  async poll(setting: string | null | undefined, now: number): Promise<boolean> {
-    const before = JSON.stringify([this.#accounts, this.#problem]);
-    const said = (setting ?? '').trim();
-    if (said !== this.#setting) {
-      this.#setting = said;
-      this.#path = said === '' ? null : expandPath(said, (this.o.home ?? homedir)());
-      this.#mtime = null;
+  async poll(ask: AccountsAsk, now: number): Promise<boolean> {
+    const before = this.#state();
+    const said = (ask.file ?? '').trim();
+    const setting = said !== '' ? said : ask.find ? null : '';
+    if (this.#lookedAt === null || setting !== this.#setting) {
+      this.#setting = setting;
       this.#lookedAt = null;
-      this.#accounts = [];
-      this.#problem = said !== '' && this.#path === null ? 'its path is not absolute' : null;
+      this.#from = null;
+      this.#clear(null);
+      const home = this.o.home?.() ?? switcherHome();
+      if (setting === null) {
+        // Another home than the person's own has no data folder of theirs.
+        const own = this.o.home === undefined && !process.env.VITRINE_SWITCHER_HOME;
+        const dataHome = own ? process.env.XDG_DATA_HOME : undefined;
+        this.#places = knownPlaces(home, this.o.platform, dataHome);
+      } else {
+        const path = setting === '' ? null : expandPath(setting, home);
+        this.#places = path ? [{ path, said: setting }] : [];
+        if (setting !== '') this.#from = { path: setting, found: false };
+        if (setting !== '' && !path) this.#problem = 'its path is not absolute';
+      }
     }
-    const path = this.#path;
     const looked = this.#lookedAt;
-    if (path && (looked === null || now - looked >= FILE_EVERY_MS || now < looked)) {
+    if (looked === null || now - looked >= FILE_EVERY_MS || now < looked) {
       this.#lookedAt = now;
-      await this.#look(path, now);
+      if (setting === null) await this.#find(now);
+      else if (this.#places[0]) await this.#look(this.#places[0].path, now);
     }
-    return JSON.stringify([this.#accounts, this.#problem]) !== before;
+    return this.#state() !== before;
+  }
+
+  /** The first known place with a file; nothing there is nothing wrong: no switcher is used. */
+  async #find(now: number): Promise<void> {
+    for (const { path, said } of this.#places) {
+      const there = await stat(path).then(
+        (info) => info.isFile(),
+        () => false,
+      );
+      if (!there) continue;
+      if (this.#from?.path !== said) this.#mtime = null;
+      this.#from = { path: said, found: true };
+      return this.#look(path, now);
+    }
+    this.#from = null;
+    this.#clear(null);
   }
 
   async #look(path: string, now: number): Promise<void> {
     let mtime: number;
     try {
       const info = await stat(path);
-      if (!info.isFile()) return this.#fail('it is not a file');
-      if (info.size > FILE_MAX_BYTES) return this.#fail('it is larger than 2 MB');
+      if (!info.isFile()) return this.#clear('it is not a file');
+      if (info.size > FILE_MAX_BYTES) return this.#clear('it is larger than 2 MB');
       mtime = info.mtimeMs;
     } catch {
-      return this.#fail('it cannot be read (missing, or not allowed)');
+      return this.#clear('it cannot be read (missing, or not allowed)');
     }
     if (mtime === this.#mtime) return;
     let text: string;
     try {
       text = await (this.o.read ?? readCapped)(path, FILE_MAX_BYTES);
     } catch {
-      return this.#fail('it cannot be read (missing, too large, or not allowed)');
+      return this.#clear('it cannot be read (missing, too large, or not allowed)');
     }
     let data: unknown = null;
     try {
@@ -240,9 +331,10 @@ export class AccountsFile {
     const read = accountsOfClaudeSwap(data, now);
     if (read.ok) {
       this.#accounts = read.accounts;
+      this.#unread = read.unread;
       this.#problem = null;
     } else {
-      this.#fail(read.why);
+      this.#clear(read.why);
     }
     // The same file is not read again until it changes, whatever it gave.
     this.#mtime = mtime;

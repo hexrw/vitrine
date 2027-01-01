@@ -16,7 +16,7 @@ async function run(input: Input): Promise<void> {
     const settings = getSettings(db);
     const read = await readLimitsNow(db, now);
     const rules = planShareRules(settings);
-    const held = heldByPlan('routine', { accounts: read.merged, rules, now });
+    const held = heldByPlan('routine', { accounts: read.counted, rules, now });
     if (input.flag('json')) {
       // By its label: an account's key is the login's whole e-mail.
       const accounts = read.accounts.map(({ key: _key, ...a }) => a);

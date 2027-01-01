@@ -18,9 +18,10 @@
 // Several accounts: each read names the login it ran on (its key, src/shared/plan-accounts.ts),
 // and the last reading of every account is kept, so a change of login keeps the others' figures
 // with their age. The latest read's account is the active one; a rate-limit event updates it. A
-// second source, off by default, is an account switcher's file (planLimitsAccountsFile,
-// src/core/agent/limits-file.ts): its readings merge in by key, the newer one winning, and never
-// make an account active.
+// second source is an account switcher's file (src/core/agent/limits-file.ts), the one
+// planLimitsAccountsFile names or, with planLimitsFindAccounts on, the one found at its known place:
+// its readings merge in by key, the newer one winning, and never make an account active. One that
+// was only found is shown and warned from, and holds back or lets go no work.
 //
 // Beside the latest reading, a few readings of each window's period are kept (`series`), which
 // the forecast draws its rate from (src/shared/plan-forecast.ts); and the readings are what holds
@@ -51,6 +52,7 @@ import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import type { StartKind } from '../core/start-gate.ts';
 import { timed } from '../core/timed.ts';
+import { type Level, levelOf, windowPhrase } from '../shared/limit-state.ts';
 import {
   accountKey,
   accountLabel,
@@ -70,6 +72,8 @@ import {
 } from '../shared/plan-forecast.ts';
 import { clockText, type TimePrefs, weekdayText } from '../shared/time-format.ts';
 import type {
+  AppSettings,
+  PlanAccountsFrom,
   PlanHeld,
   PlanLimits,
   PlanLimitsAccount,
@@ -78,6 +82,7 @@ import type {
   PlanLimitsResponse,
   PlanLimitWindow,
   PlanTogether,
+  PlanUnread,
 } from '../shared/types.ts';
 
 /** The least time between two reads, whoever asks: the usage endpoint is itself rate-limited. */
@@ -96,8 +101,6 @@ const DAY_MS = 86_400_000;
 const FRESH_MS = 15 * 60_000;
 /** A forgotten account is remembered this long, so the file's older readings stay out. */
 const FORGOTTEN_MS = 30 * DAY_MS;
-
-type Level = 'near' | 'reached';
 
 /** One account's last reading from Claude Code. */
 export interface KeptAccount {
@@ -250,31 +253,10 @@ function saveKept(db: Db, kept: Kept, now: number): void {
 
 // ------------------------------------------------------------ the notification
 
-/** How near its limit a window is; null when not near. warnAt 0: only Claude Code's warning. */
-export function levelOf(w: PlanLimitWindow, warnAt: number): Level | null {
-  if (w.severity === 'critical' || w.usedPercent >= 100) return 'reached';
-  if (w.severity === 'warning' || (warnAt > 0 && w.usedPercent >= warnAt)) return 'near';
-  return null;
-}
-
 /** A reset's time in the server's local time, by the Clock setting: 14:00 today, else Fri 14:00. */
 export function resetClock(at: number, now: number, prefs: TimePrefs = {}): string {
   const time = clockText(at, prefs);
   return dayKey(at) === dayKey(now) ? time : `${weekdayText(new Date(at).getDay(), prefs)} ${time}`;
-}
-
-/** The window in a sentence: "the 5-hour window", "the weekly limit for Fable". */
-export function windowPhrase(w: PlanLimitWindow): string {
-  switch (w.kind) {
-    case 'five-hour':
-      return 'the 5-hour window';
-    case 'weekly':
-      return 'the weekly limit';
-    case 'weekly-model':
-      return `the weekly limit for ${w.label}`;
-    default:
-      return `the limit “${w.label}”`;
-  }
 }
 
 /**
@@ -334,9 +316,10 @@ export function noteLimits(
           title: planLimitTitle(w, level, now, account.named, prefs),
           body:
             level === 'reached'
-              ? 'Claude Code refuses new requests on this window until it resets. Every window is on the Usage page.'
-              : `${Math.round(w.usedPercent)}% of it is used, as Claude Code reports it. Every window is on the Usage page.`,
+              ? 'Claude Code refuses new requests on this window until it resets. Usage, Limits has every subscription.'
+              : `${Math.round(w.usedPercent)}% of it is used, as Claude Code reports it. Usage, Limits has every subscription.`,
           severity: 'warning',
+          about: { type: 'page', id: 'limits' },
           key,
         },
         { now },
@@ -506,15 +489,41 @@ export function togetherOf(
   });
 }
 
+/**
+ * The accounts the switcher's file knows and nothing has a reading of, those forgotten left out.
+ */
+const unreadOf = (kept: Kept, file: AccountsFile, merged: readonly Merged[]): PlanUnread[] =>
+  file.unread
+    .filter((u) => kept.forgotten[u.key] === undefined && !merged.some((a) => a.key === u.key))
+    .map(({ key, label }) => ({ key, label }));
+
+/**
+ * The accounts the rule of the kept share goes by: those of a file the owner named count, those of
+ * one that was only found do not, since finding it must neither start work nor hold it back.
+ */
+const countedAccounts = (kept: Kept, file: AccountsFile): Merged[] =>
+  mergeAccounts(kept, file.from?.found ? [] : file.accounts);
+
+/** What the settings say of the switcher's file. */
+const accountsAsk = (s: AppSettings) => ({
+  file: s.planLimitsAccountsFile ?? '',
+  find: s.planLimitsFindAccounts !== false,
+});
+
 /** What the accounts say now, for a process of its own: the command, a hook. */
 export interface LimitsNow {
-  /** As merged from both sources, for the rule of the kept share. */
-  merged: Merged[];
+  /** Those that count for the rule of the kept share (countedAccounts). */
+  counted: Merged[];
   accounts: PlanLimitsAccount[];
   together: PlanTogether[];
   reason: PlanLimitsReason | null;
   checkedAt: number | null;
   fileProblem: string | null;
+  /** The switcher's file, and the accounts it has no reading of. */
+  from: PlanAccountsFrom | null;
+  unread: PlanUnread[];
+  /** When Claude Code last named the active account; null before it did. */
+  activeReadAt: number | null;
 }
 
 /** The kept readings and the accounts file, read once; writes nothing and asks nobody. */
@@ -524,17 +533,20 @@ export async function readLimitsNow(
   accountsFile?: AccountsFile,
 ): Promise<LimitsNow> {
   const file = accountsFile ?? new AccountsFile();
-  await file.poll(getSettings(db).planLimitsAccountsFile ?? '', now);
+  await file.poll(accountsAsk(getSettings(db)), now);
   const kept = loadKept(db);
   const merged = mergeAccounts(kept, file.accounts);
   const series = addSeries(kept.series, merged);
   return {
-    merged,
+    counted: countedAccounts(kept, file),
     accounts: withForecasts(merged, series, now),
     together: togetherOf(merged, series, now),
     reason: kept.reason,
     checkedAt: kept.checkedAt,
     fileProblem: file.problem,
+    from: file.from,
+    unread: unreadOf(kept, file, merged),
+    activeReadAt: activeOf(kept)?.limits.readAt ?? null,
   };
 }
 
@@ -575,7 +587,7 @@ export class PlanLimitsService {
       on: s.planLimits !== false,
       refresh: s.planLimitsRefresh === true,
       warnAt: s.planLimitsWarnAt ?? WARN_AT,
-      file: s.planLimitsAccountsFile ?? '',
+      accounts: accountsAsk(s),
     };
   }
 
@@ -741,14 +753,14 @@ export class PlanLimitsService {
   }
 
   /**
-   * Looks at the account switcher's file (planLimitsAccountsFile), at most once a minute and read
-   * only when it changed; tells the pages when what it gives changed. Never throws.
+   * Looks at the account switcher's file, named or found, at most once a minute and read only when
+   * it changed; tells the pages when what it gives changed. Never throws.
    */
   async poll(): Promise<boolean> {
     const s = this.#settings();
     let changed = false;
     try {
-      changed = await this.#file.poll(s.on ? s.file : '', this.#now());
+      changed = await this.#file.poll(s.on ? s.accounts : {}, this.#now());
     } catch (error) {
       console.error('vitrine: the accounts file could not be read:', error);
     }
@@ -802,13 +814,14 @@ export class PlanLimitsService {
       const accounts = this.#merged();
       kept.series = addSeries(kept.series, accounts);
       const warnAt = this.#settings().warnAt;
+      const several = accounts.length + unreadOf(kept, this.#file, accounts).length > 1;
       for (const a of accounts) {
         // An account not logged in now raises nothing from a reading from before: only the
         // file's fresh ones.
         if (!a.active && (a.source !== 'file' || now - a.readAt > FRESH_MS)) continue;
         noteLimits(this.o.db, a.limits, kept.told, warnAt, now, {
           key: a.key,
-          named: accounts.length > 1 ? (a.label ?? 'an unnamed account') : null,
+          named: several ? (a.label ?? 'an unnamed account') : null,
         });
       }
       saveKept(this.o.db, kept, now);
@@ -821,7 +834,7 @@ export class PlanLimitsService {
   /** What holds back work of this kind that starts by itself now; null when nothing does. */
   held(kind: StartKind, now = this.#now()): PlanHeld | null {
     return heldByPlan(kind, {
-      accounts: this.#merged(),
+      accounts: countedAccounts(this.#kept, this.#file),
       rules: planShareRules(getSettings(this.o.db)),
       now,
     });
@@ -849,6 +862,9 @@ export class PlanLimitsService {
       now,
       accounts,
       accountsFileProblem: s.on ? this.#file.problem : null,
+      accountsFrom: s.on ? this.#file.from : null,
+      unread: s.on ? unreadOf(k, this.#file, merged) : [],
+      activeReadAt: activeOf(k)?.limits.readAt ?? null,
       together: s.on ? togetherOf(merged, k.series, now) : [],
       held: s.on ? this.held('routine', now) : null,
     };
@@ -909,7 +925,7 @@ export const togetherLines = (
   prefs: TimePrefs = {},
 ): string[] => together.flatMap((t) => togetherWords(t, (at) => resetClock(at, now, prefs)) ?? []);
 
-const agoText = (at: number, now: number): string => {
+export const agoText = (at: number, now: number): string => {
   const min = Math.max(0, Math.round((now - at) / 60_000));
   return min < 60 ? `${min} min ago` : `${Math.round(min / 60)} h ago`;
 };
@@ -947,7 +963,7 @@ export async function planLimitsLines(
   const settings = getSettings(db);
   if (settings.planLimits === false) return ['off (Settings, Usage)'];
   const file = o.accountsFile ?? new AccountsFile();
-  await file.poll(settings.planLimitsAccountsFile ?? '', now);
+  await file.poll(accountsAsk(settings), now);
   const k = loadKept(db);
   const accounts = mergeAccounts(k, file.accounts);
   const lines =

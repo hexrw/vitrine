@@ -1508,6 +1508,6 @@ if (import.meta.main) {
   console.log(`seeded ${root}${seeded.videoMade ? '' : ' (video: the stored clip; no ffmpeg)'}`);
   console.log('serve it with:');
   console.log(
-    `  VITRINE_HOME=${seeded.home} CLAUDE_CONFIG_DIR=${seeded.claude} VITRINE_PORT=4760 bun src/cli/main.ts serve`,
+    `  VITRINE_HOME=${seeded.home} VITRINE_SWITCHER_HOME=${seeded.home} CLAUDE_CONFIG_DIR=${seeded.claude} VITRINE_PORT=4760 bun src/cli/main.ts serve`,
   );
 }

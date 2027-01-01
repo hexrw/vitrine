@@ -409,6 +409,7 @@ export function sandbox(prefix = 'vitrine-sessions-'): Sandbox {
     VITRINE_NOTIFY_LOG: join(root, 'notify.log'),
     VITRINE_CLASSIFIER_MODEL: 'off',
     VITRINE_TOKEN_HELPERS: 'off',
+    VITRINE_SWITCHER_HOME: join(home, 'no-switcher'),
     VITRINE_URL: 'http://vitrine.test',
     FAKE_BUN: process.execPath,
     FAKE_MAIN: MAIN,
