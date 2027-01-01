@@ -11,7 +11,7 @@ A session stops when it needs a permission or an answer from you. Before you lea
 ## Before you leave
 
 1. Say in the prompt what finished means and what to do when unsure, such as "take the safer way, write down why, and go on".
-2. Choose how much it may do without asking. In **New session**, press the permissions button under the first prompt (the table below). A session that runs already: change the mode in its terminal with Shift+Tab.
+2. Choose how much it may do without asking. In **New session**, press the permissions button under the first prompt (the table below). A session that runs already: change the mode in its terminal with Shift+Tab, or, when it runs [without a terminal](run-without-a-terminal.md), with the button in its bar.
 3. Or let Vitrine allow some prompts after a short wait: **Settings**, **Permission prompts**, **Accept by themselves** ([Accept prompts by itself](../chat/accept-prompts-by-itself.md)).
 4. Keep the computer awake: **Settings**, **Sessions**, **Keep this Mac awake**, **While a session is working** ([Keep this Mac awake](../remote/keep-this-mac-awake.md)). Leave a laptop plugged in, lid open.
 5. To look in from outside, pair your phone ([Use Vitrine away from home](../remote/away-from-home.md)).
