@@ -278,6 +278,8 @@ export interface SessionCard extends Session {
    * many, and whether one is a warning; null when nothing. Optional: older servers do not send it.
    */
   inbox?: SessionInboxMark | null;
+  /** It is long-living (docs/long-living.md). Absent: short-living, or an older server. */
+  long?: true;
 }
 
 /**
@@ -2596,6 +2598,8 @@ export interface NumberSettingDefinition extends SettingBase {
 
 export interface BooleanSettingDefinition extends SettingBase {
   type: 'boolean';
+  /** Its two sides' own names, where they have some: the page then offers the two, not a switch. */
+  names?: { on: string; off: string };
   default: boolean;
 }
 
@@ -5315,7 +5319,7 @@ export interface HostedSession {
    */
   selfControl?: SelfControlView | null;
   /**
-   * Set while it is long-living (docs/long-living.md); null for a normal one. Added by the web
+   * Set while it is long-living (docs/long-living.md); null for a short-living one. Added by the web
    * server; absent from older ones.
    */
   long?: LongMark | null;
@@ -11927,6 +11931,8 @@ export interface LinkedSession {
   updatedAt: number;
   /** When its prompt cache expires. */
   cacheUntil: number | null;
+  /** It is long-living. Absent: short-living, or an older Vitrine there. */
+  long?: true;
   /** Its page on that computer: `/sessions/<id>` or `/s/<id>`. */
   path: string;
 }

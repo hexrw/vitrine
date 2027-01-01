@@ -4,7 +4,8 @@
 // stands under the cards' and whose words start under theirs. The one the keys are on: a card wears
 // the accent's ring, since its colour says who it is; a row is filled ([data-pick] in
 // styles/app.css).
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { LongMark } from '@/components/long-mark';
 import { cn } from '@/lib/utils';
 import { cardLink } from '../terminal/session-card';
 
@@ -33,10 +34,13 @@ export function PickIcon({ children }: { children: ReactNode }) {
 export function PickTitle({
   ticket,
   place,
+  long,
   children,
 }: {
   ticket?: string | null;
   place?: ReactNode;
+  /** The session it names is long-living: the mark after the title. */
+  long?: ComponentProps<typeof LongMark>['long'];
   children: ReactNode;
 }) {
   return (
@@ -49,6 +53,11 @@ export function PickTitle({
         )}
         {children}
       </span>
+      {long && (
+        <span className="self-center">
+          <LongMark long={long} />
+        </span>
+      )}
       {place && (
         <span className="max-w-[40%] shrink-0 truncate font-normal text-muted-foreground text-xs">
           {place}

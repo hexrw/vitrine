@@ -5,6 +5,7 @@ import { useMarkViewed } from '@/api/item-mutations';
 import { activityQuery } from '@/api/page-queries';
 import { boardQuery, sessionQuery } from '@/api/queries';
 import { KindLine } from '@/components/kind-mark';
+import { LongMark } from '@/components/long-mark';
 import { PageFrame } from '@/components/page-frame';
 import { StartOptionsLine } from '@/components/start-badge';
 import { StatusDot } from '@/components/status-dot';
@@ -12,6 +13,7 @@ import { ConversationSection } from '@/features/chat/conversation-section';
 import { PageError } from '@/features/errors/error-page';
 import { GoneWays } from '@/features/errors/gone-ways';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
+import { SessionTypeButton } from '@/features/long/session-type';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice } from '@/features/remote/caller';
 import { looking } from '@/features/terminal/looking';
@@ -231,6 +233,12 @@ export function SessionPage({ id }: { id: string }) {
         <>
           <StatusDot status={session.status} className="mr-1.5 align-middle" />
           {named}
+          {/* At a desk its type stands at the right, where it is changed; here the menu changes it. */}
+          {phone && data.long?.mode === 'long' && (
+            <span className="ml-1 inline-flex align-middle">
+              <LongMark long />
+            </span>
+          )}
         </>
       }
       session={{
@@ -242,6 +250,12 @@ export function SessionPage({ id }: { id: string }) {
       actions={
         <>
           {/* On a phone the views and Pin are in the one menu (docs/web.md, "On a phone"). */}
+          {!phone && data.long !== undefined && !session.archived && (
+            <SessionTypeButton
+              target={{ ref: session.id, title: named }}
+              long={data.long?.mode === 'long'}
+            />
+          )}
           {!phone && <PinButton session={session} />}
           {/* Right before the menu, as in the Sessions page's bar: it stays put between views. */}
           {!phone && <SessionViews hosted={hosted} />}

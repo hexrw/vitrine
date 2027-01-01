@@ -18,6 +18,8 @@ export interface ComputerRow {
   word?: string;
   /** What it waits for. */
   waitingFor?: string | null;
+  /** It is long-living. */
+  long?: boolean;
   /** Its computer cannot be reached: when the row was last right (ms). */
   lastSeenAt?: number | null;
 }

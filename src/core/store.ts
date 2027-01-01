@@ -997,6 +997,8 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
     ),
   );
   const given = part('given titles', () => givenTitles(db, ids));
+  // The long-living ones, said of their cards (docs/long-living.md).
+  const living = part('long-living', () => longSessions(db));
   const archivers = part('who archived', () => archivedFrom(db, rows.map(boardArchive)));
   return part('cards', () =>
     rows
@@ -1029,10 +1031,21 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
           cache: caches.get(row.id) ?? null,
           inbox: inbox.get(row.id) ?? null,
           heavy: heavy.get(row.id) ?? null,
+          ...(living.has(row.id) ? { long: true as const } : {}),
         };
       })
       .sort((a, b) => activity(b) - activity(a)),
   );
+}
+
+/** The Claude sessions that are long-living now. */
+function longSessions(db: Db): Set<string> {
+  const rows = db
+    .select({ id: t.longMemories.sessionId })
+    .from(t.longMemories)
+    .where(and(eq(t.longMemories.mode, 'long'), isNotNull(t.longMemories.sessionId)))
+    .all();
+  return new Set(rows.flatMap((r) => r.id ?? []));
 }
 
 /**

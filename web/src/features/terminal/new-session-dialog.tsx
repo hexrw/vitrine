@@ -1164,7 +1164,7 @@ function NewTab({
             />
           </div>
         )}
-        {mode !== 'github' && !opening && <StartFacts state={startOptions} />}
+        {mode !== 'github' && !opening && <StartFacts state={startOptions} prompt={prompt} />}
         {mode !== 'github' && (
           <TicketField
             id={ids.ticket}
@@ -1248,7 +1248,6 @@ function NewTab({
             refusal={refusal ?? folderWhy}
             startOpen={!!seed.title}
             filled={titleTyped?.trim() || null}
-            prompt={prompt}
           >
             <Field id={ids.title} label={TERMINAL.title}>
               <Input

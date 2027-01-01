@@ -10,7 +10,7 @@ import {
   stepMenu,
   todayLine,
 } from './long';
-import { longRequest, PURPOSE_FROM_PROMPT, purposeOf } from './long-start';
+import { longIds, longRequest, PURPOSE_FROM_PROMPT, purposeOf } from './long-start';
 
 const NOW = Date.UTC(2026, 11, 29, 12);
 const lesson = (over: Partial<LongLesson> = {}): LongLesson => ({
@@ -178,4 +178,16 @@ describe('what is left to do', () => {
       'went on by itself 3 of 40 times today · $1.20 of $40.00 today',
     );
   });
+});
+
+test('which sessions of the lists are long-living, by every id a line may name them by', () => {
+  const ids = longIds(
+    [{ id: 'c1', long: true }, { id: 'c2' }],
+    [
+      { id: 'h3', claudeSessionId: 'c3', long: { mode: 'long' } },
+      { id: 'h4', claudeSessionId: null, long: { mode: 'long' } },
+      { id: 'h5', claudeSessionId: 'c5', long: null },
+    ],
+  );
+  expect([...ids].sort()).toEqual(['c1', 'c3', 'h3', 'h4']);
 });

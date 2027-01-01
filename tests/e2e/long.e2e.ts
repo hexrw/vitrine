@@ -1,7 +1,9 @@
 // A long-living session (docs/long-living.md) from its row's menu to its page: made long-living with
 // what it is for, its mark in the list, a proposal of the session's own kept in To do and one on the
 // page, the charter and a lesson edited there, all of it at a phone's width with nothing cut off, and
-// back to normal with everything kept. What the session does by itself is done with its command.
+// made short-living with everything kept. Its card has the gold edge meanwhile, the list's filter finds
+// it, its page's header changes its type, and New session offers the two with what each means. What the
+// session does by itself is done with its command.
 import { execFile } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -43,7 +45,7 @@ async function asSession(page: Page, session: string) {
 
 const memory = (page: Page) => page.getByRole('region', { name: 'Memory' });
 
-test('a session is made long-living, its proposals kept, its lesson edited, and made normal again', async ({
+test('a session is made long-living, its proposals kept, its lesson edited, and made short-living again', async ({
   page,
 }) => {
   const { head, cleanup } = await startThread(page, 'a10ea11e', TITLE, []);
@@ -67,6 +69,31 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       await expect(row.getByRole('img', { name: 'Long-living' })).toBeVisible();
       // The mark takes no line of its own.
       expect((await row.boundingBox())?.height).toBe(before?.height);
+    });
+
+    await test.step('its card has the gold edge, in light and dark, and the filter finds it', async () => {
+      const row = page.locator(`[data-session-row="${head.hosted}"]`);
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        const [edge, gold] = await row.evaluate((el) => {
+          const probe = document.createElement('i');
+          probe.style.color = 'var(--gold)';
+          el.append(probe);
+          const colour = getComputedStyle(probe).color;
+          probe.remove();
+          return [getComputedStyle(el).boxShadow, colour];
+        });
+        expect(edge).toContain(gold);
+      }
+      await page.emulateMedia({ colorScheme: 'light' });
+      await expect(page.locator('[data-session-row][data-long="true"]')).toHaveCount(1);
+      await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await page.getByRole('menuitemcheckbox', { name: /^Long-living/ }).click();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-session-row]')).toHaveCount(1);
+      await expect(row).toBeVisible();
+      await page.getByRole('button', { name: 'Remove the filter Long-living' }).click();
+      await expect(page.getByRole('button', { name: 'Filters', exact: true })).toBeVisible();
     });
 
     await test.step('the session proposes: words the owner typed, and its bounds', async () => {
@@ -215,10 +242,12 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
       await page.setViewportSize({ width: 1280, height: 800 });
     });
 
-    await test.step('back to normal: the memory stays on its page', async () => {
-      await page.getByRole('button', { name: 'More for this session' }).click();
-      await page.getByRole('menuitem', { name: 'Back to normal' }).click();
-      await expect(memory(page)).toContainText('A normal session now');
+    await test.step('short-living again, in its page’s header: the memory stays there', async () => {
+      await page.getByRole('button', { name: 'Session type: Long-living' }).click();
+      await expect(page.getByRole('menuitemradio', { name: /^Long-living/ })).toBeChecked();
+      await page.getByRole('menuitemradio', { name: /^Short-living/ }).click();
+      await expect(page.getByRole('button', { name: 'Session type: Short-living' })).toBeVisible();
+      await expect(memory(page)).toContainText('Short-living now');
       await memory(page)
         .getByRole('tab', { name: /Charter/ })
         .click();
@@ -227,4 +256,23 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
   } finally {
     await cleanup();
   }
+});
+
+test('New session offers the two types with what each means; short-living stands unless chosen', async ({
+  page,
+}) => {
+  await page.goto('/sessions?new=1');
+  const dialog = page.getByRole('dialog');
+  const type = dialog.getByRole('combobox', { name: 'Session type' });
+  await expect(type).toContainText('Short-living');
+  await expect(dialog.getByTestId('start-type')).toContainText('For one piece of work');
+  await expect(dialog.getByLabel('What is it for?')).toHaveCount(0);
+  await type.click();
+  await expect(page.getByRole('option', { name: /Short-living/ })).toContainText(
+    'one piece of work',
+  );
+  await page.getByRole('option', { name: /Long-living/ }).click();
+  await expect(type).toContainText('Long-living');
+  await expect(dialog.getByTestId('start-type')).toContainText('a memory of its own');
+  await expect(dialog.getByLabel('What is it for?')).toBeVisible();
 });

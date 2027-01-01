@@ -1122,7 +1122,7 @@ test('keep this Mac awake: its explanation, its conditions, when it ends and the
   await expect(tip).toHaveCount(0);
 
   // The floor counts only on battery.
-  const floor = main.getByRole('textbox', { name: 'Let it sleep under' });
+  const floor = main.getByRole('spinbutton', { name: 'Let it sleep under' });
   await expect(floor).toBeDisabled();
   await main.getByRole('switch', { name: 'Keep this Mac awake on battery too' }).click();
   await expect(floor).toBeEnabled();

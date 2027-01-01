@@ -1431,7 +1431,16 @@ export const LONG_PALETTE_WORDS = 'long-living stop hold resume go on by itself 
 
 /** Long-living sessions (docs/long-living.md): the menus, New session and the mark on a card. */
 export const LONG = {
+  /** The switch with two names: in New session, on a session's page and in the list's filters. */
+  type: 'Session type',
   name: 'Long-living',
+  short: 'Short-living',
+  /** One line under each: what a session of that type is. */
+  shortAbout: 'For one piece of work: it stops when its turn ends and waits for you.',
+  longAbout:
+    'For days or weeks: it keeps a memory of its own and goes on by itself while it has steps left.',
+  /** The type's button on the session's page. */
+  typeIs: (type: string) => `Session type: ${type}`,
   markAbout: 'Long-living: it keeps a memory of its own, which comes back after every compaction',
   make: 'Make long-living…',
   title: (title: string) => `Make “${title}” long-living`,
@@ -1441,12 +1450,11 @@ export const LONG = {
   purpose: 'What is it for?',
   purposeAbout: 'The job it keeps doing, in a sentence or two. You can write it later on its page.',
   before: (purpose: string) => `Its memory from before comes back as it was: “${purpose}”`,
-  startAbout:
-    'Keeps a memory of its own for work of days or weeks, and goes on by itself while it has steps left.',
+  makeNote: 'Short-living now',
   made: (title: string) => `“${title}” is long-living`,
-  normal: 'Back to normal',
-  normalNote: 'Keeps its memory, which no longer comes back to it',
-  normalNow: (title: string) => `“${title}” is a normal session again`,
+  makeShort: 'Make short-living',
+  makeShortNote: 'Long-living now. Its memory is kept and no longer comes back to it',
+  madeShort: (title: string) => `“${title}” is short-living`,
   keptAll: 'Its memory stays on its page.',
   undo: 'Undo',
   cancel: 'Cancel',

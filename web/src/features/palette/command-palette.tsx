@@ -1165,6 +1165,7 @@ export default function CommandPalette({
         data-pick=""
         data-href={hrefOf(entry)}
         data-needs={entry.status === 'waiting'}
+        data-long={entry.kind === 'session' && entry.session.long === true}
         onSelect={() => go(entry)}
         style={own ? cardTint(own.mark) : UNTINTED}
         className={pickCard()}
@@ -1180,6 +1181,7 @@ export default function CommandPalette({
         >
           <PickTitle
             ticket={own?.ticket}
+            long={entry.kind === 'session' ? entry.session.long : null}
             place={
               entry.kind === 'ticket' ? `${entry.sessions.length} sessions` : (entry.project ?? '')
             }
@@ -1353,6 +1355,7 @@ export default function CommandPalette({
                       data-pick=""
                       data-href={`/sessions/${encodeURIComponent(h.id)}`}
                       data-needs={look.needsYou}
+                      data-long={Boolean(h.long)}
                       style={cardTint(mark)}
                       className={pickCard()}
                     >
@@ -1367,7 +1370,11 @@ export default function CommandPalette({
                         }
                         age={<time>{shortAgo(activeAtOf(h), now)}</time>}
                       >
-                        <PickTitle ticket={ticket} place={h.project?.name ?? shortPath(h.cwd)}>
+                        <PickTitle
+                          ticket={ticket}
+                          long={h.long}
+                          place={h.project?.name ?? shortPath(h.cwd)}
+                        >
                           {name}
                           <span className="sr-only">, {look.label}</span>
                         </PickTitle>

@@ -356,6 +356,19 @@ function Setting({
           here={here}
         />
       );
+    } else if (def.type === 'boolean' && def.names) {
+      // Two sides with names of their own: a choice of the two, not a switch.
+      control = (
+        <Segmented
+          label={def.label}
+          value={value === true ? 'on' : 'off'}
+          options={[
+            { value: 'off', label: def.names.off },
+            { value: 'on', label: def.names.on },
+          ]}
+          onChange={(next) => change(next === 'on')}
+        />
+      );
     } else if (def.type === 'boolean') {
       control = (
         <Switch id={id} checked={value === true} disabled={disabled} onCheckedChange={change} />
@@ -411,7 +424,8 @@ function Setting({
       </Explain>
     );
   }
-  const labelled = def.type === 'number' || def.type === 'text' || def.type === 'boolean';
+  const labelled =
+    def.type === 'number' || def.type === 'text' || (def.type === 'boolean' && !def.names);
   return (
     <Row
       settings={def.key}

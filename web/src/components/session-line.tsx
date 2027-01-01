@@ -1,6 +1,7 @@
 import type { SessionCard } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { KindCounts } from '@/components/kind-counts';
+import { LongTitle } from '@/components/long-mark';
 import { StatusDot } from '@/components/status-dot';
 import { CardFace, cardLink, cardTint } from '@/features/terminal/session-card';
 import { useMarks } from '@/hooks/use-marks';
@@ -45,7 +46,12 @@ export function SessionLine({
     .join(' · ');
   const mark = useMarks().card(session);
   return (
-    <li className="session-card" style={cardTint(mark)} data-needs={waiting || undefined}>
+    <li
+      className="session-card"
+      style={cardTint(mark)}
+      data-needs={waiting || undefined}
+      data-long={session.long}
+    >
       <Link to="/s/$id" params={{ id: session.id }} className={cardLink(second !== '')}>
         <CardFace
           mark={mark}
@@ -74,8 +80,10 @@ export function SessionLine({
             </time>
           }
         >
-          {title.ticket && `${title.ticket} `}
-          {title.name}
+          <LongTitle long={session.long}>
+            {title.ticket && `${title.ticket} `}
+            {title.name}
+          </LongTitle>
         </CardFace>
       </Link>
     </li>

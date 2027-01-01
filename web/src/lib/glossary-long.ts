@@ -9,7 +9,7 @@ export const LONG_MEMORY = {
   title: 'Memory',
   about:
     'What this long-living session keeps beside its conversation. It comes back after every compaction.',
-  off: 'A normal session now: all of this is kept, and none of it comes back to the session.',
+  off: 'Short-living now: all of this is kept, and none of it comes back to the session.',
   tabs: { charter: 'Charter', playbook: 'Playbook', state: 'State' },
   export: 'Export as Markdown',
   failed: 'Could not change its memory',

@@ -272,6 +272,7 @@ export const listRows = (rows: readonly ComputerRow[]): ListRow[] =>
       href: row.href,
       word: row.stateWord,
       waitingFor: row.waitingFor,
+      ...(row.session.long ? { long: true } : {}),
       lastSeenAt: row.lastSeenAt,
     };
   });

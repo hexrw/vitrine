@@ -80,6 +80,8 @@ export interface TerminalFilters {
   cache?: boolean;
   /** Only those that run through the Agent SDK. Optional likewise. */
   noTerminal?: boolean;
+  /** Only the long-living ones (docs/long-living.md). Optional likewise. */
+  long?: boolean;
   /**
    * One computer's sessions: `here`, or a linked one's id (lib/computers.ts ComputerFilter); absent:
    * every computer's. The page applies it, over the sessions of all of them.
@@ -102,6 +104,7 @@ export const NO_FILTERS: TerminalFilters = {
   quick: 'all',
   cache: false,
   noTerminal: false,
+  long: false,
 };
 export const DEFAULT_VIEW: TerminalView = {
   group: 'project',
@@ -168,7 +171,12 @@ export const hasFilters = (f: TerminalFilters): boolean =>
   f.quick !== 'all' ||
   f.cache === true ||
   f.noTerminal === true ||
+  f.long === true ||
   f.computer !== undefined;
+
+/** How many sessions are long-living. */
+export const longCount = (sessions: readonly HostedSession[]): number =>
+  sessions.filter((s) => s.long).length;
 
 /** How many sessions' caches are alive at `now`. */
 export const aliveCount = (sessions: readonly HostedSession[], now = Date.now()): number =>
@@ -230,6 +238,7 @@ export function filterSessions(
       (states.size === 0 || states.has(stateOf(s))) &&
       (!filters.cache || cacheAlive(s.cache, now)) &&
       (!filters.noTerminal || throughSdk(s)) &&
+      (!filters.long || Boolean(s.long)) &&
       (words.length === 0 || words.every((w) => rowText(s).includes(w))),
   );
 }
@@ -629,6 +638,7 @@ export function parseView(raw: string | null, defaults: ListDefaults = DEFAULT_V
       quick: pick(QUICK_FILTERS, filters.quick) ?? 'all',
       cache: filters.cache === true,
       noTerminal: filters.noTerminal === true,
+      long: filters.long === true,
       ...(typeof filters.computer === 'string' ? { computer: filters.computer } : {}),
     },
     collapsed: strings(data.collapsed),

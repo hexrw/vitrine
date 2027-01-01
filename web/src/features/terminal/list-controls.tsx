@@ -39,6 +39,7 @@ import {
   aliveCount,
   GROUPINGS,
   hasFilters,
+  longCount,
   NO_FILTERS,
   noTerminalChoice,
   ORDERINGS,
@@ -131,8 +132,10 @@ export function ListControls({
     filters.states.length +
     (filters.cache ? 1 : 0) +
     (filters.noTerminal ? 1 : 0) +
+    (filters.long ? 1 : 0) +
     (filters.quick === 'all' ? 0 : 1);
   const alive = aliveCount(sessions);
+  const living = longCount(sessions);
   const screenless = noTerminalChoice(sessions, filters, sdkOn);
   const folded = groupKeys.length > 0 && groupKeys.every((k) => view.collapsed.includes(k));
   const counts = quickCounts(sessions);
@@ -173,6 +176,9 @@ export function ListControls({
       })),
     ...(filters.cache
       ? [{ key: 'cache', label: TERMINAL.cacheAlive, remove: () => setFilters({ cache: false }) }]
+      : []),
+    ...(filters.long
+      ? [{ key: 'long', label: LONG.name, remove: () => setFilters({ long: false }) }]
       : []),
     ...(filters.noTerminal
       ? [
@@ -401,6 +407,18 @@ export function ListControls({
                     >
                       <span className="min-w-0 flex-1 truncate">{TERMINAL.cacheAlive}</span>
                       <Count n={alive} needs={false} />
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className={LABEL}>{LONG.type}</DropdownMenuLabel>
+                    <DropdownMenuCheckboxItem
+                      className={TOUCH_ITEM}
+                      checked={filters.long === true}
+                      disabled={living === 0 && !filters.long}
+                      onSelect={keepOpen}
+                      onCheckedChange={(checked) => setFilters({ long: checked === true })}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{LONG.name}</span>
+                      <Count n={living} needs={false} />
                     </DropdownMenuCheckboxItem>
                     {screenless !== null && (
                       <>

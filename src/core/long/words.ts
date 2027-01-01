@@ -29,7 +29,7 @@ export const ASK_WORDS =
   'vitrine charter propose --words "<exact words>". They keep or drop each one.';
 
 export const OFF_NOTE =
-  'Vitrine: the owner made this a normal session again. Its charter, playbook and handoffs stay on its page and no ' +
+  'Vitrine: the owner made this session short-living again. Its charter, playbook and handoffs stay on its page and no ' +
   'longer come back to you; do not write lessons for it.';
 
 const EMPTY_CHARTER = 'The owner has written none yet.';

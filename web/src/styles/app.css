@@ -135,6 +135,9 @@
   /* The edge of what waits, the one lifted thing on a page: seen before it is read, both themes. */
   --waiting-edge: color-mix(in srgb, var(--mark-waiting) 60%, var(--input));
   --waiting-ink: #8a4300;
+  /* The edge of a long-living session, wherever its card is drawn, and nothing else: 3:1 on every
+     card's ground (lib/session-tint.test.ts). Yellower than what waits; its mark says it in a word. */
+  --gold: #9a7400;
   --idle: #7c7c84;
   --ended: #c7c7cc;
   /* The state marks: each at least 3:1 against every row background, told apart by shape as well.
@@ -230,6 +233,7 @@
   --waiting: #ff9a3d;
   --waiting-wash: #33261a;
   --waiting-ink: #ffc188;
+  --gold: #e3b94a;
   --idle: #8e8e96;
   --ended: #48484d;
   --mark-busy: #3ecf7f;
@@ -517,6 +521,7 @@
   --color-waiting: var(--waiting);
   --color-waiting-wash: var(--waiting-wash);
   --color-waiting-ink: var(--waiting-ink);
+  --color-gold: var(--gold);
   --color-idle: var(--idle);
   --color-ended: var(--ended);
   --color-mark-busy: var(--mark-busy);
@@ -648,7 +653,8 @@
  * A session's card in the Sessions list. At rest its colour is only just there, with a hairline to
  * set it off the frame; hovered it is a little stronger; open it is stronger still and wears a ring
  * of the same colour, as a sidebar's chosen row. One that waits on the owner wears the ring of what
- * waits, whatever its colour. Chosen for an action on several, it takes the accent's colour.
+ * waits, whatever its colour. Chosen for an action on several, it takes the accent's colour. A
+ * long-living one has a gold edge at all times, and the ring of its state inside it.
  */
 @utility session-card {
   --session-share: var(--session-tint-rest);
@@ -658,23 +664,29 @@
     var(--session-tint, var(--icon-slate)) var(--session-share),
     var(--session-card)
   );
-  box-shadow: inset 0 0 0 1px var(--session-edge);
+  --session-ring: var(--session-edge);
+  box-shadow: inset 0 0 0 1px var(--session-ring);
   @media (hover: hover) {
     &:hover {
       --session-share: var(--session-tint-hover);
     }
   }
+  &[data-long="true"] {
+    --session-ring: transparent;
+    box-shadow:
+      inset 0 0 0 1.5px var(--gold),
+      inset 0 0 0 2.5px var(--session-ring);
+  }
   &[data-needs="true"] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark-waiting) 50%, transparent);
+    --session-ring: color-mix(in srgb, var(--mark-waiting) 50%, transparent);
   }
   &[data-active="true"] {
     --session-share: var(--session-tint-open);
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--session-tint, var(--icon-slate)) 45%, transparent);
+    --session-ring: color-mix(in srgb, var(--session-tint, var(--icon-slate)) 45%, transparent);
   }
   &[data-chosen="true"] {
+    --session-ring: var(--ring);
     background-color: color-mix(in srgb, var(--ring) var(--session-tint-open), var(--session-card));
-    box-shadow: inset 0 0 0 1px var(--ring);
   }
 }
 
@@ -2055,7 +2067,8 @@ html[data-phone] .page-table {
 /* A session on Everything or in a day: the same colour, shares and edge as its card in the Sessions list, on a
    card that also holds pictures, so the edge is a border round them. Only one that is a link answers
    the pointer. A ticket's card holds several
-   sessions and has no colour of its own. What waits wears the same orange edge as there. */
+   sessions and has no colour of its own. What waits wears the same orange edge as there, and a
+   long-living session the same gold one, outside it. */
 @utility entry-card {
   --session-share: var(--session-tint-rest);
   border: 1px solid var(--session-edge);
@@ -2070,8 +2083,15 @@ html[data-phone] .page-table {
       --session-share: var(--session-tint-hover);
     }
   }
+  &[data-long="true"] {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 0.5px var(--gold);
+  }
   &[data-needs="true"] {
     border-color: color-mix(in srgb, var(--mark-waiting) 50%, transparent);
+  }
+  &[data-long="true"][data-needs="true"] {
+    box-shadow: 0 0 0 1.5px var(--gold);
   }
 }
 
@@ -2086,6 +2106,11 @@ html[data-phone] .page-table {
     var(--session-card)
   );
   box-shadow: inset 0 0 0 2px var(--ring);
+}
+[data-pick][data-long="true"][data-selected="true"] {
+  box-shadow:
+    inset 0 0 0 1.5px var(--gold),
+    inset 0 0 0 3.5px var(--ring);
 }
 
 /*

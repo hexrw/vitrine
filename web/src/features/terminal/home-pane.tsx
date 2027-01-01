@@ -7,7 +7,7 @@ import type { HostedSession, SessionCard } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Bell, CheckCheck, Lightbulb, type LucideIcon, Play, Repeat } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { useNowData } from '@/api/now';
@@ -15,6 +15,7 @@ import { boardQuery, daysQuery, sessionQuery, todoQuery } from '@/api/queries';
 import { markHome } from '@/api/read-marks';
 import { systemRequestsQuery } from '@/api/system';
 import { KindSign, rowTint } from '@/components/group-list';
+import { LongTitle } from '@/components/long-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
@@ -53,6 +54,7 @@ import {
 } from '@/lib/home';
 import { hostedTitle, rowTitle } from '@/lib/hosted';
 import type { MarkOf } from '@/lib/icons';
+import { longIds } from '@/lib/long-start';
 import { pageShows } from '@/lib/modes';
 import { displayTitle, lastActive } from '@/lib/names';
 import { needsYou } from '@/lib/needs-you';
@@ -154,7 +156,13 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
       {/* One column from the list's edge, 880 px at most beside its side padding. */}
       <div className="grid max-w-[58rem] grid-cols-[minmax(0,1fr)] gap-6 px-6 pt-2 pb-6 max-sm:px-3">
         {intro}
-        <NeedsYou lines={lines} count={needs} loading={todo.data === undefined} now={now} />
+        <NeedsYou
+          lines={lines}
+          count={needs}
+          long={longIds(all, run)}
+          loading={todo.data === undefined}
+          now={now}
+        />
         <WorkingNow sessions={workingNow(all)} hosted={run} now={now} />
         <StoppedOrDue lines={stoppedOrDue(run, now, held)} now={now} />
         <Wall
@@ -228,11 +236,14 @@ function useCap(total: number, cap = LINE_CAP): { shown: number; button: ReactNo
 function NeedsYou({
   lines,
   count,
+  long,
   loading,
   now,
 }: {
   lines: readonly HomeLine[];
   count: number;
+  /** The sessions that are long-living (longIds). */
+  long: ReadonlySet<string>;
   loading: boolean;
   now: number;
 }) {
@@ -282,6 +293,7 @@ function NeedsYou({
               <NeedsLine
                 line={line}
                 mark={homeMark(line, marks)}
+                long={long.has(line.session)}
                 open={open}
                 onToggle={() => toggle(line.key)}
                 now={now}
@@ -366,6 +378,7 @@ function sourceOf(line: HomeLine): { name: string; to: 'terminal' | 'page' | 'to
 function NeedsLine({
   line,
   mark,
+  long,
   open,
   onToggle,
   now,
@@ -373,6 +386,8 @@ function NeedsLine({
 }: {
   line: HomeLine;
   mark: MarkOf | null;
+  /** Its session is long-living. */
+  long: boolean;
   open: boolean;
   onToggle: () => void;
   now: number;
@@ -396,6 +411,7 @@ function NeedsLine({
     <div
       title={kind ? `${kind}: ${title}` : title}
       data-needs={still}
+      data-long={long}
       style={rowTint(mark)}
       className="session-card relative flex min-w-0 items-center gap-1 pr-1.5"
     >
@@ -451,19 +467,21 @@ function NeedsLine({
           state={<StateShape shape={still ? 'waiting' : 'idle'} label={line.what} />}
           age={line.at !== null && <time>{shortAgo(line.at, now)}</time>}
           second={
-            source.to === 'todo' ? (
-              <Link to="/todo" search={{ item: source.id }} className={SOURCE_LINK}>
-                {source.name}
-              </Link>
-            ) : source.to === 'terminal' ? (
-              <Link to="/sessions/{-$id}" params={{ id: source.id }} className={SOURCE_LINK}>
-                {source.name}
-              </Link>
-            ) : (
-              <Link to="/s/$id" params={{ id: source.id }} className={SOURCE_LINK}>
-                {source.name}
-              </Link>
-            )
+            <LongTitle long={long || null}>
+              {source.to === 'todo' ? (
+                <Link to="/todo" search={{ item: source.id }} className={SOURCE_LINK}>
+                  {source.name}
+                </Link>
+              ) : source.to === 'terminal' ? (
+                <Link to="/sessions/{-$id}" params={{ id: source.id }} className={SOURCE_LINK}>
+                  {source.name}
+                </Link>
+              ) : (
+                <Link to="/s/$id" params={{ id: source.id }} className={SOURCE_LINK}>
+                  {source.name}
+                </Link>
+              )}
+            </LongTitle>
           }
         >
           {kind && <span className="sr-only">{kind}: </span>}
@@ -514,6 +532,7 @@ function Group({
 /** One session of such a group, as its card in the list: the card is the link to it. */
 function SessionLine({
   mark,
+  long,
   state,
   name,
   to,
@@ -522,6 +541,8 @@ function SessionLine({
   now,
 }: {
   mark: MarkOf;
+  /** Set while it is long-living. */
+  long: ComponentProps<typeof LongTitle>['long'];
   /** The state's shape. */
   state: ReactNode;
   name: string;
@@ -538,12 +559,15 @@ function SessionLine({
       second={second}
       age={at !== null && <time>{shortAgo(at, now)}</time>}
     >
-      <span title={name}>{name}</span>
+      <LongTitle long={long}>
+        <span title={name}>{name}</span>
+      </LongTitle>
     </CardFace>
   );
   const look = {
     className: cn(cardLink(true), 'session-card'),
     style: rowTint(mark),
+    'data-long': Boolean(long),
     'data-home-now': '',
   };
   return (
@@ -586,6 +610,7 @@ function WorkingNow({
           <SessionLine
             key={s.id}
             mark={marks.session(s.id, displayTitle(s).name)}
+            long={s.long}
             state={<StateShape shape="working" label={STATUS_LABEL.busy} />}
             name={displayTitle(s).name}
             to={id ? { hosted: id } : { session: s.id }}
@@ -609,6 +634,7 @@ function StoppedOrDue({ lines, now }: { lines: readonly HomeLine[]; now: number 
               <SessionLine
                 key={key}
                 mark={sessionMark(hosted, rowTitle(hosted).name)}
+                long={hosted.long}
                 state={
                   <StateMark state={stateOf(hosted)} failed={rowFailed(hosted, now)} label={what} />
                 }

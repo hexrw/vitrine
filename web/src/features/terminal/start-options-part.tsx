@@ -151,16 +151,24 @@ const PERMISSIONS = PERMISSION_OPTION;
 const REST = START_OPTIONS.filter((o) => o.key !== PERMISSIONS.key);
 
 /**
- * The model and the permission mode, each a row that says what applies and opens its choices. What
- * a chosen mode means is under its row (ModeNote).
+ * The session's type, the model and the permission mode, each a row that says what applies and opens
+ * its choices. What the type and a chosen mode mean is under their rows (TypeRow, ModeNote).
  */
-export function StartFacts({ state }: { state: ReturnType<typeof useStartOptions> }) {
+export function StartFacts({
+  state,
+  prompt = '',
+}: {
+  state: ReturnType<typeof useStartOptions>;
+  /** The first prompt as it stands: what a long-living session is for, until that is typed. */
+  prompt?: string;
+}) {
   const { info, chosen, setChosen, runsIn, model, setModel } = state;
   // An older server says nothing of start options: none is offered.
   if (info === null) return null;
   const { value } = startPart(chosen, info, runsIn);
   return (
     <>
+      <TypeRow state={state} prompt={prompt} />
       <div className="min-w-0">
         <Select value={model} onValueChange={setModel}>
           <SelectTrigger
@@ -247,36 +255,59 @@ function ModeNote({ state }: { state: ReturnType<typeof useStartOptions> }) {
   );
 }
 
-/** Long-living: the switch, and once it is on what the session is for. */
-function LongPart({
-  state,
-  prompt,
-  id,
-}: {
-  state: ReturnType<typeof useStartOptions>;
-  prompt: string;
-  id: string;
-}) {
-  // Made at the computer that runs it; there the setting may be on for every new session.
+/** The two types, each with what it means: a long-living one is made at the computer that runs it. */
+const TYPES = [
+  { value: 'short', name: LONG.short, about: LONG.shortAbout },
+  { value: 'long', name: LONG.name, about: LONG.longAbout },
+] as const;
+
+/** Its type, short-living or long-living, and for a long-living one what it is for. */
+function TypeRow({ state, prompt }: { state: ReturnType<typeof useStartOptions>; prompt: string }) {
+  const id = useId();
+  // There the setting may be on for every new session.
   const away = isPairedDevice() && !state.longByDefault;
+  const chosen = state.long ? TYPES[1] : TYPES[0];
   return (
-    <div className="grid min-w-0 gap-1 sm:col-span-2" data-testid="start-long">
-      <div className="flex items-center gap-3">
-        <Checkbox
-          id={id}
-          checked={state.long}
-          disabled={away}
+    <div className="min-w-0" data-testid="start-type">
+      <Select value={chosen.value} onValueChange={(next) => state.setLong(next === 'long')}>
+        <SelectTrigger
+          size="sm"
+          aria-label={LONG.type}
           aria-describedby={`${id}-about`}
-          onCheckedChange={(next) => state.setLong(next === true)}
-          className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5"
-        />
-        <Label htmlFor={id}>{LONG.name}</Label>
-      </div>
-      <p id={`${id}-about`} className="pl-7 text-muted-foreground text-xs">
-        {away ? ONLY_ON_MAC : LONG.startAbout}
+          className={ROW_SELECT}
+        >
+          <RowName>{LONG.type}</RowName>
+          <span className={ROW_VALUE}>
+            <span className="min-w-0 truncate">
+              <SelectValue>{chosen.name}</SelectValue>
+            </span>
+          </span>
+          <Arrow />
+        </SelectTrigger>
+        <SelectContent position="popper" align="end" className={cn(ROW_LIST, 'max-w-80')}>
+          {TYPES.map((t) => (
+            <SelectItem
+              key={t.value}
+              value={t.value}
+              textValue={t.name}
+              disabled={away && t.value === 'long'}
+              className={TOUCH}
+            >
+              <span className="grid min-w-0">
+                <span>{t.name}</span>
+                <span className="whitespace-normal text-muted-foreground text-xs leading-4">
+                  {away && t.value === 'long' ? ONLY_ON_MAC : t.about}
+                </span>
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p id={`${id}-about`} className="px-(--group-pad) pb-2.5 text-muted-foreground text-xs">
+        {chosen.about}
       </p>
       {state.long && (
-        <div className="grid gap-1.5 pt-1 pl-7">
+        <div className="grid gap-1.5 px-(--group-pad) pb-3">
           <Label htmlFor={`${id}-purpose`}>{LONG.purpose}</Label>
           <Textarea
             id={`${id}-purpose`}
@@ -296,7 +327,6 @@ export function StartOptionsPart({
   refusal = null,
   startOpen = false,
   filled = null,
-  prompt = '',
   children,
 }: {
   state: ReturnType<typeof useStartOptions>;
@@ -309,8 +339,6 @@ export function StartOptionsPart({
   startOpen?: boolean;
   /** What the fields before the options hold, for the closed part's line. */
   filled?: string | null;
-  /** The first prompt as it stands: what a long-living session is for, until that is typed. */
-  prompt?: string;
   /** The dialog's own fields, before the options. */
   children?: ReactNode;
 }) {
@@ -346,7 +374,7 @@ export function StartOptionsPart({
             className="ml-auto min-w-0 text-right text-muted-foreground max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate"
             data-testid="start-options-summary"
           >
-            {[filled, state.long ? LONG.name : null, part.summary].filter(Boolean).join(' · ')}
+            {[filled, part.summary].filter(Boolean).join(' · ')}
           </span>
           <ChevronRight
             aria-hidden="true"
@@ -505,7 +533,6 @@ export function StartOptionsPart({
               {WAKE_UP.carryOnSwitchAbout}
             </p>
           </div>
-          <LongPart state={state} prompt={prompt} id={`${base}-long`} />
           <p className="text-muted-foreground text-xs sm:col-span-2">{TERMINAL.startOptionsKept}</p>
         </div>
       </CollapsibleContent>

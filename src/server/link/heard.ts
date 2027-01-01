@@ -44,6 +44,7 @@ export function readRow(value: unknown): LinkedSession | null {
     statusAt: time(v.statusAt),
     updatedAt: time(v.updatedAt) ?? 0,
     cacheUntil: time(v.cacheUntil),
+    ...(v.long === true ? { long: true as const } : {}),
     path: v.path,
   };
 }

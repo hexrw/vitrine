@@ -933,10 +933,11 @@ const DEFINITIONS: {
     of: 'computer',
     section: 'Long-living sessions',
     type: 'boolean',
-    label: 'New sessions are long-living',
+    label: 'Type of new sessions',
     description:
-      'A long-living session keeps a memory of its own for work of days or weeks: what it is for in your words, what it learned, and where the work stands come back to it after every compaction. New session and a session’s menu change it for one.',
+      'Short-living is for one piece of work. Long-living is for days or weeks: the session keeps a memory of its own, which comes back to it after every compaction, and goes on by itself while it has steps left. New session and a session’s menu change it for one.',
     default: false,
+    names: { on: 'Long-living', off: 'Short-living' },
     helper: 'never',
   },
   longPaused: {

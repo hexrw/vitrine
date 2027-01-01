@@ -54,7 +54,7 @@ const AT = '/api/sessions/:id/long';
 
 /** Why a device away from the computer does not turn it on; it may turn it off. */
 export const LONG_AT_COMPUTER =
-  'A session is made long-living at the computer that runs it; from here you may make it a normal one again.';
+  'A session is made long-living at the computer that runs it; from here you may make it short-living again.';
 
 /** Its budget and what it may do with nobody there: no device away from the computer loosens them. */
 export const BOUNDS_AT_COMPUTER =
@@ -218,7 +218,7 @@ export function longRoutes(
       if (typeof body.paused !== 'boolean') throw new LongError('paused: true or false');
       const who = whose(id(c));
       const memory = known(who);
-      if (memory.mode !== 'long') throw new LongError('It is a normal session.', 409);
+      if (memory.mode !== 'long') throw new LongError('It is a short-living session.', 409);
       setPaused(db, memory.id, body.paused);
       return changed(c, who);
     }),
