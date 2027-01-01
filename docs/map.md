@@ -8,7 +8,7 @@ Three levels, by the zoom and by how many are in view (`web/src/lib/map/levels.t
 |---|---|---|
 | far | the whole map | a tile on the canvas, in its icon's colour with its state's mark. What waits for the person is drawn last, over everything, and never smaller than 10 px |
 | mid | 33 % | a card in the page: mark, title, state, what it asks or does |
-| near | 85 % | the same card with what is known of it, **Open**, and an empty room (`data-map-room`) for what the session shows, which is not built yet |
+| near | 85 % | the same card with what is known of it, **Open**, and what it was first asked, in the room (`data-map-room`) kept for what the session shows, which is not built yet |
 
 Each level ends a little lower than it begins, so a zoom at rest on the border does not flicker. With more than 120 sessions in view the map stays far, whatever the zoom.
 
@@ -32,6 +32,8 @@ Each level ends a little lower than it begins, so a zoom at rest on the border d
 - **Kept by the server alone.** No page writes a place. `MapKeeper` looks 300 ms after a change, at most every 2 seconds and once a minute, and tells the pages `only: ['map']` when something moved.
 - **One map for all devices**: the places are this computer's, and a desk and a laptop paired to it see the same.
 
+The whole map grows about as wide as it is high (`SHAPE`, 1.15): the page beside the Sessions list is 1.24 on a laptop's screen and about 1 in half of one.
+
 Everything is a multiple of 24: a card 360 by 240, 24 between two, 72 for a region's head, 48 between regions.
 
 `GET /api/map` answers the places and who started whom, and changes nothing. What a session is called, does and asks comes from `GET /api/hosted-sessions`, which the Sessions list holds already; so the map is open with one small request (1.2 ms and 9 kB gzipped with 300 sessions). A paired device may read it, a Claude Code session may not.
@@ -42,9 +44,9 @@ Everything is a multiple of 24: a card 360 by 240, 24 between two, 72 for a regi
 |---|---|
 | Who started whom (an arrow) | for all, at most 60 at once, those that wait first, then the newest |
 | Same files (dashed, in the waiting ink) | for all, as above |
-| Branch, same folder, same ticket | for the session one points at or chose |
+| Branch, same ticket; same folder while at most 4 sessions share it | for the session one points at or chose |
 
-Far out, lines between the same two regions are one with their number, and those inside a region are left out. The one chosen shows all of its own with words on them, and everything else fades. **Show** in the bar switches the first two; the setting is `mapLines`, and it is the person's, so linked computers share it.
+Far out, lines between the same two regions are one with their number, and those inside a region are left out. The one chosen shows all of its own, with words on them unless the map is far, and everything else fades. **Show** in the bar switches the first two; the setting is `mapLines`, and it is the person's, so linked computers share it.
 
 ## Moving
 
@@ -60,16 +62,19 @@ The canvas and the cards are hidden from a reader. Beside them is a list out of 
 
 ## What it costs
 
-Measured on an Apple M4 in headless Chromium with the graphics card, 1440 by 900 at double density, 300 sessions. Each number is the page's own work for one frame, half of the frames under the first and 95 % under the second, out of a trace:
+Measured on an Apple M4 in headless Chromium with the graphics card, 1440 by 900 at double density, 300 sessions. Each number is the page's own work for one frame out of a trace, in two runs: half of the frames under the first, 95 % under the second.
 
 | | Moving | Zooming |
 |---|---|---|
-| far, the whole map | 7 / 14 ms | 6 / 14 ms |
-| mid, 40 %, about 90 cards | 5 / 23 ms | 11 / 30 ms |
-| near, 100 %, about 20 cards | 3 / 15 ms | 10 / 21 ms |
+| far, the whole map | 5 to 7 / 14 ms | 5 to 6 / 14 ms |
+| mid, 40 %, about 90 cards | 5 to 10 / 23 to 30 ms | 11 / 30 ms |
+| mid, 63 %, 40 to 80 cards | 4 / 15 to 17 ms | 13 to 23 / 38 to 85 ms |
+| near, 100 %, about 20 cards | 3 to 4 / 16 ms | 10 to 13 / 21 to 26 ms |
+
+There a frame came only every 50 to 130 ms, so nearly every one had a pass of React in it, which on a running screen is one in four: these are the dear frames.
 
 - Drawing the canvas is 0.8 ms of script for 300 tiles, 2.7 ms with its pixels. Without a graphics card it is 10 ms at double density and 4 ms at single. So the canvas is always drawn at the screen's density, up to 2.
-- The longer frames are those in which new cards enter the page.
+- The longer frames are those in which new cards enter the page; zooming out past 63 % is the dearest, as many come at once.
 - **Do not measure by the time between two frames.** A headless browser on a Mac whose screen sleeps draws an empty page every 50 to 130 ms. Take a trace and add up the page's tasks.
 - What once cost the most was not the drawing: each pass of React wrote every session's sentence for the reader's list again, and each rest drew the app's column again for the new address. `MapList` and each card are kept until a session changes, and nothing follows the whole address (`useLocation` with a `select`).
 
