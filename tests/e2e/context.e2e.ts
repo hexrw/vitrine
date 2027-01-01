@@ -198,10 +198,16 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     await expect(title).toHaveAttribute('title', /Pull request #42/);
     await expect(big).not.toContainText('#42');
 
-    // Its state, said for a screen reader where the mark says it; one warning at most before its
+    // At rest it says what it said last; its state is the mark's. One warning at most before its
     // age, here the context's share with its exact numbers in its name.
     const facts = big.locator('[data-row-facts]');
-    await expect(big.locator('[data-row-state]')).toHaveText(/^(Idle|Working|Starting)/);
+    const state = big.locator('[data-row-state]');
+    await expect(state).toHaveText('Done: the totals are rounded once.');
+    await expect(state).toHaveAttribute('data-row-state', 'Idle');
+    // One that has said nothing yet has its state in words.
+    await expect(row(page, FRESH).locator('[data-row-state]')).toHaveText(
+      /^(Idle|Working|Starting)/,
+    );
     const meter = big.getByRole('img', { name: /^Context 571,204 of [\d,]+ tokens, \d+%$/ });
     await expect(meter).toBeVisible();
     await expect(meter).toHaveText(/^\d+%$/);
