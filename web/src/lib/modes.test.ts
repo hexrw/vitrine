@@ -708,6 +708,18 @@ describe("a phone's bar and its More sheet", () => {
       }
     }
   });
+  test('the Map is there in the simple mode, on a phone and at a desk', () => {
+    const maps = (ctx: ModeContext) =>
+      moreEntries(ctx, { master: false, helper: false }).filter(
+        (e) => e.kind === 'page' && e.page === 'map',
+      ).length;
+    expect(maps(modeContext('simple', false, false, true))).toBe(1);
+    expect(maps(modeContext('simple', false, false))).toBe(1);
+  });
+  test('a page, its entry in the palette and its key show together', () => {
+    const map = [PAGES['/map'], COLUMN.map, PALETTE.map, KEYS.goMap, KEY_SCOPES.map];
+    expect(new Set(map)).toEqual(new Set(['both']));
+  });
   test('the bar’s own pages and Settings are shown in every mode', () => {
     for (const ctx of MODES) {
       for (const path of ['/sessions', '/todo', '/inbox', '/settings', '/search']) {

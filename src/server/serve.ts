@@ -480,6 +480,7 @@ export function serve({
     findSession,
     awake: { state: () => awake.state(), changed: () => void awake.evaluate() },
     worktrees: { heavy: () => slot.get(false)?.state().holds ?? [] },
+    map: () => map,
     ...(github?.credentials ? { credentials: github.credentials } : {}),
   });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
@@ -724,7 +725,7 @@ export function serve({
   linkClient.start();
   linkShared.follow();
   // Everybody's place on the map (docs/map.md), the linked computers' sessions too.
-  const map = new MapKeeper({
+  const map: MapKeeper = new MapKeeper({
     db,
     notify: () => hub.notify(undefined, ['map']),
     linked: () =>

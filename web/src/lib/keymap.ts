@@ -148,6 +148,8 @@ export type ShortcutId =
   | 'todo.menu'
   | 'todo.leave'
   | 'map.move'
+  | 'map.put'
+  | 'map.putRegion'
   | 'map.enter'
   | 'map.write'
   | 'map.choose'
@@ -354,6 +356,13 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
   ],
   map: [
     { id: 'map.move', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] },
+    // The page answers these itself (features/map/map-page.tsx): the app's keys leave Alt alone.
+    {
+      id: 'map.put',
+      keys: ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Alt+ArrowUp', 'Alt+ArrowDown'],
+      listed: true,
+    },
+    { id: 'map.putRegion', keys: ['Alt+Shift+ArrowLeft'], listed: true },
     // The link in focus answers it.
     { id: 'map.enter', keys: ['Enter'], listed: true },
     { id: 'map.write', keys: ['i'] },

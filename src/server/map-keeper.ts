@@ -1,11 +1,23 @@
 // Keeps everybody's place on the map right (src/core/map/places.ts, docs/map.md): looked at once as
 // the server starts and a moment after something changed. Most changes move nobody, which costs a
 // few reads of the store and no write; where one does, the open maps are told by a kind of their
-// own (`map`), so no other page asks anything again.
+// own (`map`), so no other page asks anything again. What the owner puts elsewhere on the map goes
+// through here too (map-routes.ts), since it knows who is on it at the moment.
 import type { Db } from '../core/db.ts';
-import { keepPlaces, type LinkedNow, wantedNow } from '../core/map/places.ts';
+import {
+  arrange,
+  keepPlaces,
+  type LinkedNow,
+  type NotArranged,
+  putByHand,
+  tidy,
+  type Wanted,
+  wantedNow,
+} from '../core/map/places.ts';
 import { readLive } from '../core/sessions.ts';
 import { timed } from '../core/timed.ts';
+import type { MapPlaces } from '../shared/map-layout.ts';
+import type { MapChange } from '../shared/types.ts';
 
 /** A moment after the first change, so that what a start writes in several steps is one look. */
 const SOON_MS = 300;
@@ -59,12 +71,12 @@ export class MapKeeper {
 
   /** Whether anybody's place changed. */
   look(): boolean {
-    const { db, notify, linked, live = readLive } = this.options;
+    const { db, notify } = this.options;
     this.#lookedAt = this.#now();
     try {
       return timed('the map’s places', () => {
         const now = this.#now();
-        const wanted = wantedNow(db, { live: live(), linked: linked?.() ?? [], now });
+        const wanted = this.#wanted(now);
         const who = JSON.stringify(wanted);
         if (who === this.#last) return false;
         const moved = keepPlaces(db, wanted, now);
@@ -77,6 +89,32 @@ export class MapKeeper {
       console.error('vitrine: the map’s places could not be kept:', error);
       return false;
     }
+  }
+
+  #wanted(now: number, held = putByHand(this.options.db)): Wanted[] {
+    const { db, linked, live = readLive } = this.options;
+    return wantedNow(db, { live: live(), linked: linked?.() ?? [], now }, held);
+  }
+
+  /** What the owner puts elsewhere; why not, or null once it is there and the open maps are told. */
+  arrange(change: MapChange): NotArranged | null {
+    const now = this.#now();
+    // Undo gives back the places of those at rest too, which the store holds no more.
+    const held =
+      'places' in change
+        ? new Set(change.places.nodes.filter((n) => n.by === 'person').map((n) => n.key))
+        : undefined;
+    const refused = arrange(this.options.db, change, this.#wanted(now, held), now);
+    if (!refused) this.options.notify();
+    return refused;
+  }
+
+  /** Everything laid out anew; how it was. */
+  tidy(): MapPlaces {
+    const now = this.#now();
+    const before = tidy(this.options.db, this.#wanted(now), now);
+    this.options.notify();
+    return before;
   }
 
   stop(): void {

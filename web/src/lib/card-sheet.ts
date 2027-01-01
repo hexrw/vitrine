@@ -211,9 +211,10 @@ export function fieldShift(
 
 /** Let go this far down (px), or a third of a low sheet, it goes away. */
 export const DRAG_AWAY = 120;
-/** A flick goes away sooner: this fast (px per ms), once past FLICK_MIN. */
+/** A flick goes away sooner: this fast (px per ms) in its last FLICK_MS, once past FLICK_MIN. */
 export const FLICK = 0.5;
 export const FLICK_MIN = 32;
+const FLICK_MS = 100;
 
 export interface SheetDrag {
   /** waiting: too close to the start to tell; moving: the sheet follows; off: a scroll, not a drag. */
@@ -221,6 +222,8 @@ export interface SheetDrag {
   start: SwipePoint;
   /** How far down the sheet stands, in px. */
   shift: number;
+  /** Where the finger was in the last FLICK_MS, and the last place before that. */
+  trail: readonly SwipePoint[];
 }
 
 /** A finger came down on the sheet. `atTop`: nothing under it is scrolled, so down is not a scroll. */
@@ -228,24 +231,43 @@ export const dragStart = (start: SwipePoint, atTop: boolean): SheetDrag => ({
   step: atTop ? 'waiting' : 'off',
   start,
   shift: 0,
+  trail: [start],
 });
+
+/** How far down the finger was at `at`: between two places it is known at, by the time between. */
+function downAt(trail: readonly SwipePoint[], at: number): number {
+  const i = trail.findLastIndex((p) => p.at <= at);
+  const from = trail[Math.max(0, i)];
+  const to = trail[i + 1];
+  if (!from) return 0;
+  if (i < 0 || !to) return from.y;
+  return from.y + ((to.y - from.y) * (at - from.at)) / (to.at - from.at);
+}
 
 /** The finger moved: more down than sideways moves the sheet; decided once. */
 export function dragMove(d: SheetDrag, point: SwipePoint): SheetDrag {
   if (d.step === 'off') return d;
   const dx = point.x - d.start.x;
   const dy = point.y - d.start.y;
+  const all = [...d.trail, point];
+  const trail = all.slice(
+    Math.max(
+      0,
+      all.findLastIndex((p) => p.at <= point.at - FLICK_MS),
+    ),
+  );
   if (d.step === 'waiting') {
-    if (Math.hypot(dx, dy) <= LONG_PRESS_SLOP) return d;
+    if (Math.hypot(dx, dy) <= LONG_PRESS_SLOP) return { ...d, trail };
     if (dy <= Math.abs(dx)) return { ...d, step: 'off' };
   }
-  return { ...d, step: 'moving', shift: Math.max(0, dy) };
+  return { ...d, step: 'moving', shift: Math.max(0, dy), trail };
 }
 
 /** The finger let go at `at` (ms), of a sheet `height` px tall. */
 export function dragEnd(d: SheetDrag, at: number, height: number): 'away' | 'back' {
   if (d.step !== 'moving') return 'back';
   if (d.shift >= Math.min(DRAG_AWAY, height / 3)) return 'away';
-  const fast = d.shift / Math.max(1, at - d.start.at) >= FLICK;
+  const down = downAt(d.trail, at) - downAt(d.trail, at - FLICK_MS);
+  const fast = down / Math.min(FLICK_MS, Math.max(1, at - d.start.at)) >= FLICK;
   return fast && d.shift >= FLICK_MIN ? 'away' : 'back';
 }

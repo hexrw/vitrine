@@ -163,6 +163,7 @@ import type { LoadLog } from './load-log.ts';
 import { LoadWatch, loadRoutes } from './load-watch.ts';
 import { longModeOf, longRoutes } from './long-routes.ts';
 import { machineRoutes } from './machine-routes.ts';
+import { MapKeeper } from './map-keeper.ts';
 import { mapRoutes } from './map-routes.ts';
 import { neverRunRoutes } from './never-run-routes.ts';
 import { noticeRoutes } from './notice-routes.ts';
@@ -366,6 +367,8 @@ export interface AppOptions {
   own?: SystemRouteOptions['own'];
   /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
   icons?: IconSource;
+  /** Who keeps the places on the map (map-keeper.ts); one that knows no linked computer if not given. */
+  map?: () => MapKeeper;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -642,6 +645,7 @@ export function createApp({
   notices,
   desktopInstalled = appInstalled,
   own,
+  map,
 }: AppOptions) {
   const app = new Hono();
   let githubCredentials: Credentials | undefined = credentials;
@@ -1543,7 +1547,8 @@ export function createApp({
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
   machineRoutes(app, db, { reader: machine, awake });
-  mapRoutes(app, db); // where each session stands on the map
+  const ownMap = new MapKeeper({ db, notify: () => hub.notify(undefined, ['map']) });
+  mapRoutes(app, db, map ?? (() => ownMap)); // where each session stands on the map
   loadRoutes(app, load ?? new LoadWatch({ db }));
   // What a session asks the desktop app to do, and the owner's answer.
   const runs = new SavedRuns();

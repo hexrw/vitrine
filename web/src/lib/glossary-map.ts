@@ -81,6 +81,9 @@ export const MAP = {
   answer: 'Answer…',
   asks: (title: string) => `What ${title} asks`,
   closeAsk: 'Close',
+  closeSheet: 'Close',
+  /** From what it asks, on a phone, where one stands in the other's place. */
+  backFromAsk: 'Back to what it said',
   /** No hook told of it: a dialog on the terminal's own screen. */
   asksThere: 'It asks this in its terminal.',
   lead: 'lead',
@@ -90,7 +93,7 @@ export const MAP = {
   /** The list a screen reader gets, and its headings. */
   listName: 'Sessions on the map',
   listHelp:
-    'Arrow keys go to the nearest session that way, Enter goes closer and then opens it, W goes to the next one that waits for you. X chooses several, I then writes to all of them.',
+    'Arrow keys go to the nearest session that way, Enter goes closer and then opens it, W goes to the next one that waits for you. X chooses several, I then writes to all of them. Alt and an arrow key moves a session in its region, with Shift its whole region.',
   heading: (kind: 'team' | 'project' | 'computer', name: string, n: number, waits: number) =>
     [
       `${name}, ${kind}`,
@@ -104,6 +107,26 @@ export const MAP = {
   /** In the corner of the window: how many wait beyond one of its edges. */
   beyond: (n: number, edge: 'left' | 'right' | 'top' | 'bottom') =>
     `${TERMINAL.needCount(n)} ${{ left: 'to the left', right: 'to the right', top: 'further up', bottom: 'further down' }[edge]}`,
+
+  /** Arranging by hand: over a team, over another project, over another region. */
+  joins: (team: string) => `Add to ${team}…`,
+  staysWith: 'It stays with its own project',
+  staysOn: 'It stays with its computer',
+  noRoom: 'No room here',
+  notPut: 'It could not be put there',
+  /** Said to a reader after a key moved something. */
+  putAt: (title: string, col: number, row: number) => `${title}: row ${row + 1}, place ${col + 1}`,
+  putRegion: (name: string) => `${name} moved`,
+  atEdge: 'That is the edge of its region',
+  tidy: 'Tidy up',
+  tidyAbout: 'Lays everything out anew, with Undo',
+  tidied: 'The map is tidied up',
+  notTidied: 'The map was not tidied up',
+  undo: 'Undo',
+  notUndone: 'The places were not put back',
+
+  /** In a phone's sheet, until its chat or its terminal is there. */
+  reading: 'Reading…',
 
   moved: (name: string) => `${name} moved: it needed room`,
   goThere: 'Go there',

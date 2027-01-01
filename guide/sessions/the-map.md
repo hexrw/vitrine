@@ -1,16 +1,16 @@
 ---
 title: The Map
-summary: See every session at once as one large picture you can zoom, watch and write to the nearest ones, and send one message to several.
+summary: See every session at once as one large picture you can zoom and arrange, watch and write to the nearest ones, and send one message to several.
 section: Sessions
 order: 239
-keywords: [map, diagram, canvas, graph, overview of all sessions, zoom, zoom out, pan, all sessions at once, relations, who started whom, same files, lines between sessions, big picture, many sessions, live preview, message several sessions, send to all, select several, broadcast, write from the map]
+keywords: [map, diagram, canvas, graph, overview of all sessions, zoom, zoom out, pan, all sessions at once, relations, who started whom, same files, lines between sessions, big picture, many sessions, live preview, message several sessions, send to all, select several, broadcast, write from the map, arrange, rearrange, move a session on the map, drag, tidy up, lay out, small map, minimap, map on my phone]
 ---
 
 The Map shows every session that runs, and those that rested for less than a day, each at a place of its own that it keeps. Sessions of one team stand together, then those of one project; each linked computer has a part of its own.
 
 ## Open it
 
-Press **Map** in the sidebar, under **Sessions**, or G then W. On a phone it is under **More**.
+Press **Map** in the sidebar, under **Sessions**, or G then W. On a phone it is under **More** ([On a phone](#on-a-phone)).
 
 To find one session on it, open its menu in the Sessions list and choose **Open elsewhere**, then **Map**. The palette (⌘K) has **Show on the map** too.
 
@@ -22,6 +22,20 @@ To find one session on it, open its menu in the Sessions list and choose **Open 
 - Click a session to choose it, click it twice to go to it, and once more twice to open it. Back brings you to where you were.
 - A right click opens the same menu as in the Sessions list.
 - Click a team's or a project's name to fill the window with it.
+- While the window shows only a part, a small map in the corner shows where you are. Press in it to go there, or drag its frame.
+
+## Arrange it
+
+Everything keeps its place, so you can put it where you will look for it.
+
+1. Click a session to choose it, then drag it to another place among its own. Who stood there takes the place it left, which has a dashed outline meanwhile.
+2. Drag a team or a project by its name to where there is room. It turns red where there is none.
+
+Esc gives up while you drag. With the keys: ⌥ and an arrow put the chosen session one place that way, with ⇧ too its whole team or project (Alt and Shift off a Mac).
+
+A session stays with its project, its team or its computer. Drop it on a team it is not in, and you are asked whether to add it ([Teams](teams.md)).
+
+**Show**, then **Tidy up**, lays everything out anew. **Undo**, in the line that says so for ten seconds, brings your own places back. The places are the same on every device you look from.
 
 ## Write to a session from the map
 
@@ -62,6 +76,7 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 |---|---|
 | ← ↑ → ↓ | The nearest session that way |
 | Enter | Go to it, then open it |
+| ⌥ and an arrow | Put the session one place that way; with ⇧, its whole team or project |
 | I | Write to the session, or to all you chose |
 | X | Choose it too, or leave it out |
 | W | The next one that waits for you |
@@ -72,8 +87,18 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 | . | The session's menu |
 | Esc | One step back out |
 
+## On a phone
+
+Tap **More**, then **Map**. It opens on the team or project that needs you, or else on the one that did something last. Move it with one finger, zoom with two; **Fit** shows everything.
+
+- Tap a session: a sheet shows its chat or its terminal as it goes on, with the message box, **Open** and, when it asks you something, **Answer…**. Swipe the sheet down to close it, or press the three dots at its top for the session's menu.
+- While everything shows, the tiles are too small for a finger: a tap goes to that team or project first.
+- Hold a session for a moment to open its menu.
+
+Sessions are arranged on a computer; the phone shows the same places.
+
 ## When something is not there
 
 - "That session is not on the map": it has slept for more than a day, or it is archived. Wake it or bring it back, and it has a place again.
 - "moved: it needed room": a team or a project grew and had no space left where it stood. **Go there** shows where it is now. Nothing else on the map moves by itself.
-- On a phone the Map is the same page on a small screen: move it with one finger, zoom with two, tap a session to choose it. It has no layout of its own there yet.
+- "No room here": a team or a project keeps some distance from the others. Put it a little further away.

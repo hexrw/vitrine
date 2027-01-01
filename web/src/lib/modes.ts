@@ -190,6 +190,8 @@ export const PALETTE = {
   remind: 'advanced',
   calendar: 'advanced',
   map: 'both',
+  // Places are made at a desk.
+  'map-tidy': 'advanced',
   routines: 'advanced',
   'new-routine': 'advanced',
   agenda: 'advanced',

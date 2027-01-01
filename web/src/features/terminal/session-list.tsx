@@ -85,7 +85,6 @@ import type { CopyFormat } from '@/lib/reply-pieces';
 import {
   type DropPlace,
   dropMove,
-  groupChoices,
   placeOf,
   placeOfTarget,
   type SessionFolder,
@@ -101,7 +100,6 @@ import {
   headWords,
   isLead,
   type TeamHead,
-  teamChoices,
   teamKey,
   teamOfTarget,
   workingWords,
@@ -109,7 +107,6 @@ import {
 import {
   activeAtOf,
   NEEDS_KEY,
-  projectKey,
   reorderRun,
   shortAgo,
   stateOf,
@@ -131,10 +128,10 @@ import { TeamIcon } from '../team/team-icon';
 import { ComputerGroup } from './computer-group';
 import { useRemindAt } from './context-meter';
 import { RenameField } from './rename-field';
-import { type ChoiceThere, offerRowMenu } from './row-menu-ask';
 import { SelfControlLine } from './self-control-mark';
 import { CardFace, cardLink, cardTint, HEADING } from './session-card';
-import { HeadingRowMenu, SessionRowMenu } from './session-menu';
+import { HeadingRowMenu } from './session-menu';
+import { ListMenu, useAskedMenu } from './session-menu-alone';
 import { StateMark } from './state-mark';
 import { useRowFacts } from './use-row-facts';
 
@@ -339,35 +336,12 @@ const stayPut: SortingStrategy = () => null;
 type DropShow = 'can' | 'over' | null;
 
 export function SessionList({ groups, ...props }: SessionListProps) {
-  const menu = useRowMenu<HostedSession>((a, b) => a.id === b.id);
-  // The Map asks for this menu too (row-menu-ask.ts).
-  const { openAt } = menu;
-  const ask = useRef(openAt);
-  ask.current = openAt;
-  // While the menu is open for that very object, Choose and what is for several are the Map's.
-  const asked = useRef<{ target: HostedSession; there: ChoiceThere } | null>(null);
-  useEffect(
-    () =>
-      offerRowMenu((s, from, place, there) => {
-        const target = { ...s };
-        asked.current = { target, there };
-        ask.current(target, from, place);
-      }),
-    [],
-  );
-  const there =
-    menu.state && asked.current?.target === menu.state.target ? asked.current.there : null;
+  const { menu, there } = useAskedMenu();
   const headings = useRowMenu<HeadingTarget>((a, b) => headingKey(a) === headingKey(b));
   useSkipTarget(props.pageList !== false);
   const { actions, byProject, sessionGroups, groupActions, teams } = props;
   const shown = groups.flatMap((g) => g.sessions);
   const sessionsOf = (ids: readonly string[]) => shown.filter((s) => ids.includes(s.id));
-  // What a row's menu (or the bar's, or the palette) offers to move rows between groups.
-  const groupsFor = sessionGroups
-    ? (rows: readonly HostedSession[]) =>
-        groupChoices(rows, rows.map(projectKey), sessionGroups, byProject)
-    : undefined;
-  const teamsFor = (rows: readonly HostedSession[]) => teamChoices(rows, teams);
   // Under a team's heading or not, any row can be dragged onto one, where teams are arranged.
   const arranges = partShows('teamArrange', useMode().ctx);
   const intoTeams = arranges && hasTeamHeadings(groups);
@@ -480,31 +454,12 @@ export function SessionList({ groups, ...props }: SessionListProps) {
         }
         {...LIST_KEYS}
       >
-        <SessionRowMenu
+        <ListMenu
+          {...props}
+          groups={groups}
           menu={menu}
-          shown={there?.sessions ?? shown}
-          chosen={there?.chosen ?? chosen}
-          daemon={props.daemon}
-          selected={props.selected}
-          openView={props.openView}
-          paneView={props.paneView}
-          isUnseen={props.isUnseen}
-          actions={
-            there
-              ? { ...actions, choose: (s) => there.choose(s), clearChoice: there.clear }
-              : actions
-          }
+          there={there}
           startRename={(s) => props.onRenaming(s.id)}
-          groupsFor={groupsFor}
-          teamsFor={teamsFor}
-          viewOf={(s) => ({
-            slot: props.slotRoleOf?.(s) ?? null,
-            doing: props.doingOf?.(s) ?? null,
-            byProject,
-            byCache: props.threads.order === 'cache',
-            now: props.now,
-            limits: props.limits,
-          })}
         />
         <HeadingRowMenu
           menu={headings}

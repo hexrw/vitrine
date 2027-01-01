@@ -129,6 +129,15 @@ const ROUTE = createContext<AnswerRoute>({});
 /** The card came up over other work (carefulStep): how to get to its session. */
 const CAREFUL = createContext<(() => void) | null>(null);
 
+/**
+ * Whether the sheet a card is drawn in scrolls what it asks, in place of a box inside it. Not where it
+ * has to be read to its end first: only its own box knows when that was.
+ */
+function useSheetScrolls(): boolean {
+  const careful = useContext(CAREFUL) !== null;
+  return useInCardSheet() && !careful;
+}
+
 /** Why Allow is off on such a card, or the way to where it is. */
 function CarefulLine({ step, open }: { step: CarefulStep; open: () => void }) {
   if (step === 'allow') return null;
@@ -330,8 +339,8 @@ function AutoLine({
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [kept, setKept] = useState(false);
-  // The sheet's head counts down already.
-  const counted = useInCardSheet();
+  // The head of the chat's sheet counts down already; that of the map's has no room for it.
+  const counted = useSheetScrolls();
   const counting = Boolean(request.auto);
   useEffect(() => {
     if (!counting) return;
@@ -474,7 +483,7 @@ function Asked({
   children: string;
 }) {
   const Text = code ? 'pre' : 'p';
-  const inSheet = useInCardSheet();
+  const sheetScrolls = useSheetScrolls();
   const { box, measure, cut, more } = reading;
   return (
     <div className="grid min-w-0 gap-1">
@@ -491,7 +500,7 @@ function Asked({
               ? 'max-h-[max(10rem,24dvh)] rounded-md border bg-(--code-bg) px-2.5 py-1 text-(--code-plain)'
               : 'max-h-32 text-muted-foreground',
             // The sheet scrolls, not a box inside it.
-            inSheet && 'max-h-none',
+            sheetScrolls && 'max-h-none',
           )}
         >
           <Text
@@ -528,7 +537,7 @@ function AskedEdit({
   keyed: boolean;
   onDrawn: () => void;
 }) {
-  const inSheet = useInCardSheet();
+  const sheetScrolls = useSheetScrolls();
   const { cwd } = useContext(ROUTE);
   const { box, measure, cut, more } = reading;
   const inside = cwd ? `${cwd.replace(/\/+$/, '')}/` : null;
@@ -556,7 +565,7 @@ function AskedEdit({
               // At most 40% of the window, less in a low one: the buttons stay in view under it.
               'max-h-[max(6rem,min(40dvh,calc(76dvh-17rem)))] min-w-0 overflow-auto rounded-b-md outline-none focus-visible:ring-2 focus-visible:ring-ring',
               // The sheet scrolls, not a box inside it.
-              inSheet && 'max-h-none',
+              sheetScrolls && 'max-h-none',
             )}
           >
             <div>
@@ -717,11 +726,11 @@ function PermissionCard({ request }: { request: ChatRequest }) {
         )}
       </CardActions>
       {/* The sheet's footer holds the two answers; what is kept for later scrolls with the card. */}
-      {inSheet && suggestions.length > 0 && (
+      {inSheet && step !== 'open' && suggestions.length > 0 && (
         <ul className="grid gap-1.5">
           {suggestions.map((s) => (
             <li key={s.index}>
-              <AlwaysButton suggestion={s} pending={pending} send={send} where />
+              <AlwaysButton suggestion={s} pending={pending || step === 'read'} send={send} where />
             </li>
           ))}
         </ul>
@@ -1115,7 +1124,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const away = isPairedDevice();
   const modes = planModes(away);
   const [mode, setMode] = useState<PlanMode>(modes[0] ?? 'default');
-  const inSheet = useInCardSheet();
+  const sheetScrolls = useSheetScrolls();
   const [whole, setWhole] = useState(false);
   const [read, setRead] = useState(false);
   const onRead = useCallback(() => setRead(true), []);
@@ -1203,7 +1212,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
   return (
     <Frame request={request}>
       {request.plan &&
-        (inSheet ? (
+        (sheetScrolls ? (
           // The sheet scrolls, not a box inside it.
           <div className="min-w-0 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2">
             <Markdown text={request.plan} />
@@ -1212,7 +1221,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
           <PlanText plan={request.plan} onWhole={() => setWhole(true)} onRead={onRead} />
         ))}
       {actions}
-      {request.plan && !inSheet && (
+      {request.plan && !sheetScrolls && (
         <Dialog open={whole} onOpenChange={setWhole}>
           <DialogContent
             data-plan-dialog=""

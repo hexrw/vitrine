@@ -11,6 +11,7 @@ import {
   MIN_ZOOM,
   pinch,
   rectInWindow,
+  resized,
   reveal,
   seenOf,
   toAddress,
@@ -126,6 +127,17 @@ describe('going to a session near the edge of the map', () => {
     expect(filled(inside, map, room).x).toBe(inside.x);
     expect(filled(inside, null, room)).toBe(inside);
   });
+});
+
+test('in a window of another size the same place is in the middle, and back again all is as it was', () => {
+  const upright = { width: 393, height: 700 };
+  const turned = { width: 852, height: 290 };
+  const there = resized(cam, upright, turned);
+  const before = toMap(cam, { x: upright.width / 2, y: upright.height / 2 });
+  const after = toMap(there, { x: turned.width / 2, y: turned.height / 2 });
+  near(after.x, before.x);
+  near(after.y, before.y);
+  expect(resized(there, turned, upright)).toEqual(cam);
 });
 
 describe('the address', () => {

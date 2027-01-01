@@ -27,6 +27,9 @@ const middleOf = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 export const seen = <T extends Spot>(spots: readonly T[], part: Rect): T[] =>
   spots.filter((s) => touches(s.rect, part));
 
+/** Cards are ready this far outside the window, in px: on a phone not half as many again as show. */
+export const readyAround = (width: number): number => Math.min(160, width / 4);
+
 /**
  * The sessions that are cards in the page: those in view, and as many of those just outside it as
  * the number allows, the nearest to its middle first, so that moving on finds them there.

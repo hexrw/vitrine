@@ -93,6 +93,13 @@ export function pinch(
   return { x: b.x - (a.x - start.x) * k, y: b.y - (a.y - start.y) * k, zoom };
 }
 
+/** The same view in a window of another size: what stood in its middle stays there. */
+export const resized = (cam: Camera, from: Size, to: Size): Camera => ({
+  ...cam,
+  x: cam.x + (to.width - from.width) / 2,
+  y: cam.y + (to.height - from.height) / 2,
+});
+
 /** A rectangle in the middle of the window, at this zoom. */
 export const centred = (rect: Rect, zoom: number, size: Size): Camera => ({
   x: size.width / 2 - (rect.x + rect.w / 2) * zoom,

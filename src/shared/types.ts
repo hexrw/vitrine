@@ -13662,6 +13662,22 @@ export interface MapResponse {
 }
 
 /**
+ * PUT /api/map/places: what the owner puts elsewhere on the map. A session (MapPlaces.nodes' key) into
+ * another cell of its region, where who stood there takes the one it leaves; a region's top left
+ * corner; or all places as they were, for Undo. The answer is the map (MapResponse).
+ */
+export type MapChange =
+  | { node: string; col: number; row: number }
+  | { region: string; x: number; y: number }
+  | { places: MapPlaces };
+
+/** POST /api/map/tidy: all laid out anew, and how it was before. */
+export interface MapTidied {
+  before: MapPlaces;
+  map: MapResponse;
+}
+
+/**
  * GET /api/map/previews?chat=<ids>&screen=<ids>: what the map's nearest sessions show, a line of JSON
  * for each change (docs/map.md). At most 12 hosted sessions in all; the first line of each comes at once.
  */

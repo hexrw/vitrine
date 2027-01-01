@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { NO_PLACES, nodeRect, place, regionSize } from '@shared/map-layout';
+import { NO_PLACES, nodeRect, place } from '@shared/map-layout';
 import { nodeKey, teamRegion } from '@shared/map-regions';
 import type {
   ComputersResponse,
@@ -14,7 +14,7 @@ import {
   found,
   linesOf,
   nextWaiting,
-  regionsMoved,
+  regionMoved,
   relationsInWords,
   type Scene,
   sceneOf,
@@ -210,27 +210,17 @@ describe('who is on the map', () => {
     expect(away.nodes[0]).toMatchObject({ waits: false, faint: true, shape: 'asleep' });
     expect(away.regions[0]?.lastSeenAt).toBe(NOW - HOUR);
 
-    // Nobody in it: no region, unless a person put it there, which then says the same of it.
+    // Nobody in it: no region. One a person put there is not seen either, and keeps its place.
     const empty = { ...computers('away') };
     empty.computers = empty.computers.map((c) => ({ ...c, sessions: [] }));
     expect(scene([], { computers: empty }).regions).toEqual([]);
+    const own = { key: 'c:c1', x: 0, y: 0, cols: 2, rows: 1, by: 'person' as const };
     const kept = scene([], {
       computers: empty,
-      map: {
-        places: {
-          regions: [{ key: 'c:c1', x: 0, y: 0, cols: 2, rows: 1, by: 'person' }],
-          nodes: [],
-        },
-        starters: {},
-      },
+      map: { places: { regions: [own], nodes: [] }, starters: {} },
     });
-    expect(kept.regions[0]).toMatchObject({
-      name: 'Studio',
-      count: 0,
-      waits: 0,
-      lastSeenAt: NOW - HOUR,
-      rect: { x: 0, y: 0, ...regionSize(2, 1) },
-    });
+    expect(kept.regions).toEqual([]);
+    expect(kept.places.regions).toContainEqual(own);
   });
 
   test("a linked computer's new sessions stand where the server will put them", () => {
@@ -397,7 +387,23 @@ test('a region that had to go elsewhere is told from one that only grew', () => 
     regions: [{ key: 'a', x, y: 0, cols, rows: 1 }],
     nodes: [],
   });
-  expect(regionsMoved(at(0, 2), at(480, 2))).toEqual(['a']);
-  expect(regionsMoved(at(0, 2), at(0, 3))).toEqual([]);
-  expect(regionsMoved(undefined, at(0, 3))).toEqual([]);
+  expect(regionMoved(at(0, 2), at(480, 3))).toBe('a');
+  expect(regionMoved(at(0, 2), at(0, 3))).toBeNull();
+  expect(regionMoved(undefined, at(0, 3))).toBeNull();
+  // The same size elsewhere: a person put it there, or all were laid out anew.
+  expect(regionMoved(at(0, 2), at(480, 2))).toBeNull();
+});
+
+test('a region a person put there is not drawn while nobody is in it, and its place is kept', () => {
+  const empty = { key: 'f:old', x: 4800, y: 0, cols: 2, rows: 1, by: 'person' as const };
+  const s = sceneOf({
+    list: { sessions: [hosted('a')], daemon: true } as never,
+    computers: undefined,
+    map: { places: { regions: [empty], nodes: [] }, starters: {} },
+    now: NOW,
+  });
+  expect(s.regions.map((r) => r.key)).not.toContain('f:old');
+  expect(s.regions).toHaveLength(1);
+  expect(s.places.regions).toContainEqual(empty);
+  expect((s.bounds?.x ?? 0) + (s.bounds?.w ?? 0)).toBeLessThan(4800);
 });

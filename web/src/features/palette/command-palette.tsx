@@ -95,6 +95,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePauseAll } from '@/features/long/use-pause';
+import { askTidy } from '@/features/map/tidy-ask';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMarks } from '@/hooks/use-marks';
@@ -118,6 +119,7 @@ import {
   INBOX_PAGE,
   LAYOUT_LABEL,
   MAP_PAGE,
+  MAP_TIDY,
   MASTER,
   MASTER_MEMORY,
   NEEDS_YOU,
@@ -743,6 +745,17 @@ export default function CommandPalette({
       icon: Network,
       hint: hintOf('goMap'),
       run: then(() => void navigate({ to: '/map' })),
+    },
+    {
+      id: 'map-tidy',
+      label: MAP_TIDY,
+      words: 'map arrange layout lay out sort regions',
+      icon: Network,
+      hint: null,
+      run: then(() => {
+        askTidy();
+        void navigate({ to: '/map' });
+      }),
     },
     {
       id: 'routines',

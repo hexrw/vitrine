@@ -9,6 +9,7 @@ import {
   cardsFor,
   edgeToward,
   neighbour,
+  readyAround,
   roomBeside,
   type Spot,
   STRIP,
@@ -46,6 +47,10 @@ describe('the level', () => {
     expect(levelAt('mid', 0.71, 10)).toBe('mid');
   });
 
+  test('is never near on a phone, where a sheet shows one session instead', () => {
+    expect([0.3, 0.75, 2.5].map((z) => levelAt(null, z, 10, 'mid'))).toEqual(['far', 'mid', 'mid']);
+  });
+
   test('no stop of the zoom lies where the level depends on the way one came', () => {
     for (const stop of STOPS) {
       const ways = [null, 'far', 'mid', 'near'] as const;
@@ -71,6 +76,10 @@ describe('the level', () => {
 });
 
 describe('cards in the page', () => {
+  test('are ready outside the window too, on a phone not as far', () => {
+    expect([393, 864, 1440].map(readyAround)).toEqual([98.25, 160, 160]);
+  });
+
   test('are those in view and a margin round it', () => {
     const spots = grid(300, 20);
     const part = { x: 0, y: 0, w: 1440, h: 860 };

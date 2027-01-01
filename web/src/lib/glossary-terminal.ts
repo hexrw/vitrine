@@ -280,6 +280,8 @@ export const TERMINAL = {
   resume: 'Resume',
   stop: 'Stop',
   rename: 'Rename',
+  /** Under the name's field where it is a dialog's (a phone), not a row's. */
+  saveName: 'Save',
   remove: 'Remove',
   retry: 'Try again',
   /** The open session's bar, a toolbar, to a screen reader. */

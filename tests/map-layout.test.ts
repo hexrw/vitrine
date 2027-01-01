@@ -3,8 +3,11 @@
 import { describe, expect, test } from 'bun:test';
 import {
   boundsOf,
+  cellAt,
   freeSpot,
   type MapPlaces,
+  moveNode,
+  moveRegion,
   NO_PLACES,
   nodeRect,
   place,
@@ -12,6 +15,7 @@ import {
   type Rect,
   regionRect,
   sizeFor,
+  soundPlaces,
   type ToPlace,
 } from '../src/shared/map-layout.ts';
 
@@ -214,6 +218,214 @@ test('regions of no session, of one and of many keep their distance, as the empt
   const then = place(first, [...many, one, ...far]);
   expect(clashes(then)).toEqual([]);
   expect(shifted(first, then)).toEqual([]);
+});
+
+const group = (region: string, n: number, from = 0): ToPlace[] =>
+  Array.from({ length: n }, (_, i) => ({ key: `s:${region}${from + i}`, region, since: from + i }));
+const regionsOf = (list: readonly ToPlace[]): Set<string> => new Set(list.map((s) => s.region));
+const spotOf = (places: MapPlaces, key: string) => {
+  const { x, y } = places.regions.find((r) => r.key === key) ?? { x: Number.NaN, y: Number.NaN };
+  return { x, y };
+};
+
+describe('what a person puts elsewhere', () => {
+  test('a session takes the cell, who stood there takes the one it leaves, and nobody else moves', () => {
+    const sessions = many(60, 6);
+    const before = place(NO_PLACES, sessions);
+    const [a, b] = before.nodes.filter((n) => n.region === 'p:0');
+    if (!a || !b) throw new Error('too few sessions');
+    const after = moveNode(before, a.key, { col: b.col, row: b.row });
+    if (!after) throw new Error('not moved');
+    expect([at(after, a.key), at(after, b.key)]).toEqual([at(before, b.key), at(before, a.key)]);
+    expect(shifted(before, after).sort()).toEqual([a.key, b.key].sort());
+    expect(after.nodes.find((n) => n.key === a.key)?.by).toBe('person');
+    expect(after.nodes.find((n) => n.key === b.key)?.by).toBeUndefined();
+    // And stays there as others come.
+    const later = place(after, [...sessions, ...group('p:0', 1, 900)]);
+    expect(shifted(after, later)).toEqual([]);
+  });
+
+  test('no cell outside its region, and no session that is not there', () => {
+    const before = place(NO_PLACES, group('p:a', 3));
+    expect(moveNode(before, 's:p:a0', { col: 2, row: 0 })).toBeNull();
+    expect(moveNode(before, 's:p:a0', { col: 0, row: -1 })).toBeNull();
+    expect(moveNode(before, 's:other', { col: 0, row: 0 })).toBeNull();
+  });
+
+  test('a point of the map names the cell it is in, and none outside the region', () => {
+    const region = { key: 'p:a', x: 480, y: 240, cols: 2, rows: 2 };
+    const inCell = nodeRect(region, { col: 1, row: 1 });
+    expect(cellAt(region, { x: inCell.x + 5, y: inCell.y + 5 })).toEqual({ col: 1, row: 1 });
+    expect(cellAt(region, { x: region.x - 1, y: inCell.y })).toBeNull();
+    expect(cellAt(region, { x: inCell.x, y: region.y + 10 })).toBeNull();
+  });
+
+  test('a region goes where there is room, on a step of 24, with its sessions in their cells', () => {
+    const sessions = [...group('p:a', 3), ...group('p:b', 3)];
+    const before = place(NO_PLACES, sessions);
+    const shown = regionsOf(sessions);
+    const after = moveRegion(before, 'p:b', { x: 3001, y: -500 }, shown);
+    if (!after) throw new Error('not moved');
+    expect(after.regions.find((r) => r.key === 'p:b')).toMatchObject({
+      x: 3000,
+      y: -504,
+      by: 'person',
+    });
+    expect(after.nodes).toEqual(before.nodes);
+    expect(place(after, sessions).regions).toEqual(after.regions);
+  });
+
+  test('never on another region nor too near it', () => {
+    const sessions = [...group('p:a', 3), ...group('p:b', 3)];
+    const before = place(NO_PLACES, sessions);
+    const shown = regionsOf(sessions);
+    const a = before.regions.find((r) => r.key === 'p:a');
+    if (!a) throw new Error('no region');
+    const right = regionRect(a).x + regionRect(a).w;
+    expect(moveRegion(before, 'p:b', { x: a.x, y: a.y }, shown)).toBeNull();
+    expect(moveRegion(before, 'p:b', { x: right + 24, y: a.y }, shown)).toBeNull();
+    expect(moveRegion(before, 'p:b', { x: right + 48, y: a.y }, shown)).not.toBeNull();
+    expect(moveRegion(before, 'p:none', { x: 0, y: 0 }, shown)).toBeNull();
+  });
+
+  test('a place kept for those who rest gives way: nobody sees what is in the way there', () => {
+    const sessions = [...group('p:a', 1), ...group('p:b', 1)];
+    const before = place(NO_PLACES, sessions);
+    const b = spotOf(before, 'p:b');
+    const after = moveRegion(before, 'p:a', b, new Set(['p:a']));
+    expect(after?.regions.map((r) => r.key)).toEqual(['p:a']);
+    expect(after?.nodes.map((n) => n.key)).toEqual(['s:p:a0']);
+  });
+
+  test('a session at rest keeps the cell a person gave it, and no other', () => {
+    const sessions = group('p:a', 3);
+    const before = moveNode(place(NO_PLACES, sessions), 's:p:a0', { col: 1, row: 1 });
+    if (!before) throw new Error('not moved');
+    const resting = sessions.map((s) => ({ ...s, away: true }));
+    const after = place(before, resting);
+    expect(after.nodes).toEqual([{ key: 's:p:a0', region: 'p:a', col: 1, row: 1, by: 'person' }]);
+    // One that comes meanwhile gets another cell; back again, it stands where it stood.
+    const back = place(place(after, [...resting, ...group('p:a', 1, 7)]), sessions);
+    expect(at(back, 's:p:a0')).toEqual(at(before, 's:p:a0'));
+    expect(clashes(back)).toEqual([]);
+  });
+
+  test('a region a person put there grows to any side before it has to go elsewhere', () => {
+    const own = group('p:a', 3);
+    const wall = (key: string, x: number, y: number) => ({ key, x, y, cols: 2, rows: 2 });
+    const first = place(NO_PLACES, own);
+    const a = { ...(first.regions[0] ?? wall('p:a', 0, 0)), by: 'person' as const };
+    const { w, h } = regionRect(a);
+    const right = wall('p:right', a.x + w + REGION_GAP, a.y);
+    const down = wall('p:down', a.x, a.y + h + REGION_GAP);
+    const walls = [right, down];
+    const others = ['p:right', 'p:down'].flatMap((key) => group(key, 1));
+    const before = place({ regions: [a, ...walls], nodes: first.nodes }, [...own, ...others]);
+    const more = [...own, ...others, ...group('p:a', 2, 5)];
+    const after = place(before, more);
+    // Its cells grew to the left, and all stand where they stood.
+    expect(after.moved).toEqual([]);
+    expect(after.regions.find((r) => r.key === 'p:a')).toMatchObject({
+      x: a.x - 384,
+      y: a.y,
+      cols: 3,
+      rows: 2,
+      by: 'person',
+    });
+    expect(shifted(before, after)).toEqual([]);
+    expect(clashes(after)).toEqual([]);
+    // One the map placed does not: it goes elsewhere.
+    const auto = { ...before, regions: before.regions.map(({ by: _, ...r }) => r) };
+    expect(place(auto, more).moved).toEqual(['p:a']);
+  });
+
+  test('hemmed in on all sides it goes elsewhere, and is the map’s to place again', () => {
+    const own = group('p:a', 1);
+    const a = { key: 'p:a', x: 0, y: 0, cols: 2, rows: 1, by: 'person' as const };
+    const { w, h } = regionRect(a);
+    const wall = (key: string, x: number, y: number) => ({ key, x, y, cols: 2, rows: 2 });
+    const tall = regionRect(wall('', 0, 0));
+    const walls = [
+      wall('p:r', w + REGION_GAP, 0),
+      wall('p:l', -tall.w - REGION_GAP, 0),
+      wall('p:d', 0, h + REGION_GAP),
+      wall('p:u', 0, -tall.h - REGION_GAP),
+    ];
+    const others = walls.flatMap((r) => group(r.key, 1));
+    const before = place({ regions: [a, ...walls], nodes: [] }, [...own, ...others]);
+    expect(before.moved).toEqual([]);
+    const after = place(before, [...own, ...others, ...group('p:a', 2, 5)]);
+    expect(after.moved).toEqual(['p:a']);
+    expect(after.regions.find((r) => r.key === 'p:a')?.by).toBeUndefined();
+    expect(clashes(after)).toEqual([]);
+  });
+
+  test('a day of coming, going and moving about never puts two on one place', () => {
+    let sessions = many(80, 20);
+    let places: MapPlaces = place(NO_PLACES, sessions);
+    let [moved, refused] = [0, 0];
+    for (let i = 0; i < 400; i++) {
+      const some = places.nodes[(i * 37) % places.nodes.length];
+      const region = places.regions[(i * 13) % places.regions.length];
+      if (!some || !region) throw new Error('an empty map');
+      const next =
+        i % 4 === 0
+          ? moveNode(places, some.key, { col: i % 3, row: i % 2 })
+          : i % 4 === 1
+            ? moveRegion(
+                places,
+                region.key,
+                { x: ((i * 531) % 9000) - 2000, y: ((i * 317) % 7000) - 2000 },
+                regionsOf(sessions),
+              )
+            : places;
+      if (next) moved++;
+      else refused++;
+      sessions =
+        i % 4 === 2
+          ? sessions.filter((_, n) => n !== (i * 31) % sessions.length)
+          : i % 4 === 3
+            ? [...sessions, { key: `s:n${i}`, region: `p:${(i * 7) % 20}`, since: 1000 + i }]
+            : sessions.map((s, n) => (n === i % sessions.length ? { ...s, away: !s.away } : s));
+      places = place(next ?? places, sessions);
+      expect(clashes(places)).toEqual([]);
+      expect(soundPlaces(places)).toBe(true);
+    }
+    expect(moved).toBeGreaterThan(200);
+    expect(refused).toBeGreaterThan(20);
+  });
+
+  test('places from elsewhere are taken only when a map could have them', () => {
+    const good = place(NO_PLACES, [...group('p:a', 3), ...group('p:b', 1)]);
+    const [a, b] = good.regions;
+    const [n, m] = good.nodes;
+    if (!a || !b || !n || !m) throw new Error('too few');
+    const regions = (list: MapPlaces['regions']) => soundPlaces({ ...good, regions: list });
+    const nodes = (list: MapPlaces['nodes']) => soundPlaces({ ...good, nodes: list });
+    expect(soundPlaces(good)).toBe(true);
+    expect(soundPlaces(NO_PLACES)).toBe(true);
+    expect({
+      onAnother: regions([a, { ...b, x: a.x + 24, y: a.y }]),
+      twice: regions([a, a, b]),
+      halfAStep: regions([a, { ...b, x: b.x + 0.5 }]),
+      farOut: regions([a, { ...b, x: 2_000_000 }]),
+      huge: regions([a, { ...b, cols: 5000 }]),
+      noRegion: nodes([{ ...n, region: 'p:none' }]),
+      outside: nodes([{ ...n, col: a.cols }]),
+      sameCell: nodes([n, { ...m, region: n.region, col: n.col, row: n.row }]),
+      twoCells: nodes([n, { ...n, col: n.col + 1 }]),
+    }).toEqual({
+      onAnother: false,
+      twice: false,
+      halfAStep: false,
+      farOut: false,
+      huge: false,
+      noRegion: false,
+      outside: false,
+      sameCell: false,
+      twoCells: false,
+    });
+  });
 });
 
 test('a free spot is one that keeps the whole small', () => {

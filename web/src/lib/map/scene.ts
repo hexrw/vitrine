@@ -98,6 +98,8 @@ export interface Scene {
   region: ReadonlyMap<string, MapRegion>;
   /** The lines of the kinds that can be on for the whole map (linesOf has one session's own). */
   lines: MapLine[];
+  /** The cells behind them, and the regions whole: what arranging works on (arrange.ts). */
+  places: MapPlaces;
   bounds: Rect | null;
   /** How many run, and how many wait for the person. */
   running: number;
@@ -226,6 +228,8 @@ export function sceneOf({ list, computers, map, now }: SceneFrom): Scene {
     else byRegion.set(n.region, [n]);
   }
   const regions = placed.regions
+    // One a person put there waits for its next session, unseen.
+    .filter((r) => byRegion.has(r.key))
     .map((r): MapRegion => {
       const inside = byRegion.get(r.key) ?? [];
       return {
@@ -250,6 +254,7 @@ export function sceneOf({ list, computers, map, now }: SceneFrom): Scene {
     nodes,
     node,
     region: new Map(regions.map((r) => [r.key, r])),
+    places: { regions: placed.regions, nodes: placed.nodes },
     lines: [...startedLines(node, map?.starters ?? {}), ...fileLines(nodes)],
     bounds: boundsOf(regions.map((r) => r.rect)),
     running: nodes.filter((n) => !n.faint && n.shape !== 'failed').length,
@@ -261,7 +266,7 @@ export function sceneOf({ list, computers, map, now }: SceneFrom): Scene {
 function shownRect(region: RegionPlace, inside: readonly MapNode[]): Rect {
   const rect = regionRect(region);
   const last = Math.max(...inside.map((n) => n.rect.y + n.rect.h));
-  return inside.length > 0 ? { ...rect, h: last + REGION_PAD - rect.y } : rect;
+  return { ...rect, h: last + REGION_PAD - rect.y };
 }
 
 /** What a region's head says of it. */
@@ -419,17 +424,20 @@ export function nextWaiting(nodes: readonly MapNode[], from: string | null): Map
   return round[round.findIndex((n) => n.key === from) + 1] ?? round[0] ?? null;
 }
 
-/** Regions that stood somewhere else before: each was full and had to go where there was room. */
-export function regionsMoved(
+/**
+ * The region that stands somewhere else than before since it was full and had to go where there was
+ * room; null when none is. One a person put there did not, and several at once were laid out anew.
+ */
+export function regionMoved(
   before: MapPlaces | undefined,
   after: MapPlaces | undefined,
-): string[] {
-  if (!before || !after) return [];
+): string | null {
+  if (!before || !after) return null;
   const was = new Map(before.regions.map((r) => [r.key, r]));
-  return after.regions
-    .filter((r) => {
-      const old = was.get(r.key);
-      return old !== undefined && (old.x !== r.x || old.y !== r.y);
-    })
-    .map((r) => r.key);
+  const moved = after.regions.filter((r) => {
+    const old = was.get(r.key);
+    if (!old || r.by === 'person' || (old.x === r.x && old.y === r.y)) return false;
+    return r.cols * r.rows > old.cols * old.rows;
+  });
+  return moved.length === 1 ? (moved[0]?.key ?? null) : null;
 }

@@ -97,6 +97,10 @@ const edge = (colour: string) => ({ '--session-ring': colour }) as CSSProperties
 /** As every session's card that waits has. */
 const WAITING_EDGE = edge('color-mix(in srgb, var(--mark-waiting) 50%, transparent)');
 
+/** In a hand: what floats casts a shadow, and blue is then the place it goes to, not its ring. */
+const HELD =
+  'data-[map-held=node]:z-1 data-[map-held=node]:outline-transparent data-[map-held=node]:[box-shadow:inset_0_0_0_1px_var(--session-edge),var(--lift-shadow)]! data-[map-held=region]:opacity-35! data-[map-held=node]:data-[long=true]:[box-shadow:inset_0_0_0_1.5px_var(--gold),var(--lift-shadow)]!';
+
 const TONE: Record<Said['tone'], string> = {
   plain: 'text-muted-foreground',
   waiting: 'text-waiting-ink',
@@ -130,8 +134,13 @@ export const MapCard = memo(function MapCard({
   // What waits says what it asks as soon as there is a line for it.
   const asks = waits && said && wide >= 140;
   const live = near && preview !== null;
-  const asked =
-    !live && (near || (wide >= 250 && !said)) ? node.session?.firstPrompt?.trim() : null;
+  const prompt = node.session?.firstPrompt?.trim();
+  const first = prompt && (
+    // Whole lines only: what stands over and under it may leave room for half a one.
+    <p className="mt-1 line-clamp-5 max-h-[round(down,100%-0.25rem,1rem)] border-border border-l-2 pl-2 text-muted-foreground text-xs leading-4">
+      {prompt}
+    </p>
+  );
   const ticket = node.session?.tickets?.[0];
   // Its buttons leave a smaller card no room for both, and two sessions may differ in the end of
   // their names alone.
@@ -191,7 +200,9 @@ export const MapCard = memo(function MapCard({
         chosen && 'outline-2 outline-offset-2',
         // The ink itself: one that sleeps has paler words (FAINT), not a paler ring.
         chosen && (picking ? 'outline-primary' : 'outline-ring'),
-        dim && 'opacity-50',
+        // While something is carried one looks for a place among all of them.
+        dim && 'opacity-50 in-[[data-arranging]]:opacity-100',
+        HELD,
       )}
       style={{
         ...cardTint(mark),
@@ -237,14 +248,10 @@ export const MapCard = memo(function MapCard({
       {!roomy && name}
       {!live && words}
       <div data-map-room="" className="min-h-0 flex-1 overflow-hidden">
-        {asked && (
-          // Whole lines only: what stands over and under it may leave room for half a one.
-          <p className="mt-1 line-clamp-5 max-h-[round(down,100%-0.25rem,1rem)] border-border border-l-2 pl-2 text-muted-foreground text-xs leading-4">
-            {asked}
-          </p>
-        )}
+        {!live && (near || (wide >= 250 && !said)) && first}
         {live && node.session && (
-          <Suspense>
+          // The first time its code is still on its way: what stood there stays until then.
+          <Suspense fallback={first}>
             <MapPreview
               preview={preview}
               sessionId={node.session.claudeSessionId ?? ''}
@@ -280,8 +287,11 @@ export const MapCard = memo(function MapCard({
           onClick={() => acts.write(node)}
           className={cn(
             '-mx-2 shrink-0 cursor-text rounded-md px-2 text-left text-muted-foreground text-xs hover:bg-fill',
-            chosen && !picking ? 'h-(--map-box,2rem)' : '-my-1 h-6',
+            // Its words on the card's last line, where the others have them.
+            chosen && !picking ? 'flex h-(--map-box,2rem) items-end' : '-my-1 h-6',
             (chosen || picking) && 'invisible',
+            // In a hand the box is away, and the card as the others are.
+            !picking && 'group-data-[map-held=node]/map:visible',
           )}
         >
           {MAP.message}

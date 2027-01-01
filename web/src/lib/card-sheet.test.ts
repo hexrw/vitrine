@@ -228,6 +228,23 @@ describe('the drag', () => {
     expect(dragEnd(dragMove(start, at(200, 306, 5)), 5, 600)).toBe('back');
   });
 
+  test('how fast it is counts at its end: a rest before it or after it does not', () => {
+    const start = dragStart(at(200, 300, 0), true);
+    // A finger that lay there for a while and then flicks.
+    const late = [420, 440, 460, 480].reduce(
+      (drag, ms) => dragMove(drag, at(200, 300 + (ms - 400), ms)),
+      dragMove(start, at(200, 300, 20)),
+    );
+    expect(dragEnd(late, 480, 600)).toBe('away');
+    // One that came down fast and then stood still has thought better of it.
+    const fast = [20, 40, 60, 80].reduce(
+      (drag, ms) => dragMove(drag, at(200, 300 + ms, ms)),
+      start,
+    );
+    expect(dragEnd(fast, 80, 600)).toBe('away');
+    expect(dragEnd(fast, 500, 600)).toBe('back');
+  });
+
   test('up, sideways, or over something scrolled is a scroll, and stays one', () => {
     const start = dragStart(at(200, 300, 0), true);
     const up = dragMove(start, at(200, 270, 50));
