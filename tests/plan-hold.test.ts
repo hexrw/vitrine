@@ -15,7 +15,7 @@ import {
   toHosted,
   updateHosted,
 } from '../src/core/hosted.ts';
-import { LIMIT_NOTE } from '../src/core/limit-stop.ts';
+import { LIMIT_NOTE, type LimitStop } from '../src/core/limit-stop.ts';
 import { limitSwitches, limitWakeId, setLimitSwitch } from '../src/core/limit-wake.ts';
 import { writeLoad } from '../src/core/load-file.ts';
 import {
@@ -98,6 +98,8 @@ const clock = { now: T0 };
 let daemon: FakeDaemon;
 let scheduler: Scheduler;
 let told: string[];
+/** What the streams of sessions through the Agent SDK say of a stop. */
+let said: Map<string, LimitStop | null>;
 
 function start(): Scheduler {
   return new Scheduler({
@@ -113,6 +115,7 @@ function start(): Scheduler {
       db,
       transcript: (sid) => join(FILES, `${sid}.jsonl`),
       stopped: (stop) => told.push(stop.key),
+      said: (id) => said.get(id),
     }),
   });
 }
@@ -224,6 +227,7 @@ beforeEach(async () => {
   rmSync(STATE, { force: true });
   daemon = new FakeDaemon();
   told = [];
+  said = new Map();
   clock.now = T0;
   scheduler = start();
   await tick();
@@ -469,6 +473,71 @@ describe('after a plan limit', () => {
     expect(daemon.typed).toHaveLength(1);
     expect(daemon.typed[0]?.text).toEndWith(LIMIT_NOTE);
     expect(daemon.reads).toBe(0);
+  });
+
+  describe('through the Agent SDK, a transcript that shows no stop', () => {
+    const STOP: LimitStop = { key: 'e-1', at: T0 + TICK, window: 'five_hour', resetsAt: RESET };
+    /** Its stream told of the stop; the transcript ends with the prompt. */
+    async function stopped() {
+      const row = updateHosted(db, hosted().id, { backing: 'chat' }) as HostedRow;
+      setLimitSwitch(db, row.id, true);
+      const path = join(FILES, `${row.claudeSessionId}.jsonl`);
+      appendFileSync(path, typedBy(T0));
+      said.set(row.id, STOP);
+      await tick(T0 + MINUTE);
+      return { row, path };
+    }
+    const waking = () => openWakes(db, null).map((w) => w.nextAt);
+
+    test('its stream’s word counts: the readings hear of it, and it goes on after the reset', async () => {
+      const { row } = await stopped();
+      expect(told).toEqual(['e-1']);
+      expect(openWakes(db, null)).toMatchObject([
+        { id: limitWakeId(row.id, 'e-1'), nextAt: RESET + MINUTE },
+      ]);
+      await tick(RESET + MINUTE);
+      await tick();
+      expect(daemon.typed.map((t) => t.id)).toEqual([row.id]);
+    });
+
+    test('the transcript shows it later: still one wake-up', async () => {
+      const { row } = await stopped();
+      limited(row, T0 + TICK, RESET, 'e-1');
+      await tick();
+      expect(waking()).toEqual([RESET + MINUTE]);
+      expect(told).toEqual(['e-1']);
+    });
+
+    test('kept while nothing is heard of it, asleep or after a restart of the server', async () => {
+      const { row } = await stopped();
+      said.delete(row.id);
+      scheduler = start();
+      await tick();
+      updateHosted(db, row.id, { state: 'sleeping' });
+      await tick();
+      expect(waking()).toEqual([RESET + MINUTE]);
+    });
+
+    test('dropped once its stream says that it went on, or its transcript has a later turn', async () => {
+      const first = await stopped();
+      said.set(first.row.id, null);
+      await tick();
+      expect(waking()).toEqual([]);
+      const { row, path } = await stopped();
+      expect(waking()).toEqual([RESET + MINUTE]);
+      said.delete(row.id);
+      appendFileSync(path, typedBy(clock.now));
+      await tick();
+      expect(waking()).toEqual([]);
+    });
+  });
+
+  test('a session in a terminal is known by its transcript alone', async () => {
+    const row = hosted();
+    setLimitSwitch(db, row.id, true);
+    said.set(row.id, { key: 'e-1', at: T0 + TICK, window: 'five_hour', resetsAt: RESET });
+    await tick(T0 + MINUTE);
+    expect(openWakes(db, null)).toEqual([]);
   });
 
   test('the setting covers every session, and a session’s own switch wins over it', async () => {

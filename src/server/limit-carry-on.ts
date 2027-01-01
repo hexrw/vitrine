@@ -4,13 +4,15 @@
 // session that runs is looked at, only when the file changed since, and for a session whose own
 // switch or the setting limitCarryOn says so, one ordinary wake-up is made for a minute after the
 // reset. The scheduler delivers it as any other: the same caps, the same Cancel and Wake now. What
-// the stop says of the window goes to the plan's readings either way. The rules are
-// src/core/limit-stop.ts, the rows src/core/limit-wake.ts.
+// the stop says of the window goes to the plan's readings either way. A session through the Agent
+// SDK is looked at the same way, and what its stream says counts where its transcript shows no
+// stop. The rules are src/core/limit-stop.ts, the rows src/core/limit-wake.ts.
 import { statSync } from 'node:fs';
+import { lastTurn, timeOf } from '../core/after-sleep.ts';
 import { transcriptCache } from '../core/cache.ts';
 import { readContext } from '../core/compact.ts';
 import type { Db } from '../core/db.ts';
-import { type HostedRow, listHosted } from '../core/hosted.ts';
+import { type HostedRow, hasTerminal, listHosted } from '../core/hosted.ts';
 import { raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import {
@@ -39,6 +41,12 @@ export interface LimitCarryOnOptions {
   transcript?: (sessionId: string, cwd: string | null) => string | null;
   /** Told of each fresh stop once: the plan's readings learn that the window is spent. */
   stopped?: (stop: LimitStop) => void;
+  /**
+   * The stop the stream of a session through the Agent SDK told of, by hosted session, for a
+   * transcript that does not show it; null when its last turn says otherwise, undefined (the
+   * default) when nothing was heard.
+   */
+  said?: (hostedId: string) => LimitStop | null | undefined;
   /** When the spent window resets, for a stop that does not say; default: not known. */
   resetKnown?: (stop: LimitStop, now: number) => number | null;
 }
@@ -50,6 +58,8 @@ interface Look {
   size: number;
   mtime: number;
   stop: LimitStop | null;
+  /** When its last turn was; null when nothing says. */
+  turnAt: number | null;
   /** The stop the readings were told of. */
   told: string | null;
 }
@@ -61,6 +71,7 @@ export class LimitCarryOn {
   readonly #db: Db;
   readonly #transcript: NonNullable<LimitCarryOnOptions['transcript']>;
   readonly #stopped: NonNullable<LimitCarryOnOptions['stopped']>;
+  readonly #said: NonNullable<LimitCarryOnOptions['said']>;
   readonly #resetKnown: NonNullable<LimitCarryOnOptions['resetKnown']>;
   readonly #looks = new Map<string, Look>();
 
@@ -68,6 +79,7 @@ export class LimitCarryOn {
     this.#db = o.db;
     this.#transcript = o.transcript ?? locateTranscript;
     this.#stopped = o.stopped ?? (() => {});
+    this.#said = o.said ?? (() => undefined);
     this.#resetKnown = o.resetKnown ?? (() => null);
   }
 
@@ -88,9 +100,12 @@ export class LimitCarryOn {
     for (const row of rows) {
       const look = this.#look(row, now);
       const on = carriesOn(switches[row.id] ?? null, setting);
-      changed = this.#tidy(row, look, on, open, now) || changed;
-      if (look.stop && row.state === 'running') {
-        changed = this.#stop(row, look, look.stop, on, now) || changed;
+      // The transcript first: both name a stop by the same message.
+      const said = hasTerminal(row) ? null : this.#said(row.id);
+      const stop = look.stop ?? said;
+      changed = this.#tidy(row, look, stop, on, open, now) || changed;
+      if (stop && row.state === 'running') {
+        changed = this.#stop(row, look, stop, on, now) || changed;
       }
     }
     return changed;
@@ -100,6 +115,7 @@ export class LimitCarryOn {
   #tidy(
     row: HostedRow,
     look: Look,
+    stop: LimitStop | null | undefined,
     on: boolean,
     open: ReturnType<typeof openLimitWakes>,
     now: number,
@@ -108,7 +124,11 @@ export class LimitCarryOn {
     for (const entry of open) {
       if (entry.targetId !== row.id) continue;
       const read = look.path !== null && look.size >= 0;
-      if (read && look.stop?.key !== wakePayload(entry).limit?.key) {
+      const limit = wakePayload(entry).limit;
+      // Nothing heard of it (asleep, this server just started), and the stop may have been its
+      // stream's alone: only a later turn says that it went on.
+      const unsaid = stop === undefined && (look.turnAt ?? 0) <= (limit?.at ?? 0);
+      if (read && !unsaid && stop?.key !== limit?.key) {
         changed = cancelEntry(this.#db, entry.id, 'owner', 'prompted', now) || changed;
       } else if (!on && entry.state !== 'held') {
         changed = cancelEntry(this.#db, entry.id, 'owner', 'off', now) || changed;
@@ -186,6 +206,7 @@ export class LimitCarryOn {
         size: -1,
         mtime: -1,
         stop: null,
+        turnAt: null,
         told: null,
       };
       this.#looks.set(row.id, look);
@@ -204,9 +225,12 @@ export class LimitCarryOn {
       if (size === look.size && mtimeMs === look.mtime) return look;
       look.size = size;
       look.mtime = mtimeMs;
-      look.stop = limitStop(transcriptEnd(look.path));
+      const end = transcriptEnd(look.path);
+      const last = lastTurn(end);
+      look.stop = limitStop(end);
+      look.turnAt = last && timeOf(last);
     } catch {
-      Object.assign(look, { path: null, size: -1, mtime: -1, stop: null });
+      Object.assign(look, { path: null, size: -1, mtime: -1, stop: null, turnAt: null });
     }
     return look;
   }

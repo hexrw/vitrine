@@ -1434,4 +1434,26 @@ describe('the forecast and the kept share', () => {
     clock.now = FIVE_RESET;
     expect(service.held('routine')).toBeNull();
   });
+
+  test('a session through the Agent SDK tells the reading what its limit event says', async () => {
+    const { service, clock } = serviceWith();
+    service.turnOpened({}, { apiKey: false });
+    const event = { resetsAt: FIVE_RESET, rateLimitType: 'five_hour' };
+    const window = () => service.response().limits?.windows[0];
+    const from = clock.now;
+    service.heard({ ...event, status: 'allowed', usedPercent: 40 }, from);
+    expect(window()).toMatchObject({ usedPercent: 40, severity: 'normal', readAt: from });
+    clock.now += MINUTE;
+    // Nothing new, another account's, one that reset, one without a reset, one from before.
+    service.heard({ ...event, status: 'allowed', usedPercent: null }, clock.now);
+    const other = FIVE_RESET + 2 * HOUR;
+    service.heard({ ...event, resetsAt: other, status: 'rejected', usedPercent: null }, clock.now);
+    service.heard({ ...event, resetsAt: from, status: 'rejected', usedPercent: null }, clock.now);
+    service.heard({ ...event, resetsAt: null, status: 'rejected', usedPercent: null }, clock.now);
+    service.heard({ ...event, status: 'allowed', usedPercent: 12 }, from - MINUTE);
+    expect(window()).toMatchObject({ usedPercent: 40, readAt: from });
+    service.heard({ ...event, status: 'rejected', usedPercent: null }, clock.now);
+    expect(window()).toMatchObject({ usedPercent: 100, severity: 'critical', readAt: clock.now });
+    expect(service.held('routine')).toMatchObject({ about: 'five-hour', until: FIVE_RESET });
+  });
 });

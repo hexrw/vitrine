@@ -191,6 +191,26 @@ describe('the subscription', () => {
     expect(live().source).toBeUndefined();
   });
 
+  test('a plan limit its stream names goes to the readings, and is known as its stop', async () => {
+    const limits: (string | null)[] = [];
+    await serverRestart({
+      onLimit: (limit) => limits.push(`${limit.status} ${limit.rateLimitType}`),
+    });
+    expect(sessions.limitStop(row.id)).toBeUndefined();
+    const file = Bun.file(join(import.meta.dir, 'fixtures/sdk-limit-by-hand.jsonl'));
+    const rows = (await file.text()).split('\n').filter(Boolean);
+    // Claude Code’s messages of the turn that was refused, as if its limit reset in an hour.
+    for (const { turn, message } of rows.map((line) => JSON.parse(line))) {
+      if (turn !== 2) continue;
+      if (message.rate_limit_info) message.rate_limit_info.resetsAt = Date.now() / 1000 + 3600;
+      daemon.relay(row.id, { ...message, session_id: SID });
+    }
+    await until('its stop', () => !!sessions.limitStop(row.id));
+    expect(sessions.limitStop(row.id)).toMatchObject({ window: 'five_hour' });
+    expect(limits).toEqual(['rejected five_hour']);
+    expect(sessions.limitStop('another')).toBeUndefined();
+  });
+
   test('text as it streams, in few events, the last one always', async () => {
     const events: ChatLiveState[] = [];
     chat.subscribe(SID, (state) => events.push(state));
