@@ -16,6 +16,7 @@ import type {
 import { ACTIONS, CART_ITEMS, SESSIONS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -61,12 +62,10 @@ test('the home pane: Needs you, what works, what is new, Mark all seen, and a se
   let marked = false;
   await page.route('**/api/hosted-sessions', async (route) => {
     if (route.request().method() !== 'GET' || marked) return route.fallback();
-    const response = await route.fetch();
-    // Unchanged since it was last asked: the page holds what it was given here.
-    if (response.status() !== 200) return route.fulfill({ response });
-    const list = (await response.json()) as HostedSessionsResponse;
-    if (list.readMarks) list.readMarks.home = null;
-    await route.fulfill({ response, json: list });
+    await changeAnswer<HostedSessionsResponse>(route, (list) => {
+      if (list.readMarks) list.readMarks.home = null;
+      return list;
+    });
   });
 
   try {

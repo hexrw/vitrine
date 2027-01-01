@@ -11,7 +11,7 @@ import type { SessionSpendResponse, UsageHistoryResponse } from '../../src/share
 import { choosePage } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
-import { wholeAnswer } from './whole-answer.ts';
+import { changeAnswer, wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -326,16 +326,14 @@ test('a session removed for good: its short id with no link, and its part in one
   const gone = 'feedface-0000-4000-8000-000000000001';
   await page.route(
     (url) => url.pathname === '/api/usage/history',
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as UsageHistoryResponse;
-      const [first, ...rest] = body.topSessions;
-      if (first) {
+    (route) =>
+      changeAnswer<UsageHistoryResponse>(route, (body) => {
+        const [first, ...rest] = body.topSessions;
+        if (!first) return body;
         const unnamed = { name: null, givenTitle: null, cwd: null, ticket: null };
-        body.topSessions = [{ ...first, ...unnamed, id: gone, removed: true }, ...rest];
-      }
-      await route.fulfill({ response, json: body });
-    },
+        const removed = { ...first, ...unnamed, id: gone, removed: true };
+        return { ...body, topSessions: [removed, ...rest] };
+      }),
   );
   const spend = (await (
     await page.request.get(`/api/sessions/${SESSIONS.cart.id}/spend`)

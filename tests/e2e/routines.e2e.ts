@@ -18,6 +18,7 @@ import type {
 import { ROUTINES_SEED, SESSIONS } from './fixture.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -259,20 +260,20 @@ test('what a run found: on the line, on the run and as the whole reply', async (
     result: '2 pull requests wait for review',
   });
   const id = (await listed(page)).find((r) => r.name === review.name)?.id;
-  await page.route('**/api/routines', async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as RoutinesResponse;
-    const routines = body.routines.map((r) =>
-      r.id === id && r.lastRun ? { ...r, lastRun: said(r.lastRun) } : r,
-    );
-    await route.fulfill({ response, json: { ...body, routines } });
-  });
-  await page.route(`**/api/routines/${id}`, async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as RoutineResponse;
-    const runs = body.runs.map((run, i) => (i === 0 ? said(run) : run));
-    await route.fulfill({ response, json: { ...body, runs } });
-  });
+  await page.route('**/api/routines', (route) =>
+    changeAnswer<RoutinesResponse>(route, (body) => ({
+      ...body,
+      routines: body.routines.map((r) =>
+        r.id === id && r.lastRun ? { ...r, lastRun: said(r.lastRun) } : r,
+      ),
+    })),
+  );
+  await page.route(`**/api/routines/${id}`, (route) =>
+    changeAnswer<RoutineResponse>(route, (body) => ({
+      ...body,
+      runs: body.runs.map((run, i) => (i === 0 ? said(run) : run)),
+    })),
+  );
   await page.goto(`/routines?runs=${id}`);
   const { line } = parts(page);
   await expect(line(review.name).locator('[data-routine-said]')).toHaveText(
@@ -330,11 +331,9 @@ test('a starter, a duplicate and a session fill New routine in; nothing is made 
   );
 
   // With no routine at all, the starters stand on the page; one opens the form with the folder next.
-  await page.route('**/api/routines', async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as RoutinesResponse;
-    await route.fulfill({ response, json: { ...body, routines: [] } });
-  });
+  await page.route('**/api/routines', (route) =>
+    changeAnswer<RoutinesResponse>(route, (body) => ({ ...body, routines: [] })),
+  );
   await page.goto('/routines');
   await expect(page.locator('[data-routine-starter]')).toHaveCount(5);
   await page.getByRole('button', { name: /^Morning brief/ }).click();
