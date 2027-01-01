@@ -111,6 +111,17 @@ describe('who is on the map', () => {
     expect([s.running, s.waiting]).toEqual([1, 0]);
   });
 
+  test('a long-living session says so, and how it goes on by itself', () => {
+    const s = scene([
+      hosted('a', { long: { mode: 'long', state: null } }),
+      hosted('b', { long: null }),
+      hosted('c'),
+    ]);
+    expect(s.node.get(nodeKey('a'))?.long).toEqual({ mode: 'long', state: null });
+    expect(s.node.get(nodeKey('b'))?.long).toBeNull();
+    expect(s.node.get(nodeKey('c'))?.long).toBeNull();
+  });
+
   test('a team has a region of its own, its lead first; the others stand with their project', () => {
     const s = scene(
       [

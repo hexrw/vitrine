@@ -26,6 +26,7 @@ import type {
   ComputersResponse,
   HostedSession,
   HostedSessionsResponse,
+  LongMark,
   MapResponse,
   TeamBrief,
 } from '@shared/types';
@@ -60,6 +61,8 @@ export interface MapNode extends Spot {
   faint: boolean;
   /** The lead of its team. */
   lead: boolean;
+  /** It is long-living (docs/long-living.md); of a linked computer's only that is known. */
+  long: LongMark | true | null;
   /** Its project, where its region does not say it: in a team's, a computer's. */
   project: string | null;
   /** When it last did something. */
@@ -134,6 +137,7 @@ function hostedNode(s: HostedSession, team: TeamBrief | undefined, now: number):
     blocked: isBlocked(s),
     faint: state === 'sleeping',
     lead: isLead(s),
+    long: s.long ?? null,
     project: s.team ? project : null,
     at: activeAtOf(s),
     words: lower([title, project, team?.name, ...(s.tickets ?? [])]),
@@ -162,6 +166,7 @@ function linkedNode(row: ComputerRow): Unplaced {
     blocked: false,
     faint: asleep && !waits,
     lead: false,
+    long: row.session.long ?? null,
     project,
     at: row.updatedAt,
     words: lower([row.title, project, row.computer, ticket, branch]),

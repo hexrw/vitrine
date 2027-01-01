@@ -334,6 +334,7 @@ describe('the edge of a long-living session', () => {
       'features/palette/command-palette.tsx',
       'features/master/master-arrival.tsx',
       'features/board/entry-card.tsx',
+      'features/map/map-card.tsx',
       'components/session-line.tsx',
     ];
     for (const file of files) {

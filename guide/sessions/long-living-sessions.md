@@ -28,7 +28,7 @@ Only you make a session long-living, at the Mac that runs it. A session cannot d
 
 ## See which are long-living
 
-A long-living session has a gold edge round its card, in the Sessions list, the switcher and the palette, on Everything and on the page with no session open, and a small loop beside its title that says **Long-living**. Nothing else is gold. To list them alone, open **View** over the Sessions list and tick **Long-living** under **Session type**; in a terminal, `vitrine session list --long` (or `--short` for the others).
+A long-living session has a gold edge round its card, in the Sessions list, the switcher and the palette, on Everything, on the Map and on the page with no session open, and a small loop beside its title that says **Long-living**. Nothing else is gold. To list them alone, open **View** over the Sessions list and tick **Long-living** under **Session type**; in a terminal, `vitrine session list --long` (or `--short` for the others).
 
 ## What it keeps
 

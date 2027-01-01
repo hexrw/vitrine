@@ -6,7 +6,7 @@ Three levels, by the zoom and by how many are in view (`web/src/lib/map/levels.t
 
 | Level | From | A session is |
 |---|---|---|
-| far | the whole map | a tile on the canvas, in its icon's colour with its state's mark. What waits for the person is drawn last, over everything, and never smaller than 10 px |
+| far | the whole map | a tile on the canvas, in its icon's colour with its state's mark. What waits for the person is drawn last, over everything, and never smaller than 10 px. A long-living session's tile has the gold edge of its card ([long-living.md](long-living.md#how-it-is-told-apart)) |
 | mid | 33 % | a card in the page: mark, title, state, what it asks or does |
 | near | 74 % | the same card; the nearest show their chat or their terminal live, and take a message. Any other says what is known of it and what it was first asked |
 

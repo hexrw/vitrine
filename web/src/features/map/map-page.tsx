@@ -55,6 +55,7 @@ import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/
 import { type Arrow, neighbour, seen } from '@/lib/map/view';
 import { parseMapSearch } from '@/lib/route-search';
 import { paneOf } from '@/lib/session-kind';
+import { cn } from '@/lib/utils';
 import { nextStop } from '@/lib/zoom';
 import { MapCamera, still } from './map-camera';
 import { type CardActs, MapCards } from './map-card';
@@ -534,13 +535,16 @@ export function MapPage(): ReactNode {
           </span>
         ) : scene.nodes.length > 0 ? (
           <span className="flex items-center gap-2">
-            {MAP.running(scene.running)}
+            {/* On a narrow bar what waits is what one needs to see. */}
+            <span className={cn(scene.waiting > 0 && '@max-md/pane:hidden')}>
+              {MAP.running(scene.running)}
+            </span>
             {scene.waiting > 0 && (
               <button
                 type="button"
                 onClick={nextWaits}
                 title={MAP.nextWaiting}
-                className="rounded-sm text-waiting-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                className="whitespace-nowrap rounded-sm text-waiting-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {MAP.waiting(scene.waiting)}
               </button>

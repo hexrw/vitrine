@@ -17,6 +17,8 @@ export interface Paint {
   quiet: string;
   failed: string;
   ring: string;
+  /** The edge of a long-living session. */
+  gold: string;
   /** A tile chosen for a message to several. */
   picked: string;
   line: string;
@@ -39,6 +41,7 @@ const TOKENS = {
   quiet: 'var(--mark-quiet)',
   failed: 'var(--destructive)',
   ring: 'var(--ring)',
+  gold: 'var(--gold)',
   picked: 'color-mix(in srgb, var(--ring) 24%, var(--session-card))',
   line: 'color-mix(in srgb, var(--muted-foreground) 70%, transparent)',
 } as const;

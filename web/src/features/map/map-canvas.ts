@@ -44,6 +44,8 @@ const PALE = { waits: 0.8, rest: 0.4 };
 const NAMED_FROM = 56;
 /** A tile narrower than this is its mark alone. */
 const TILE_FROM = 24;
+/** A name cut to fewer letters than this says nothing: its number makes room. */
+const SHORT_NAME = 5;
 const DASHED: ReadonlySet<Relation> = new Set(['files']);
 const DOTTED: ReadonlySet<Relation> = new Set(['branch']);
 
@@ -193,13 +195,17 @@ function head(
   const marked = r.kind === 'team' || roomy;
   const start = x;
   if (marked) x += 14;
-  const facts = roomy
-    ? [r.paused ? paused : null, String(r.count)].filter(Boolean).join(' · ')
-    : '';
+  let facts = roomy ? [r.paused ? paused : null, String(r.count)].filter(Boolean).join(' · ') : '';
   ctx.font = `400 12px ${paint.font}`;
   const factsWide = facts ? ctx.measureText(facts).width + 10 : 0;
   ctx.font = `${r.kind === 'team' ? 600 : 500} ${size}px ${paint.font}`;
-  const name = cut(ctx, r.name, Math.max(0, end - x - factsWide));
+  let name = cut(ctx, r.name, Math.max(0, end - x - factsWide));
+  // With a corner of the region in the window the name has the room alone: the number beside it
+  // ran into what waits.
+  if (facts && name !== r.name && name.length < SHORT_NAME) {
+    facts = '';
+    name = cut(ctx, r.name, Math.max(0, end - x));
+  }
   const after = x + ctx.measureText(name).width + 8;
   clear(start, facts ? after + factsWide - 10 : after - 8);
   ctx.fillStyle = paint.ink;
@@ -256,6 +262,13 @@ function tile(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, at: Rect): void 
   ctx.lineWidth = 1;
   ctx.strokeStyle = n.blocked ? paint.ink : paint.cardEdge;
   ctx.stroke();
+  if (n.long) {
+    // Inside the edge, as on its card: what says that it is blocked stays in sight.
+    box(ctx, inflate(at, -1.25), Math.max(2, at.w * 0.08 - 1.25));
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = paint.gold;
+    ctx.stroke();
+  }
   ctx.globalAlpha = before;
   if (among) tick(ctx, paint, at);
 }

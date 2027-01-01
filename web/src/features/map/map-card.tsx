@@ -6,6 +6,7 @@
 import { ArrowUpRight, Check, MessageSquare, SquareTerminal } from 'lucide-react';
 import { type CSSProperties, lazy, memo, type ReactNode, Suspense } from 'react';
 import { IconMark } from '@/components/icon-mark';
+import { LongMark } from '@/components/long-mark';
 import { StateShape } from '@/components/state-shape';
 import { cardTint } from '@/features/terminal/session-card';
 import { loadMapPreview } from '@/lazy';
@@ -55,6 +56,10 @@ interface MapCardProps {
   acts: CardActs;
 }
 
+/** What its mark says of a long-living one: the object is another at each answer of the server. */
+const longNow = ({ long }: MapNode): string =>
+  long === null ? '' : long === true ? 'long' : `long ${long.state} ${long.why}`;
+
 const same = (a: MapCardProps, b: MapCardProps): boolean =>
   a.step === b.step &&
   a.near === b.near &&
@@ -73,6 +78,7 @@ const same = (a: MapCardProps, b: MapCardProps): boolean =>
   a.node.session?.tickets?.[0] === b.node.session?.tickets?.[0] &&
   a.node.shape === b.node.shape &&
   a.node.lead === b.node.lead &&
+  longNow(a.node) === longNow(b.node) &&
   a.node.at === b.node.at &&
   a.node.color === b.node.color &&
   a.node.mark.icon?.name === b.node.mark.icon?.name &&
@@ -86,9 +92,10 @@ const NO_FACTS: readonly string[] = [];
 /** Of one that sleeps everything is paler, what its chat's rows colour too. */
 const FAINT = { '--foreground': 'var(--muted-foreground)' } as CSSProperties;
 
-const PLAIN_EDGE = 'inset 0 0 0 1px var(--session-edge)';
-/** As every session's card that waits has (`.session-card` in app.css). */
-const WAITING_EDGE = 'inset 0 0 0 1px color-mix(in srgb, var(--mark-waiting) 50%, transparent)';
+/** The line `.session-card` in app.css draws, inside the gold edge of a long-living one. */
+const edge = (colour: string) => ({ '--session-ring': colour }) as CSSProperties;
+/** As every session's card that waits has. */
+const WAITING_EDGE = edge('color-mix(in srgb, var(--mark-waiting) 50%, transparent)');
 
 const TONE: Record<Said['tone'], string> = {
   plain: 'text-muted-foreground',
@@ -174,6 +181,7 @@ export const MapCard = memo(function MapCard({
     <div
       data-map-card={node.key}
       data-needs={waits || undefined}
+      data-long={Boolean(node.long)}
       data-map-chosen={chosen || undefined}
       data-chosen={picked || undefined}
       className={cn(
@@ -189,7 +197,11 @@ export const MapCard = memo(function MapCard({
         ...cardTint(mark),
         ...(node.faint && !dim ? FAINT : null),
         // Its fill and its tick say it: an edge as well would be the focus's ring once more.
-        ...(picked ? { boxShadow: waits ? WAITING_EDGE : PLAIN_EDGE } : null),
+        ...(picked
+          ? waits
+            ? WAITING_EDGE
+            : edge(node.long ? 'transparent' : 'var(--session-edge)')
+          : null),
         left: rect.x * step,
         top: rect.y * step,
         width: wide,
@@ -217,6 +229,7 @@ export const MapCard = memo(function MapCard({
           <CardButtons node={node} shows={preview.t} chosen={chosen} acts={acts} />
         )}
         <span className="flex h-[1.125rem] shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
+          <LongMark long={node.long} />
           <StateShape shape={node.shape} />
           {wide >= 140 && <span>{shortAgo(node.at, now)}</span>}
         </span>
@@ -225,7 +238,8 @@ export const MapCard = memo(function MapCard({
       {!live && words}
       <div data-map-room="" className="min-h-0 flex-1 overflow-hidden">
         {asked && (
-          <p className="mt-1 line-clamp-5 border-border border-l-2 pl-2 text-muted-foreground text-xs leading-4">
+          // Whole lines only: what stands over and under it may leave room for half a one.
+          <p className="mt-1 line-clamp-5 max-h-[round(down,100%-0.25rem,1rem)] border-border border-l-2 pl-2 text-muted-foreground text-xs leading-4">
             {asked}
           </p>
         )}

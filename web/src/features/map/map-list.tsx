@@ -5,7 +5,7 @@
 import { type MouseEvent, memo, type ReactNode, useId } from 'react';
 import { ago } from '@/lib/format';
 import { MAP } from '@/lib/glossary-map';
-import { LIFECYCLE } from '@/lib/glossary-terminal';
+import { LIFECYCLE, LONG } from '@/lib/glossary-terminal';
 import { type MapNode, relationsInWords, type Scene } from '@/lib/map/scene';
 import type { Said } from './use-said';
 
@@ -98,6 +98,7 @@ export const MapList = memo(function MapList({
                     n.title,
                     picked.has(n.key) ? LIFECYCLE.chosen : null,
                     n.lead ? MAP.lead : null,
+                    n.long ? LONG.name : null,
                     n.word,
                     said(n)?.text,
                     ...relationsInWords(scene, n.key),
