@@ -318,7 +318,7 @@ To move an existing Vitrine, make a backup and restore it there: [Move to a new 
 
 ## Use
 
-Open the page with `vitrine open`. It starts in the simple view: Sessions, To do, the Inbox, Search, Usage, the Guide and the Settings you need first. **Advanced mode**, under **More pages** at the foot of the sidebar, shows the rest. A phone always shows the simple view.
+Open the page with `vitrine open`. It starts in the simple view: Sessions, the Map, To do, the Inbox, Search, Usage, the Guide and the Settings you need first. **Advanced mode**, under **More pages** at the foot of the sidebar, shows the rest. A phone always shows the simple view.
 
 | I want to | How |
 |---|---|

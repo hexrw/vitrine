@@ -265,12 +265,18 @@ test('the rail: the main pages with their word, the others as icons, More for wh
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/todo');
   const icons = column(page).locator('[data-slot="sidebar-header"] [data-column-icon]');
-  await expect(icons.filter({ hasText: /./ })).toHaveText(['Sessions', 'To do', 'Inbox', 'Search']);
+  await expect(icons.filter({ hasText: /./ })).toHaveText([
+    'Sessions',
+    'Map',
+    'To do',
+    'Inbox',
+    'Search',
+  ]);
   const names = () =>
     icons.evaluateAll((all) => all.map((el) => el.getAttribute('data-column-icon') ?? ''));
   await expect
-    .poll(async () => (await names()).slice(0, 4))
-    .toEqual(['sessions', 'todo', 'inbox', 'search']);
+    .poll(async () => (await names()).slice(0, 5))
+    .toEqual(['sessions', 'map', 'todo', 'inbox', 'search']);
   const rail = page.locator('[data-rail]');
   expect((await rail.boundingBox())?.width).toBe(56);
   const all = await names();

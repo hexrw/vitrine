@@ -21,11 +21,12 @@ New to Vitrine? Begin with these steps, in this order.
 
 ## The pages
 
-On the left edge (the sidebar), on every page: **Sessions**, **To do**, **Inbox** and **Search** with their names, the others as icons while there is room, and the rest in **More pages** (the three dots). On a phone they are in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
+On the left edge (the sidebar), on every page: **Sessions**, **Map**, **To do**, **Inbox** and **Search** with their names, the others as icons while there is room, and the rest in **More pages** (the three dots). On a phone they are in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
 
 | Page | For |
 |---|---|
 | **Sessions** | The sessions Vitrine runs: start one, read and write in its chat or terminal ([The Sessions page](../sessions/the-sessions-page.md)) |
+| **Map** | Every session at once, as one picture you can zoom ([The Map](../sessions/the-map.md)) |
 | **To do** | What sessions wait on you for: questions, action items, permission prompts ([To do and questions](../todo/to-do-and-questions.md)) |
 | **Inbox** | What happened and is worth knowing ([The Inbox](../todo/the-inbox.md)) |
 | **Search** | Every session's words, titles and tickets ([Search](../search-and-data/search.md)) |

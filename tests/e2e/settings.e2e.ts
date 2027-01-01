@@ -332,7 +332,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
       .locator('[data-slot="sidebar-header"] [data-column-icon]')
       .evaluateAll((icons) => icons.map((icon) => icon.getAttribute('aria-label') ?? ''));
   const firstThree = async () => (await pages()).slice(0, 3);
-  await expect.poll(firstThree).toEqual(['Sessions', 'To do', 'Inbox']);
+  await expect.poll(firstThree).toEqual(['Sessions', 'Map', 'To do']);
 
   // To do one place up, from the keyboard, on its handle.
   const handle = page.getByRole('button', { name: 'Move To do' });

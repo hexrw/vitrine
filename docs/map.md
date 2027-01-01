@@ -1,6 +1,6 @@
 # The map
 
-`/map` shows every session that runs, or rested for less than a day, as one large drawing: those of a team, a project or a linked computer stand together, each at a place of its own, with lines between those that have to do with each other. It is for the eye that knows where something stands; the Sessions list is for reading. In Advanced mode only.
+`/map` shows every session that runs, or rested for less than a day, as one large drawing: those of a team, a project or a linked computer stand together, each at a place of its own, with lines between those that have to do with each other. It is for the eye that knows where something stands; the Sessions list is for reading. In both modes, under Sessions on the rail with its word; on a phone in More.
 
 Three levels, by the zoom and by how many are in view (`web/src/lib/map/levels.ts`):
 
@@ -103,7 +103,7 @@ There a frame came only every 50 to 130 ms, so nearly every one had a pass of Re
 
 ## Not built
 
-Moving a session or a region by hand; a small map of the whole; the map on a phone. A place has its `by` (`auto` or `person`) for the first.
+Moving a session or a region by hand; a small map of the whole; a layout of its own on a phone. A place has its `by` (`auto` or `person`) for the first.
 
 ## Tests
 

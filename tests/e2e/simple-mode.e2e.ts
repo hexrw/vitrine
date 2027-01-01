@@ -50,7 +50,7 @@ async function offered(page: Page, name: string): Promise<boolean> {
 }
 
 /** The simple mode's pages on the rail (the Guide is in its More), and those it hides. */
-const SIMPLE_PAGES = ['sessions', 'todo', 'inbox', 'usage', 'search', 'settings'];
+const SIMPLE_PAGES = ['sessions', 'map', 'todo', 'inbox', 'usage', 'search', 'settings'];
 const HIDDEN_PAGES = [
   'board',
   'days',

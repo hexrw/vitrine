@@ -33,7 +33,7 @@ export function columnWidth(stored: string | null, windowWidth: number, scale = 
 export type ColumnIcon = SidebarItem | 'search';
 
 /** The main pages, in their usual order: at the rail's top, each with its word under its icon. */
-export const WORDED: readonly ColumnIcon[] = ['sessions', 'todo', 'inbox', 'search'];
+export const WORDED: readonly ColumnIcon[] = ['sessions', 'map', 'todo', 'inbox', 'search'];
 
 /**
  * The rail's pages: the main ones, which always show, and the others. Once the owner has set an

@@ -48,9 +48,9 @@ describe('the rail’s pages', () => {
   const usual = sidebarLayout(undefined, undefined).main;
   const size = { main: 44, other: 32, gap: 4 };
 
-  test('the four main pages first, then the others in the owner’s order', () => {
+  test('the five main pages first, then the others in the owner’s order', () => {
     const rail = railPages(usual);
-    expect(rail.main).toEqual(['sessions', 'todo', 'inbox', 'search']);
+    expect(rail.main).toEqual(['sessions', 'map', 'todo', 'inbox', 'search']);
     expect(rail.others[0]).toBe('board');
     expect(rail.others).not.toContain('todo');
     expect(rail.main.length + rail.others.length).toBe(usual.length + 1);
@@ -66,16 +66,16 @@ describe('the rail’s pages', () => {
 
   test('what does not fit the height goes in More from the bottom up, and none is lost', () => {
     const { main, others } = railPages(usual);
-    for (const height of [0, 100, 192, 228, 264, 400, 2000]) {
+    for (const height of [0, 100, 240, 276, 312, 400, 2000]) {
       const { shown, more } = railFit(others, main.length, height, size);
       expect([...shown, ...more]).toEqual(others);
     }
-    // Four main pages and their gaps take 192 px; each other one 32 and a gap.
-    expect(railFit(others, 4, 223, size).shown).toHaveLength(0);
-    expect(railFit(others, 4, 224, size).shown).toHaveLength(1);
-    expect(railFit(others, 4, 260, size).shown).toHaveLength(2);
+    // Five main pages and their gaps take 240 px; each other one 32 and a gap.
+    expect(railFit(others, 5, 271, size).shown).toHaveLength(0);
+    expect(railFit(others, 5, 272, size).shown).toHaveLength(1);
+    expect(railFit(others, 5, 308, size).shown).toHaveLength(2);
     // Before it is measured every page shows.
-    expect(railFit(others, 4, 0, size).more).toEqual([]);
+    expect(railFit(others, 5, 0, size).more).toEqual([]);
   });
 });
 

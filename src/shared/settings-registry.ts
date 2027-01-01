@@ -242,7 +242,7 @@ const DEFINITIONS: {
     type: 'boolean',
     label: 'Advanced mode',
     description:
-      'Every page: Everything, Day by day, Projects, Skills, Routines, Improvements and the rest. Off, Vitrine shows Sessions, To do, the Inbox, Search, Usage and the Settings a newcomer needs. A phone always shows those only.',
+      'Every page: Everything, Day by day, Projects, Skills, Routines, Improvements and the rest. Off, Vitrine shows Sessions, the Map, To do, the Inbox, Search, Usage and the Settings a newcomer needs. A phone always shows those only.',
     default: false,
   },
   // ------------------------------------------------------------------ appearance

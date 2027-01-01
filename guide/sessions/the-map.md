@@ -10,8 +10,7 @@ The Map shows every session that runs, and those that rested for less than a day
 
 ## Open it
 
-1. Turn on Advanced mode (at the foot of the sidebar).
-2. Press **Map** in the sidebar, or G then W.
+Press **Map** in the sidebar, under **Sessions**, or G then W. On a phone it is under **More**.
 
 To find one session on it, open its menu in the Sessions list and choose **Open elsewhere**, then **Map**. The palette (⌘K) has **Show on the map** too.
 
@@ -77,4 +76,4 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 
 - "That session is not on the map": it has slept for more than a day, or it is archived. Wake it or bring it back, and it has a place again.
 - "moved: it needed room": a team or a project grew and had no space left where it stood. **Go there** shows where it is now. Nothing else on the map moves by itself.
-- The Map is not on a phone yet.
+- On a phone the Map is the same page on a small screen: move it with one finger, zoom with two, tap a session to choose it. It has no layout of its own there yet.

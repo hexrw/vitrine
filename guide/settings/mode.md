@@ -8,7 +8,7 @@ keywords: [mode, settings, preferences, options, advanced mode, settings page, f
 
 Open **Settings** (at the foot of the sidebar), choose **Mode**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
-- **Advanced mode** (`advancedMode`): Every page: Everything, Day by day, Projects, Skills, Routines, Improvements and the rest. Off, Vitrine shows Sessions, To do, the Inbox, Search, Usage and the Settings a newcomer needs. A phone always shows those only. Default: off.
+- **Advanced mode** (`advancedMode`): Every page: Everything, Day by day, Projects, Skills, Routines, Improvements and the rest. Off, Vitrine shows Sessions, the Map, To do, the Inbox, Search, Usage and the Settings a newcomer needs. A phone always shows those only. Default: off.
 
 Under **Only in this browser**, choose **Simple view here**, **Advanced mode here** or **As the install says** for this browser alone.
 

@@ -546,7 +546,7 @@ export function AppSidebar({
   const improvements = settings?.improvements !== false;
   // The vault's page shows only while its setting is on (docs/vault.md).
   const vault = settings?.vault === true;
-  // The simple mode's pages (lib/modes.ts): Sessions, To do, the Inbox, Usage, Search, the Guide,
+  // The simple mode's pages (lib/modes.ts): Sessions, the Map, To do, the Inbox, Usage, Search, the Guide,
   // Settings.
   const modes = useMode();
   const pages = railPages(
