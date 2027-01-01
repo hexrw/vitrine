@@ -1,7 +1,7 @@
 // Where a session is, by its moves (src/core/moves.ts): left out of the importers and the lists
 // while it is elsewhere or on its way, refused a start with the reason, here again once a later move
 // back has arrived; and the start hook's word, written once.
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,6 +66,10 @@ beforeEach(() => {
     state: 'sleeping',
     origin: 'new',
   }).id;
+});
+
+afterEach(() => {
+  setSystemTime();
 });
 
 afterAll(() => {
@@ -150,6 +154,10 @@ describe('where a session is', () => {
     db.delete(t.hostedSessions).run();
     db.delete(t.sessions).run();
     expect(importHistory(db)).toBe(0);
+    // The day it left, with the year once that is not this one.
+    setSystemTime(new Date('2027-06-15T12:00:00Z'));
+    expect(wakeRefusal(db, SID)).toBe('Moved to Second on 3 January: open it there');
+    setSystemTime(new Date('2028-06-15T12:00:00Z'));
     expect(wakeRefusal(db, SID)).toBe('Moved to Second on 3 January 2027: open it there');
     expect(movedOf(db, SID)).toMatchObject({ computer: { id: 'c2', name: 'Second' }, url: null });
   });
