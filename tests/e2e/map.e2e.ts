@@ -121,7 +121,8 @@ for (const motion of ['no-preference', 'reduce'] as const) {
           const colour = `${dots[i]},${dots[i + 1]},${dots[i + 2]},${dots[i + 3]}`;
           often.set(colour, (often.get(colour) ?? 0) + 1);
         }
-        return [...often.values()].filter((n) => n > 400).length;
+        // Those that fill a place of their own; the edges of letters have many faint ones.
+        return [...often.values()].filter((n) => n > 5000).length;
       });
     await expect.poll(colours).toBeGreaterThan(5);
   });
