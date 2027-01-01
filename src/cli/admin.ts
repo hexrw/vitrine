@@ -82,14 +82,9 @@ import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
 import { hookBase } from '../hooks/chat-hooks.ts';
-import { blockForm } from '../hooks/follow-settings.ts';
 import { installCheck } from '../hooks/install-check.ts';
-import {
-  type BlockForm,
-  type BlockSources,
-  blockLine,
-  blockSources,
-} from '../hooks/instructions.ts';
+import { blockIn } from '../hooks/instructions.ts';
+import { keptAsBlock, notCarried, toldLine } from '../hooks/instructions-move.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, slotHooked } from '../hooks/settings.ts';
 import { callersLine, refusalSummary, traceSummary } from '../server/gate.ts';
@@ -98,7 +93,7 @@ import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { Running } from '../server/serve.ts';
 import { WHEN_IDLE_COMMAND } from '../shared/daemon-restart.ts';
 import { momentText } from '../shared/time-format.ts';
-import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
+import type { AppSettings, GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { insideSession, isFile, missingLine, warn } from './common.ts';
 import { daemonNow, restartLines } from './daemon.ts';
@@ -410,19 +405,20 @@ function hostNameLines(): string[] {
   return lines;
 }
 
-/** Which form of Vitrine's block is in Claude Code's global instructions, against the setting's. */
-function instructionsLine(wanted: BlockForm): string {
+/** Where sessions get Vitrine's instructions from: the hooks, or a block in the global file. */
+function instructionsLine(asking: AppSettings): string {
   const memory = join(claudeDir(), 'CLAUDE.md');
-  let sources: BlockSources | null = null;
+  const file = join(claudeDir(), 'settings.json');
   try {
-    sources = blockSources(rootDir());
-  } catch {
-    // The checkout is gone or moved: whether there is a block can still be said.
-  }
-  try {
-    return blockLine(memory, isFile(memory) ? readFileSync(memory, 'utf8') : '', sources, wanted);
+    return toldLine({
+      memory,
+      state: blockIn(memory),
+      asBlock: keptAsBlock(),
+      notCarried: notCarried(isFile(file) ? readFileSync(file, 'utf8') : ''),
+      settings: asking,
+    });
   } catch (error) {
-    return `cannot read ${memory}: ${error instanceof Error ? error.message : String(error)}`;
+    return `cannot read ${memory} or ${file}: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
@@ -761,7 +757,7 @@ async function doctorLines(
       asking.composio === true,
     ),
   );
-  line('instructions', instructionsLine(blockForm(asking)));
+  line('instructions', instructionsLine(asking));
   line(
     'question tool',
     questionToolLine(

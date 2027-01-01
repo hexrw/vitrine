@@ -62,8 +62,9 @@ describe('the verdict of vitrine doctor', () => {
       ['listens', 'THE PAGE HAS NO PASSWORD and listens on 0.0.0.0'],
       [
         'instructions',
-        'off: no Vitrine block in /x; the setting (instructions) is full: ./install.sh',
+        'from an old block in /x, and the hooks stay quiet; take it out (vitrine hooks install)',
       ],
+      ['instructions', 'from the hooks: full; the markers in /x were changed by hand'],
       ['sessions', 'the daemon speaks protocol 8, this vitrine 9'],
       ['schema', 'warning: the store is at schema 99, from a newer Vitrine'],
       ['bun', 'Bun 1.3.8 is known to hang: update'],
