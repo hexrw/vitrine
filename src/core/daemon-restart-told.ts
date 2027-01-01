@@ -9,8 +9,8 @@ import { timePrefs } from './reminders.ts';
 import { getSettings } from './settings.ts';
 import { getSession } from './store.ts';
 
-/** The setting the notices lead to: the button stands beside it on the Settings page. */
-export const RESTART_SETTING = 'daemonRestartAnyway';
+/** What the notices lead to: the row with the button, not the setting under it that forces one. */
+export const RESTART_ABOUT = { type: 'page', id: 'daemon-restart' } as const;
 /** The Inbox's one notice for a request: that it waits, then how it ended. */
 export const noticeKey = (id: string): string => `daemon-restart:${id}`;
 
@@ -27,7 +27,7 @@ export function tellAsked(db: Db, request: DaemonRestartRequest, now = Date.now(
       kind: 'daemon-restart',
       title: `“${request.title ?? 'A session'}” asked to restart the session daemon when nothing works`,
       body: `${pendingLine({ request, state: 'waits', waits: [] }, now, prefs)}.`,
-      about: { type: 'setting', id: RESTART_SETTING },
+      about: RESTART_ABOUT,
       key: noticeKey(request.id),
     },
     {

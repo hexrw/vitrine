@@ -9015,6 +9015,7 @@ export type InboxPage =
   | 'trash'
   | 'settings'
   | 'herdr-import'
+  | 'daemon-restart'
   | 'remote-access'
   | 'computers'
   | 'agenda'

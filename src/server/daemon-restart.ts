@@ -20,7 +20,7 @@ import {
   daemonRestart,
   endRestart,
 } from '../core/daemon-restart-store.ts';
-import { noticeKey, RESTART_SETTING, tellCalledOff } from '../core/daemon-restart-told.ts';
+import { noticeKey, RESTART_ABOUT, tellCalledOff } from '../core/daemon-restart-told.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, listHosted, updateHosted, withSdkStatus } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
@@ -372,26 +372,34 @@ export class DaemonRestart {
     }
     const counted = end.resumed !== undefined;
     const idle = counted && this.#waits.length === 0;
-    raiseQuietly(this.#db, {
-      kind: 'daemon-restart',
-      title: `The session daemon was restarted at ${at}${idle ? ' while nothing worked' : ''}`,
-      body: counted ? `${doneLine(end)}.` : 'The sessions that ran sleep until you open them.',
-      about: { type: 'setting', id: RESTART_SETTING },
-      key: noticeKey(request.id),
-    });
+    raiseQuietly(
+      this.#db,
+      {
+        kind: 'daemon-restart',
+        title: `The session daemon was restarted at ${at}${idle ? ' while nothing worked' : ''}`,
+        body: counted ? `${doneLine(end)}.` : 'The sessions that ran sleep until you open them.',
+        about: RESTART_ABOUT,
+        key: noticeKey(request.id),
+      },
+      { goesOn: true },
+    );
     return true;
   }
 
   #fail(request: DaemonRestartRequest, why: string, now: number): boolean {
     if (!endRestart(this.#db, request.id, { at: now, how: 'failed', why })) return true;
-    raiseQuietly(this.#db, {
-      kind: 'daemon-restart',
-      severity: 'warning',
-      title: 'The session daemon could not be restarted',
-      body: `${why}. Look with: vitrine session daemon --check, then ${lookCommand()}`,
-      about: { type: 'setting', id: RESTART_SETTING },
-      key: noticeKey(request.id),
-    });
+    raiseQuietly(
+      this.#db,
+      {
+        kind: 'daemon-restart',
+        severity: 'warning',
+        title: 'The session daemon could not be restarted',
+        body: `${why.charAt(0).toUpperCase()}${why.slice(1)}. Look with: vitrine session daemon --check, then ${lookCommand()}`,
+        about: RESTART_ABOUT,
+        key: noticeKey(request.id),
+      },
+      { goesOn: true },
+    );
     return true;
   }
 
@@ -399,14 +407,18 @@ export class DaemonRestart {
     if (!endRestart(this.#db, request.id, { at: now, how: 'expired' })) return true;
     const held = this.#waits.map(waitWords).join(', ');
     const at = this.#clock(now);
-    raiseQuietly(this.#db, {
-      kind: 'daemon-restart',
-      severity: 'notice',
-      title: 'The session daemon was not restarted: no quiet moment came',
-      body: `${held ? `At ${at}, the latest moment, ${held}` : `The latest moment came at ${at}`}. Ask again, or restart it yourself.`,
-      about: { type: 'setting', id: RESTART_SETTING },
-      key: noticeKey(request.id),
-    });
+    raiseQuietly(
+      this.#db,
+      {
+        kind: 'daemon-restart',
+        severity: 'notice',
+        title: 'The session daemon was not restarted: no quiet moment came',
+        body: `${held ? `At ${at}, the latest moment, ${held}` : `The latest moment came at ${at}`}. Ask again, or restart it yourself.`,
+        about: RESTART_ABOUT,
+        key: noticeKey(request.id),
+      },
+      { goesOn: true },
+    );
     return true;
   }
 

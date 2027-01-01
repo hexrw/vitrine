@@ -557,15 +557,17 @@ describe('the wait', () => {
   test('a restart that fails is told at once, with the command to look', async () => {
     const { daemon, ticks } = waiting();
     daemon.next = { failed: 'it did not come back within 60 s' };
-    made(owner);
+    tellAsked(db, made(sessionA).request, NOW);
     await ticks(NOW, NOW + MIN);
     expect(daemonRestart(db).last).toMatchObject({ how: 'failed' });
     const [notice] = notices();
     expect(notice).toMatchObject({
       title: 'The session daemon could not be restarted',
       severity: 'warning',
+      // One request, one notice: asked, then failed, is not twice.
+      count: 1,
     });
-    expect(notice?.body).toContain('it did not come back within 60 s');
+    expect(notice?.body).toContain('It did not come back within 60 s');
     expect(notice?.body).toContain('vitrine session daemon --check');
   });
 
@@ -625,7 +627,11 @@ describe('what the owner sees', () => {
     expect(first).toMatchObject({
       title: '“Shop” asked to restart the session daemon when nothing works',
       acts: [{ act: 'cancelRestart', id: request.id }],
-      about: { type: 'setting' },
+      // The row with the button, not the setting that forces a restart.
+      about: {
+        label: 'Restart the session daemon',
+        path: '/settings?q=Restart%20the%20session%20daemon',
+      },
     });
     markRead(db, [first?.id ?? ''], true, NOW, true);
     expect(await restart.tick(NOW)).toBe(true);

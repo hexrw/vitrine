@@ -566,6 +566,11 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   computers: { label: 'Computers', path: '/settings?group=computers' },
   /** The import's row in Settings (Sessions), found by its search. */
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
+  /** The session daemon's row there, with Cancel while a restart waits. */
+  'daemon-restart': {
+    label: 'Restart the session daemon',
+    path: '/settings?q=Restart%20the%20session%20daemon',
+  },
   agenda: { label: 'Agenda', path: '/agenda' },
   routines: { label: 'Routines', path: '/routines' },
   improvements: { label: 'Improvements', path: '/improvements?view=batches' },

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { INBOX_PAGES } from '@shared/inbox-kinds';
 import type { DaemonRestartResponse } from '@shared/types';
 import { daemonLine, WAIT_CHOICES, WAIT_DEFAULT, waitMs } from './daemon-restart';
 import { SESSION_DAEMON as W } from './glossary-daemon';
@@ -50,4 +51,10 @@ test('what a restart waits for, who asked and until when', () => {
 test('the waits the page offers are among those the server takes, a day by default', () => {
   expect(WAIT_CHOICES.map((c) => waitMs(c.value) / HOUR)).toEqual([12, 24, 72, 168]);
   expect(waitMs(WAIT_DEFAULT)).toBe(24 * HOUR);
+});
+
+test('an Inbox notice leads to the row by its name', () => {
+  const { label, path } = INBOX_PAGES['daemon-restart'];
+  expect(label).toBe(W.title);
+  expect(new URLSearchParams(path.split('?')[1]).get('q')).toBe(W.title);
 });

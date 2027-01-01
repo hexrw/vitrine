@@ -389,6 +389,8 @@ export interface RaiseOptions {
   now?: number;
   /** When a notification with this key is stored (even dismissed), change nothing. */
   once?: boolean;
+  /** What the stored one is about moved on, as from asked to done: it is not counted once more. */
+  goesOn?: boolean;
   /** Who raises it; Vitrine when absent. */
   from?: { by: 'session'; sessionId: string } | { by: 'outside' };
 }
@@ -597,7 +599,7 @@ export function raiseNotification(
       db.update(t.notifications)
         .set({
           ...fields,
-          count: sql`${t.notifications.count} + 1`,
+          ...(options.goesOn ? {} : { count: sql`${t.notifications.count} + 1` }),
           latestAt: now,
           // One that arrives read leaves the marks as they are: read or dismissed, it stays so.
           ...(read ? {} : { readAt: null, dismissedAt: null }),
