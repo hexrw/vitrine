@@ -297,6 +297,8 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/map/previews',
   // What moving a session would do: it asks the other computer.
   '/api/sessions/:id/move',
+  // The owner's comments on its changes, those not sent among them.
+  '/api/sessions/:id/review',
   // What the owner told a long-living session, and its handoffs: `vitrine charter` shows its own.
   '/api/sessions/:id/long',
   '/api/sessions/:id/long/export',
@@ -340,6 +342,10 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/sessions/:id/move',
   'POST /api/sessions/:id/move/cancel',
   'POST /api/sessions/:id/move/keep',
+  // Comments on a session's changes.
+  'POST /api/sessions/:id/review/comments',
+  'PATCH /api/sessions/:id/review/comments/:comment',
+  'DELETE /api/sessions/:id/review/comments/:comment',
   // A long-living session's memory; the mode only back to normal (the route refuses the other way).
   'POST /api/sessions/:id/long/mode',
   'POST /api/sessions/:id/long/charter',
@@ -390,6 +396,7 @@ export const DEVICE_WRITES: readonly string[] = [
   // /api/hosted-sessions: its chat, prompts and questions
   `POST ${ONE}/ask`,
   `POST ${ONE}/ask/stop`,
+  `POST ${ONE}/review/send`,
   `POST ${ONE}/chat/prompt`,
   `POST ${ONE}/chat/stop`,
   `DELETE ${ONE}/chat/queued/:uuid`,

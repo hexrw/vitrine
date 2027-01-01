@@ -97,7 +97,9 @@ tests/remote-pairing.test.ts
 tests/remote-switch.test.ts
 tests/removal.test.ts
 tests/resumable.test.ts
+tests/review-cli.test.ts
 tests/review-schedule.test.ts
+tests/reviews.test.ts
 tests/rewind.test.ts
 tests/routine-command.test.ts
 tests/routines.test.ts

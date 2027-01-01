@@ -350,6 +350,15 @@ export const RELAY_MAY: readonly RelayRow[] = [
   },
   {
     may: 'never',
+    what: 'the comments on a session’s changes: written at its own computer, or by a device paired with it',
+    rules: [
+      ['all', `${CARD}/review`],
+      ['all', `${CARD}/review/*`],
+      ['all', `${ONE}/review/*`],
+    ],
+  },
+  {
+    may: 'never',
     what: 'a long-living session’s memory: seen and changed on its own computer',
     rules: [
       ['all', `${CARD}/long`],

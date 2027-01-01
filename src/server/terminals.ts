@@ -196,6 +196,7 @@ import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
 import type { RemoteAccess } from './remote/switch.ts';
 import { restoreFilesRoutes } from './restore-files.ts';
+import { reviewSendRoute } from './review-routes.ts';
 import { openRestore, rewindSession } from './rewind.ts';
 import { type RegisteredRoute, routesOf } from './route-names.ts';
 import { ROUTINES_PREFIX, routineRoutes, TRY_CHECK_PATH } from './routine-routes.ts';
@@ -1059,6 +1060,10 @@ export class TerminalBridge {
       },
       jsonBody,
     );
+    reviewSendRoute(app, db, jsonBody, {
+      socket,
+      notify: (ids) => this.#options.hub?.notify(ids),
+    });
     const chat = this.#options.chat; // the chat view: prompt, Esc, draft, held requests answered
     if (chat) {
       chatBridgeRoutes(

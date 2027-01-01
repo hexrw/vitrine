@@ -49,6 +49,7 @@ import {
 import { allProjectRefs } from '../core/refs.ts';
 import { removeWorkItem } from '../core/removal.ts';
 import { sessionReport } from '../core/reports.ts';
+import { diffSince, fileDiffSince } from '../core/reviews.ts';
 import { openWakesOf, wakeForecast, wakeView } from '../core/schedule-store.ts';
 import { searchEngine } from '../core/search.ts';
 import { secret } from '../core/secrets.ts';
@@ -167,6 +168,7 @@ import { mapRoutes } from './map-routes.ts';
 import { neverRunRoutes } from './never-run-routes.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
+import { reviewAnswer, reviewRoutes } from './review-routes.ts';
 import { savedRoutes } from './saved-routes.ts';
 import { SavedRuns } from './saved-runs.ts';
 import { sectionRoutes } from './section-routes.ts';
@@ -1441,6 +1443,8 @@ export function createApp({
   app.get('/api/sessions/:id/diff', async (c) => {
     const found = indexed(c);
     if (!found) return noSession(c);
+    const since = c.req.query('since');
+    if (since) return reviewAnswer(c, () => diffSince(db, found.session.id, since));
     return c.json((await sessionDiff(db, found.session.id)) satisfies DiffResponse);
   });
 
@@ -1451,6 +1455,10 @@ export function createApp({
     if (!path) return c.json({ error: 'expected ?path=' }, 400);
     const uncommitted = c.req.query('uncommitted') === '1';
     const repository = c.req.query('repository') || null;
+    const since = c.req.query('since');
+    if (since) {
+      return reviewAnswer(c, () => fileDiffSince(db, found.session.id, since, path, repository));
+    }
     return c.json(
       (await sessionFileDiff(
         db,
@@ -1461,6 +1469,8 @@ export function createApp({
       )) satisfies FileDiffResponse,
     );
   });
+
+  reviewRoutes(app, db, { notify: (id) => hub.notify([id]) });
 
   /** ?from=&to= as local days: today by default, `to` defaulting to `from`. */
   const dayRange = (c: Context): { from: string; to: string } | null => {
