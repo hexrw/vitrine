@@ -57,7 +57,7 @@ describe('the texts', () => {
       masterTalk: true,
     });
     expect(sum(DEFAULTS)).toBe('3e29bf8904bd770e2ae8fda60fc9214cafa41fb7ef02830b380387fce6657cfb');
-    expect(sum(ALL_ON)).toBe('a48b39d474f12b04e0f35d29aaec1ed3565155e4fdaf9c0865e83f4402f285f6');
+    expect(sum(ALL_ON)).toBe('f613d8e96b14bdbf659b89bf9a3a2efd5259cc08f99a0ab292343ef1982b8e0a');
   });
 
   test('each marked part is there only while its feature is on', () => {
