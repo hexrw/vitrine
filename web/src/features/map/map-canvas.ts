@@ -26,6 +26,8 @@ export interface Drawing {
   words: ((line: MapLine) => string) | null;
   /** The chosen session: a ring round it. */
   focus: string | null;
+  /** Those chosen for one message to all of them: a tick, as on their cards. */
+  picked: ReadonlySet<string>;
   /** Those not dimmed while something is chosen or searched; null: none is dimmed. */
   lit: ReadonlySet<string> | null;
   /** The word for a team that is held. */
@@ -215,17 +217,47 @@ function head(
   ctx.fillText(facts, after, y);
 }
 
-function tile(ctx: Ctx, { paint }: Drawing, n: MapNode, at: Rect): void {
-  if (at.w < TILE_FROM) return;
+/** In a tile's upper corner; of one that is its mark alone, round that mark. */
+function tick(ctx: Ctx, paint: Paint, at: Rect): void {
+  ctx.beginPath();
+  if (at.w < TILE_FROM) {
+    const { x, y } = middle(at);
+    ctx.arc(x, y, Math.max(5, at.w * 0.3), 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = paint.ring;
+    ctx.stroke();
+    return;
+  }
+  const r = Math.max(5, Math.min(8, at.w * 0.09));
+  const c = { x: at.x + r + 3, y: at.y + r + 3 };
+  ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = paint.ring;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(c.x - r * 0.45, c.y + r * 0.02);
+  ctx.lineTo(c.x - r * 0.1, c.y + r * 0.38);
+  ctx.lineTo(c.x + r * 0.48, c.y - r * 0.34);
+  ctx.lineWidth = Math.max(1.25, r * 0.24);
+  ctx.strokeStyle = paint.region;
+  ctx.stroke();
+}
+
+function tile(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, at: Rect): void {
+  const among = picked.has(n.key);
+  if (at.w < TILE_FROM) {
+    if (among) tick(ctx, paint, at);
+    return;
+  }
   const before = ctx.globalAlpha;
   if (n.faint) ctx.globalAlpha = before * 0.5;
   box(ctx, at, Math.max(2, at.w * 0.08));
-  ctx.fillStyle = paint.tile[n.color] ?? paint.card;
+  ctx.fillStyle = among ? paint.picked : (paint.tile[n.color] ?? paint.card);
   ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = n.blocked ? paint.ink : paint.cardEdge;
+  ctx.lineWidth = among ? 2 : 1;
+  ctx.strokeStyle = among ? paint.ring : n.blocked ? paint.ink : paint.cardEdge;
   ctx.stroke();
   ctx.globalAlpha = before;
+  if (among) tick(ctx, paint, at);
 }
 
 /** The point halfway along a curve, and where it bends: a little aside, so two lines part. */

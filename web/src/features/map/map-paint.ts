@@ -17,6 +17,8 @@ export interface Paint {
   quiet: string;
   failed: string;
   ring: string;
+  /** A tile chosen for a message to several. */
+  picked: string;
   line: string;
   /** By the icon palette's names. */
   tile: Record<string, string>;
@@ -37,6 +39,7 @@ const TOKENS = {
   quiet: 'var(--mark-quiet)',
   failed: 'var(--destructive)',
   ring: 'var(--ring)',
+  picked: 'color-mix(in srgb, var(--ring) 24%, var(--session-card))',
   line: 'color-mix(in srgb, var(--muted-foreground) 70%, transparent)',
 } as const;
 

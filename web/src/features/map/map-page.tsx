@@ -2,6 +2,7 @@
 // computer together, with the lines between them. Far out each is a tile with its state; nearer, a
 // card. This file holds what is chosen, searched and shown, the bar and the keys; the drawing and
 // the hands are map-stage.tsx, where each session stands is the server's (src/core/map/places.ts).
+import { nodeKey } from '@shared/map-regions';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { Maximize, Minus, Network, Plus, Search, Waypoints, X } from 'lucide-react';
@@ -36,19 +37,22 @@ import {
 import { Input } from '@/components/ui/input';
 import { type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { useShortcuts } from '@/features/shortcuts/registry';
+import { askTeam } from '@/features/team/team-store';
 import { askRowMenu } from '@/features/terminal/row-menu-ask';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { useSaveSetting } from '@/hooks/use-save-setting';
-import { loadMapFront } from '@/lazy';
+import { loadMapFront, loadMapSeveral } from '@/lazy';
 import { boxState, canSend } from '@/lib/conversation';
 import { MAP_PAGE } from '@/lib/glossary';
-import { MAP } from '@/lib/glossary-map';
+import { MAP, MAP_SEVERAL } from '@/lib/glossary-map';
+import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { centred, filled, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
 import { MID_FROM } from '@/lib/map/levels';
 import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/map/lines';
 import { found, linesOf, type MapNode, nextWaiting, regionsMoved, sceneOf } from '@/lib/map/scene';
-import { type Arrow, neighbour } from '@/lib/map/view';
+import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/map/several';
+import { type Arrow, neighbour, seen } from '@/lib/map/view';
 import { parseMapSearch } from '@/lib/route-search';
 import { paneOf } from '@/lib/session-kind';
 import { nextStop } from '@/lib/zoom';
@@ -62,6 +66,7 @@ import { usePreviews } from './use-previews';
 import { useSaid } from './use-said';
 
 const MapFront = lazy(loadMapFront);
+const MapSeveral = lazy(() => loadMapSeveral().then((m) => ({ default: m.MapSeveral })));
 
 /** From here on Enter opens the session in focus; further out it goes closer first. */
 const OPENS_FROM = 0.77;
@@ -129,6 +134,33 @@ export function MapPage(): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const [boxWanted, setBoxWanted] = useState(false);
   const [answering, setAnswering] = useState<string | null>(null);
+
+  // ------------------------------------------------------------- several at once
+
+  const [picks, setPicks] = useState<Picked>(NONE);
+  /** Those of them that are still here. */
+  const picked = useMemo(() => {
+    const here = [...picks].filter((key) => {
+      const node = scene.node.get(key);
+      return node && canPick(node);
+    });
+    return here.length === picks.size ? picks : new Set(here);
+  }, [picks, scene.node]);
+  /** The hosted sessions the dialog is open for. */
+  const [writingTo, setWritingTo] = useState<readonly string[] | null>(null);
+  const pickAlso = (nodes: readonly MapNode[], how: 'add' | 'turn') => {
+    if (nodes.length > 0 && !nodes.some(canPick)) return void toast(MAP_SEVERAL.notHere);
+    const next = pick(picked, nodes, how);
+    setPicks(next.picked);
+    if (next.left > 0) toast(MAP_SEVERAL.most(MOST_PICKED, next.left));
+  };
+  const writeToPicked = () => {
+    const sessions = [...picked].flatMap((key) => scene.node.get(key)?.session ?? []);
+    // To a whole team it goes the team's way, and is kept on its page.
+    const team = wholeTeam(sessions, list.data?.sessions ?? []);
+    if (team) askTeam({ kind: 'message', team, to: 'all' });
+    else setWritingTo(sessions.map((s) => s.id));
+  };
 
   // ------------------------------------------------------------ where one looks
 
@@ -268,10 +300,11 @@ export function MapPage(): ReactNode {
   const far = camera.now.zoom < MID_FROM && subject === null;
   const lit = useMemo(() => {
     if (hits) return new Set(hits.map((n) => n.key));
-    if (!focus) return null;
+    // While several are chosen each counts the same.
+    if (!focus || picked.size > 0) return null;
     const own = linesOf(scene, focus);
     return own.length > 0 ? new Set([focus, ...own.flatMap((l) => [l.from, l.to])]) : null;
-  }, [hits, focus, scene]);
+  }, [hits, focus, scene, picked.size]);
   // Far out the words would cover the tiles they are about.
   const words =
     subject && view.level !== 'far'
@@ -289,6 +322,7 @@ export function MapPage(): ReactNode {
     bundles: far && !hits ? bundled(drawn.lines, (key) => scene.node.get(key)?.region) : [],
     words,
     focus,
+    picked,
     lit,
     paused: MAP.paused,
   };
@@ -326,7 +360,21 @@ export function MapPage(): ReactNode {
     };
     askRowMenu(node.session, anchorOf(node.key), place ?? under);
   };
-  const onPress = (hit: Hit) => {
+  const onPress = (hit: Hit, more: boolean) => {
+    if (more) {
+      if (hit && 'node' in hit) {
+        // The one in focus comes along: it was chosen first.
+        const first = picked.size === 0 && focus !== hit.node.key && scene.node.get(focus ?? '');
+        pickAlso(first && canPick(first) ? [first, hit.node] : [hit.node], 'turn');
+        choose(hit.node.key, true);
+      } else if (hit) {
+        pickAlso(
+          scene.nodes.filter((n) => n.region === hit.region.key),
+          'turn',
+        );
+      }
+      return;
+    }
     if (!hit) setFocus(null);
     else if ('node' in hit) choose(hit.node.key, true);
     else fitTo(hit.region.key);
@@ -361,6 +409,7 @@ export function MapPage(): ReactNode {
   const back = () => {
     if (answering) closeAnswer();
     else if (typed !== null) closeSearch();
+    else if (picked.size > 0) setPicks(NONE);
     else if (focus && camera.now.zoom >= OPENS_FROM) outOf(focus);
     else if (focus) setFocus(null);
     else fitTo();
@@ -394,9 +443,15 @@ export function MapPage(): ReactNode {
   useShortcuts('map', {
     'map.move': (event) => step(event.key as Arrow),
     'map.write': () => {
+      if (picked.size > 0) return writeToPicked();
       const node = focus ? scene.node.get(focus) : undefined;
       if (!node || !takes(node)) return false;
       write(node);
+    },
+    'map.choose': () => {
+      const node = focus ? scene.node.get(focus) : undefined;
+      if (!node) return false;
+      pickAlso([node], 'turn');
     },
     'map.search': openSearch,
     'map.in': () => zoomBy(1),
@@ -421,7 +476,30 @@ export function MapPage(): ReactNode {
       underBoard={false}
       width="whole"
       count={
-        scene.nodes.length > 0 && (
+        picked.size > 0 ? (
+          <span
+            role="toolbar"
+            aria-label={LIFECYCLE.choiceLabel}
+            data-map-picked={picked.size}
+            className="flex items-center gap-1"
+          >
+            <span aria-live="polite" className="pr-1">
+              {LIFECYCLE.selected(picked.size)}
+            </span>
+            <Button size="sm" onClick={writeToPicked}>
+              {MAP_SEVERAL.write}
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={LIFECYCLE.clearSelection}
+              title={LIFECYCLE.clearSelection}
+              onClick={() => setPicks(NONE)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </span>
+        ) : scene.nodes.length > 0 ? (
           <span className="flex items-center gap-2">
             {MAP.running(scene.running)}
             {scene.waiting > 0 && (
@@ -435,7 +513,7 @@ export function MapPage(): ReactNode {
               </button>
             )}
           </span>
-        )
+        ) : null
       }
       actions={
         <div className="flex items-center gap-1">
@@ -518,6 +596,7 @@ export function MapPage(): ReactNode {
       <MapList
         scene={scene}
         focus={focus}
+        picked={picked}
         said={said}
         now={now}
         onEnter={enter}
@@ -572,10 +651,12 @@ export function MapPage(): ReactNode {
             now={now}
             lit={lit}
             focus={focus}
+            picked={picked}
             acts={acts}
           />
         }
         onPress={onPress}
+        onFrame={(part) => pickAlso(seen(scene.nodes, part).filter(canPick), 'add')}
         onEnter={onEnter}
         onMenu={menuFor}
         onPoint={setPointed}
@@ -613,6 +694,18 @@ export function MapPage(): ReactNode {
         )}
         {labelled && <TileLabel camera={camera} node={labelled} said={said(labelled)} />}
       </MapStage>
+      {writingTo && (
+        <Suspense>
+          <MapSeveral
+            ids={writingTo}
+            onSent={(id) =>
+              setPicks((was) => new Set([...was].filter((key) => key !== nodeKey(id))))
+            }
+            onClose={() => setWritingTo(null)}
+            onFocusBack={() => focus && choose(focus, true)}
+          />
+        </Suspense>
+      )}
     </PageFrame>
   );
 }

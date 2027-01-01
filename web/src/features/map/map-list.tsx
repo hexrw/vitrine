@@ -5,6 +5,7 @@
 import { type MouseEvent, memo, type ReactNode, useId } from 'react';
 import { ago } from '@/lib/format';
 import { MAP } from '@/lib/glossary-map';
+import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { type MapNode, relationsInWords, type Scene } from '@/lib/map/scene';
 import type { Said } from './use-said';
 
@@ -52,6 +53,7 @@ const NodeLink = memo(
 export const MapList = memo(function MapList({
   scene,
   focus,
+  picked,
   said,
   now,
   onEnter,
@@ -59,6 +61,8 @@ export const MapList = memo(function MapList({
 }: {
   scene: Scene;
   focus: string | null;
+  /** Those chosen for one message to all of them. */
+  picked: ReadonlySet<string>;
   said: (node: MapNode) => Said | null;
   now: number;
   onEnter: (node: MapNode) => void;
@@ -92,6 +96,7 @@ export const MapList = memo(function MapList({
                   onFocus={onFocus}
                   says={[
                     n.title,
+                    picked.has(n.key) ? LIFECYCLE.chosen : null,
                     n.lead ? MAP.lead : null,
                     n.word,
                     said(n)?.text,

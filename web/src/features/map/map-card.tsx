@@ -3,7 +3,7 @@
 // near what is known of it. The nearest show their chat or their terminal live in the room under
 // that (`data-map-room`; use-previews.ts says which), with a line to answer or to write to them.
 // Hidden from a screen reader, which has the map's list (map-list.tsx).
-import { ArrowUpRight, MessageSquare, SquareTerminal } from 'lucide-react';
+import { ArrowUpRight, Check, MessageSquare, SquareTerminal } from 'lucide-react';
 import { lazy, memo, type ReactNode, Suspense } from 'react';
 import { IconMark } from '@/components/icon-mark';
 import { StateShape } from '@/components/state-shape';
@@ -42,6 +42,8 @@ interface MapCardProps {
   now: number;
   dim: boolean;
   chosen: boolean;
+  /** Among those chosen for one message to all of them. */
+  picked: boolean;
   /** What it shows live; null: it is not among the nearest, or has nothing yet. */
   preview: Preview | null;
   /** It takes a message from here. */
@@ -54,6 +56,7 @@ const same = (a: MapCardProps, b: MapCardProps): boolean =>
   a.near === b.near &&
   a.dim === b.dim &&
   a.chosen === b.chosen &&
+  a.picked === b.picked &&
   a.now === b.now &&
   a.said?.text === b.said?.text &&
   a.said?.tone === b.said?.tone &&
@@ -90,6 +93,7 @@ export const MapCard = memo(function MapCard({
   now,
   dim,
   chosen,
+  picked,
   preview,
   takes,
   acts,
@@ -151,6 +155,7 @@ export const MapCard = memo(function MapCard({
       data-map-card={node.key}
       data-needs={waits || undefined}
       data-map-chosen={chosen || undefined}
+      data-chosen={picked || undefined}
       className={cn(
         'session-card group/map absolute flex flex-col gap-1 overflow-hidden text-foreground',
         near ? 'p-3' : 'p-2',
@@ -168,7 +173,13 @@ export const MapCard = memo(function MapCard({
     >
       <div className="flex min-w-0 items-start gap-1.5">
         <span data-session-icon="" className="grid h-[1.125rem] shrink-0 place-items-center">
-          <IconMark {...mark} size="line" className="size-(--session-icon)" />
+          {picked ? (
+            <span className="grid size-(--session-icon) place-items-center rounded-full bg-ring text-background">
+              <Check className="size-3" strokeWidth={3} />
+            </span>
+          ) : (
+            <IconMark {...mark} size="line" className="size-(--session-icon)" />
+          )}
         </span>
         {roomy ? (
           name
@@ -297,7 +308,10 @@ function CardButtons({
 }
 
 interface PlacedProps
-  extends Pick<MapCardProps, 'node' | 'step' | 'near' | 'now' | 'dim' | 'chosen' | 'acts'> {
+  extends Pick<
+    MapCardProps,
+    'node' | 'step' | 'near' | 'now' | 'dim' | 'chosen' | 'picked' | 'acts'
+  > {
   scene: Scene;
   said: (node: MapNode) => Said | null;
   previews: Previews;
@@ -333,12 +347,14 @@ export const MapCards = memo(function MapCards({
   keys,
   lit,
   focus,
+  picked,
   ...rest
-}: Omit<PlacedProps, 'node' | 'dim' | 'chosen'> & {
+}: Omit<PlacedProps, 'node' | 'dim' | 'chosen' | 'picked'> & {
   keys: readonly string[];
   /** Those not dimmed; null: none is. */
   lit: ReadonlySet<string> | null;
   focus: string | null;
+  picked: ReadonlySet<string>;
 }): ReactNode {
   return keys.map((key) => {
     const node = rest.scene.node.get(key);
@@ -350,6 +366,7 @@ export const MapCards = memo(function MapCards({
           node={node}
           dim={lit !== null && !lit.has(key)}
           chosen={focus === key}
+          picked={picked.has(key)}
         />
       )
     );

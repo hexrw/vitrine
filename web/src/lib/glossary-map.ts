@@ -1,8 +1,10 @@
 // The Map's words (docs/map.md). Loaded with the page; its name is in glossary.ts, where the column
 // and the palette read it.
 
+import { BOX } from './glossary-chat';
 import { TERMINAL } from './glossary-terminal';
 import type { Relation } from './map/lines';
+import type { Takes } from './map/several';
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -88,7 +90,7 @@ export const MAP = {
   /** The list a screen reader gets, and its headings. */
   listName: 'Sessions on the map',
   listHelp:
-    'Arrow keys go to the nearest session that way, Enter goes closer and then opens it, W goes to the next one that waits for you.',
+    'Arrow keys go to the nearest session that way, Enter goes closer and then opens it, W goes to the next one that waits for you. X chooses several, I then writes to all of them.',
   heading: (kind: 'team' | 'project' | 'computer', name: string, n: number, waits: number) =>
     [
       `${name}, ${kind}`,
@@ -109,4 +111,39 @@ export const MAP = {
 
   empty: 'No session runs',
   emptyAbout: 'Each session you start gets a place here, beside those of its team or its project.',
+} as const;
+
+const sessions = (n: number) => count(n, 'session', 'sessions');
+
+/** One text to several sessions chosen on the map. What is chosen itself is LIFECYCLE's. */
+export const MAP_SEVERAL = {
+  write: 'Message…',
+  most: (n: number, left: number) =>
+    `At most ${n} at once: ${left === 1 ? 'one was' : `${left} were`} left out`,
+  notHere: 'It runs on another computer: open it to write to it.',
+  title: (n: number) => `Message to ${sessions(n)}`,
+  about: 'Each gets it as a message of its own, as from its chat.',
+  text: 'Message',
+  who: 'Who gets it',
+  tick: (title: string) => `Send to ${title}`,
+  takes: {
+    ready: 'Gets it now',
+    busy: 'Works: it waits its turn there',
+    asleep: 'Asleep: sending wakes it',
+    waiting: 'Waits for you: answer it first',
+    trust: 'Asks whether to trust its folder: answer it in the terminal first',
+    'not-hosted': 'Runs in another terminal',
+    'no-daemon': BOX.noDaemon,
+    moving: 'On its way to another computer',
+  } satisfies Record<Takes, string>,
+  send: (n: number) => (n === 0 ? 'Send' : `Send to ${n}`),
+  sending: BOX.sending,
+  sent: BOX.sent,
+  failed: (why: string) => `Not sent: ${why}`,
+  /** Some got it and some did not: the button then reaches only these. */
+  again: (n: number) => `Send again to ${n}`,
+  done: (n: number) => `Sent to ${sessions(n)}`,
+  notSent: (n: number) => `Not sent to ${sessions(n)}`,
+  cancel: 'Cancel',
+  close: 'Close',
 } as const;

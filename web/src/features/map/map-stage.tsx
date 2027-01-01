@@ -1,7 +1,7 @@
 // The map's window: the canvas, over it the cards in one layer with one transform, and the hands
 // that move both. A wheel's notch and a pinch zoom, two fingers on a trackpad and a drag move, as in
 // the screenshot viewer (lib/zoom.ts). A press chooses a session, a second one goes to it, a right
-// click opens its row's menu; the same is done by the keys (map-page.tsx).
+// click opens its row's menu, Shift chooses several; the same is done by the keys (map-page.tsx).
 import type { Rect } from '@shared/map-layout';
 import {
   type MouseEvent,
@@ -36,6 +36,7 @@ export function MapStage({
   drawing,
   cards,
   onPress,
+  onFrame,
   onEnter,
   onMenu,
   onPoint,
@@ -47,7 +48,10 @@ export function MapStage({
   view: MapView;
   drawing: Omit<Drawing, 'paint' | 'cards' | 'scene'>;
   cards: ReactNode;
-  onPress: (hit: Hit) => void;
+  /** `more`: with Shift, for a choice of several. */
+  onPress: (hit: Hit, more: boolean) => void;
+  /** Shift and a drag: all that the frame touches. */
+  onFrame: (part: Rect) => void;
   onEnter: (hit: Hit) => void;
   onMenu: (node: MapNode, at: Point) => void;
   /** The session the pointer rests on. */
@@ -159,6 +163,18 @@ export function MapStage({
   };
 
   const fingers = useRef(new Map<number, Point>());
+  /** What Shift and a drag draw: where it began, in the window. */
+  const framed = useRef<Point | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const endFrame = (el: HTMLElement, pointerId: number, to?: Point) => {
+    const from = framed.current;
+    framed.current = null;
+    if (frame.current) frame.current.style.display = 'none';
+    if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
+    if (!from || !to || !moved.current) return;
+    const [a, b] = [toMap(camera.now, from), toMap(camera.now, to)];
+    onFrame(between(a, b));
+  };
   const hold = useRef<{ cam: Camera; from: readonly [Point, Point] } | null>(null);
   const moved = useRef(false);
   const start = useRef<Point>({ x: 0, y: 0 });
@@ -194,6 +210,12 @@ export function MapStage({
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0 || onTop(event)) return;
         const at = pointIn(event.currentTarget, event);
+        if (event.shiftKey && event.pointerType === 'mouse') {
+          start.current = at;
+          moved.current = false;
+          framed.current = at;
+          return;
+        }
         fingers.current.set(event.pointerId, at);
         if (fingers.current.size === 1) {
           start.current = at;
@@ -205,6 +227,22 @@ export function MapStage({
       onPointerMove={(event) => {
         const el = event.currentTarget;
         const at = pointIn(el, event);
+        if (framed.current) {
+          if (!moved.current && !wandered(at, start.current)) return;
+          moved.current = true;
+          point(null);
+          if (!el.hasPointerCapture(event.pointerId)) el.setPointerCapture(event.pointerId);
+          const r = between(framed.current, at);
+          if (frame.current) {
+            Object.assign(frame.current.style, {
+              display: 'block',
+              transform: `translate(${r.x}px, ${r.y}px)`,
+              width: `${r.w}px`,
+              height: `${r.h}px`,
+            });
+          }
+          return;
+        }
         const before = fingers.current.get(event.pointerId);
         if (!before) {
           if (event.pointerType !== 'mouse') return;
@@ -213,8 +251,7 @@ export function MapStage({
           point(hit && 'node' in hit ? hit.node.key : null);
           return;
         }
-        const far = Math.hypot(at.x - start.current.x, at.y - start.current.y) > SLOP;
-        if (!moved.current && !far && fingers.current.size === 1) return;
+        if (!moved.current && !wandered(at, start.current) && fingers.current.size === 1) return;
         if (!moved.current) {
           moved.current = true;
           point(null);
@@ -227,11 +264,14 @@ export function MapStage({
         else camera.move(pan(camera.now, { x: at.x - before.x, y: at.y - before.y }));
       }}
       onPointerUp={(event) => {
+        const el = event.currentTarget;
+        if (framed.current) endFrame(el, event.pointerId, pointIn(el, event));
         fingers.current.delete(event.pointerId);
         hold.current = null;
         delete event.currentTarget.dataset.dragging;
       }}
       onPointerCancel={(event) => {
+        if (framed.current) endFrame(event.currentTarget, event.pointerId);
         fingers.current.delete(event.pointerId);
         hold.current = null;
         delete event.currentTarget.dataset.dragging;
@@ -241,8 +281,8 @@ export function MapStage({
         // A drag's end is no press.
         if (moved.current || onTop(event)) return;
         const hit = hitAt(pointIn(event.currentTarget, event));
-        if (event.detail > 1) onEnter(hit);
-        else onPress(hit);
+        if (event.detail > 1 && !event.shiftKey) onEnter(hit);
+        else onPress(hit, event.shiftKey);
       }}
       onContextMenu={(event) => {
         if (onTop(event)) return;
@@ -258,6 +298,11 @@ export function MapStage({
           {cards}
         </div>
         <canvas ref={over} className="pointer-events-none absolute inset-0 size-full" />
+        <div
+          ref={frame}
+          data-map-frame=""
+          className="pointer-events-none absolute top-0 left-0 hidden border border-ring bg-ring/10"
+        />
       </div>
       {children}
     </div>
@@ -266,6 +311,17 @@ export function MapStage({
 
 const inside = (r: Rect, p: Point): boolean =>
   p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+
+const wandered = (at: Point, from: Point): boolean =>
+  Math.hypot(at.x - from.x, at.y - from.y) > SLOP;
+
+/** The rectangle with these two as corners. */
+const between = (a: Point, b: Point): Rect => ({
+  x: Math.min(a.x, b.x),
+  y: Math.min(a.y, b.y),
+  w: Math.abs(a.x - b.x),
+  h: Math.abs(a.y - b.y),
+});
 
 const layerAt = (cam: Camera, step: number): string =>
   `translate(${cam.x}px, ${cam.y}px) scale(${cam.zoom / step})`;
