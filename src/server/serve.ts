@@ -114,6 +114,7 @@ import { MoveIn } from './move/in.ts';
 import { MoveOut } from './move/out.ts';
 import { isMovePath } from './move/routes.ts';
 import { LINK_MOVES } from './move/words.ts';
+import { onScreen } from './on-screen.ts';
 import { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX, warnOwner } from './remote/routes.ts';
 import { RemoteAccess } from './remote/switch.ts';
@@ -571,6 +572,7 @@ export function serve({
     db,
     notify: (ids) => hub.notify(ids),
     index: (sid, cwd) => void indexer.request(sid, cwd),
+    onScreen: (sid, now) => onScreen(db, (id) => chat.watched(id), sid, now),
     afterSleep,
     longKeeper,
     selfControl,

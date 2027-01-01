@@ -170,6 +170,8 @@ export interface SchedulerOptions {
   branch?: (asked: BranchAsked) => Promise<HostedBranchResponse>;
   /** Looks once at what a wake-up waits for (lookAt); tests hand their own. */
   look?: WakeWaitsOptions['look'];
+  /** Whether a page shows a Claude session now (on-screen.ts); default: none does. */
+  onScreen?: (sessionId: string, now: number) => boolean;
   /** How routines run their commands (tests shorten the deadline's minute). */
   routines?: Pick<RoutineRunnerOptions, 'run' | 'env' | 'minuteMs' | 'graceMs'>;
   /** Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts). */
@@ -261,6 +263,7 @@ export class Scheduler {
   readonly #now: () => number;
   readonly #spend: (sessionId: string) => number;
   readonly #live: typeof readLive;
+  readonly #onScreen: (sessionId: string, now: number) => boolean;
   readonly #stateFile: string;
   readonly #tickMs: number;
   readonly #startedAt: number;
@@ -293,6 +296,7 @@ export class Scheduler {
     this.#now = options.now ?? testClock();
     this.#spend = options.spend ?? ((sid) => sessionSpendUsd(options.db, sid, this.#now()));
     this.#live = options.live ?? readLive;
+    this.#onScreen = options.onScreen ?? (() => false);
     this.#stateFile = options.stateFile ?? join(homeDir(), 'scheduler.json');
     this.#tickMs = options.tickMs ?? (Number(process.env.VITRINE_SCHEDULER_TICK_MS) || 15_000);
     this.#startedAt = this.#now();
@@ -543,6 +547,9 @@ export class Scheduler {
       const rec = liveRecordOf(row, live);
       if (rec?.statusAt && now - rec.statusAt < SETTLE_MS) continue;
       if (row.keepAwake === 1 || (view.viewers ?? 0) > 0) continue;
+      // Without a terminal nothing attaches, so who reads it is known from the pages alone.
+      if (!hasTerminal(row) && row.claudeSessionId && this.#onScreen(row.claudeSessionId, now))
+        continue;
       // The owner came back since it asked: they use it, it stays up.
       if (Math.max(row.lastAttachedAt ?? 0, view.inputAt ?? 0) > entry.createdAt) continue;
       // What it waits for may happen any moment: it stays up while its cache lives, and the wake is
