@@ -12,6 +12,7 @@ import { raiseNotification } from '../src/core/inbox.ts';
 import * as t from '../src/core/schema.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { askSystem, requestById } from '../src/core/system-requests.ts';
 import { SystemNotices } from '../src/server/notices.ts';
 import type {
   ChatAnswer,
@@ -98,6 +99,20 @@ const permission = (session: string, target = 'bun test', id = `r-${session}`): 
     suggestions: [],
     questions: null,
     plan: null,
+  }) as unknown as ChatRequest;
+
+const question = (session: string): ChatRequest =>
+  ({
+    ...permission(session),
+    kind: 'question',
+    questions: [
+      {
+        question: 'Which one?',
+        header: 'Colour',
+        multiSelect: false,
+        options: [{ label: 'Red' }, { label: 'Blue' }],
+      },
+    ],
   }) as unknown as ChatRequest;
 
 const later = async (ms: number) => {
@@ -350,6 +365,45 @@ describe('a button pressed in the app', () => {
     expect(await notices.press(id, 'allow', null)).toBe('gone');
     requests = [permission('a', 'rm -rf build', 'r2')];
     expect(await notices.press(id, 'allow', null)).toBe('gone');
+    expect(given).toEqual([]);
+  });
+
+  test('of two sessions that ask, each answers its own, with its own buttons', async () => {
+    set('b', 'waiting');
+    requests = [...requests, question('b')];
+    await later(1000);
+    const other = shown().find((n) => n.group === 'session:b')?.id ?? '';
+    expect(await notices.press(id, 'choice:1', null)).toBe('gone');
+    expect(await notices.press(other, 'allow', null)).toBe('gone');
+    expect(given).toEqual([]);
+    expect(await notices.press(other, 'choice:1', null)).toBe('done');
+    expect(given).toEqual([['r-b', { kind: 'answers', answers: { 'Which one?': 'Blue' } }]]);
+    expect(requests.map((r) => r.id)).toEqual(['r-a']);
+  });
+
+  test('what a session asks the app to open is allowed for this once, and only while it waits', async () => {
+    set('c', 'busy');
+    const wants = {
+      action: 'open-url',
+      target: 'https://shop.example/cart',
+      why: 'ready',
+    } as const;
+    const asked = askSystem(db, { sessionId: 'c', projectId: null, root: dir }, wants, {
+      word: 'here',
+      installed: true,
+      own: { port: 4747, names: [] },
+      folder: dir,
+      now: Date.now(),
+    });
+    if (!asked || typeof asked === 'string') throw new Error(`not asked: ${asked}`);
+    await later(1000);
+    await later(5000);
+    const one = shown().find((n) => n.group === 'session:c');
+    expect(one?.actions.map((a) => a.id)).toEqual(['allow', 'deny']);
+    expect(await notices.press(one?.id ?? '', 'reply', 'yes')).toBe('gone');
+    expect(await notices.press(one?.id ?? '', 'allow', null)).toBe('done');
+    expect(requestById(db, asked.id)).toMatchObject({ state: 'allowed', reach: 'once' });
+    expect(await notices.press(one?.id ?? '', 'deny', null)).toBe('gone');
     expect(given).toEqual([]);
   });
 

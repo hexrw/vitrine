@@ -5,17 +5,20 @@
 //
 // It also keeps every test, and what a test starts with this environment, from the account
 // switcher's files of whoever runs them (src/core/agent/limits-file.ts): the home they are looked
-// for under is a folder that is not there.
+// for under is a folder that is not there. And from their screen: a server a test starts shows no
+// system notification, as what it would show goes into a log nobody keeps
+// (src/server/notice-sender.ts); a test that reads them names a log of its own.
 //
 // And it puts HOME and its like back before each file of a run of several
 // (tests/own-environment.ts). A preload's own `afterAll` would not do: Bun runs it once, after the
 // last file.
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { heavyReason, mayRunHeavy, ROOT, refusal } from './heavy.ts';
 import { keepOwn } from './own-environment.ts';
 
 process.env.VITRINE_SWITCHER_HOME = join(tmpdir(), 'vitrine-tests-no-switcher');
+process.env.VITRINE_NOTIFY_LOG = devNull;
 
 const TEST_FILE = /\.test\.tsx?$/;
 let allowed = false;

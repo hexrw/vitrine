@@ -1,5 +1,5 @@
 // The command by which the server shows a notification itself (src/server/notice-sender.ts), on a
-// Mac with terminal-notifier and without, and on Linux. Nothing is run.
+// Mac with terminal-notifier and without, and on Linux. Nothing is run, in any test.
 import { expect, test } from 'bun:test';
 import { commandFor, type Sends } from '../src/server/notice-sender.ts';
 import type { SystemNotice } from '../src/shared/types.ts';
@@ -80,4 +80,9 @@ test('notify-send on Linux, and nothing where it is not', () => {
     'Asks for permission · shop\nBash: bun test',
   ]);
   expect(commandFor(notice, { ...mac, platform: 'linux', which: has() })).toBeNull();
+});
+
+test('no test shows one on the screen of whoever runs it: each goes into a log', () => {
+  // Looked at, never tried: without it a server that a test starts would show a real one.
+  expect(process.env.VITRINE_NOTIFY_LOG).toBeTruthy();
 });

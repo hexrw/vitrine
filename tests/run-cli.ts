@@ -2,7 +2,7 @@
 // fake Claude Code folder, for the CLI and hook tests. Also a stand-in for the
 // `claude` command, so no test ever calls a model.
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { commandLine, type Ran, type RunOptions, runCommand } from '../src/core/run.ts';
 
@@ -143,6 +143,8 @@ export function makeCli(prefix: string, sid: string): Cli {
         VITRINE_SLOT_MACHINE: '16,4,6',
         // Nor the files of an account switcher in use on it.
         VITRINE_SWITCHER_HOME: join(home, 'no-switcher'),
+        // Nor shows a system notification on its screen (`vitrine serve`).
+        VITRINE_NOTIFY_LOG: devNull,
         // Nor the last input at the computer running them (vitrine presence, the doctor).
         VITRINE_IOREG_BIN: join(home, 'no-ioreg'),
         // No test runs the machine's claude (vitrine hooks install registers ask_owner with it).
