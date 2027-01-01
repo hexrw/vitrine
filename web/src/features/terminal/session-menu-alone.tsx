@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { automaticTitle } from '@/lib/hosted';
+import { rowOfMenu } from '@/lib/return-focus';
 import { groupChoices } from '@/lib/session-groups';
 import { teamChoices } from '@/lib/team';
 import { projectKey } from '@/lib/terminal-list';
@@ -35,7 +36,7 @@ export function useAskedMenu(): AskedMenu {
       offerRowMenu((s, from, place, there) => {
         const target = { ...s };
         asked.current = { target, there };
-        ask.current(target, from, place);
+        ask.current(target, from, place, there.left);
       }),
     [],
   );
@@ -93,10 +94,13 @@ export function ListMenu({
  */
 function RenameDialog({
   session,
+  from,
   onSave,
   onClose,
 }: {
   session: HostedSession;
+  /** What its menu was opened on: the focus goes back there. */
+  from: HTMLElement | null;
   onSave: (title: string | null) => void;
   onClose: () => void;
 }) {
@@ -111,6 +115,10 @@ function RenameDialog({
           event.preventDefault();
           field.current?.focus();
           field.current?.select();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (from?.isConnected) from.focus();
         }}
       >
         <DialogHeader>
@@ -153,16 +161,20 @@ function RenameDialog({
  */
 export function SessionMenuAlone(props: SessionListProps) {
   const asked = useAskedMenu();
-  const [named, setNamed] = useState<HostedSession | null>(null);
+  const [named, setNamed] = useState<{ session: HostedSession; from: HTMLElement | null }>();
   return (
     <>
-      <ListMenu {...props} {...asked} startRename={setNamed} />
+      <ListMenu
+        {...props}
+        {...asked}
+        startRename={(session) => setNamed({ session, from: rowOfMenu() })}
+      />
       {named && (
         <RenameDialog
-          key={named.id}
-          session={named}
-          onSave={(title) => props.actions.rename(named, title)}
-          onClose={() => setNamed(null)}
+          key={named.session.id}
+          {...named}
+          onSave={(title) => props.actions.rename(named.session, title)}
+          onClose={() => setNamed(undefined)}
         />
       )}
     </>

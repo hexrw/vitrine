@@ -14,6 +14,8 @@ export interface ChoiceThere {
   /** This one in or out of it. */
   choose: (session: HostedSession) => void;
   clear: () => void;
+  /** A phone's menu closed with no entry chosen. */
+  left?: () => void;
 }
 
 type Ask = (

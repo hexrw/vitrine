@@ -68,13 +68,15 @@ export interface RowMenuState<T> extends MenuOpening {
   target: T;
   /** Each opening anew, so a menu moved to another row is placed afresh. */
   seq: number;
+  /** A phone's menu closed with no entry chosen. */
+  onLeft?: () => void;
 }
 
 /** What a menu shows and where: a list's own (useRowMenu), or one kept in a store (the board's). */
 export interface RowMenuControl<T> {
   state: RowMenuState<T> | null;
   /** Opens it for `target`, at `place`, from `el` (a row or its button). */
-  openAt(target: T, el: HTMLElement | null, place: MenuPlace): void;
+  openAt(target: T, el: HTMLElement | null, place: MenuPlace, onLeft?: () => void): void;
   close(): void;
   /** The handlers a row takes so every way of asking opens its menu. */
   triggers(target: T): RowMenuTriggers;
@@ -86,11 +88,11 @@ export interface RowMenuControl<T> {
 export function useRowMenu<T>(same: (a: T, b: T) => boolean): RowMenuControl<T> {
   const [state, setState] = useState<RowMenuState<T> | null>(null);
   const seq = useRef(0);
-  const openAt: RowMenuControl<T>['openAt'] = (target, el, place) => {
+  const openAt: RowMenuControl<T>['openAt'] = (target, el, place, onLeft) => {
     seq.current += 1;
     const opening = openingOf(el, place);
     menuOpenedOn(opening.from);
-    setState({ target, seq: seq.current, ...opening });
+    setState({ target, seq: seq.current, onLeft, ...opening });
   };
   return {
     state,
@@ -192,7 +194,14 @@ export function RowMenu<T>({
   };
   if (phone) {
     return (
-      <SheetMenu key={state.seq} open onOpenChange={close} label={label(state.target)} ofRow>
+      <SheetMenu
+        key={state.seq}
+        open
+        onOpenChange={close}
+        onLeft={state.onLeft}
+        label={label(state.target)}
+        ofRow
+      >
         {children(state.target)}
       </SheetMenu>
     );

@@ -26,19 +26,26 @@ export const useInSheet = (): boolean => useContext(InSheet) !== null;
 export function SheetMenu({
   open,
   onOpenChange,
+  onLeft,
   label,
   ofRow = false,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Closed with no entry chosen. */
+  onLeft?: () => void;
   label: string;
   /** A row's menu (row-menu.tsx): a dialog an entry opens gives the focus back to that row. */
   ofRow?: boolean;
   children: ReactNode;
 }) {
+  const leave = (next: boolean) => {
+    onOpenChange(next);
+    if (!next) onLeft?.();
+  };
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={leave}>
       <SheetContent
         side="bottom"
         showCloseButton={false}
@@ -66,7 +73,7 @@ export function SheetMenu({
               variant="ghost"
               data-sheet-cancel=""
               className="grouped-row h-(--group-row-h) w-full font-semibold text-base focus-visible:ring-inset"
-              onClick={() => onOpenChange(false)}
+              onClick={() => leave(false)}
             >
               {PHONE.cancel}
             </Button>
