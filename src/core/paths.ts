@@ -11,6 +11,21 @@ export function rootDir(): string {
   return resolve(import.meta.dir, '../..');
 }
 
+/**
+ * The folder this very program is in, its links followed once, as it starts. An update of a release
+ * points ~/.vitrine/current at another version, which moves rootDir() for what still runs; a file
+ * that must fit the running program is looked for here.
+ */
+const startedIn = compiled ? programFolder() : null;
+function programFolder(): string | null {
+  try {
+    return dirname(dirname(realpathSync(process.execPath)));
+  } catch {
+    return null;
+  }
+}
+export const programDir = (): string => startedIn ?? rootDir();
+
 /** Where the database and files live. */
 export function homeDir(): string {
   return resolve(process.env.VITRINE_HOME || join(rootDir(), 'data'));
