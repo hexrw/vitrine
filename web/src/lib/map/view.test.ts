@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { STOPS } from '../zoom';
 import { levelAt, MOST_CARDS, TEXT_STEPS, textStep } from './levels';
 import { bundled, linesFor, type MapLine, MOST_LINES } from './lines';
 import {
@@ -26,7 +27,7 @@ const grid = (count: number, cols: number): Spot[] =>
 
 describe('the level', () => {
   test('follows the zoom', () => {
-    expect([0.1, 0.32, 0.33, 0.84, 0.85, 2.5].map((z) => levelAt(null, z, 10))).toEqual([
+    expect([0.1, 0.32, 0.33, 0.73, 0.75, 2.5].map((z) => levelAt(null, z, 10))).toEqual([
       'far',
       'far',
       'mid',
@@ -40,10 +41,16 @@ describe('the level', () => {
     expect(levelAt('mid', 0.31, 10)).toBe('mid');
     expect(levelAt('mid', 0.29, 10)).toBe('far');
     expect(levelAt('far', 0.31, 10)).toBe('far');
-    expect(levelAt('near', 0.8, 10)).toBe('near');
-    expect(levelAt('near', 0.75, 10)).toBe('near');
-    expect(levelAt('near', 0.7, 10)).toBe('mid');
-    expect(levelAt('mid', 0.8, 10)).toBe('mid');
+    expect(levelAt('near', 0.71, 10)).toBe('near');
+    expect(levelAt('near', 0.69, 10)).toBe('mid');
+    expect(levelAt('mid', 0.71, 10)).toBe('mid');
+  });
+
+  test('no stop of the zoom lies where the level depends on the way one came', () => {
+    for (const stop of STOPS) {
+      const ways = [null, 'far', 'mid', 'near'] as const;
+      expect([stop, new Set(ways.map((from) => levelAt(from, stop, 10))).size]).toEqual([stop, 1]);
+    }
   });
 
   test('is far while more are in view than may be cards, and for a little fewer after that', () => {

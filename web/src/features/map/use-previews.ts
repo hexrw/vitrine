@@ -16,6 +16,8 @@ export type Preview = Extract<MapPreviewEvent, { t: 'chat' | 'screen' }>;
 const REST_MS = 280;
 const HIDDEN_MS = 5000;
 const RETRY_MS = 2000;
+/** The server says something every 20 s at least: after this long without a word the line is dead. */
+const SILENT_MS = 45_000;
 
 export class Previews {
   readonly #held = new Map<string, Preview>();
@@ -99,10 +101,12 @@ export function usePreviews(
     now.current = { near, chosen, paneOf, scene };
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads through `now` changed
+  const look = useRef<() => void>(() => {});
   useEffect(() => {
     let timer = 0;
+    let still = true;
     const choose = () => {
+      timer = 0;
       const { near, chosen, paneOf, scene } = now.current;
       const own = scene.nodes.filter((n) => n.session);
       const live = near ? liveIn(own, seenOf(camera.now, camera.size), chosen) : [];
@@ -111,37 +115,64 @@ export function usePreviews(
       previews.keepOnly(new Set(live.flatMap((n) => (n.session ? [n.session.id] : []))));
       setPath(previewsPath({ chat: ids('chat'), screen: ids('terminal') }));
     };
+    // A wait that runs goes on: with many sessions at work something changes all the time, and
+    // starting it anew each time would put the choice off for as long as they work.
     const soon = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(choose, REST_MS);
+      if (still) timer ||= window.setTimeout(choose, REST_MS);
     };
+    look.current = soon;
     soon();
     const unfollow = camera.follow((_cam, moving) => {
-      if (moving) window.clearTimeout(timer);
-      else soon();
+      still = !moving;
+      if (moving) {
+        window.clearTimeout(timer);
+        timer = 0;
+      } else soon();
     });
     return () => {
       window.clearTimeout(timer);
       unfollow();
     };
-  }, [camera, previews, scene, near, chosen, paneOf]);
+  }, [camera, previews]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads through `now` changed
+  useEffect(() => look.current(), [scene, near, chosen, paneOf]);
 
   useEffect(() => {
     if (!path || !inSight) return;
-    const abort = new AbortController();
+    let over = false;
     let timer = 0;
+    let line = new AbortController();
     const follow = async () => {
+      line = new AbortController();
+      const { signal } = line;
+      let silent = 0;
+      // After a sleep or in another network it may be dead without an end: what stands still then
+      // must not look live.
+      const heard = () => {
+        window.clearTimeout(silent);
+        silent = window.setTimeout(() => line.abort(), SILENT_MS);
+      };
+      heard();
       try {
-        await followPreviews(path, (event) => previews.take(event), abort.signal);
+        await followPreviews(
+          path,
+          (event) => {
+            heard();
+            previews.take(event);
+          },
+          signal,
+        );
       } catch {
         // The server restarts, or the line broke: what was shown stays until it answers again.
       }
-      if (!abort.signal.aborted) timer = window.setTimeout(follow, RETRY_MS);
+      window.clearTimeout(silent);
+      if (!over) timer = window.setTimeout(follow, RETRY_MS);
     };
     void follow();
     return () => {
+      over = true;
       window.clearTimeout(timer);
-      abort.abort();
+      line.abort();
     };
   }, [path, inSight, previews]);
 

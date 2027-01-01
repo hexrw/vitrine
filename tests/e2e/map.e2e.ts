@@ -52,12 +52,15 @@ const panned = (page: Page) =>
       for (const change of list) entered += change.addedNodes.length;
     });
     changes.observe(layer, { childList: true, subtree: true });
-    const long: number[] = [];
+    const start = performance.now();
+    /** Each as when it began, in ms after the map began to move, and how long it took. */
+    const long: [at: number, took: number][] = [];
     const tasks = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) long.push(Math.round(entry.duration));
+      for (const e of list.getEntries()) {
+        long.push([Math.round(e.startTime - start), Math.round(e.duration)]);
+      }
     });
     tasks.observe({ type: 'longtask' });
-    const start = performance.now();
     let frames = 0;
     await new Promise<void>((done) => {
       const step = () => {
@@ -79,7 +82,7 @@ const panned = (page: Page) =>
     });
     changes.disconnect();
     tasks.disconnect();
-    return { frames, entered, longest: Math.max(0, ...long), long: long.length };
+    return { frames, entered, longest: Math.max(0, ...long.map(([, took]) => took)), long };
   });
 
 test('300 sessions: far out none is in the page and nothing is asked, nearer 120 at most', async ({
@@ -374,9 +377,12 @@ test('a message goes from the card, and Escape gives the keys back to the map', 
   const { list } = await open(page, 12);
   const idle = list.sessions.find((s) => s.status === 'idle');
   const sent: ChatPromptRequest[] = [];
+  let refuses = true;
   await page.route(/\/chat\/prompt$/, (route) => {
     sent.push(route.request().postDataJSON() as ChatPromptRequest);
-    return route.fulfill({ json: { session: idle } });
+    if (!refuses) return route.fulfill({ json: { session: idle } });
+    refuses = false;
+    return route.fulfill({ status: 409, json: { error: 'Its folder is gone.' } });
   });
   await page.goto(`/map?to=s:${idle?.id}`);
   const box = page.locator('[data-map-front] textarea');
@@ -385,12 +391,30 @@ test('a message goes from the card, and Escape gives the keys back to the map', 
   await expect(box).toBeFocused();
   await page.keyboard.type('Round it once, at the end');
   await page.keyboard.press('Enter');
-  await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]?.text).toBe('Round it once, at the end');
+  // What did not arrive is back in the box, and goes again as the same message.
+  await expect(page.getByText('Its folder is gone.')).toBeVisible();
+  await expect(box).toHaveValue('Round it once, at the end');
+  await box.press('Enter');
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]?.text).toBe('Round it once, at the end');
   expect(sent[0]?.sendId).toBeTruthy();
+  expect(sent[1]?.sendId).toBe(sent[0]?.sendId as string);
   await expect(box).toHaveValue('');
+
+  // It begins to ask something while one writes: the box stays, or the next letters were keys of the map.
+  await box.pressSequentially('And then ');
+  if (idle) Object.assign(idle, { state: 'running', status: 'waiting', waitingFor: 'an answer' });
+  // A change that names no session, as the session's own would be: the list is read again.
+  await page.request.patch('/api/settings', { data: { mapLines: [] } });
+  await page.request.post('/api/settings/reset', { data: { keys: ['mapLines'] } });
+  await expect(
+    page.locator('[data-map-chosen]').getByRole('button', { name: 'Answer…', includeHidden: true }),
+  ).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.type('w0x');
+  await expect(box).toHaveValue('And then w0x');
   await page.keyboard.press('Escape');
   await expect(page.locator(`[data-map-node="s:${idle?.id}"]`)).toBeFocused();
+  await expect(box).toHaveCount(0);
 });
 
 test('what a session asks stands beside it, and is allowed only once it was read to its end', async ({
@@ -437,6 +461,29 @@ test('what a session asks stands beside it, and is allowed only once it was read
     box.scrollTop = box.scrollHeight;
   });
   await expect(allow(page)).toBeEnabled();
+
+  // While sessions are chosen for one message the button is there too, and does the same.
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await page.keyboard.press('x');
+  await expect(page.getByRole('toolbar', { name: 'Chosen sessions' })).toContainText('1 chosen');
+  await chosen(page).getByRole('button', { name: 'Answer…', includeHidden: true }).click();
+  await expect(card).toBeVisible();
+});
+
+test('from far the keys say whose tile they are on, while several are chosen too', async ({
+  page,
+}) => {
+  await open(page, MANY);
+  await expect(stage(page)).toHaveAttribute('data-map-stage', 'far');
+  const label = page.locator('[data-map-label]');
+  await page.keyboard.press('ArrowRight');
+  await expect(label).toBeVisible();
+  const first = await label.getAttribute('data-map-label');
+  await page.keyboard.press('x');
+  await page.keyboard.press('ArrowDown');
+  await expect(label).toBeVisible();
+  expect(await label.getAttribute('data-map-label')).not.toBe(first);
 });
 
 test('one text to several: who cannot take it says why, and a second press reaches only who missed it', async ({
@@ -481,7 +528,7 @@ test('one text to several: who cannot take it says why, and a second press reach
   await expect(bar).toContainText('3 chosen');
 
   await page.keyboard.press('i');
-  const dialog = page.getByRole('dialog', { name: 'Message to 2 sessions' });
+  const dialog = page.getByRole('dialog', { name: 'Message to 2 of 3 sessions' });
   const line = (id: string) => dialog.locator(`[data-map-several-to="${id}"]`);
   await expect(line(asks.id)).toContainText('Waits for you: answer it first');
   await expect(line(asks.id).getByRole('checkbox')).toBeDisabled();

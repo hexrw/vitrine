@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { DEFAULT_COLD_RULE } from '@shared/cold-send';
 import type { HostedSession, HostedTeam, SessionMove } from '@shared/types';
 import { MAP_SEVERAL } from '../glossary-map';
-import { inTurn, MOST_PICKED, NONE, pick, sendRows, wholeTeam } from './several';
+import { inOrder, MOST_PICKED, NONE, pick, sendRows, wholeTeam } from './several';
 
 const NOW = Date.UTC(2026, 11, 30, 12, 0);
 
@@ -119,33 +119,15 @@ describe('what happens to the text', () => {
   });
 });
 
-test('no more than so many at a time, in order, and one that is slow holds nobody back', async () => {
-  const began: string[] = [];
-  const ends = new Map<string, () => void>();
-  let most = 0;
-  let now = 0;
-  const whole = inTurn(['a', 'b', 'c', 'd'], 2, (one) => {
-    began.push(one);
-    now += 1;
-    most = Math.max(most, now);
-    return new Promise<void>((done) =>
-      ends.set(one, () => {
-        now -= 1;
-        done();
-      }),
-    );
-  });
-  const settle = () => new Promise((done) => setTimeout(done, 0));
-  await settle();
-  expect(began).toEqual(['a', 'b']);
-  ends.get('b')?.();
-  await settle();
-  expect(began).toEqual(['a', 'b', 'c']);
-  ends.get('c')?.();
-  await settle();
-  ends.get('d')?.();
-  ends.get('a')?.();
-  await whole;
-  expect(began).toEqual(['a', 'b', 'c', 'd']);
-  expect(most).toBe(2);
+test('those awake get it first, and each group in the order they were chosen', () => {
+  const rows = sendRows(
+    [
+      hosted('a', { state: 'sleeping' }),
+      hosted('b'),
+      hosted('c', { state: 'sleeping' }),
+      hosted('d', { status: 'busy' }),
+    ],
+    { text: 'Stop', rule: DEFAULT_COLD_RULE, now: NOW, daemon: true },
+  );
+  expect(inOrder(rows).map((r) => r.id)).toEqual(['b', 'd', 'a', 'c']);
 });

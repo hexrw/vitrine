@@ -86,6 +86,10 @@ const NO_FACTS: readonly string[] = [];
 /** Of one that sleeps everything is paler, what its chat's rows colour too. */
 const FAINT = { '--foreground': 'var(--muted-foreground)' } as CSSProperties;
 
+const PLAIN_EDGE = 'inset 0 0 0 1px var(--session-edge)';
+/** As every session's card that waits has (`.session-card` in app.css). */
+const WAITING_EDGE = 'inset 0 0 0 1px color-mix(in srgb, var(--mark-waiting) 50%, transparent)';
+
 const TONE: Record<Said['tone'], string> = {
   plain: 'text-muted-foreground',
   waiting: 'text-waiting-ink',
@@ -122,9 +126,12 @@ export const MapCard = memo(function MapCard({
   const asked =
     !live && (near || (wide >= 250 && !said)) ? node.session?.firstPrompt?.trim() : null;
   const ticket = node.session?.tickets?.[0];
+  // Its buttons leave a smaller card no room for both, and two sessions may differ in the end of
+  // their names alone.
+  const tight = live && !picking && wide < 330 && (chosen ? 'hidden' : 'group-hover/map:hidden');
   const name = (
     <span
-      title={live ? title : undefined}
+      title={live ? [ticket, title].filter(Boolean).join(' ') : undefined}
       className={cn(
         'min-w-0 font-[500]',
         live
@@ -139,7 +146,7 @@ export const MapCard = memo(function MapCard({
           : { WebkitLineClamp: Math.max(2, Math.floor((high - 40) / 16) - (asks ? 1 : 0)) }
       }
     >
-      {ticket && <span className="font-normal text-muted-foreground">{ticket} </span>}
+      {ticket && <span className={cn('font-normal text-muted-foreground', tight)}>{ticket} </span>}
       {title}
     </span>
   );
@@ -174,14 +181,15 @@ export const MapCard = memo(function MapCard({
         near ? 'p-3' : 'p-2',
         live ? 'gap-2' : 'gap-1',
         chosen && 'outline-2 outline-offset-2',
-        chosen && (picking ? 'outline-foreground' : 'outline-ring'),
+        // The ink itself: one that sleeps has paler words (FAINT), not a paler ring.
+        chosen && (picking ? 'outline-primary' : 'outline-ring'),
         dim && 'opacity-50',
       )}
       style={{
         ...cardTint(mark),
         ...(node.faint && !dim ? FAINT : null),
         // Its fill and its tick say it: an edge as well would be the focus's ring once more.
-        ...(picked ? { boxShadow: 'inset 0 0 0 1px var(--session-edge)' } : null),
+        ...(picked ? { boxShadow: waits ? WAITING_EDGE : PLAIN_EDGE } : null),
         left: rect.x * step,
         top: rect.y * step,
         width: wide,
@@ -205,7 +213,9 @@ export const MapCard = memo(function MapCard({
             {node.lead && MAP.lead}
           </span>
         )}
-        {live && <CardButtons node={node} shows={preview.t} chosen={chosen} acts={acts} />}
+        {live && !picking && (
+          <CardButtons node={node} shows={preview.t} chosen={chosen} acts={acts} />
+        )}
         <span className="flex h-[1.125rem] shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
           <StateShape shape={node.shape} />
           {wide >= 140 && <span>{shortAgo(node.at, now)}</span>}
@@ -246,8 +256,9 @@ export const MapCard = memo(function MapCard({
         </div>
       )}
       {live && !waits && words}
-      {live && takes && !picking && (
-        // The box itself lies over this line once the session is chosen (map-front.tsx).
+      {live && takes && (
+        // The box itself lies over this line once the session is in focus (map-front.tsx). While
+        // several are chosen none is written to alone; its room stays, or every chat would move.
         <button
           type="button"
           tabIndex={-1}
@@ -255,7 +266,8 @@ export const MapCard = memo(function MapCard({
           onClick={() => acts.write(node)}
           className={cn(
             '-mx-2 shrink-0 cursor-text rounded-md px-2 text-left text-muted-foreground text-xs hover:bg-fill',
-            chosen ? 'invisible h-(--map-box,2rem)' : '-my-1 h-6',
+            chosen && !picking ? 'h-(--map-box,2rem)' : '-my-1 h-6',
+            (chosen || picking) && 'invisible',
           )}
         >
           {MAP.message}
@@ -270,7 +282,11 @@ export const MapCard = memo(function MapCard({
             type="button"
             tabIndex={-1}
             onClick={() => acts.open(node)}
-            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-fill px-2 text-xs hover:bg-fill-strong"
+            // One of this computer is about to show what it does: the button would only flash.
+            className={cn(
+              'h-6 shrink-0 items-center gap-1 rounded-md bg-fill px-2 text-primary text-xs hover:bg-fill-strong',
+              node.linked || chosen ? 'inline-flex' : 'hidden group-hover/map:inline-flex',
+            )}
           >
             {MAP.open}
             {node.linked && <ArrowUpRight className="size-3" />}
@@ -300,7 +316,7 @@ function CardButtons({
 }): ReactNode {
   const on = shows === 'chat' ? 'chat' : 'terminal';
   const button =
-    'grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-fill-strong hover:text-foreground';
+    'grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-fill-strong hover:text-primary';
   return (
     <span
       className={cn('-my-[0.1875rem] shrink-0', chosen ? 'flex' : 'hidden group-hover/map:flex')}
@@ -315,7 +331,7 @@ function CardButtons({
             data-map-side={side}
             aria-pressed={on === side}
             onClick={() => acts.turn(node, side)}
-            className={cn(button, on === side && 'bg-fill-strong text-foreground')}
+            className={cn(button, on === side && 'bg-fill-strong text-primary')}
           >
             <Icon className="size-3.5" />
           </button>

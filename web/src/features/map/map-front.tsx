@@ -12,24 +12,26 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
-import { interruptSession, sendPrompt, useChatRequests } from '@/api/chat';
+import { interruptSession, readDraft, sendPrompt, takeDraft, useChatRequests } from '@/api/chat';
 import { sendWithImages } from '@/api/sdk';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { RequestCard } from '@/features/chat/request-card';
 import { CardHead } from '@/features/conversation/card-frame';
-import { PromptBox } from '@/features/conversation/prompt-box';
+import { putTextBack } from '@/features/conversation/change-draft';
+import { PromptBox, putInDraft } from '@/features/conversation/prompt-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { withImages } from '@/lib/attachments';
 import { SETTLE_MS } from '@/lib/card-sheet';
-import { boxState } from '@/lib/conversation';
-import { CARD } from '@/lib/glossary-chat';
+import { boxState, restoredPrompts } from '@/lib/conversation';
+import { BOX, CARD } from '@/lib/glossary-chat';
 import { MAP } from '@/lib/glossary-map';
 import type { MapNode } from '@/lib/map/scene';
+import { CardSends } from '@/lib/map/sends';
 import { beside, roomBeside } from '@/lib/map/view';
 import { sessionBox } from '@/lib/prompt-box';
-import { newSendId } from '@/lib/send-once';
 import { kindOffer } from '@/lib/session-kind';
 import { type MapCamera, still } from './map-camera';
 
@@ -48,9 +50,41 @@ export interface FrontProps {
   /** The box was asked for: it takes the focus as it comes, and says so. */
   wanted: boolean;
   onTaken: () => void;
+  /** The box has the focus, or no longer: it then stays, also when its session asks something. */
+  onWriting: (on: boolean) => void;
   onLeave: () => void;
   onOpen: () => void;
   onAnswered: () => void;
+}
+
+/** What is on its way to a session: the box it was typed in may be gone before it arrives. */
+const sends = new CardSends();
+/** The boxes drawn now, for a text that comes back. */
+const drawn = new Map<string, (text: string, note: string) => void>();
+/** After an interrupt, how long Claude Code takes to put the prompt back in its input, about. */
+const RESTORE_MS = 700;
+/** So long a message may be on its way before the card says so: most arrive before. */
+const SLOW_MS = 400;
+
+/** A text that did not arrive, or was taken back: into its box, else into the session's draft. */
+async function bringBack(id: string, text: string, note: string): Promise<void> {
+  const box = drawn.get(id);
+  if (box) box(text, note);
+  else if (!(await putTextBack(id, text))) putInDraft(id, text);
+}
+
+/**
+ * Interrupted before it answered, Claude Code puts the prompt back in its own input, where the next
+ * message would be added to it: what went from here comes back from there, as in the chat.
+ */
+async function takeBack(id: string): Promise<void> {
+  const { draft } = await readDraft(id);
+  const back = draft ? restoredPrompts(draft, sends.lately(id)) : [];
+  if (back.length === 0) return;
+  const taken = await takeDraft(id);
+  if (!taken.draft || !taken.cleared) return;
+  sends.cameBack(id, back);
+  await bringBack(id, taken.draft, BOX.restored);
 }
 
 export default function MapFront(props: FrontProps): ReactNode {
@@ -72,8 +106,10 @@ function Box({
   box,
   wanted,
   onTaken,
+  onWriting,
   onLeave,
 }: FrontProps): ReactNode {
+  useEffect(() => () => onWriting(false), [onWriting]);
   useEffect(() => {
     if (!wanted) return;
     box.current?.focus({ preventScroll: true });
@@ -110,18 +146,56 @@ function Box({
   }, []);
 
   const kind = kindOffer(session);
-  const send = (text: string, now = false): Promise<boolean> => {
-    const said = kind.images ? withImages(text, session.id) : { text, images: [] };
-    const going =
+  const { id } = session;
+  const [restore, setRestore] = useState<{ text: string; key: number; note: string } | null>(null);
+  useEffect(() => {
+    const take = (text: string, note: string) => setRestore({ text, key: Date.now(), note });
+    drawn.set(id, take);
+    return () => {
+      if (drawn.get(id) === take) drawn.delete(id);
+    };
+  }, [id]);
+  const going = useSyncExternalStore(sends.follow, () => sends.going(id));
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!going) return;
+    const timer = window.setTimeout(() => setSlow(true), SLOW_MS);
+    return () => window.clearTimeout(timer);
+  }, [going]);
+
+  const go = (text: string, now = false): Promise<Error | null> => {
+    const said = kind.images ? withImages(text, id) : { text, images: [] };
+    return sends.send(id, text, (sendId) =>
       said.images.length > 0
-        ? sendWithImages(session.id, said.text, said.images, newSendId(), now)
-        : sendPrompt(session.id, text, newSendId(), now);
-    return going.then(
-      () => true,
-      (error: Error) => {
-        toastFailure(MAP.notSent, error);
-        return false;
+        ? sendWithImages(id, said.text, said.images, sendId, now)
+        : sendPrompt(id, text, sendId, now),
+    );
+  };
+  // The box is empty at the press, as the chat's: one that sleeps answers only once it woke, and
+  // this box may be gone by then. What did not arrive comes back.
+  const send = (text: string, now = false): void => {
+    void go(text, now).then((error) => {
+      if (!error) return;
+      toastFailure(MAP.notSent, error);
+      void bringBack(id, text, MAP.notSent);
+    });
+  };
+  const sendPrepared = async (text: string): Promise<boolean> => {
+    const error = await go(text);
+    if (!error) return true;
+    toastFailure(MAP.notSent, error);
+    if (drawn.has(id)) return false;
+    // Its list is gone with the box: the words are kept as the session's draft.
+    void bringBack(id, text, MAP.notSent);
+    return true;
+  };
+  const interrupt = () => {
+    interruptSession(id).then(
+      () => {
+        if (kind.screen) window.setTimeout(() => void takeBack(id).catch(() => {}), RESTORE_MS);
       },
+      (error: Error) => toastFailure(BOX.interruptFailed, error),
     );
   };
   return (
@@ -136,7 +210,16 @@ function Box({
         data-map-front=""
         aria-label={MAP.messageTo(node.title)}
         className="pointer-events-auto touch-auto select-text"
+        onFocus={() => onWriting(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) onWriting(false);
+        }}
       >
+        {slow && (
+          <p role="status" className="bg-card px-2 pb-1 text-muted-foreground text-xs leading-4">
+            {BOX.sending}
+          </p>
+        )}
         <PromptBox
           box={sessionBox(session.id, kind)}
           state={boxState(session, daemon)}
@@ -145,9 +228,9 @@ function Box({
           project={session.project ?? null}
           onSend={send}
           onSendNow={kind.sendNow ? (text) => send(text, true) : null}
-          onInterrupt={() => {
-            interruptSession(session.id).catch((error: Error) => toastFailure(MAP.notSent, error));
-          }}
+          onSendPrepared={sendPrepared}
+          restore={restore}
+          onInterrupt={interrupt}
           inputRef={box}
           onLeave={onLeave}
         />
@@ -177,7 +260,7 @@ function Answer({ camera, node, session, onOpen, onAnswered }: FrontProps): Reac
       timer = window.setTimeout(() => setSettled(true), SETTLE_MS);
     };
     let at = '';
-    const put = () => {
+    const put = (grew = false) => {
       const el = card.current;
       if (!el) return;
       const { x, y } = beside(rect, camera.now, camera.size, {
@@ -188,7 +271,8 @@ function Answer({ camera, node, session, onOpen, onAnswered }: FrontProps): Reac
       if (to === at) return;
       at = to;
       el.style.transform = to;
-      settle();
+      // A reason or words of one's own make the card grow: whoever writes them keeps the keys.
+      if (!(grew && el.contains(document.activeElement))) settle();
     };
     settle();
     put();
@@ -202,22 +286,16 @@ function Answer({ camera, node, session, onOpen, onAnswered }: FrontProps): Reac
         const to = roomBeside(rect, camera.now, camera.size, size);
         if (to !== camera.now) camera.fly(to, still());
       }
-      put();
+      put(true);
     });
     if (card.current) grown.observe(card.current);
-    const unfollow = camera.follow(put);
+    const unfollow = camera.follow(() => put());
     return () => {
       window.clearTimeout(timer);
       grown.disconnect();
       unfollow();
     };
   }, [camera, rect.x, rect.y, standing]);
-
-  // Answered here or elsewhere: nothing waits any more.
-  const waits = node.waits;
-  useEffect(() => {
-    if (!waits) onAnswered();
-  }, [waits, onAnswered]);
 
   return (
     <section

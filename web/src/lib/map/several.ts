@@ -1,7 +1,7 @@
 // Several sessions chosen on the map, and one text to each of them (docs/map.md, "Several at once"):
 // who can be chosen, which choice is a whole team's, and what will happen to the text for each,
-// said before it goes. Each gets a message of its own, as its chat would send it; what a session
-// asks is never answered for several at once.
+// said before it goes. Each gets a message of its own, as its chat would send it (several-run.ts); what
+// a session asks is never answered for several at once.
 import { type ColdRule, coldSend } from '@shared/cold-send';
 import type { HostedSession } from '@shared/types';
 import { coldWords, sendReadsContext } from '../context';
@@ -12,8 +12,6 @@ import type { MapNode } from './scene';
 
 /** How many are written to at once at most. */
 export const MOST_PICKED = 20;
-/** So many of the messages are on their way at a time: one that sleeps starts a Claude Code. */
-export const SENT_TOGETHER = 3;
 /** The most characters of one (src/server/chat-routes.ts). */
 export const TEXT_MAX = 100_000;
 
@@ -67,11 +65,19 @@ export interface SendRow {
   session: HostedSession;
   /** It takes the message from here. */
   can: boolean;
+  /** It is woken for it: those awake get it first, since each waits for the one before it. */
+  wakes: boolean;
   /** What happens to it there, or why it cannot go. */
   words: string;
   /** That it reads a large context again, where the owner's rule asks before that. */
   cost: string | null;
 }
+
+/** In which order they get it: those awake first. */
+export const inOrder = (rows: readonly SendRow[]): SendRow[] => [
+  ...rows.filter((r) => !r.wakes),
+  ...rows.filter((r) => r.wakes),
+];
 
 /** What happens to the text for each of them when it is sent now. */
 export function sendRows(
@@ -86,24 +92,9 @@ export function sendRows(
       id: session.id,
       session,
       can,
+      wakes: takes === 'asleep',
       words: MAP_SEVERAL.takes[takes],
       cost: can && cold.confirm && sendReadsContext(text) ? coldWords(cold) : null,
     };
   });
-}
-
-/** What became of one of them. */
-export type Sent = { state: 'sending' | 'sent' } | { state: 'failed'; why: string };
-
-/** Calls `send` for each, no more than `together` at a time, in their order. */
-export async function inTurn<T>(
-  all: readonly T[],
-  together: number,
-  send: (one: T) => Promise<void>,
-): Promise<void> {
-  const left = [...all];
-  const next = async (): Promise<void> => {
-    for (let one = left.shift(); one !== undefined; one = left.shift()) await send(one);
-  };
-  await Promise.all(Array.from({ length: Math.min(together, left.length) }, next));
 }

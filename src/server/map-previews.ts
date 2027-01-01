@@ -116,7 +116,14 @@ export class MapPreviews {
     this.#open.add(seen);
     const look = () => {
       if (to.ready && !to.ready()) return;
-      for (const one of seen.values()) this.#look(one, to, seen);
+      for (const one of seen.values()) {
+        try {
+          this.#look(one, to, seen);
+        } catch (error) {
+          // The store is busy, or a file cannot be read: the others go on, and it is looked at again.
+          console.error('vitrine: a preview for the map could not be made:', error);
+        }
+      }
     };
     const rest = (this.#o.every ?? everyMs)(LOOK_MS, look);
     look();

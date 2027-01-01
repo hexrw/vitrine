@@ -2,7 +2,7 @@
 // src/server/map-previews.ts): how far back a transcript is read and that it is not kept, what is cut,
 // that nothing is sent while nothing changed, that all reading ends with the stream, at most twelve
 // sessions, and who may ask. Invented transcripts, a made-up clock, no process.
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { appendFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -375,6 +375,27 @@ describe('the stream', () => {
     // Nor is anything of it kept.
     s.previews.tails.of(fileOf(claude(cart)));
     expect(s.previews.tails.reads).toBe(reads + 1);
+  });
+
+  test('one that cannot be read holds up no other, and the stream still ends', async () => {
+    const [bad, cart] = [session(), session()];
+    for (const row of [bad, cart]) write([L.said(1, 'm1', 'Hello')], claude(row));
+    const { tails } = s.previews;
+    const of = tails.of.bind(tails);
+    let broken = true;
+    tails.of = (path) => {
+      if (broken && path === fileOf(claude(bad))) throw new Error('disk I/O error');
+      return of(path);
+    };
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    const stop = s.follow({ chat: [bad.id, cart.id] });
+    expect(s.said.map((e) => 'id' in e && e.id)).toEqual([cart.id]);
+    broken = false;
+    expect((await s.pass(500)).map((e) => 'id' in e && e.id)).toEqual([bad.id]);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+    stop();
+    expect([s.looks.size, s.previews.streams]).toEqual([0, 0]);
   });
 
   test('a slow connection misses what came between, not what is last', async () => {

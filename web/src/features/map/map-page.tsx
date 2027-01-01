@@ -103,6 +103,8 @@ export function MapPage(): ReactNode {
   useEffect(() => () => camera.stop(), [camera]);
   const view = useMapView(camera, scene);
   const [focus, setFocus] = useState<string | null>(null);
+  /** The keys brought the focus there: nothing else says then which session it is on. */
+  const [byKeys, setByKeys] = useState(false);
   const [pointed, setPointed] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -124,7 +126,10 @@ export function MapPage(): ReactNode {
     [daemon],
   );
   const box = useRef<HTMLTextAreaElement>(null);
-  const [boxWanted, setBoxWanted] = useState(false);
+  /** The session whose box is to take the focus as it comes. */
+  const [boxWanted, setBoxWanted] = useState<string | null>(null);
+  /** The session whose box has the focus. */
+  const [writing, setWriting] = useState<string | null>(null);
   const [answering, setAnswering] = useState<string | null>(null);
 
   // ------------------------------------------------------------- several at once
@@ -196,6 +201,7 @@ export function MapPage(): ReactNode {
     anchorOf(key)?.focus({ preventScroll: true });
     byHand.current = false;
     setFocus(key);
+    setByKeys(!hand);
   }, []);
   const { bounds } = scene;
   const goTo = useCallback(
@@ -224,6 +230,7 @@ export function MapPage(): ReactNode {
   const onFocus = useCallback(
     (key: string) => {
       setFocus(key);
+      setByKeys(!byHand.current);
       const node = nodes.current.get(key);
       if (!byHand.current && node) {
         camera.fly(reveal(camera.now, node.rect, camera.size), still());
@@ -386,7 +393,7 @@ export function MapPage(): ReactNode {
     (node: MapNode) => {
       if (camera.now.zoom < OPENS_FROM) goTo(node);
       else choose(node.key, true);
-      setBoxWanted(true);
+      setBoxWanted(node.key);
     },
     [camera, choose, goTo],
   );
@@ -403,9 +410,28 @@ export function MapPage(): ReactNode {
     [open, write, choose],
   );
   const closeAnswer = useCallback(() => setAnswering(null), []);
-  const boxTaken = useCallback(() => setBoxWanted(false), []);
+  const boxTaken = useCallback(() => setBoxWanted(null), []);
+  // Both are about the session in focus: with another one they are over, and a request that comes
+  // later does not bring its card up by itself.
+  const asksStill = answering !== null && !!scene.node.get(answering)?.waits;
+  useEffect(() => {
+    setBoxWanted((was) => (was === focus ? was : null));
+    if (answering !== null && (answering !== focus || !near || !asksStill)) setAnswering(null);
+  }, [focus, answering, near, asksStill]);
   // One box writes to one: while several are chosen the bar's button is the way to write.
-  const front = near && focus && !picking ? scene.node.get(focus) : undefined;
+  const front =
+    near && focus && (!picking || answering === focus) ? scene.node.get(focus) : undefined;
+  const frontKey = front?.key;
+  // Once it asks something nothing can be sent, yet the box stays under the hands that write in it.
+  const boxOn = useCallback(
+    (node: MapNode) => takes(node) || node.key === writing,
+    [takes, writing],
+  );
+  const writes = front !== undefined && !picking && boxOn(front);
+  const onWriting = useCallback(
+    (on: boolean) => setWriting((was) => (on ? (frontKey ?? null) : was === frontKey ? null : was)),
+    [frontKey],
+  );
   const back = () => {
     if (answering) closeAnswer();
     else if (typed !== null) closeSearch();
@@ -469,7 +495,8 @@ export function MapPage(): ReactNode {
 
   // --------------------------------------------------------------------- the page
 
-  const labelled = view.level === 'far' ? scene.node.get(subject ?? '') : undefined;
+  const named = subject ?? (byKeys ? focus : null);
+  const labelled = view.level === 'far' ? scene.node.get(named ?? '') : undefined;
   return (
     <PageFrame
       crumb={MAP_PAGE}
@@ -646,7 +673,7 @@ export function MapPage(): ReactNode {
             step={view.step}
             near={near}
             previews={previews}
-            takes={takes}
+            takes={boxOn}
             said={said}
             now={now}
             lit={lit}
@@ -677,7 +704,7 @@ export function MapPage(): ReactNode {
             onGo={(n) => goTo(n, Math.max(camera.now.zoom, 0.63))}
           />
         )}
-        {front?.session && (takes(front) || answering === front.key) && (
+        {front?.session && (writes || answering === front.key) && (
           <Suspense>
             <MapFront
               camera={camera}
@@ -685,11 +712,12 @@ export function MapPage(): ReactNode {
               session={front.session}
               daemon={daemon}
               step={view.step}
-              takes={takes(front)}
+              takes={writes}
               answering={answering === front.key}
               box={box}
-              wanted={boxWanted}
+              wanted={boxWanted === front.key}
               onTaken={boxTaken}
+              onWriting={onWriting}
               onLeave={() => choose(front.key, true)}
               onOpen={() => open(front)}
               onAnswered={closeAnswer}

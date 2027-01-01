@@ -22,7 +22,7 @@ export interface View {
 export const MAX_SCALE = 8;
 
 /** The levels the buttons and the + and - keys step through. */
-const STOPS = [0.05, 0.1, 0.25, 1 / 3, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
+export const STOPS = [0.05, 0.1, 0.25, 1 / 3, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 
 const EPS = 1e-3;
 /** Wheel events closer together than this belong to one gesture. */

@@ -11,10 +11,12 @@ const CARDS_AGAIN = 100;
 /** A card is about 120 px wide here, the least a title can be read in. */
 export const MID_FROM = 0.33;
 const MID_UNTIL = 0.3;
-/** A card is 306 px wide here. */
-export const NEAR_FROM = 0.85;
-/** Under the zoom's own step of 75 %: one step out from 100 % keeps what the cards say. */
-export const NEAR_UNTIL = 0.72;
+/**
+ * A card is 266 px wide here. Both are under the zoom's own step of 75 %, so that step is the same
+ * map whether one comes to it from nearer, from further out or back from a session.
+ */
+export const NEAR_FROM = 0.74;
+export const NEAR_UNTIL = 0.7;
 
 /**
  * The level at this zoom with so many sessions in view. Each starts later than the one before it
