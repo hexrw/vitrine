@@ -36,7 +36,7 @@ These run on your own Claude login. The amounts are at list price.
 | The helper, at most $1 a day | No | **Helper**, **Daily limit** |
 | The master, at most $3 a day | No | **Master**, **Master daily limit** |
 | **Ask**, at most $1 a question and $5 a day | No | **Sessions**, **Spend per question** |
-| Vitrine's block in your CLAUDE.md, which every session reads | Yes | **Sessions**, **Instructions for Claude** (**Short** or **Off**) |
+| What Vitrine tells each session it runs when it starts, about 500 tokens (`vitrine instructions` shows it) | Yes | **Sessions**, **Instructions for Claude** (**Short** or **Off**) |
 
 ## When your plan's limit is reached
 

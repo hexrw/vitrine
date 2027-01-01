@@ -40,7 +40,7 @@ vitrine_restart_sessions: false
 # starts none at boot. As the user, so only where the system lets them (polkit); the play says so
 # where it does not, and ansible/system.yml does it as root.
 vitrine_linger: "{{ vitrine_kind == 'server' }}"
-vitrine_instructions: true # Vitrine's block in CLAUDE.md; false = --no-instructions
+vitrine_instructions: true # what Vitrine tells sessions when they start; false = --no-instructions
 vitrine_hooks: true # Vitrine's hooks in Claude Code's settings.json; false = --no-hooks
 vitrine_classifier_model: "" # model that picks a session's task type; "" = haiku, "off" turns it off
 

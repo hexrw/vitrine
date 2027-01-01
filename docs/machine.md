@@ -73,7 +73,7 @@ Whether Vitrine keeps the computer awake is Keep this Mac awake's own state ([re
 - `vitrine doctor`: the same facts on the line `computer`. On Linux the line `lingering` below it says whether the account's services outlive its logout (`loginctl show-user <name> -p Linger`, `readLinger`), with the command that turns it on; it is left out where logind does not say.
 - `GET /api/machine`: `{machine: MachineState}`. A plain read: a session and a paired device may make it, and a caller from outside as it may the settings.
 
-Sessions are told to ask in one line of the block in Claude Code's `CLAUDE.md` (`instructions.md`, `instructions-short.md`), and in the skills `vitrine`, `vitrine-screenshot` and `vitrine-record`.
+Sessions are told to ask in one line of what each reads at its start (`instructions.md`, `instructions-short.md`; [architecture.md](architecture.md#what-a-session-is-told)), and in the skills `vitrine`, `vitrine-screenshot` and `vitrine-record`.
 
 ## Its load
 

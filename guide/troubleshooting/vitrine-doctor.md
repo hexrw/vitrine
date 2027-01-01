@@ -22,7 +22,7 @@ The first line is the verdict: "Vitrine works." with the things to look at, or "
 - Claude Code: whether it is found, its version, and whether that is new enough.
 - Bun, Node, ffmpeg and Playwright (for recordings and screenshots). On Linux also which tools the server itself finds: it does not see everything your shell does.
 - The session service (the daemon that runs the sessions' terminals): whether it runs, and whether it runs the installed version.
-- Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back), and which form of its instructions is in your CLAUDE.md: full, short or off (**Instructions for Claude** in **Settings**).
+- Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back), and where sessions get their instructions from: the hooks, with which text for which sessions (**Instructions for Claude** in **Settings**), or a block that an older version left in your CLAUDE.md, which `vitrine hooks install` takes out.
 - The project sections' files, the logins for GitHub, GitLab and Jira, Composio, the heavy slot, the mailboxes.
 - What this computer is, your own or a server, and whether you are at it now. On Linux also whether Vitrine keeps running when you log out (the line lingering), with the command that makes it so.
 - How many requests the server refused from a foreign address since it started.

@@ -47,5 +47,5 @@ An item's menu has **Edit the title and caption** and the way to the trash. What
 | What you see | What to do |
 |---|---|
 | No pictures or videos | Ask for them. If the session says that no browser was found, run `vitrine setup-browser` |
-| The session does not know Vitrine | It started before Vitrine was installed: start a new one. Else see whether **Instructions for Claude** (**Settings**, **Sessions**) is **Off** |
+| The session does not know Vitrine | It started before Vitrine was installed: start a new one. Else see whether **Instructions for Claude** (**Settings**, **Sessions**) is **Off**. One you started yourself outside Vitrine is told only where to look: **Sessions started outside Vitrine** there |
 | A video does not play | **Download the video** under it |

@@ -42,7 +42,8 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine daemon restart --when-idle` | Restarts the session daemon once nothing works; `--cancel` calls it off ([Restart the session daemon when nothing works](../sessions/restart-the-session-daemon.md)) |
 | `vitrine session daemon --stop` | Stops it at once, which ends what works now. Yours alone: refused inside a session |
 | `vitrine backup [file]`, `vitrine restore <file>` | One archive of everything ([Back up and restore](../search-and-data/backup-and-restore.md)) |
-| `vitrine hooks install` | Puts Vitrine's hooks into Claude Code's settings; `vitrine hooks` shows them |
+| `vitrine hooks install` | Puts Vitrine's hooks into Claude Code's settings; `vitrine hooks` shows them. Takes out the block that older versions wrote in your CLAUDE.md, once the hooks answer |
+| `vitrine instructions` | Shows what Vitrine tells a session when it starts, and how long that is; `--outside` for one you start elsewhere, `--subagent` for a subagent. `--as-block` keeps the text in your CLAUDE.md instead, `--as-hook` goes back |
 | `vitrine sync --providers` | Reads pull requests and tickets once, now |
 | `vitrine import-history --days 30` | Adds past sessions from Claude Code's transcripts ([Bring in older sessions](../start/install-update-remove.md#bring-in-older-sessions)) |
 | `vitrine setup-browser` | Installs the browser screenshots and recordings use |
