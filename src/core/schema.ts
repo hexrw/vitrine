@@ -2800,3 +2800,58 @@ export const mapPlaces = sqliteTable(
   },
   (table) => [index('map_places_hosted').on(table.hostedId)],
 );
+
+// The owner's comments on a session's changes (docs/reviews.md).
+
+/** One review: comments written together and sent as one prompt. */
+export const reviews = sqliteTable(
+  'reviews',
+  {
+    id: text('id').primaryKey(),
+    /** The Claude session whose changes they are about. */
+    sessionId: text('session_id').notNull().default(''),
+    /** ReviewState: draft, sending, sent. */
+    state: text('state').notNull().default('draft'),
+    /** Why the last try to send it failed, in words. */
+    why: text('why'),
+    /** JSON, a ReviewSnapshot per repository (src/core/review-snapshot.ts). */
+    snapshots: text('snapshots').notNull().default('[]'),
+    createdAt: integer('created_at').notNull().default(0),
+    stateAt: integer('state_at').notNull().default(0),
+    sentAt: integer('sent_at'),
+  },
+  (table) => [
+    uniqueIndex('reviews_draft').on(table.sessionId).where(sql`state = 'draft'`),
+    index('reviews_session').on(table.sessionId, table.sentAt),
+  ],
+);
+
+export const reviewComments = sqliteTable(
+  'review_comments',
+  {
+    id: text('id').primaryKey(),
+    reviewId: text('review_id')
+      .notNull()
+      .references(() => reviews.id, { onDelete: 'cascade' }),
+    /** The repository's folder, absolute. */
+    repository: text('repository').notNull().default(''),
+    path: text('path').notNull().default(''),
+    /** ReviewPlace: where it was written: committed, uncommitted, commit, since. */
+    place: text('place').notNull().default('committed'),
+    /** The commit whose own diff it is on, for `commit`. */
+    sha: text('sha'),
+    /** new: the lines as they are; old: the lines that were removed. */
+    side: text('side').notNull().default('new'),
+    /** First and last line in that version of the file; null: the whole file. */
+    fromLine: integer('from_line'),
+    toLine: integer('to_line'),
+    /** Those lines as they were read. */
+    lines: text('lines').notNull().default(''),
+    /** git's id of the version of the file it was written on; null when it could not be had. */
+    blob: text('blob'),
+    text: text('text').notNull().default(''),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+  },
+  (table) => [index('review_comments_review').on(table.reviewId, table.createdAt)],
+);

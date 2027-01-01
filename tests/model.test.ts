@@ -2814,3 +2814,46 @@ describe('upgrading to sessions marked as run through the Agent SDK', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to comments on a session’s changes', () => {
+  // The owner's reviews of what a session changed (src/core/reviews.ts), two new tables.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('review_comments'));
+
+  test('the step is schema 71, after the map’s places, and makes its two tables', () => {
+    expect(STEP).toBe(70);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, a second run keeps them, and one review is a draft', () => {
+    const path = join(HOME, 'before-reviews.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE review_comments; DROP TABLE reviews; PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'reviews')).toEqual(describeSchema(schema.reviews));
+    expect(describeDb(up.sqlite, 'review_comments')).toEqual(describeSchema(schema.reviewComments));
+    up.sqlite.exec(`INSERT INTO reviews (id, session_id) VALUES ('r-1', 's-1');
+       INSERT INTO review_comments (id, review_id, path, text) VALUES ('c-1', 'r-1', 'a.ts', 'Why?');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state, snapshots FROM reviews').all()).toEqual([
+      { id: 'r-1', state: 'draft', snapshots: '[]' },
+    ]);
+    expect(again.sqlite.query('SELECT place, side, text FROM review_comments').all()).toEqual([
+      { place: 'committed', side: 'new', text: 'Why?' },
+    ]);
+    const second = "INSERT INTO reviews (id, session_id) VALUES ('r-2', 's-1')";
+    expect(() => again.sqlite.exec(second)).toThrow(/UNIQUE/);
+    again.sqlite.exec(
+      `UPDATE reviews SET state = 'sent'; ${second}; DELETE FROM reviews WHERE id = 'r-1'`,
+    );
+    // A review goes with its comments.
+    expect(again.sqlite.query('SELECT COUNT(*) AS n FROM review_comments').get()).toEqual({ n: 0 });
+    again.sqlite.close();
+  });
+});

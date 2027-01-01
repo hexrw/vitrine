@@ -997,6 +997,25 @@ export const MIGRATIONS: readonly Migration[] = [
      cols INTEGER NOT NULL DEFAULT 0, rows INTEGER NOT NULL DEFAULT 0,
      placed_by TEXT NOT NULL DEFAULT 'auto', updated_at INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX IF NOT EXISTS map_places_hosted ON map_places (hosted_id);`,
+  // The owner's comments on a session's changes (src/core/reviews.ts; docs/reviews.md): a review
+  // and its comments. `snapshots` names, per repository, the git tree of what was looked at, kept
+  // in the data folder (reviews/). The index where a review is a draft holds "one at a time" for
+  // two presses too. Tables of their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS reviews (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'draft', why TEXT, snapshots TEXT NOT NULL DEFAULT '[]',
+     created_at INTEGER NOT NULL DEFAULT 0, state_at INTEGER NOT NULL DEFAULT 0,
+     sent_at INTEGER);
+   CREATE UNIQUE INDEX IF NOT EXISTS reviews_draft ON reviews (session_id) WHERE state = 'draft';
+   CREATE INDEX IF NOT EXISTS reviews_session ON reviews (session_id, sent_at);
+   CREATE TABLE IF NOT EXISTS review_comments (
+     id TEXT PRIMARY KEY, review_id TEXT NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+     repository TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '',
+     place TEXT NOT NULL DEFAULT 'committed', sha TEXT, side TEXT NOT NULL DEFAULT 'new',
+     from_line INTEGER, to_line INTEGER, lines TEXT NOT NULL DEFAULT '', blob TEXT,
+     text TEXT NOT NULL DEFAULT '',
+     created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS review_comments_review ON review_comments (review_id, created_at);`,
 ];
 
 /** sessions.sdk_at, added when missing, and set for the sessions that run through the Agent SDK. */
