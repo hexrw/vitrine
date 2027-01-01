@@ -48,6 +48,8 @@ const memory = (page: Page) => page.getByRole('region', { name: 'Memory' });
 test('a session is made long-living, its proposals kept, its lesson edited, and made short-living again', async ({
   page,
 }) => {
+  // A dozen runs of the command, each a start of its own.
+  test.setTimeout(120_000);
   const { head, cleanup } = await startThread(page, 'a10ea11e', TITLE, []);
   try {
     const run = await asSession(page, head.claude);
