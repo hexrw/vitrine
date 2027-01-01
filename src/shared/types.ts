@@ -9609,6 +9609,8 @@ export interface ChatLiveSdk {
   commands: string[];
   /** Requests waiting on the owner, the one in `request` included. */
   pending: number;
+  /** Claude Code's last request was refused for want of a login; absent once it answered since. */
+  login?: { at: number };
   /** How many messages sent wait to be read; absent while the daemon has not said. */
   queuedCount?: number;
   /** Those messages, the next one first; absent when the daemon only counts them. */

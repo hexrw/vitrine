@@ -581,6 +581,43 @@ test('the model refuses: another one answers, or the prompt comes back to be cha
   });
 });
 
+test('not logged in: a terminal for the login, and the turn once more', async ({ page }) => {
+  await onOwnSession(page, 'sdk-login', async ({ id, headers }) => {
+    const chat = page.locator('[data-chat-view]');
+    const box = chat.locator('[data-chat-input]');
+    const offer = chat.getByRole('region', { name: 'Not logged in' });
+    const rows = chat.locator('[data-chat-rows]');
+    const find = async (title: string) =>
+      (await hostedSessions(page)).find((s) => s.title === title);
+    await expect(offer).toHaveCount(0);
+    await box.fill('log out');
+    await box.press('Enter');
+    await expect(rows).toContainText('Claude Code is not logged in, or its login was refused');
+    await expect(offer).toContainText('Log in once in a terminal, then try again here.');
+    try {
+      await offer.getByRole('button', { name: 'Open a terminal to log in' }).click();
+      await expect.poll(async () => (await find('Log in to Claude Code'))?.state).toBe('running');
+      const login = await find('Log in to Claude Code');
+      expect(login?.backing).not.toBe('chat');
+      await expect(page).toHaveURL(new RegExp(`/sessions/${login?.id}`));
+      // Back in the chat, the terminal that still runs is shown again, not a second one.
+      await page.getByRole('button', { name: 'Back to the chat' }).click();
+      await expect(page).toHaveURL(new RegExp(`/sessions/${id}`));
+      await expect(offer.getByRole('button', { name: 'Show the login' })).toBeVisible();
+
+      // Logged in, which the Claude Code that was refused does not know: it starts anew.
+      const own = (await hostedSessions(page)).find((s) => s.id === id);
+      rmSync(join(own?.cwd ?? '', '.sdk-logged-out'));
+      await offer.getByRole('button', { name: 'Try again' }).click();
+      await expect(rows).toContainText('reply: Claude Code was not logged in');
+      await expect(offer).toHaveCount(0);
+    } finally {
+      const login = await find('Log in to Claude Code');
+      if (login) await page.request.delete(`/api/hosted-sessions/${login.id}`, { headers });
+    }
+  });
+});
+
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true });
 

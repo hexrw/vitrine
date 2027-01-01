@@ -66,6 +66,7 @@ import {
   refusedPrompt,
 } from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
+import { loginRefusedAt } from '@/lib/chat-login';
 import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
 import { chatStrips } from '@/lib/chat-strips';
 import {
@@ -103,6 +104,7 @@ import { ChatQuestions } from './chat-questions';
 import { ChatSystemAsks } from './chat-system-asks';
 import { firstPromptOf, forgetFirstPrompt } from './first-prompts';
 import { HooksNote } from './hooks-note';
+import { LoginNeeded } from './login-needed';
 import { hasMenu, MessageMenu, MessageMore, messageTriggers, useMessageMenu } from './message-menu';
 import { NextPrompt } from './next-prompt';
 import { PhoneCards } from './phone-cards';
@@ -1226,6 +1228,7 @@ export default function ChatView({
               )}
             </p>
           )}
+          {hosted && loginRefusedAt(hosted, live?.sdk) !== null && <LoginNeeded session={hosted} />}
           <QueuedMessages view={queue} onWithdraw={withdraw} />
           {inSheet && (
             <PhoneCards

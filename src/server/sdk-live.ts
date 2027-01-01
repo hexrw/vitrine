@@ -162,6 +162,8 @@ export interface SdkLive {
   readonly made: number;
   /** A message of this turn said why it failed: its result says it no second time. */
   readonly failed: boolean;
+  /** When Claude Code was last refused for want of a login; null once it answered since. */
+  readonly login: number | null;
   /** The plan limit last said to refuse; null once it is said to let through again. */
   readonly spent: SDKRateLimitInfo | null;
   /** The turn's last message when it says that a limit refused the request: its uuid. */
@@ -204,6 +206,7 @@ export const sdkLive = (sessionId: string): SdkLive => ({
   lines: [],
   made: 0,
   failed: false,
+  login: null,
   spent: null,
   refused: null,
   stop: undefined,
@@ -240,6 +243,7 @@ export function sdkLiveState(state: SdkLive, now: number): ChatLiveState {
       model: state.model,
       commands: [...state.commands],
       pending: state.held.length,
+      ...(state.login === null ? {} : { login: { at: state.login } }),
       ...(state.queued ? { queuedCount: state.queued.count } : {}),
       ...(state.queued?.messages ? { queued: [...state.queued.messages] } : {}),
     },
@@ -527,6 +531,7 @@ function finished(state: SdkLive, message: SDKAssistantMessage, now: number): Sd
     next = {
       ...onward(state),
       refused: message.error === 'rate_limit' ? message.uuid : null,
+      login: message.error === 'authentication_failed' ? now : null,
       turn: true,
       thinking: null,
       messages: state.messages.filter((m) => !m.uuid || !replaced.includes(m.uuid)),
@@ -737,8 +742,7 @@ function limit(before: SdkLive, said: SDKRateLimitInfo, now: number): SdkLive {
 
 /** Claude Code's words for why a request failed (SDKAssistantMessageError). */
 const ERRORS: Record<string, string> = {
-  authentication_failed:
-    'Claude Code is not logged in, or its login was refused: run claude in a terminal and type /login, then send again',
+  authentication_failed: 'Claude Code is not logged in, or its login was refused',
   oauth_org_not_allowed: 'This organization may not use Claude Code',
   account_on_hold: 'The account is on hold',
   verification_required: 'The account must be verified first',

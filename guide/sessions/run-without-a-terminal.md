@@ -53,7 +53,12 @@ It is your own Claude Code with your own setup: your settings, CLAUDE.md, skills
 
 ## When Claude Code is not logged in
 
-`/login` needs a terminal, so the chat can only say that the login was refused. Open a terminal on the Mac, run `claude`, type `/login`, and send your message again.
+The chat says that the login was refused, and offers both steps above the message box:
+
+1. Press **Open a terminal to log in**. A session named "Log in to Claude Code" opens in the same folder and types `/login` for you. Finish the login there.
+2. Go back to the chat and press **Try again**. The session starts its Claude Code anew, so that it reads the new login, and is asked to go on with your last message. While something of it still works in the background it is asked without starting anew.
+
+The login holds for every session of this computer. Put "Log in to Claude Code" away with **Done** when you have finished.
 
 ## Answer an MCP server's question
 
