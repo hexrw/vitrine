@@ -77,6 +77,8 @@ export function useSheetSwipe(
       sheet.removeEventListener('touchmove', move);
       sheet.removeEventListener('touchend', end);
       sheet.removeEventListener('touchcancel', cancel);
+      // Closed by something else while the finger held it: the next time it opens in its place.
+      if (drag) rest();
     };
   }, [open, sheet, leaves]);
 }

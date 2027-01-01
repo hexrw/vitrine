@@ -1889,6 +1889,28 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       await drag(page, sheet.locator('[data-card-head]'), 0, 220, 196);
       await expect(up(page)).toHaveCount(0);
 
+      // Put away by something else while a finger holds it lower, it comes back in its place.
+      await line(page).tap();
+      await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(852);
+      const head = await bottomOf(sheet.locator('[data-card-head]'));
+      const cdp = await page.context().newCDPSession(page);
+      const hold = (type: 'touchStart' | 'touchMove', by: number) =>
+        cdp.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: [{ x: 196, y: head.top + 12 + by }],
+        });
+      await hold('touchStart', 0);
+      for (let by = 10; by <= 60; by += 10) await hold('touchMove', by);
+      await expect.poll(async () => (await bottomOf(sheet)).bottom).toBeGreaterThan(880);
+      await sheet.getByRole('button', { name: 'Later' }).evaluate((el: HTMLElement) => el.click());
+      await expect(up(page)).toHaveCount(0);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+      await line(page).tap();
+      await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(852);
+      await page.touchscreen.tap(196, 180);
+      await expect(up(page)).toHaveCount(0);
+
       // Answered from the sheet: an option fills the field and brings no keyboard up.
       await line(page).tap();
       await sheet.getByRole('button', { name: 'No: leave them' }).tap();
