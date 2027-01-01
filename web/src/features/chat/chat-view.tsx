@@ -73,6 +73,7 @@ import {
   canSend,
   chatRows,
   growWindow,
+  holdsStart,
   needsOlder,
   promptHistory,
   restoredPrompts,
@@ -442,7 +443,7 @@ export default function ChatView({
   });
   const shown = rows.slice(start);
   const startKey = rows[start]?.key ?? null;
-  if (rows.length > 0 && (found < 0 || start !== found)) {
+  if (rows.length > 0 && holdsStart(held) && (found < 0 || start !== found)) {
     const paid = found > start ? found - start : 0;
     const owed = atEnd.current ? 0 : Math.max(0, anchor.owed - paid);
     if (startKey !== anchor.key || owed !== anchor.owed) setAnchor({ key: startKey, owed });

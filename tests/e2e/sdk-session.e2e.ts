@@ -465,10 +465,20 @@ test('Restore files… lists what would change, and puts back what was listed', 
         message: { role: 'user', content: 'write cart.txt' },
       })}\n`,
     );
+    // The reply it still draws may reach the page before the transcript does: the prompt stands over
+    // it all the same.
+    const first = /\/conversation\?after=0$/;
+    await page.route(first, async (route) => {
+      await page.waitForTimeout(1500);
+      await route.continue();
+    });
     await page.reload();
+    const rows = page.locator('[data-chat-view] article');
+    await expect(rows).toHaveText([/reply: write cart\.txt/]);
 
-    const asked = page.locator('[data-chat-view] article', { hasText: 'write cart.txt' }).first();
+    const asked = rows.filter({ hasText: 'You' }).filter({ hasText: 'write cart.txt' });
     await expect(asked).toBeVisible({ timeout: 30_000 });
+    await page.unroute(first);
     const open = async () => {
       await asked.hover();
       await asked.getByRole('button', { name: 'write cart.txt: more' }).click();
