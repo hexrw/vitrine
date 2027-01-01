@@ -23,14 +23,16 @@ import type {
   LongLesson,
   LongLessonState,
   LongLessonVersion,
+  LongSharing,
 } from '../../shared/types.ts';
 import { atomic, type Db, newId } from '../db.ts';
 import { likeness, wordsOf } from '../likeness.ts';
 import { redact } from '../redact.ts';
 import * as t from '../schema.ts';
-import { LongError } from './memory.ts';
+import { LongError, memoryName } from './memory.ts';
 
 type Row = typeof t.longLessons.$inferSelect;
+export type LessonRow = Row;
 
 /** Two rules that share this much of their words say the same. */
 export const SAME_FROM = 0.6;
@@ -67,6 +69,16 @@ export function proofOf(json: string): string[] {
     return [];
   }
 }
+
+/** Whether the project's other long-living sessions get it (share.ts writes the two columns). */
+export const sharingOf = (row: Pick<Row, 'scope' | 'projectId'>): LongSharing =>
+  row.projectId === null
+    ? 'none'
+    : row.scope === 'project'
+      ? 'shared'
+      : row.scope === 'proposed'
+        ? 'proposed'
+        : 'none';
 
 // ------------------------------------------------------------------ what is loaded
 
@@ -146,6 +158,7 @@ export function playbookOf(
       faded: row.state === 'kept' && faded(facts, now),
       why: row.state === 'merged' ? row.mergedInto : row.why,
       suggested: suggested.has(row.id),
+      sharing: sharingOf(row),
       seenAt: facts.seenAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -185,6 +198,37 @@ export function findLesson(db: Db, memoryId: string, ref: string): Row {
   return row;
 }
 
+/** What a version's `why` holds when another session said it of a shared lesson: who, and its words. */
+export interface ReturnNote {
+  /** Its memory: a title is looked up when it is shown, and a removed session leaves none behind. */
+  memory: string;
+  why: string | null;
+}
+
+export function returnNote(text: string | null): ReturnNote | null {
+  try {
+    const raw = JSON.parse(text ?? 'null') as Partial<ReturnNote> | null;
+    if (typeof raw?.memory !== 'string') return null;
+    return { memory: raw.memory, why: typeof raw.why === 'string' ? raw.why : null };
+  } catch {
+    return null;
+  }
+}
+
+export const RETURNS: readonly string[] = [
+  'confirmed',
+  'contradicted',
+] satisfies LongLessonVersion['change'][];
+
+/** A version's reason in words. */
+function whyOf(db: Db, change: string, why: string | null): string | null {
+  const note = RETURNS.includes(change) ? returnNote(why) : null;
+  if (!note) return why;
+  return [`“${memoryName(db, note.memory) ?? 'a removed session'}”`, note.why]
+    .filter(Boolean)
+    .join(': ');
+}
+
 export function versionsOf(db: Db, lessonId: string): LongLessonVersion[] {
   const v = t.longLessonVersions;
   return db
@@ -201,7 +245,7 @@ export function versionsOf(db: Db, lessonId: string): LongLessonVersion[] {
       when: r.moment,
       count: r.count,
       by: r.by as LongAuthor,
-      why: r.why,
+      why: whyOf(db, r.change, r.why),
       at: r.at,
     }));
 }
@@ -326,7 +370,8 @@ function noteVersion(
     .run();
 }
 
-function change(
+/** Changes a lesson and keeps it as a version; who may is the caller's to have asked. */
+export function changeLesson(
   db: Db,
   row: Row,
   values: Partial<Row>,
@@ -339,7 +384,7 @@ function change(
   return next;
 }
 
-function checkRoom(db: Db, memoryId: string, less = 0): void {
+export function checkRoom(db: Db, memoryId: string, less = 0): void {
   const kept = rowsOf(db, memoryId).filter((r) => r.state === 'kept').length - less;
   if (kept < LESSONS_MAX) return;
   throw new LongError(
@@ -412,7 +457,7 @@ export function againLesson(
   return atomic(db, () => {
     if (row.state === 'dropped') checkRoom(db, row.memoryId);
     const all = [...new Set([...proofOf(row.proof), ...proof])];
-    return change(
+    return changeLesson(
       db,
       row,
       {
@@ -441,7 +486,13 @@ export function dropLesson(
   if (by === 'session' && row.pinned === 1) {
     throw new LongError(`The owner pinned l${row.n}: only they drop it.`, 409);
   }
-  return change(db, row, { state: 'dropped', why, pinned: 0 }, { change: 'dropped', by, why }, now);
+  return changeLesson(
+    db,
+    row,
+    { state: 'dropped', why, pinned: 0 },
+    { change: 'dropped', by, why },
+    now,
+  );
 }
 
 /** Two lessons become one the caller checked, with both counts and proofs. */
@@ -468,7 +519,7 @@ export function mergeLessons(db: Db, a: Row, b: Row, input: LessonInput, now = D
     db.update(t.longLessons).set(both).where(eq(t.longLessons.id, row.id)).run();
     const ref = `l${row.n}`;
     for (const old of [a, b]) {
-      change(
+      changeLesson(
         db,
         old,
         { state: 'merged', mergedInto: ref },
@@ -486,7 +537,7 @@ export function editLesson(db: Db, row: Row, input: LessonInput, now = Date.now(
   if (wrong) throw new LongError(wrong);
   return atomic(db, () => {
     if (row.state !== 'kept') checkRoom(db, row.memoryId);
-    return change(
+    return changeLesson(
       db,
       row,
       { ...cleaned(input), state: 'kept', pinned: 1, why: null },
@@ -500,7 +551,7 @@ export function editLesson(db: Db, row: Row, input: LessonInput, now = Date.now(
 export function pinLesson(db: Db, row: Row, pinned: boolean, now = Date.now()): Row {
   if (row.state !== 'kept') throw new LongError(`l${row.n} is not a kept lesson.`, 409);
   if ((row.pinned === 1) === pinned) return row;
-  return change(
+  return changeLesson(
     db,
     row,
     { pinned: pinned ? 1 : 0 },
@@ -516,7 +567,13 @@ export function keepLesson(db: Db, row: Row, now = Date.now()): Row {
     throw new LongError(`l${row.n} was merged into ${row.mergedInto}.`, 409);
   return atomic(db, () => {
     checkRoom(db, row.memoryId);
-    return change(db, row, { state: 'kept', why: null }, { change: 'kept', by: 'owner' }, now);
+    return changeLesson(
+      db,
+      row,
+      { state: 'kept', why: null },
+      { change: 'kept', by: 'owner' },
+      now,
+    );
   });
 }
 

@@ -5,14 +5,16 @@
 // The charter is the owner's. What a session writes here is `proposed` and waits for the owner's Keep
 // or Drop; keepText, dropText and setText are called for the owner alone, by their own routes and by
 // the command outside a session. Nothing reads a charter or a lesson to decide what a session may do.
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { CHARTER_MAX, CHARTER_PARTS, dayOf, PROPOSALS_MAX } from '../../shared/long.ts';
 import type { LongAuthor, LongCharterPart, LongMode, LongText } from '../../shared/types.ts';
 import { atomic, type Db, newId } from '../db.ts';
-import { hostedIdsOf } from '../hosted.ts';
+import { getHosted, hostedIdsOf } from '../hosted.ts';
 import { redact } from '../redact.ts';
+import { keepsMemory } from '../routine-options.ts';
 import * as t from '../schema.ts';
 import { parentOf } from '../session-links.ts';
+import { getSession } from '../store.ts';
 import type { Said } from './quotes.ts';
 
 export type MemoryRow = typeof t.longMemories.$inferSelect;
@@ -49,6 +51,24 @@ export function memoryOf(db: Db, sessionId: string): MemoryRow | null {
       .where(and(inArray(m.hostedId, hosted), isNull(m.sessionId)))
       .get() ?? null
   );
+}
+
+/** Claude Code's own title, or the record's, on one line: what another session may read of it. */
+const NAME_SHOWN = 40;
+
+/** What a memory is called: its session's title, or its routine's name. Null: whose it was is gone. */
+export function memoryName(db: Db, memoryId: string): string | null {
+  const row = getMemory(db, memoryId);
+  if (!row) return null;
+  const r = t.routines;
+  const name = row.routineId
+    ? db.select({ name: r.name }).from(r).where(eq(r.id, row.routineId)).get()?.name
+    : ((row.hostedId ? getHosted(db, row.hostedId)?.title : null) ??
+      (row.sessionId ? getSession(db, row.sessionId)?.name : null) ??
+      'A session');
+  if (!name) return null;
+  const line = name.replace(/["“”{}\s]+/g, ' ').trim();
+  return line.length > NAME_SHOWN ? `${line.slice(0, NAME_SHOWN - 1)}…` : line;
 }
 
 /** The memory a hosted record's session has. */
@@ -126,7 +146,115 @@ export function followMemory(
   });
 }
 
+// ------------------------------------------------------------------ a routine's
+
+const OPEN_RUN = ['running', 'waiting'];
+
+/**
+ * The memory the runs of a routine share, made when it has none. Its stored mode stays `normal`, so
+ * that nothing which looks for long-living sessions takes it for one: whether it is in use is the
+ * routine's own switch (`options.long`).
+ */
+export function ensureRoutineMemory(db: Db, routineId: string, now = Date.now()): MemoryRow {
+  return atomic(db, () => {
+    const known = routineMemory(db, routineId);
+    if (known) return known;
+    const row = newMemory({ routineId }, now);
+    db.insert(t.longMemories).values(row).run();
+    return row;
+  });
+}
+
+/** What a routine's runs keep; its mode is `long` while the switch of one that is there is on. Null before the first such run. */
+export function routineMemory(db: Db, routineId: string): MemoryRow | null {
+  const [m, r] = [t.longMemories, t.routines];
+  const row = db.select().from(m).where(eq(m.routineId, routineId)).get();
+  if (!row) return null;
+  const routine = db
+    .select({ options: r.options, state: r.state })
+    .from(r)
+    .where(eq(r.id, routineId))
+    .get();
+  const on = routine && routine.state !== 'deleted' && keepsMemory(routine);
+  return { ...row, mode: on ? 'long' : 'normal' };
+}
+
+/** Those of the routines that keep one now. */
+export const routineMemories = (db: Db): MemoryRow[] =>
+  db
+    .select({ id: t.longMemories.routineId })
+    .from(t.longMemories)
+    .where(isNotNull(t.longMemories.routineId))
+    .all()
+    .flatMap(({ id }) => {
+      const memory = id ? routineMemory(db, id) : null;
+      return isLong(memory) && memory ? [memory] : [];
+    });
+
+/** The run of a routine a session carries out now; null for any other, and once it has ended. */
+export function openRunOf(
+  db: Db,
+  sessionId: string,
+  hostedId: string | null = null,
+): { routineId: string; startedAt: number | null } | null {
+  const x = t.routineRuns;
+  const hosted = [...hostedIdsOf(db, sessionId), ...(hostedId ? [hostedId] : [])];
+  return (
+    db
+      .select({ routineId: x.routineId, startedAt: x.startedAt })
+      .from(x)
+      .where(
+        and(
+          inArray(x.outcome, OPEN_RUN),
+          or(
+            eq(x.sessionId, sessionId),
+            ...(hosted.length > 0 ? [inArray(x.hostedId, hosted)] : []),
+          ),
+        ),
+      )
+      .get() ?? null
+  );
+}
+
+/**
+ * The memory a session works with: its own while it is long-living; else, while it carries out a run
+ * of a routine that has one, the routine's. Once that run has ended the session is one like any other,
+ * so a conversation its owner goes on with changes nothing for the next run. `hostedId`: the record it
+ * runs in, for the start of a run, whose Claude session nobody knows yet.
+ */
+export function workMemory(
+  db: Db,
+  sessionId: string,
+  hostedId: string | null = null,
+): MemoryRow | null {
+  const own = memoryOf(db, sessionId);
+  if (isLong(own)) return own;
+  const run = openRunOf(db, sessionId, hostedId);
+  const shared = run ? routineMemory(db, run.routineId) : null;
+  return isLong(shared) ? shared : own;
+}
+
 // ------------------------------------------------------------------ the mode
+
+const newMemory = (
+  whose: Partial<Pick<MemoryRow, 'sessionId' | 'hostedId' | 'routineId'>>,
+  now: number,
+): MemoryRow => ({
+  id: newId(),
+  sessionId: null,
+  hostedId: null,
+  routineId: null,
+  ...whose,
+  mode: 'normal',
+  modeAt: now,
+  state: null,
+  stoppedWhy: null,
+  stoppedAt: null,
+  options: '{}',
+  lookedAt: null,
+  createdAt: now,
+  updatedAt: now,
+});
 
 /** The memory of a session, made when it has none. */
 export function ensureMemory(
@@ -139,21 +267,7 @@ export function ensureMemory(
       (sessionId ? memoryOf(db, sessionId) : null) ??
       (hostedId && !sessionId ? memoryOfHosted(db, hostedId) : null);
     if (known) return known;
-    const row: MemoryRow = {
-      id: newId(),
-      sessionId,
-      hostedId,
-      routineId: null,
-      mode: 'normal',
-      modeAt: now,
-      state: null,
-      stoppedWhy: null,
-      stoppedAt: null,
-      options: '{}',
-      lookedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const row = newMemory({ sessionId, hostedId }, now);
     db.insert(t.longMemories).values(row).run();
     return row;
   });
@@ -470,13 +584,16 @@ export function statesOf(db: Db, memoryId: string, limit = STATES_SHOWN): StateR
   return db
     .select({ id: x.id, text: x.text, at: x.at, path: x.source })
     .from(x)
-    .where(and(eq(x.memoryId, memoryId), eq(x.part, 'state')))
+    .where(and(eq(x.memoryId, memoryId), eq(x.part, 'state'), eq(x.state, 'kept')))
     .orderBy(desc(x.n))
     .limit(limit)
     .all();
 }
 
-/** Keeps a handoff of a long-living session in the store, beside its file; nothing for a short-living one. */
+/**
+ * Keeps a handoff of a long-living session, or of a routine's run whose routine keeps a memory, in the
+ * store beside its file; nothing for any other.
+ */
 export function keepState(
   db: Db,
   sessionId: string,
@@ -484,7 +601,7 @@ export function keepState(
   path: string | null,
   now = Date.now(),
 ): boolean {
-  const memory = memoryOf(db, sessionId);
+  const memory = workMemory(db, sessionId);
   if (!memory || !isLong(memory)) return false;
   atomic(db, () => {
     addText(
@@ -493,6 +610,11 @@ export function keepState(
       { part: 'state', text: text.trim(), by: 'session', state: 'kept', source: path },
       now,
     );
+    // One its owner took back (undo.ts) is of no more use once another is written.
+    const x = t.longTexts;
+    db.delete(x)
+      .where(and(eq(x.memoryId, memory.id), eq(x.part, 'state'), eq(x.state, 'dropped')))
+      .run();
     const old = statesOf(db, memory.id, 1000).slice(STATES_KEPT);
     if (old.length > 0) {
       db.delete(t.longTexts)

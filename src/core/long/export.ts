@@ -14,12 +14,18 @@ import {
   STATES_SHOWN,
   statesOf,
 } from './memory.ts';
+import { projectOf, proposedWhy, returnsOf, sharedFor } from './share.ts';
+import { lastChange } from './undo.ts';
 
 /** The memory as the page shows it. */
 export function viewOf(db: Db, row: MemoryRow, now = Date.now()): LongMemory {
   const charter = charterOf(db, row.id);
   const book = playbookOf(db, row.id, { now });
   const helped = helpedLessons(db, row.id, now);
+  const back = returnsOf(
+    db,
+    book.lessons.map((l) => l.id),
+  );
   return {
     id: row.id,
     mode: row.mode as LongMode,
@@ -27,12 +33,21 @@ export function viewOf(db: Db, row: MemoryRow, now = Date.now()): LongMemory {
     charter: { ...charter, chars: charterText(charter).length, max: CHARTER_MAX },
     lessons: book.lessons.map((l) => {
       const found = helped.get(l.id);
-      return found ? { ...l, helped: found } : l;
+      return {
+        ...l,
+        // Nothing is recorded of a routine's work, so nothing is said of whether a lesson helped.
+        ...(found && !row.routineId ? { helped: found } : {}),
+        ...(l.sharing === 'proposed' ? { shareWhy: proposedWhy(db, l.id) } : {}),
+        back: back.get(l.id) ?? [],
+      };
     }),
     playbook: { chars: book.chars, max: PLAYBOOK_MAX, kept: book.kept, keptMax: LESSONS_MAX },
     states: statesOf(db, row.id, STATES_SHOWN).map(({ id, text, at }) => ({ id, text, at })),
     lookedAt: row.lookedAt,
     digests: digestsOf(db, row.id),
+    shared: sharedFor(db, row),
+    project: projectOf(db, row) !== null,
+    last: lastChange(db, row.id),
   };
 }
 

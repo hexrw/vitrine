@@ -45,7 +45,14 @@ import { redact } from './redact.ts';
 import { resultLine } from './replies.ts';
 import { checkData, checkProblem } from './routine-check.ts';
 import type { FailureCause, FailureKind, FailureStep } from './routine-failure.ts';
-import { checkOf, endOf, optionsWith, readOptions, withFinished } from './routine-options.ts';
+import {
+  checkOf,
+  endOf,
+  keepsMemory,
+  optionsWith,
+  readOptions,
+  withFinished,
+} from './routine-options.ts';
 import { MINUTE, type ScheduleWhy } from './schedule.ts';
 import { cancelEntry, type ScheduleRow } from './schedule-store.ts';
 import * as t from './schema.ts';
@@ -224,6 +231,8 @@ export interface NewRoutine {
   /** Nothing runs by itself after this moment, nor after this many runs; null or absent: no end. */
   until?: number | null;
   maxRuns?: number | null;
+  /** For start: its runs share a memory (docs/long-living.md). Absent: they do not. */
+  long?: boolean;
   createdBy: 'owner' | 'session' | 'helper';
   createdByRef?: string | null;
   createdVia: 'page' | 'command' | 'helper' | 'api';
@@ -295,6 +304,7 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
     if (check) return check;
   } else {
     if (r.check) return 'Only a routine that starts a session has a check before it.';
+    if (r.long) return 'Only a routine that starts a session keeps a memory.';
     if (!r.command?.trim()) return 'A routine that runs a command needs its command line.';
     if (r.command.length > COMMAND_MAX)
       return `A command line has at most ${COMMAND_MAX} characters.`;
@@ -394,6 +404,7 @@ function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
         check: r.action === 'start' ? r.check : null,
         until: r.until,
         maxRuns: r.maxRuns,
+        long: r.action === 'start' ? r.long : null,
       },
       now,
     ),
@@ -466,6 +477,7 @@ function asNew(r: RoutineRow): NewRoutine {
     check: checkOf(r),
     until,
     maxRuns,
+    long: keepsMemory(r),
     createdBy: r.createdBy === 'session' || r.createdBy === 'helper' ? r.createdBy : 'owner',
     createdByRef: r.createdByRef,
     createdVia:
@@ -496,6 +508,7 @@ export function editRoutine(
   const merged: NewRoutine = { ...asNew(before), ...defined, createdBy: 'owner', state: 'active' };
   // A command needs no check before it: turned into one, a routine drops its own.
   if (merged.action === 'run' && !patch.check) merged.check = null;
+  if (merged.action === 'run' && !patch.long) merged.long = false;
   // A once time that has passed stays as it was when the edit does not move it.
   const sameOnce = merged.when.kind === 'once' && patch.when === undefined;
   // So does an end that has passed: a finished routine can be renamed.
@@ -533,6 +546,7 @@ export function editRoutine(
         check: merged.action === 'run' ? null : patch.check,
         until: patch.until,
         maxRuns: patch.maxRuns,
+        long: merged.action === 'run' ? null : patch.long,
       },
       now,
     ),
@@ -1198,6 +1212,10 @@ export const NEWS_RULE =
 export const RESULT_RULE =
   'When the task failed or could not be done, run `vitrine routine result failed "<why, in one line>"` before you end; when there was nothing to do, `vitrine routine result nothing "<why>"`.';
 
+/** How a run of a routine that keeps a memory ends: what it writes is all the next one has of it. */
+export const MEMORY_RULE =
+  'This routine’s runs share a memory; what the last one left came with your start. Before you end, save once what you did, what you found and what the next run must know, in at most 4,000 characters: `vitrine compact --save-only`, with the text as a here-document. Only when something went wrong or surprised you, and a rule would have helped: `vitrine lesson add "<rule>" --happened "<what>" --proof <ref>`, or `vitrine lesson again l4 --proof <ref>` for one that is there.';
+
 /**
  * What a run's session is sent: the routine's prompt, filled, with what its check printed as data;
  * then Vitrine's rule on what is missing (src/core/access.ts), since nobody watches the run to point
@@ -1208,12 +1226,15 @@ export function routineSessionPrompt(
   filled: string,
   notify: RoutineNotify = 'always',
   printed: string | null = null,
+  /** Its runs share a memory. */
+  memory = false,
 ): string {
   return [
     filled,
     ...(printed === null ? [] : [checkData(printed)]),
     `${RULE_INTRO}${ACCESS_RULE}`,
     RESULT_RULE,
+    ...(memory ? [MEMORY_RULE] : []),
     ...(notify === 'news' ? [NEWS_RULE] : []),
   ].join('\n\n');
 }
@@ -1390,6 +1411,7 @@ export function routineView(
     until,
     maxRuns,
     ...(maxRuns === null ? {} : { ran: runsCounted(db, r) }),
+    long: keepsMemory(r),
     finishedAt: r.state === 'finished' ? (finished?.at ?? r.updatedAt) : null,
     finishedWhy: r.state === 'finished' ? (finished?.why ?? 'until') : null,
   };

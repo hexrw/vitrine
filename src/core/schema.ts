@@ -2471,7 +2471,7 @@ export const longMemories = sqliteTable(
     sessionId: text('session_id'),
     /** The hosted record it runs in; null for one Vitrine does not run. */
     hostedId: text('hosted_id'),
-    /** For a memory a routine's runs share; nothing writes it yet. */
+    /** Whose runs share it, in place of a session; its `mode` then stays normal (src/core/long/memory.ts). */
     routineId: text('routine_id'),
     /** long or normal (LongMode in src/shared/types.ts); normal keeps everything. */
     mode: text('mode').notNull().default('long'),
@@ -2528,7 +2528,7 @@ export const longLessons = sqliteTable(
     memoryId: text('memory_id').notNull(),
     /** Its number in this memory: l4. */
     n: integer('n').notNull().default(1),
-    /** session; nothing writes another yet. */
+    /** session, proposed or project: who gets it, or may once the owner says so (src/core/long/share.ts). */
     scope: text('scope').notNull().default('session'),
     projectId: text('project_id'),
     /** kept, candidate (waits for the owner), dropped or merged. */

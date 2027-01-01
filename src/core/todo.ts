@@ -31,7 +31,8 @@ import { answerFixed } from './changed-answers.ts';
 import { atomic, type Db } from './db.ts';
 import { givenTitles } from './given-titles.ts';
 import { getHosted } from './hosted.ts';
-import { openProposals } from './long/memory.ts';
+import { memoryName, openProposals } from './long/memory.ts';
+import { shareProposals } from './long/share.ts';
 import { notShown } from './moves.ts';
 import {
   createRecord,
@@ -379,9 +380,33 @@ function charterWaiting(db: Db): TodoAutomation[] {
   });
 }
 
+/** The lessons that could be shared with the other sessions of their project. */
+function lessonsWaiting(db: Db): TodoAutomation[] {
+  const elsewhere = notShown(db);
+  return shareProposals(db).flatMap(({ memory, row, why }): TodoAutomation[] => {
+    const { sessionId, hostedId, routineId } = memory;
+    const memoryOf = routineId ?? sessionId;
+    if (!memoryOf || (sessionId && elsewhere.has(sessionId))) return [];
+    return [
+      {
+        key: `lesson:${row.id}`,
+        kind: 'lesson',
+        title: memoryName(db, memory.id) ?? 'A session',
+        why: `“${clip(row.rule, NOTE_SHOWN)}”${why ? ` ${why}` : ''}`,
+        at: row.updatedAt,
+        lessonId: row.id,
+        memoryOf,
+        ...(routineId ? { routineId } : {}),
+        ...(sessionId ? { sessionId } : {}),
+        ...(hostedId ? { hostedId } : {}),
+      },
+    ];
+  });
+}
+
 /**
  * What Vitrine does by itself and that waits for the owner, newest first: routines
- * (routineWaiting), wake-ups held, carry-ons held and proposals for a charter. Read from what is stored; each leaves once it
+ * (routineWaiting), wake-ups held, carry-ons held, proposals for a charter and lessons to share. Read from what is stored; each leaves once it
  * is acted on, here, on its own page or from the command.
  */
 export function automationWaiting(db: Db, now = Date.now()): TodoAutomation[] {
@@ -420,6 +445,7 @@ export function automationWaiting(db: Db, now = Date.now()): TodoAutomation[] {
       };
     }),
     ...charterWaiting(db),
+    ...lessonsWaiting(db),
   ].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
 }
 

@@ -1,7 +1,7 @@
 // What a routine keeps in `routines.options`, a small JSON record whose unknown keys stay
-// (docs/scheduling.md, "Routines"): its session's effort, its check, its end (a date, a number of
-// runs, since when those count) and when it reached that. What tidying remembers is there too
-// (src/core/routines.ts, `tidied`).
+// (docs/scheduling.md, "Routines"): its session's effort, its check, whether its runs share a memory
+// (`long`), its end (a date, a number of runs, since when those count) and when it reached that. What
+// tidying remembers is there too (src/core/routines.ts, `tidied`).
 import { CHECK_SECONDS, checkFieldProblem } from '../shared/routine-check.ts';
 import type { RoutineCheck, StartEffort } from '../shared/types.ts';
 
@@ -26,7 +26,12 @@ export interface OptionsPatch {
   check?: RoutineCheck | null;
   until?: number | null;
   maxRuns?: number | null;
+  long?: boolean | null;
 }
+
+/** Whether its runs share a memory (docs/long-living.md, "A routine's memory"). */
+export const keepsMemory = (r: { options: string | null }): boolean =>
+  readOptions(r.options).long === true;
 
 /** A check as it is stored: only what it names itself. */
 const kept = (c: RoutineCheck): RoutineCheck => ({
@@ -49,6 +54,8 @@ export function optionsWith(
   };
   put('effort', patch.effort);
   put('check', patch.check ? kept(patch.check) : patch.check);
+  // Off is its absence, so that a routine without one is stored as before.
+  put('long', patch.long === false ? null : patch.long);
   put('until', patch.until);
   if (patch.maxRuns !== undefined) {
     // The runs count from when they were first limited: a routine that has run for a year may be
