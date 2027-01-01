@@ -373,11 +373,20 @@ export function found(nodes: readonly MapNode[], typed: string): MapNode[] | nul
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return null;
   const hits = nodes.filter((n) => words.every((w) => n.words.includes(w)));
-  // A title that begins so, then a title that holds it, then the rest; those that wait first.
+  // The title typed whole, then those that begin so, then those that hold its first word, then the
+  // rest; those that wait first.
+  const whole = words.join(' ');
+  const first = words[0] as string;
   const rank = (n: MapNode) => {
     const title = n.title.toLowerCase();
-    const first = words[0] as string;
-    return title.startsWith(first) ? 0 : title.includes(first) ? 1 : 2;
+    if (title === whole) return 0;
+    return title.startsWith(whole)
+      ? 1
+      : title.startsWith(first)
+        ? 2
+        : title.includes(first)
+          ? 3
+          : 4;
   };
   return hits.sort((a, b) => rank(a) - rank(b) || Number(b.waits) - Number(a.waits));
 }

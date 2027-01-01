@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { parseSearchWith } from '@tanstack/react-router';
 import {
   parseImprovementsSearch,
+  parseMapSearch,
   parseRoutinesSearch,
   parseSettingsSearch,
   parseTerminalsSearch,
@@ -153,5 +154,19 @@ describe('the Improvements page’s address', () => {
     });
     expect(parseImprovementsSearch({ ask: 'delete' })).toEqual({});
     expect(parseImprovementsSearch({ view: 'new', batch: 'ir-xyz', other: 1 })).toEqual({});
+  });
+});
+
+describe('the Map’s address', () => {
+  test('keeps where one looks and who to go to, and drops what is neither', () => {
+    expect(parseMapSearch({ at: '1400,-900,63', to: 's:0a1b-2c' })).toEqual({
+      at: '1400,-900,63',
+      to: 's:0a1b-2c',
+    });
+    expect(parseMapSearch({ to: 'c:mac-1/0a1b' })).toEqual({ to: 'c:mac-1/0a1b' });
+    for (const at of ['', '1,2', '1,2,x', '99999999,0,50', 3]) {
+      expect(parseMapSearch({ at })).toEqual({});
+    }
+    for (const to of ['', 'x:1', 's:', 's:<b>', null]) expect(parseMapSearch({ to })).toEqual({});
   });
 });

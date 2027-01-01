@@ -27,7 +27,7 @@ Keys work while you do not write in a field. In a chat's empty box, press Esc fi
 
 ## Go to a page
 
-G, then: C **Sessions**, I **To do**, N **Inbox**, Y **Usage**, S **Settings**, E **Vault**, M **Master**, B **Everything**, U the unread sessions, L **Calendar**, R **Routines**, V **Improvements**, K **Skills**, D **Day by day**, P **Projects**, O **Storage and backup**, X **Trash**, A **Data**.
+G, then: C **Sessions**, I **To do**, N **Inbox**, Y **Usage**, S **Settings**, E **Vault**, M **Master**, B **Everything**, U the unread sessions, L **Calendar**, R **Routines**, V **Improvements**, K **Skills**, D **Day by day**, W **Map**, P **Projects**, O **Storage and backup**, X **Trash**, A **Data**.
 
 ## On the Sessions page
 
@@ -54,7 +54,7 @@ In the chat's box: Enter sends, Shift+Enter starts a line, Esc interrupts Claude
 
 ## In the other lists
 
-J and K move, Enter opens, / finds, . opens the menu and Z undoes, in each of them. Their own keys stand on their pages: [To do](../todo/to-do-and-questions.md#keys), [the Inbox](../todo/the-inbox.md#read-and-tidy), [Routines](../scheduling/routines.md#manage-them), [Everything](../search-and-data/everything.md#a-cards-actions), [Answer one by one](../todo/answer-one-by-one.md#keys).
+J and K move, Enter opens, / finds, . opens the menu and Z undoes, in each of them. Their own keys stand on their pages: [To do](../todo/to-do-and-questions.md#keys), [the Inbox](../todo/the-inbox.md#read-and-tidy), [Routines](../scheduling/routines.md#manage-them), [Everything](../search-and-data/everything.md#a-cards-actions), [Answer one by one](../todo/answer-one-by-one.md#keys), [the Map](../sessions/the-map.md#keys).
 
 | Page | Keys |
 |---|---|

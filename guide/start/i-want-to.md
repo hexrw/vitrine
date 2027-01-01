@@ -29,6 +29,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - answer after the session went on without me: [Late answers](../todo/to-do-and-questions.md#answer-after-a-long-time)
 - see what waits on me in every session: [To do](../todo/to-do-and-questions.md)
 - answer everything in one go: [One by one](../todo/answer-one-by-one.md)
+- see all of them at once, as one picture: [The Map](../sessions/the-map.md)
 - know what happened while I was gone: [The Inbox](../todo/the-inbox.md)
 - see what one did, with pictures: [What it made](../sessions/see-what-a-session-made.md)
 - try another way without losing this one: [Branch a session](../sessions/branch-a-session.md)

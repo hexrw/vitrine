@@ -1,7 +1,7 @@
 // What React knows of the map's camera: the level, the size letters are set at and which sessions
 // are cards. Everything else follows the camera without a pass of React (map-camera.ts). While the
-// fingers move it is looked at again ten times a second at most, and a pass happens only when one of
-// the three changed.
+// fingers move it is looked at again some sixteen times a second at most, and a pass happens only
+// when one of the three changed.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Camera } from '@/lib/map/camera';
 import { seenOf } from '@/lib/map/camera';

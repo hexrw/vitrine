@@ -16,6 +16,7 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | `/projects`, `/p/$id` | Projects, one project | `routes/work-routes.tsx`, `features/projects/` |
 | `/sessions/{-$id}` | The hosted sessions and their terminals (`/terminals/...` redirects here); with none open, the home pane ("The home pane"); `?new` opens New session, `?pane=terminal` or `chat` shows that view of the open session (then the address forgets it) | `routes/terminals-route.tsx`, `features/terminal/` |
 | `/team/$id` | A team: its goal, its sessions with what each was asked and says of its work, those blocked or waiting first, who was in it; an ended one can be brought back ([teams.md](teams.md)) | `routes/team-route.tsx`, `features/team/` |
+| `/map` | The Map: every session at its own place, by team, project and computer, with lines between them; `at` is where one looks, `to` a session to fly to ([map.md](map.md)) | `routes/map-route.tsx`, `features/map/` |
 | `/days` | The day view | `features/days/` |
 | `/search` | Search | `features/search/` |
 | `/usage` | What sessions and subagents used: cost at list price, tokens, time, the most expensive, one session's part (`?session=`); working time and turns | `features/usage/` |

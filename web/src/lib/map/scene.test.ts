@@ -260,6 +260,17 @@ describe('finding', () => {
     expect(found(s.nodes, 'nothing')).toEqual([]);
   });
 
+  test('a title typed whole comes before a longer one that begins with it', () => {
+    const two = scene([
+      hosted('a', { title: 'Release notes 34' }),
+      hosted('b', { title: 'Release notes' }),
+    ]);
+    expect(found(two.nodes, 'release  Notes')?.map((n) => n.title)).toEqual([
+      'Release notes',
+      'Release notes 34',
+    ]);
+  });
+
   test('the next that waits goes round the map', () => {
     const waits = s.nodes.filter((n) => n.waits).map((n) => n.key);
     expect(waits).toHaveLength(2);
