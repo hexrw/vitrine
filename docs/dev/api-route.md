@@ -4,7 +4,7 @@ Every request meets the gate (`src/server/gate.ts`), which says who is asking. A
 
 1. **Pick the app it belongs to.**
    - The board's: `src/server/app.ts`, or an `<area>-routes.ts` beside it that `app.ts` calls (`machine-routes.ts` is the smallest to copy).
-   - The bridge, for what starts, types into or changes sessions and needs the terminal token: `src/server/terminals.ts` and the files it calls. The page calls these through `bridgeApi` (`web/src/api/hosted.ts`).
+   - The bridge, for what starts, types into or changes sessions and needs the terminal token: `src/server/terminals.ts` and the files it calls. The page calls these through `bridgeApi` (`web/src/api/hosted-api.ts`).
 2. **Write the shape** of the request and the answer in `src/shared/types.ts`, with the endpoint in its comment. That file only grows: a field an older server or daemon may not send is optional, and none is renamed or removed.
 3. **Keep the handler thin:** check the input, call `src/core/`, answer. A GET changes nothing. A command it waits for goes through `runCommand` (`src/core/run.ts`).
 4. **Tell the open pages** after a write: `hub.notify(sessionIds)`, handed to the route as `notify`. The pages ask again; nothing polls.

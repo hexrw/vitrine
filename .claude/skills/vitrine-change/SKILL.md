@@ -34,7 +34,7 @@ The links reuse the main checkout's packages. `.gitignore` covers them; still re
 | Daemon, terminals | the `tests/sessions-env.ts` sandbox and fake `claude`; extend the fake only as the real Claude Code behaves |
 | Schema | a new `MIGRATIONS` entry, `schema.ts`, and an upgrade case in `tests/model.test.ts` |
 | Web logic | a pure module in `web/src/lib/` with its `*.test.ts`, plain data only |
-| A label | the entry in `web/src/lib/glossary.ts` or `glossary-terminal.ts`; e2e specs find elements by their words, so `grep -rn '<old words>' tests/e2e` and change the specs that look for them |
+| A label | the entry in `web/src/lib/glossary.ts`, `glossary-shell.ts` or `glossary-terminal.ts`; e2e specs find elements by their words, so `grep -rn '<old words>' tests/e2e` and change the specs that look for them |
 | A UI journey | the area's spec in `tests/e2e/`, roles and visible words, data from `seed.ts` and `fixture.ts`; a new spec file has `test.beforeAll(resetState)` at its top (`tests/e2e/reset.ts`) |
 | Providers | fakes shaped like the real API's answers; never the network |
 
