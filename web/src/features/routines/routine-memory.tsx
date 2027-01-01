@@ -20,8 +20,8 @@ export function RoutineMemory({ routineId }: { routineId: string }) {
   const memory = data?.memory;
   const last = memory?.last;
   return (
-    <section aria-labelledby="routine-memory" data-routine-memory="" className="grid gap-1.5">
-      <h3 id="routine-memory" className="type-section" title={WORDS.about}>
+    <section aria-labelledby="routine-memory-title" data-routine-memory="" className="grid gap-1.5">
+      <h3 id="routine-memory-title" className="type-section" title={WORDS.about}>
         {WORDS.title}
       </h3>
       {error && !memory ? (
