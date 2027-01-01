@@ -66,7 +66,10 @@ desktopRoutes(app, db, {
 });
 const post = (path: string, body: unknown, { proof = false, env = local } = {}) => {
   const text = JSON.stringify(body);
-  const headers = { 'Content-Type': 'application/json', ...(proof ? asApp('POST', path, text) : {}) };
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(proof ? asApp('POST', path, text) : {}),
+  };
   return app.request(path, { method: 'POST', body: text, headers }, env);
 };
 
@@ -89,7 +92,12 @@ test('a test looks like the session that moved last, and says which way it went'
   expect(await (await post('/api/notices/test', {})).json()).toEqual({ way: 'fallback' });
   expect(told[0]).toMatchObject({ kind: 'test', session: null, title: 'Vitrine' });
   ensureSession(db, 'a', { cwd: '/Users/me/shop' });
-  createHosted(db, { cwd: '/Users/me/shop', claudeSessionId: 'a', origin: 'created', state: 'running' });
+  createHosted(db, {
+    cwd: '/Users/me/shop',
+    claudeSessionId: 'a',
+    origin: 'new',
+    state: 'running',
+  });
   way = 'none';
   expect(await (await post('/api/notices/test', {})).json()).toEqual({ way: 'off' });
   expect(told[1]).toMatchObject({ kind: 'test', session: { id: 'a' } });

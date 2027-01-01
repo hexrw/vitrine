@@ -7,6 +7,7 @@ import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
 import { type DesktopProgram, EDITORS, FIRST_FOUND, TERMINALS } from './desktop-programs.ts';
 import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS, QUIET_BY_DEFAULT } from './inbox-kinds.ts';
 import { NEVER_RUN, NEVER_RUN_CHARS, NEVER_RUN_MAX } from './never-run-list.ts';
+import { NOTICE_GROUPS, NOTICES_ON } from './notice-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import {
   ADD_DIRS_OPTION,
@@ -19,7 +20,6 @@ import {
   SDK_ABOUT,
 } from './start-options.ts';
 import { TICKET_START_TEMPLATE } from './ticket-start.ts';
-import { NOTICE_GROUPS, NOTICES_ON } from './notice-kinds.ts';
 import type {
   AppSettings,
   SettingDefinition,

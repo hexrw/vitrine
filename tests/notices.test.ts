@@ -239,7 +239,14 @@ describe('what a press may answer', () => {
 });
 
 describe('by which way', () => {
-  const facts: WayFacts = { on: true, elsewhere: false, app: null, itself: false, pages: 0, typing: false };
+  const facts: WayFacts = {
+    on: true,
+    elsewhere: false,
+    app: null,
+    itself: false,
+    pages: 0,
+    typing: false,
+  };
   const way = (over: Partial<WayFacts>) => wayOf({ ...facts, ...over });
 
   test('the app while it is open, else a page that is, else the server’s own', () => {

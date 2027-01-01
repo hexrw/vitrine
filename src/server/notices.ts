@@ -89,7 +89,7 @@ export type Shown = Exclude<NoticeWay, 'elsewhere' | 'itself'> | 'nothing-here';
 export interface NoticesOptions {
   db: Db;
   /** The sessions Vitrine runs, as the daemon lists them. */
-  hosted: () => Promise<readonly HostedSession[]>;
+  hosted: () => Promise<HostedSession[]>;
   /** The requests held for an answer, and the way an answer takes (chat-live.ts). */
   live: {
     requests(): readonly ChatRequest[];

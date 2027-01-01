@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { computerId } from '../src/core/computer.ts';
 import { saveComputer } from '../src/core/computers.ts';
 import { type Db, open } from '../src/core/db.ts';
-import { letDaemonNotify, setSettings } from '../src/core/settings.ts';
 import type { NoticeFacts } from '../src/core/notices.ts';
+import { letDaemonNotify, setSettings } from '../src/core/settings.ts';
 import { readMine } from '../src/server/link/heard-mine.ts';
 import {
   LinkNotices,
