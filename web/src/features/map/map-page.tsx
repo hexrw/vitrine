@@ -346,9 +346,15 @@ export function MapPage(): ReactNode {
     setTyped((was) => was ?? '');
     requestAnimationFrame(() => field.current?.select());
   };
+  /** From the search or a dialog back to the session in focus; who brought the focus there stays. */
+  const backToFocus = () => {
+    if (!focus) return;
+    choose(focus, true);
+    setByKeys(byKeys);
+  };
   const closeSearch = () => {
     setTyped(null);
-    if (focus) choose(focus, true);
+    backToFocus();
   };
   const menuFor = (node: MapNode, place: { x: number; y: number } | null) => {
     if (!node.session) return;
@@ -734,7 +740,7 @@ export function MapPage(): ReactNode {
               setPicks((was) => new Set([...was].filter((key) => key !== nodeKey(id))))
             }
             onClose={() => setWritingTo(null)}
-            onFocusBack={() => focus && choose(focus, true)}
+            onFocusBack={backToFocus}
           />
         </Suspense>
       )}

@@ -285,7 +285,7 @@ export const MapCard = memo(function MapCard({
             // One of this computer is about to show what it does: the button would only flash.
             className={cn(
               'h-6 shrink-0 items-center gap-1 rounded-md bg-fill px-2 text-primary text-xs hover:bg-fill-strong',
-              node.linked || chosen ? 'inline-flex' : 'hidden group-hover/map:inline-flex',
+              node.linked ? 'inline-flex' : 'hidden group-hover/map:inline-flex',
             )}
           >
             {MAP.open}

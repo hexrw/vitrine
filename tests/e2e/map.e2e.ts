@@ -484,6 +484,14 @@ test('from far the keys say whose tile they are on, while several are chosen too
   await page.keyboard.press('ArrowDown');
   await expect(label).toBeVisible();
   expect(await label.getAttribute('data-map-label')).not.toBe(first);
+
+  // Also once the dialog for them is closed again.
+  await page.keyboard.press('x');
+  await page.keyboard.press('i');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(label).toBeVisible();
 });
 
 test('one text to several: who cannot take it says why, and a second press reaches only who missed it', async ({
