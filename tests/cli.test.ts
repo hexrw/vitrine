@@ -131,6 +131,7 @@ describe('help', () => {
         'reindex',
         'setup-browser',
         'doctor',
+        'limits',
         'usage',
         'update',
         'uninstall',
