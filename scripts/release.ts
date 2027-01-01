@@ -88,6 +88,11 @@ if (await read(['git', 'status', '--porcelain'], 'git status')) {
 }
 const commit = await read(['git', 'rev-parse', 'HEAD'], 'git rev-parse');
 const short = await read(['git', 'rev-parse', '--short', 'HEAD'], 'git rev-parse');
+const tagged = await read(
+  ['git', 'for-each-ref', '--format=%(objectname) %(*objectname)', `refs/tags/v${version}`],
+  'git for-each-ref',
+);
+const taken = tagged !== '' && !tagged.includes(commit);
 const onRemote = await read(['git', 'branch', '--remotes', '--contains', commit], 'git branch');
 const files = (await read(['git', 'ls-files', '-z', '--', ...ARCHIVED], 'git ls-files'))
   .split('\0')
@@ -123,6 +128,11 @@ console.log(
 if (!onRemote) {
   console.log(
     'No branch of the remote holds this commit as far as this checkout knows: push it first.',
+  );
+}
+if (taken) {
+  console.log(
+    `The tag v${version} is on another commit, so this can be tried but not published: make a new version first.`,
   );
 }
 if (options.dryRun) {
@@ -217,6 +227,11 @@ writeFileSync(join(out, 'SHA256SUMS'), sumsText(sums));
 writeFileSync(join(out, 'notes.md'), releasePage(notes ?? '', INSTALL_LINE));
 rmSync(work, { recursive: true, force: true });
 
-console.log(`\nMade in ${out}. Nothing was published. To publish it, in your own terminal:\n`);
-console.log(publishCommand(version, commit, out));
-if (!onRemote) console.log('\nFirst push this commit: GitHub puts the tag on it.');
+console.log(`\nMade in ${out}. Nothing was published.`);
+if (taken) {
+  console.log(`It cannot be: the tag v${version} is on another commit. Make a new version first.`);
+} else {
+  console.log('To publish it, in your own terminal:\n');
+  console.log(publishCommand(version, commit, out));
+  if (!onRemote) console.log('\nFirst push this commit: GitHub puts the tag on it.');
+}
