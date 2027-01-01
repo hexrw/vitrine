@@ -17,8 +17,7 @@ import type { ZodRawShape, z } from 'zod';
 import { HELPER_ENV } from '../classify.ts';
 import { claudeChildEnv } from '../claude-env.ts';
 import { type LimitInfo, limitInfoOf } from './limits.ts';
-
-type SdkModule = typeof import('@anthropic-ai/claude-agent-sdk');
+import { agentSdk, type SdkModule } from './sdk-module.ts';
 
 /** What the driver uses of the SDK: the real module, or a fake in tests. */
 export interface AgentSdk {
@@ -27,7 +26,7 @@ export interface AgentSdk {
   createSdkMcpServer: SdkModule['createSdkMcpServer'];
 }
 
-export const loadSdk = (): Promise<AgentSdk> => import('@anthropic-ai/claude-agent-sdk');
+export const loadSdk = (): Promise<AgentSdk> => agentSdk();
 
 /** A tool the model may call; `run` answers with a small JSON value, or throws ToolRefusal. */
 export interface AgentTool<S extends ZodRawShape = ZodRawShape> {

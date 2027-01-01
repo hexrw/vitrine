@@ -44,7 +44,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine import-history --days 30` | Adds past sessions from Claude Code's transcripts ([Bring in older sessions](../start/install-update-remove.md#bring-in-older-sessions)) |
 | `vitrine setup-browser` | Installs the browser screenshots and recordings use |
 | `vitrine reindex` | Makes the small previews of pictures stored before Vitrine had them |
-| `vitrine update` | Brings Vitrine up to date; `--check` only says whether an update waits ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
+| `vitrine update` | Brings an install from a clone up to date; `--check` only says whether an update waits. In one from a release it prints the line that updates it ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
 | `vitrine uninstall` | Takes Vitrine off this machine ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
 
 ## Reminders and routines

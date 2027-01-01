@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { checkInstalledClaude } from '../core/agent/claude.ts';
+import { sdkLine } from '../core/agent/sdk-module.ts';
 import {
   BackupError,
   backupName,
@@ -29,6 +30,7 @@ import { dataFolderLine } from '../core/data-folder.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
 import { type DoctorLine, doctorVerdict } from '../core/doctor-verdict.ts';
+import { gitRead, gitReadEnv } from '../core/git.ts';
 import { allowedNames, extraHostNames, listenWarning, shownName } from '../core/host-names.ts';
 import { applyDoctor } from '../core/improve-apply.ts';
 import { pruneDoctor } from '../core/improve-close.ts';
@@ -50,11 +52,13 @@ import {
   listenPort,
   localUrl,
   publicUrl,
+  realFolder,
   rootDir,
   webDir,
 } from '../core/paths.ts';
 import { sectionsDoctor } from '../core/project-sections.ts';
 import { auditDoctor } from '../core/prompt-audit.ts';
+import { installKind, releaseAt } from '../core/release.ts';
 import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
 import {
@@ -346,8 +350,27 @@ async function run(cmd: string[], cwd: string): Promise<number> {
   return ran.code ?? 1;
 }
 
+/** Which kind of install this is: a checkout at a commit, or a release and where it lives. */
+async function installLine(): Promise<string> {
+  const root = rootDir();
+  const release = releaseAt(root);
+  if (release) return installKind(realFolder(root), release, null);
+  const head = await runCommand(gitRead(['rev-parse', '--short', 'HEAD']), {
+    cwd: root,
+    env: gitReadEnv(),
+    timeoutMs: 10_000,
+    stderr: 'ignore',
+  });
+  return installKind(root, null, head.code === 0 ? head.out.trim() || null : null);
+}
+
 async function setupBrowser(input: Input): Promise<void> {
   const root = rootDir();
+  if (releaseAt(root)) {
+    die(
+      'this Vitrine is a release, which cannot bring a browser of its own yet. vitrine shot and vitrine record use the Playwright of the project you run them in, when it has one; for Vitrine’s own, install from a clone (https://github.com/hexrw/vitrine#install).',
+    );
+  }
   // The Bun the checkout pins (scripts/pinned-bun), once installed; before that the machine's,
   // started from / so a version manager such as Volta does not look for the pinned one first.
   const pinned = await runCommand([join(root, 'scripts', 'pinned-bun'), '--path'], {
@@ -606,6 +629,9 @@ async function doctorLines(
 ): Promise<void> {
   line('version', versionLine());
   line('root', rootDir());
+  line('install', await installLine());
+  const sdk = await sdkLine();
+  if (sdk) line('agent sdk', sdk);
   line('data dir', dataFolderLine());
   const db = open();
   const counts = db.sqlite
@@ -805,7 +831,11 @@ async function doctorLines(
     "for(const n of ['playwright','@playwright/test','playwright-core']){" +
     "try{const r=c(p.join(b,'x.js'));r(n);" +
     "console.log(n+' '+r(n+'/package.json').version+' from '+b);process.exit(0)}" +
-    "catch(e){}}}console.log('missing: run vitrine setup-browser')";
+    `catch(e){}}}console.log(${JSON.stringify(
+      releaseAt(rootDir())
+        ? "missing (optional: vitrine shot and record use a project's own where they run)"
+        : 'missing: run vitrine setup-browser',
+    )})`;
   const out = await runCommand(['node', '-e', probe], { timeoutMs: 10_000, stderr: 'ignore' });
   line('playwright', out.timedOut ? 'node did not answer within 10 s' : out.out.trim());
 }

@@ -13,6 +13,7 @@
     "build:web": "cd web && ../scripts/pinned-bun run build",
     "build:bin": "scripts/build-bin",
     "build": "scripts/pinned-bun run build:web && scripts/build-bin",
+    "build:release": "scripts/release",
     "check": "biome check src tests",
     "e2e": "playwright test --project=chromium --workers=1",
     "demo-seed": "scripts/pinned-bun tests/e2e/seed.ts",

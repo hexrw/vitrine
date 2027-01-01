@@ -19,7 +19,7 @@ Read this file, then the one recipe in `docs/dev/` that fits the change. What us
 | `skills/`, `instructions.md`, `instructions-short.md` | Installed into users' Claude Code. Skills for working on this repository are in `.claude/skills/` |
 | `guide/` | The user guide, which people, the helper and the master read. `docs/` is for developers and is never shown in the app |
 | `capture/`, `desktop/`, `ios/` | The recorder behind `vitrine shot` and `record`; the desktop app's and the iPhone app's shells |
-| `install.sh`, `deploy`, `ansible/`, `scripts/` | Install, deploy, the pinned Bun, the binary |
+| `install.sh`, `get.sh`, `deploy`, `ansible/`, `scripts/` | Install from a checkout or a release, the one line that fetches a release, deploy, the pinned Bun, the binary, `scripts/release` |
 | `site/` | The docs site, built from `guide/` and `CHANGELOG.md` (`docs/releasing.md`) |
 
 To find a file: nearly every one in `src/` and `web/src/lib/` opens with what it holds and the `docs/` page about it, so `awk 'FNR==1{print FILENAME": "$0}' src/core/*.ts | grep -i <word>`, or `grep -rl 'docs/<area>.md' src web/src tests`.

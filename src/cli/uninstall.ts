@@ -6,9 +6,10 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { lstat, readdir, readFile, rm, rmdir, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { homeDir, listenPort, rootDir } from '../core/paths.ts';
+import { releaseAt } from '../core/release.ts';
 import { runCommand } from '../core/run.ts';
 import type { Outcome, WayIn } from '../server/remote/way-in.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -85,6 +86,12 @@ export function sizeText(bytes: number): string {
 /** Inside `folder`, or the folder itself. */
 const within = (path: string, folder: string) => path === folder || path.startsWith(folder + sep);
 
+/** The folder a release's versions are in (~/.vitrine/versions, get.sh), or null for any other. */
+function versionsOf(root: string): string | null {
+  const above = dirname(root);
+  return releaseAt(root) && basename(above) === 'versions' ? above : null;
+}
+
 /** Why the folder must not be deleted as Vitrine's data, or null. */
 function unsafeToDelete(data: string, root: string): string | null {
   const home = resolve(homedir());
@@ -102,7 +109,12 @@ async function leftLines({ root, data, browsers }: UninstallOptions): Promise<st
       `  your data (database, files, settings), ${sizeText(await folderSize(data))}${inside}: rm -rf ${shellWord(data)}`,
     );
   }
-  lines.push(`  the checkout, with the vitrine binary: rm -rf ${shellWord(root)}`);
+  const versions = versionsOf(root);
+  lines.push(
+    versions
+      ? `  the program, each version of it: rm -rf ${shellWord(versions)} ${shellWord(join(dirname(versions), 'current'))}`
+      : `  the ${releaseAt(root) ? 'release' : 'checkout'}, with the vitrine binary: rm -rf ${shellWord(root)}`,
+  );
   if (browsers && existsSync(browsers)) {
     lines.push(
       `  Playwright's browsers (other projects that use Playwright share them): rm -rf ${shellWord(browsers)}`,
@@ -292,7 +304,7 @@ export const UNINSTALL: CommandSpec[] = [
     summary:
       'Take Vitrine off this machine: the links, the instructions, the hooks and the services',
     details: [
-      'Runs the uninstall of the checkout this vitrine was built in (install.sh --uninstall): it ' +
+      'Runs the uninstall of the checkout or the release this vitrine is from (install.sh --uninstall): it ' +
         'lists what it will remove outside the checkout and what stays, asks "Continue? [y/N]", ' +
         'then removes the command link, the skill links, the Vitrine block in CLAUDE.md, the hooks ' +
         'and allow rules, the ask_owner tool, the server and the session daemon (its sessions end; ' +

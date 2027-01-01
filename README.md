@@ -58,6 +58,8 @@ Supported systems: macOS and Linux, where `install.sh` runs the two services as 
 
 ### Install
 
+Install from a clone, as below. A shorter way, one line without Bun, git or a build, starts with the first release that brings a finished program; the [releases page](https://github.com/hexrw/vitrine/releases) has none yet ([From a release](#from-a-release)).
+
 ```bash
 git clone https://github.com/hexrw/vitrine && cd vitrine
 ./install.sh
@@ -84,9 +86,41 @@ vitrine doctor              # checks the install
 | `--no-hooks` | Leaves `~/.claude/settings.json` and the `ask_owner` entry alone: no Vitrine hooks or rules added, updated or removed |
 | `--desktop` | Also builds the desktop app, a window of its own for the page ([docs/desktop.md](docs/desktop.md)); needs Rust. Remembered for the next updates |
 | `--dry-run` | Changes nothing and asks nothing; prints a `would change:` line for each change, and how to go on |
+| `--plan` | The same, and first says which kind of install this is: a checkout at a commit, or a release with its version |
 | `--uninstall` | Removes what the install wrote outside this folder (below). Keeps your data |
 
 It prints a `changed:` line for each change and is safe to run again: it changes only what differs. `./install.sh --help` lists the flags and the settings it reads from the environment ([Settings](#settings)). `setup-browser` runs `bun install` here and downloads the Chromium of the Playwright version pinned in `package.json`, unless it is already cached; without it, the Playwright of the project the command runs from is tried, with the installed Google Chrome as the browser.
+
+### From a release
+
+**Not yet:** this works from the first release on that has archives on the [releases page](https://github.com/hexrw/vitrine/releases). Until then the line says that there is none and changes nothing.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hexrw/vitrine/main/get.sh | sh
+```
+
+It needs macOS 13 or newer, or a Linux with glibc, on arm64 or x64; `curl` or `wget`, `tar`, and Claude Code, logged in. No Bun, no git, no `sudo` and no GitHub login. [get.sh](get.sh) downloads this machine's archive into `~/.vitrine/versions/<version>`, compares its checksum with the release's before it opens it, and starts the `install.sh` inside. That one asks one question, and shows the whole list of the next section when you answer `d`. It also downloads the Claude Agent SDK, which is Anthropic's and under [its own terms](https://code.claude.com/docs/en/legal-and-compliance), from the public npm registry; the program does not bring it.
+
+To read the script before it runs, take it in two steps. A tag in place of `main` gives the script of that version:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/hexrw/vitrine/main/get.sh
+less get.sh                 # read it
+sh get.sh --plan            # what it would download, and where to; changes nothing
+sh get.sh
+```
+
+The checksum lies beside the archive, on the same page. It tells you that the download is whole and is the file the release names. It does not tell you who made that file: somebody who could exchange the archive there could exchange the checksum too. The macOS programs are signed without an Apple developer's name (ad hoc), so the signature says no more than that either.
+
+| | From a clone | From a release |
+|---|---|---|
+| The program | Built here, in the folder you cloned | `~/.vitrine/versions/<version>`; the link `~/.vitrine/current` names the one in use |
+| Your data | `data/` in that folder | `~/.vitrine/data` |
+| Update | `vitrine update` | The same line again; `vitrine update` prints it |
+| Another version | `git checkout v<number> && ./install.sh` | `sh get.sh --version <number>` |
+| The desktop app, and the browser of `vitrine shot` and `vitrine record` | `./install.sh --desktop`, `vitrine setup-browser` | Not yet. `shot` and `record` use the Playwright of the project they run in |
+
+The installer's flags go behind the line: `... | sh -s -- --no-hooks`. `--yes` goes ahead without asking, as where there is no terminal. An update leaves the older versions in `~/.vitrine/versions`; delete one once `vitrine doctor` no longer says that the session daemon runs older code. `vitrine doctor` says which of the two kinds your install is. Beside an install from a clone the line stops: a release would start with no sessions.
 
 ### What it changes on your machine
 
@@ -186,7 +220,7 @@ Claude Code makes its own connections, for its sessions and for the runs in the 
 vitrine update                    # from any folder, in your own terminal
 ```
 
-It fetches, shows what would come and asks, then pulls and runs the install, and ends with the new version, or says that the new server does not answer (exit status 3). `vitrine update --check` only says whether an update waits (exit status 0 none, 10 some), and `--yes` goes ahead without asking. It refuses when the folder has local changes or is on a branch that follows no remote one, and inside a Claude Code session. Nothing looks for updates by itself.
+An install [from a release](#from-a-release) is updated with the line that installed it. In a clone, `vitrine update` fetches, shows what would come and asks, then pulls and runs the install, and ends with the new version, or says that the new server does not answer (exit status 3). `vitrine update --check` only says whether an update waits (exit status 0 none, 10 some), and `--yes` goes ahead without asking. It refuses when the folder has local changes or is on a branch that follows no remote one, and inside a Claude Code session. Nothing looks for updates by itself.
 
 By hand, in Vitrine's folder, also when you installed with a flag such as `--no-hooks` (give it again):
 

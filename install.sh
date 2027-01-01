@@ -34,6 +34,8 @@
 #                                with Rust (docs/desktop.md); kept for the next updates, which build
 #                                it again only when desktop/ or the version changed
 #   ./install.sh --dry-run       change nothing, print what would change (asks nothing)
+#   ./install.sh --plan          the same, and first which kind of install this is: a checkout at a
+#                                commit, or a release with its version
 #   ./install.sh --yes           go ahead without asking (also VITRINE_INSTALL_YES=1)
 #   ./install.sh --uninstall     remove the links, the instructions, the hooks, the ask_owner
 #                                tool, the server and the session daemon of this folder, the
@@ -45,6 +47,13 @@
 # session's first prompts; the setting "Task-type classifier" (Settings, Sessions; vitrine settings
 # set classifier off) turns it off, and VITRINE_CLASSIFIER_MODEL=off keeps it off whatever it says.
 #
+# In a release (an archive from the repository's releases page, unpacked by get.sh into
+# ~/.vitrine/versions/<version>; a file .release beside this script says so) there is nothing to
+# build: the program is there, and it is also the Bun that runs this script's helpers, so neither
+# Bun nor git is needed. The command, the skills and the services point at ~/.vitrine/current, a
+# link to the version in use, so an update moves that link and leaves them as they are. The data is
+# in ~/.vitrine/data. --rebuild and --desktop need a checkout.
+#
 # Settings (environment; host, port, url, the allowed hosts and the classifier model are
 # remembered in data/config.json):
 #   VITRINE_HOST       address to listen on        default 127.0.0.1
@@ -53,7 +62,8 @@
 #   VITRINE_ALLOWED_HOSTS
 #                      more host names the server answers to, comma separated (behind a
 #                      proxy of your own)          default none
-#   VITRINE_HOME       database, files, secrets    default <this folder>/data
+#   VITRINE_HOME       database, files, secrets    default <this folder>/data, and
+#                                                  ~/.vitrine/data for a release
 #   VITRINE_BIN_DIR    where `vitrine` is linked   default ~/.local/bin
 #   VITRINE_CLASSIFIER_MODEL
 #                      model that picks a session's task type, or off
@@ -68,8 +78,43 @@ set -eu
 ROOT=$(cd "$(dirname "$0")" && pwd)
 CLAUDE_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 BIN_DIR=${VITRINE_BIN_DIR:-$HOME/.local/bin}
+# ROOT is the folder this script's own files are in, AT the one everything outside is pointed at, and
+# OWN what the messages call Vitrine's own folder: one and the same in a checkout. In a release under
+# ~/.vitrine/versions, AT is the link ~/.vitrine/current, which setup moves to ROOT.
+AT=$ROOT
+OWN=$ROOT
 DATA=${VITRINE_HOME:-$ROOT/data}
+# release <key>: what the release's own file says of it; empty in a checkout.
+release() { sed -n "s/^$1=//p" "$ROOT/.release" 2>/dev/null | head -n 1; }
+RELEASE=
+if [ -f "$ROOT/.release" ]; then
+  ROOT=$(cd "$ROOT" && pwd -P)
+  AT=$ROOT
+  OWN=$ROOT
+  RELEASE=$(release version)
+  [ -n "$RELEASE" ] || { echo "install.sh: $ROOT/.release names no version: download the release again" >&2; exit 1; }
+  VERSIONS=$(dirname "$ROOT")
+  if [ "$(basename "$VERSIONS")" = versions ]; then
+    OWN=$(dirname "$VERSIONS")
+    AT=$OWN/current
+    if [ -e "$AT" ] && [ ! -L "$AT" ]; then
+      echo "install.sh: $AT is not a link, which Vitrine keeps there: move it away, then run this again" >&2
+      exit 1
+    fi
+  fi
+  # The data folder of the version before, wherever VITRINE_HOME put it then, else the usual one.
+  DATA=${VITRINE_HOME:-$(readlink "$AT/data" 2>/dev/null || echo "$HOME/.vitrine/data")}
+fi
+# How this script is run again, as the messages say it.
+AGAIN=./install.sh
+HAND=./install.sh
+if [ -n "$RELEASE" ]; then
+  AGAIN=$AT/install.sh
+  HAND=$ROOT/install.sh # before the link leads here
+fi
+# BINARY is run here; LINKED is the same file by the path that is written outside.
 BINARY=$ROOT/dist/vitrine
+LINKED=$AT/dist/vitrine
 STAMP=$ROOT/dist/.built-from
 LABEL=com.vitrine.server
 PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
@@ -99,6 +144,7 @@ INSTRUCTIONS=1
 HOOKS=1
 DESKTOP=
 DRY=
+SHOW_KIND=
 # Set while the steps run only to list what they would write outside this folder.
 PLAN=
 YES=
@@ -115,6 +161,10 @@ for arg in "$@"; do
     --no-hooks) HOOKS= ;;
     --desktop) DESKTOP=1 ;;
     --dry-run) DRY=1 ;;
+    --plan)
+      DRY=1
+      SHOW_KIND=1
+      ;;
     --yes) YES=1 ;;
     -h | --help)
       awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
@@ -127,12 +177,53 @@ for arg in "$@"; do
   esac
 done
 
+# --plan: which kind of install this is.
+if [ -n "$SHOW_KIND" ]; then
+  if [ -n "$RELEASE" ]; then
+    echo "this is a release: $RELEASE for $(release platform), in $ROOT; nothing is built"
+  elif at=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null); then
+    echo "this is a checkout at $at, in $ROOT; the program is built here"
+  else
+    echo "this is a folder with the sources and no git, $ROOT; the program is built here"
+  fi
+fi
+if [ -n "$RELEASE" ]; then
+  if [ "$BUILD" = always ] || [ -n "$DESKTOP" ]; then
+    echo "install.sh: a release has no sources, so it builds nothing: --rebuild and --desktop need a clone of https://github.com/hexrw/vitrine" >&2
+    exit 2
+  fi
+  BUILD=
+  # The command of another install here, such as a clone's: this one would take its place with data
+  # of its own, and the person would look for their sessions.
+  other=$(readlink "$BIN_DIR/vitrine" 2>/dev/null) || other=
+  case $other in
+    '' | "$LINKED" | "$OWN"/*) ;;
+    *)
+      if [ -z "$UNINSTALL" ] && [ -x "$other" ]; then
+        echo "install.sh: Vitrine is installed here already, from ${other%/dist/vitrine}: update it there with vitrine update. A release beside it would start with no sessions. Nothing was changed." >&2
+        exit 1
+      fi
+      ;;
+  esac
+fi
+
 # The machine's Bun (1.3 or newer) runs this script's helpers and `bun install`. The build does not
 # use it: scripts/build-bin builds with the Bun package.json pins, which that install fetches, and
 # fails when it is missing or another version. The machine's Bun is always started from /, so a
 # version manager such as Volta does not hand over to the checkout's own Bun (a devDependency)
-# before the install has fetched it.
-BUN=$(command -v bun || true)
+# before the install has fetched it. In a release the program itself is that Bun: with
+# BUN_BE_BUN=1 (AS_BUN) a program Bun compiled runs as Bun.
+AS_BUN=
+if [ -n "$RELEASE" ]; then
+  BUN=$BINARY
+  AS_BUN=1
+  if ! out=$("$BINARY" --version 2>&1); then
+    echo "install.sh: the program of this release does not start here (${out:-no message}). It is for $(release platform), and needs macOS 13 or newer, or a Linux with glibc" >&2
+    exit 1
+  fi
+else
+  BUN=$(command -v bun || true)
+fi
 [ -n "$BUN" ] || { echo "vitrine needs bun: https://bun.sh" >&2; exit 1; }
 
 # What runs the two services: launchd on macOS, systemd where this user's own service manager
@@ -228,7 +319,8 @@ hand_run() {
   found=
   for exe in /proc/[0-9]*/exe; do
     case $(readlink "$exe" 2>/dev/null) in
-      "$BINARY" | "$BINARY (deleted)") ;;
+      "$LINKED" | "$LINKED (deleted)") ;;
+      "$OWN"/versions/*/dist/vitrine*) [ -n "$RELEASE" ] || continue ;;
       *) continue ;;
     esac
     ran=$({ tr '\0' ' ' <"${exe%/exe}/cmdline"; } 2>/dev/null) || continue
@@ -277,7 +369,7 @@ block() {
     [ "$(setting master true)" = true ] || talk=false
   fi
   # shellcheck disable=SC2016 # JavaScript, not shell
-  out=$(cd / && FORM=$form MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
+  out=$(cd / && BUN_BE_BUN=$AS_BUN FORM=$form MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
     QUESTIONS=$questions MAILBOXES=$mailboxes COMPOSIO=$composio TALK=$talk DRY=$DRY "$BUN" -e '
     const fs = require("node:fs");
     const { FORM, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, COMPOSIO } =
@@ -453,10 +545,10 @@ plist() {
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
-  <array><string>$BINARY</string><string>serve</string></array>
+  <array><string>$LINKED</string><string>serve</string></array>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>VITRINE_ROOT</key><string>$ROOT</string>
+    <key>VITRINE_ROOT</key><string>$AT</string>
     <key>VITRINE_HOME</key><string>$DATA</string>
     <key>CLAUDE_CONFIG_DIR</key><string>$CLAUDE_DIR</string>
     <key>PATH</key><string>$1</string>
@@ -478,8 +570,8 @@ unit() {
 Description=Vitrine server
 
 [Service]
-ExecStart="$BINARY" serve
-Environment="VITRINE_ROOT=$ROOT"
+ExecStart="$LINKED" serve
+Environment="VITRINE_ROOT=$AT"
 Environment="VITRINE_HOME=$DATA"
 Environment="CLAUDE_CONFIG_DIR=$CLAUDE_DIR"
 Environment="PATH=$1"
@@ -500,10 +592,10 @@ sessions_plist() {
 <plist version="1.0"><dict>
   <key>Label</key><string>$SLABEL</string>
   <key>ProgramArguments</key>
-  <array><string>$BINARY</string><string>session</string><string>daemon</string></array>
+  <array><string>$LINKED</string><string>session</string><string>daemon</string></array>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>VITRINE_ROOT</key><string>$ROOT</string>
+    <key>VITRINE_ROOT</key><string>$AT</string>
     <key>VITRINE_HOME</key><string>$DATA</string>
     <key>CLAUDE_CONFIG_DIR</key><string>$CLAUDE_DIR</string>
     <key>PATH</key><string>$1</string>
@@ -526,8 +618,8 @@ sessions_unit() {
 Description=Vitrine session daemon (terminals for Claude Code sessions)
 
 [Service]
-ExecStart="$BINARY" session daemon
-Environment="VITRINE_ROOT=$ROOT"
+ExecStart="$LINKED" session daemon
+Environment="VITRINE_ROOT=$AT"
 Environment="VITRINE_HOME=$DATA"
 Environment="CLAUDE_CONFIG_DIR=$CLAUDE_DIR"
 Environment="PATH=$1"
@@ -548,7 +640,7 @@ without_path() { printf '%s\n' "$1" | grep -v '^Environment="PATH='; }
 # systemd could go on reading it there. A link there is unit_known's.
 old_unit() {
   old=$OWN_UNITS/$1
-  { [ "$UNITS" != "$OWN_UNITS" ] && [ -f "$old" ] && [ ! -L "$old" ] && grep -qF "\"$BINARY\"" "$old"; } || return 0
+  { [ "$UNITS" != "$OWN_UNITS" ] && [ -f "$old" ] && [ ! -L "$old" ] && grep -qF "\"$LINKED\"" "$old"; } || return 0
   change "$old removed: the unit is in $UNITS now" "remove the unit $old: it moves to $UNITS (XDG_CONFIG_HOME)"
   if [ -z "$DRY" ]; then
     systemctl --user disable "$1" >/dev/null 2>&1 || true
@@ -670,23 +762,36 @@ server_answers() {
 
 # confirm: goes on when the person says yes, or with --yes. Without a terminal to ask on, stops
 # (exit 2) and says how to go ahead; a "no" stops (exit 1). Nothing outside this folder has been
-# written by then.
+# written by then. confirm <the list>: a release's first install, which asks with one sentence and
+# shows the list on "d"; there Enter goes on.
+ASKED=
 confirm() {
   [ -z "$YES" ] || return 0
   if [ ! -t 0 ]; then
-    echo "install.sh: stopped before changing anything outside $ROOT$KEPT_OUTSIDE: there is no terminal to ask on. Run it again with --yes (or VITRINE_INSTALL_YES=1) to go ahead." >&2
+    echo "install.sh: stopped before changing anything outside $OWN$KEPT_OUTSIDE: there is no terminal to ask on. Run it again with --yes (or VITRINE_INSTALL_YES=1) to go ahead." >&2
     exit 2
   fi
-  printf 'Continue? [y/N] '
-  answer=
-  read -r answer || true
-  case $answer in
-    [yY] | [yY][eE][sS]) ;;
-    *)
-      echo "Stopped: nothing changed outside $ROOT$KEPT_OUTSIDE."
-      exit 1
-      ;;
-  esac
+  ASKED=1
+  if [ $# -gt 0 ]; then
+    while :; do
+      printf 'Vitrine %s adds a command, %sits part in Claude Code (instructions, skills, hooks). Every line of it: d. Continue? [Y/n/d] ' \
+        "$RELEASE" "$([ -z "$SERVICE" ] || [ "$MANAGER" = none ] || echo 'two background services and ')"
+      answer=
+      read -r answer || answer=n # the terminal went away: no answer is no yes
+      case $answer in
+        '' | [yY] | [yY][eE][sS]) return 0 ;;
+        [dD]) printf '%s\n' "$1" ;;
+        *) break ;;
+      esac
+    done
+  else
+    printf 'Continue? [y/N] '
+    answer=
+    read -r answer || true
+    case $answer in [yY] | [yY][eE][sS]) return 0 ;; esac
+  fi
+  echo "Stopped: nothing changed outside $OWN$KEPT_OUTSIDE."
+  exit 1
 }
 
 # plan_of <steps>: what the steps would write outside this folder, one line each, from a run of
@@ -757,7 +862,7 @@ desktop_app() { VITRINE_HOME=$DATA VITRINE_BIN_DIR=$BIN_DIR "$ROOT/desktop/build
 # --no-build, and does not put back one the person removed. What it needs and does not find, or a
 # build that fails, is a note: the rest of the install stands.
 desktop_steps() {
-  [ "$WANTS" = desktop ] || return 0
+  { [ "$WANTS" = desktop ] && [ -z "$RELEASE" ]; } || return 0
   if [ -z "$DESKTOP" ]; then
     [ -n "$BUILD" ] || return 0
     if ! desktop_app --installed >/dev/null 2>&1; then
@@ -817,7 +922,7 @@ uninstall_steps() {
   if [ -z "$SERVICE" ]; then
     :
   elif [ "$(uname)" = Darwin ]; then
-    if [ -f "$PLIST" ] && grep -qF "<string>$BINARY</string>" "$PLIST"; then
+    if [ -f "$PLIST" ] && grep -qF "<string>$LINKED</string>" "$PLIST"; then
       change "server removed (launchd: $LABEL)" "stop and remove the server (launchd agent $PLIST)"
       if [ -z "$DRY" ]; then
         launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
@@ -826,7 +931,7 @@ uninstall_steps() {
     fi
   else
     for unit in "$UNIT" "$OWN_UNITS/vitrine.service"; do
-      if [ -f "$unit" ] && { [ "$unit" = "$UNIT" ] || [ ! -L "$unit" ]; } && grep -qF "\"$BINARY\"" "$unit"; then
+      if [ -f "$unit" ] && { [ "$unit" = "$UNIT" ] || [ ! -L "$unit" ]; } && grep -qF "\"$LINKED\"" "$unit"; then
         change "server removed (systemd user unit: vitrine.service)" "stop and remove the server (systemd user unit $unit)"
         [ -n "$DRY" ] || remove_unit "$unit"
       fi
@@ -836,7 +941,7 @@ uninstall_steps() {
   if [ -z "$SERVICE" ] || [ -z "$SESSIONS" ]; then
     :
   elif [ "$(uname)" = Darwin ]; then
-    if [ -f "$SPLIST" ] && grep -qF "<string>$BINARY</string>" "$SPLIST"; then
+    if [ -f "$SPLIST" ] && grep -qF "<string>$LINKED</string>" "$SPLIST"; then
       change "session daemon removed (launchd: $SLABEL; its terminals end, the sessions are kept)" \
         "stop and remove the session daemon (launchd agent $SPLIST): the sessions running in it end; their records stay in your data"
       if [ -z "$DRY" ]; then
@@ -847,7 +952,7 @@ uninstall_steps() {
     fi
   else
     for unit in "$SUNIT" "$OWN_UNITS/vitrine-sessions.service"; do
-      if [ -f "$unit" ] && { [ "$unit" = "$SUNIT" ] || [ ! -L "$unit" ]; } && grep -qF "\"$BINARY\"" "$unit"; then
+      if [ -f "$unit" ] && { [ "$unit" = "$SUNIT" ] || [ ! -L "$unit" ]; } && grep -qF "\"$LINKED\"" "$unit"; then
         change "session daemon removed (systemd user unit: vitrine-sessions.service; its terminals end, the sessions are kept)" \
           "stop and remove the session daemon (systemd user unit $unit): the sessions running in it end; their records stay in your data"
         if [ -z "$DRY" ]; then
@@ -863,12 +968,12 @@ uninstall_steps() {
     change "desktop app removed ($app)" "remove the desktop app $app and its settings folder"
     apply desktop_app --uninstall
   fi
-  remove_link "$BIN_DIR/vitrine" "$BINARY"
+  remove_link "$BIN_DIR/vitrine" "$LINKED"
   # inside this folder: not part of the plan
   [ -n "$PLAN" ] || remove_link "$ROOT/data" "$DATA"
   names=
   for skill in "$ROOT"/skills/*/; do
-    skill=${skill%/}
+    skill=$AT/skills/$(basename "$skill")
     link=$CLAUDE_DIR/skills/$(basename "$skill")
     if [ -n "$PLAN" ]; then
       [ -L "$link" ] && [ "$(readlink "$link")" = "$skill" ] && names="${names:+$names, }$(basename "$skill")"
@@ -886,7 +991,7 @@ if [ -n "$UNINSTALL" ]; then
   if [ -z "$DRY" ]; then
     PLANNED=$(plan_of uninstall_steps)
     if [ -n "$PLANNED" ]; then
-      echo "Vitrine will remove, outside $ROOT:"
+      echo "Vitrine will remove, outside $OWN:"
       printf '%s\n' "$PLANNED" | sed 's/^/  /'
       echo "  then those with nothing left in them: $LEFTOVERS"
       echo "It keeps your data ($DATA), Playwright's browsers and this folder."
@@ -898,13 +1003,17 @@ if [ -n "$UNINSTALL" ]; then
   echo "Left in place:"
   echo "  your data (database, files, settings): $DATA"
   echo "  Playwright's browsers, if vitrine setup-browser downloaded them (shared with any other project using Playwright): $(playwright_cache)"
-  echo "  this folder: $ROOT"
+  if [ -n "$RELEASE" ] && [ "$OWN" != "$ROOT" ]; then
+    echo "  the program, each version that was installed: $OWN/versions, with the link $AT"
+  else
+    echo "  this folder: $ROOT"
+  fi
   [ -n "$INSTRUCTIONS" ] || echo "  the Vitrine block in $MEMORY (--no-instructions)"
   [ -n "$HOOKS" ] || echo "  Vitrine's hooks and allow rules in $SETTINGS, and the ask_owner tool (--no-hooks)"
   [ -n "$SERVICE" ] || echo "  the server and the session daemon, and remote access if it is on (--no-service)"
   [ -z "$SERVICE" ] || [ -n "$SESSIONS" ] || echo "  the session daemon (--no-sessions)"
   [ -z "$UNITS_LEFT" ] ||
-    echo "  what still runs of $UNITS_LEFT, if anything: $NO_SERVICE, so it was not stopped. Stop the processes that run $BINARY by hand"
+    echo "  what still runs of $UNITS_LEFT, if anything: $NO_SERVICE, so it was not stopped. Stop the processes that run $LINKED by hand"
   by_hand=$(hand_run serve)
   [ -z "$by_hand" ] || echo "  the server, which still runs. Stop it: kill $by_hand"
   by_hand=$(hand_run "session daemon")
@@ -973,6 +1082,12 @@ if [ ! -x "$BINARY" ] && { [ -z "$DRY" ] || [ -z "$BUILT" ]; }; then
 fi
 # Nothing to build: the binary already there may still be newer than the database.
 [ -n "$BUILT" ] || keep_store "$BINARY"
+case $DATA in "$OWN"/*) KEPT_OUTSIDE= ;; esac # a release keeps its data beside its versions
+# A release: "built" when the version in use is another one, so what follows a build follows its
+# switch too (the server restarts, the session daemon goes on with what it started with).
+if [ -n "$RELEASE" ] && [ "$AT" != "$ROOT" ]; then
+  [ "$(readlink "$AT" 2>/dev/null)" = "$ROOT" ] || BUILT=1
+fi
 # A dry run makes no copy, so it must not open the database with a newer binary either.
 BEHIND=
 if [ -n "$DRY" ] && [ -n "$KEPT" ] && [ -x "$BINARY" ] &&
@@ -988,7 +1103,7 @@ fi
 # server does not read.
 config() {
   # shellcheck disable=SC2016 # JavaScript, not shell
-  (cd / && VITRINE_CONFIG=$DATA/config.json DRY=$1 DESKTOP=$DESKTOP "$BUN" -e '
+  (cd / && BUN_BE_BUN=$AS_BUN VITRINE_CONFIG=$DATA/config.json DRY=$1 DESKTOP=$DESKTOP "$BUN" -e '
   const fs = require("node:fs");
   const env = process.env;
   let old = null;
@@ -1030,7 +1145,7 @@ case $SHOWN in 127.0.0.1 | 0.0.0.0) SHOWN=localhost ;; esac
 OPEN=${URL:-http://$SHOWN:${LISTEN##*:}}
 # A first install here: the command is not yet this folder's.
 FRESH=
-[ "$(readlink "$BIN_DIR/vitrine" 2>/dev/null)" = "$BINARY" ] || FRESH=1
+[ "$(readlink "$BIN_DIR/vitrine" 2>/dev/null)" = "$LINKED" ] || FRESH=1
 
 # What the install writes outside this folder, in order. Run once with PLAN set to list it
 # (plan_of), then for real.
@@ -1038,10 +1153,10 @@ setup_steps() {
 apply mkdir -p "$BIN_DIR" "$CLAUDE_DIR/skills"
 
 # the command and the skills
-make_link "$BINARY" "$BIN_DIR/vitrine" "the vitrine command: $BIN_DIR/vitrine, a link to $BINARY"
+make_link "$LINKED" "$BIN_DIR/vitrine" "the vitrine command: $BIN_DIR/vitrine, a link to $LINKED"
 names=
 for skill in "$ROOT"/skills/*/; do
-  skill=${skill%/}
+  skill=$AT/skills/$(basename "$skill")
   target=$CLAUDE_DIR/skills/$(basename "$skill")
   if [ -e "$target" ] && [ ! -L "$target" ]; then
     echo "skipped $target: it exists and is not a link" >&2
@@ -1199,10 +1314,56 @@ if [ -z "$SERVICE" ] || [ -z "$SESSIONS" ] || [ "$MANAGER" = none ]; then
   [ -z "$by_hand" ] ||
     echo "note: the session daemon you started keeps running the code it started with: stop it (kill $by_hand), then run vitrine session daemon again (its running sessions end and come back sleeping)"
 elif [ -z "$SRESTART" ] && [ -n "$BUILT" ]; then
-  echo "note: the session daemon keeps running the code it started with; ./install.sh --restart-sessions applies the new build (running sessions end and come back sleeping)"
+  echo "note: the session daemon keeps running the code it started with; $AGAIN --restart-sessions applies the new build (running sessions end and come back sleeping)"
 fi
 
 desktop_steps
+}
+
+# fetch <address or file> <into>: a download with curl, else wget.
+fetch() {
+  case $1 in
+    /*) cp "$1" "$2" ;;
+    *)
+      if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --proto '=https' --retry 2 --connect-timeout 20 -o "$2" "$1"
+      else
+        wget -q -O "$2" "$1"
+      fi
+      ;;
+  esac
+}
+sha512() {
+  if command -v sha512sum >/dev/null 2>&1; then sha512sum "$1"; else shasum -a 512 "$1"; fi | cut -d ' ' -f 1
+}
+
+# A release's program comes without the Claude Agent SDK, which is Anthropic's and under its own
+# terms. It is fetched from the public npm registry, checked against the checksum the release names
+# and put where the program looks for it (src/core/agent/sdk-module.ts). A download that fails is a
+# note: what runs in a terminal does not need it.
+sdk_steps() {
+  url=$(release sdk-url)
+  sdk=$ROOT/node_modules/@anthropic-ai/claude-agent-sdk
+  { [ -n "$url" ] && [ ! -f "$sdk/sdk.mjs" ]; } || return 0
+  run_change "the Claude Agent SDK $(release sdk), from $url, in $ROOT"
+  [ -z "$DRY" ] || return 0
+  new=$ROOT/.sdk-new
+  rm -rf "$new"
+  mkdir -p "$new" "$(dirname "$sdk")"
+  why=
+  if ! fetch "$url" "$new/sdk.tgz"; then
+    why="it could not be downloaded from $url"
+  elif [ "$(sha512 "$new/sdk.tgz")" != "$(release sdk-sha512)" ]; then
+    why="what $url sent is not the file this release was made with (another checksum), so it was thrown away"
+  elif ! { tar -xzf "$new/sdk.tgz" -C "$new" && [ -f "$new/package/sdk.mjs" ]; }; then
+    why="its archive could not be unpacked"
+  else
+    rm -rf "$sdk"
+    mv "$new/package" "$sdk"
+  fi
+  rm -rf "$new"
+  [ -z "$why" ] ||
+    echo "note: the Claude Agent SDK is not in: $why. Sessions in a terminal work; chat sessions, the helper, the master and Branch need it. To try again: $AGAIN" >&2
 }
 
 # The server restarts after a build or a settings change (and when its unit changes, above).
@@ -1213,11 +1374,12 @@ RESTART=$BUILT
 # lists only what changes, and asks nothing when nothing there does.
 if [ -z "$DRY" ]; then
   PLANNED=$(plan_of setup_steps)
-  if [ -n "$PLANNED" ]; then
+  # the_list: what the person is told before the question.
+  the_list() {
     if [ -n "$FRESH" ]; then
-      echo "Vitrine will set up the following outside $ROOT:"
+      echo "Vitrine will set up the following outside $OWN:"
     else
-      echo "This update changes the following outside $ROOT:"
+      echo "This update changes the following outside $OWN:"
     fi
     printf '%s\n' "$PLANNED" | sed 's/^/  /'
     [ -z "$KEPT" ] || echo "  already made: $KEPT"
@@ -1227,11 +1389,21 @@ if [ -z "$DRY" ]; then
       if [ "$MODEL" = off ]; then
         echo "  the task-type classifier stays off (VITRINE_CLASSIFIER_MODEL=off)"
       else
-        echo "  the task-type classifier runs a small model (${MODEL:-haiku}) on your own Claude login for each session's first prompts, to pick its task type; turn it off in Settings (Sessions, Task-type classifier) or with VITRINE_CLASSIFIER_MODEL=off ./install.sh"
+        echo "  the task-type classifier runs a small model (${MODEL:-haiku}) on your own Claude login for each session's first prompts, to pick its task type; turn it off in Settings (Sessions, Task-type classifier) or with VITRINE_CLASSIFIER_MODEL=off $AGAIN"
       fi
       echo "  your data (database, files, settings) lives in $DATA"
-      echo "  ./install.sh --uninstall undoes all of it and keeps your data"
+      [ -z "$(release sdk-url)" ] ||
+        echo "  the Claude Agent SDK $(release sdk) is downloaded from registry.npmjs.org into $ROOT: it is Anthropic's, under its own terms (https://code.claude.com/docs/en/legal-and-compliance)"
+      echo "  $AGAIN --uninstall undoes all of it and keeps your data"
     fi
+  }
+  if [ -z "$PLANNED" ]; then
+    :
+  elif [ -n "$RELEASE" ] && [ -n "$FRESH" ] && [ -z "$YES" ] && [ -t 0 ]; then
+    claude_warning
+    confirm "$(the_list)"
+  else
+    the_list
     confirm
   fi
 fi
@@ -1255,12 +1427,22 @@ elif [ "$STATE" = noted ]; then
   change "$DATA/config.json (the desktop app is wanted)"
 fi
 
+if [ -n "$RELEASE" ]; then
+  sdk_steps
+  if [ "$AT" != "$ROOT" ] && [ "$(readlink "$AT" 2>/dev/null)" != "$ROOT" ]; then
+    # The version in use, from here on. Its program counts as installed now: doctor tells by that
+    # time whether the session daemon still runs an older one.
+    apply touch "$BINARY"
+    make_link "$ROOT" "$AT"
+  fi
+fi
 setup_steps
 [ -z "$DRY" ] || claude_warning
 
 [ "$CHANGES" -gt 0 ] || echo "nothing to change"
 server_answers
 [ "$(uname)" = Darwin ] ||
+  [ -n "$RELEASE" ] ||
   echo "on Linux, vitrine record and vitrine shot need Node, and Chromium's system libraries, which an admin installs once: sudo npx playwright install-deps chromium (in $ROOT)"
 if [ -n "$FRESH" ] && [ -z "$DRY" ]; then
   echo
@@ -1273,16 +1455,17 @@ if [ -n "$FRESH" ] && [ -z "$DRY" ]; then
   echo "The next ones: Start here, the first page of the Guide."
   echo "Then, in this terminal:"
   echo "  vitrine import-history   adds your last 30 days of Claude Code sessions"
-  echo "  vitrine setup-browser    once: the browser vitrine record and vitrine shot use"
+  [ -n "$RELEASE" ] ||
+    echo "  vitrine setup-browser    once: the browser vitrine record and vitrine shot use"
   echo "  vitrine doctor           checks the install"
 elif [ -n "$FRESH" ]; then
   echo "it would listen on $LISTEN and keep its data in $DATA"
 else
   echo "listening on $LISTEN, data in $DATA"
-  echo "for record and shot, run once: vitrine setup-browser"
+  [ -n "$RELEASE" ] || echo "for record and shot, run once: vitrine setup-browser"
   echo "check the install with: vitrine doctor"
 fi
-[ "$WANTS" = desktop ] ||
+[ "$WANTS" = desktop ] || [ -n "$RELEASE" ] ||
   echo "for a window of its own instead of a browser tab (built here, needs Rust): ./install.sh --desktop"
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
@@ -1295,8 +1478,12 @@ esac
 # A dry run ends with the way on.
 if [ -n "$DRY" ] && [ "$CHANGES" -gt 0 ]; then
   if [ -n "$FRESH" ]; then
-    echo "Nothing was changed. To install: ./install.sh"
+    echo "Nothing was changed. To install: $HAND"
   else
-    echo "Nothing was changed. To make these changes: ./install.sh"
+    echo "Nothing was changed. To make these changes: $HAND"
   fi
+fi
+# The page, for the person who just answered here.
+if [ -n "$RELEASE" ] && [ -n "$FRESH" ] && [ -n "$ASKED" ] && [ -n "$SERVICE" ] && [ "$MANAGER" != none ]; then
+  VITRINE_HOME=$DATA "$BINARY" open >/dev/null 2>&1 || true
 fi

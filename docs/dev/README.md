@@ -14,6 +14,7 @@ One recipe per kind of change, for whoever changes this repository. The rules ev
 | [daemon.md](daemon.md) | The session daemon, which a deploy does not restart |
 | [desktop.md](desktop.md) | The desktop app (and the iPhone app) |
 | [release.md](release.md) | A version, a deploy, a rollback |
+| [release-workflow.md](release-workflow.md) | A proposal: building the archives of a version on GitHub's machines |
 | [ci.md](ci.md) | Starting CI and reading a red run |
 
 What each recipe leans on:

@@ -4,14 +4,13 @@
 // Here: how the SDK is loaded for that, and where a session in the middle of a turn is cut.
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { withoutPasteMarks } from '../shared/chat.ts';
+import { agentSdk, type SdkModule } from './agent/sdk-module.ts';
 import { lineOf } from './transcript.ts';
 
-type SdkModule = typeof import('@anthropic-ai/claude-agent-sdk');
 export type ForkSession = SdkModule['forkSession'];
 
 /** The SDK's own copy; loaded on the first branch, so a server that makes none never parses it. */
-export const loadFork = async (): Promise<ForkSession> =>
-  (await import('@anthropic-ai/claude-agent-sdk')).forkSession;
+export const loadFork = async (): Promise<ForkSession> => (await agentSdk()).forkSession;
 
 export interface FinishedReply {
   /** The transcript line a copy ends at. */

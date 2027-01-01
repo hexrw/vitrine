@@ -40,6 +40,7 @@ tests/e2e/seed.test.ts
 tests/fresh-route.test.ts
 tests/gate-switch.test.ts
 tests/gate.test.ts
+tests/get-script.test.ts
 tests/git-safe.test.ts
 tests/guide.test.ts
 tests/heavy-guard.test.ts
@@ -56,6 +57,7 @@ tests/icon-source.test.ts
 tests/improve-close.test.ts
 tests/inbox.test.ts
 tests/install-plan.test.ts
+tests/install-release.test.ts
 tests/install-script.test.ts
 tests/keep-awake.test.ts
 tests/kept-answer.test.ts

@@ -1,6 +1,6 @@
 # Release and deploy
 
-Merging to `main` changes no install. An install is a checkout of this repository; its owner updates it.
+Merging to `main` changes no install. An install is a checkout of this repository, or a release unpacked by `get.sh`; its owner updates it.
 
 ## A version
 
@@ -13,6 +13,10 @@ Most updates move no number. When one does:
 Between versions, each change a person can see adds its line under `## Unreleased`, in their words.
 
 The docs site shows the guide and the changelog, and nothing deploys it by itself: build and deploy it after a version ([releasing.md](../releasing.md#the-docs-site)).
+
+## Archives of a version
+
+`scripts/release` makes them from the tagged commit, on a Mac, and prints the `gh release create` line that publishes them; `get.sh` installs one. A build, so it takes the heavy slot: `bun run build:release`. Its steps, and how to try one before and after: [releasing.md](../releasing.md#a-release). What the program reads from its own folder at run time (a new folder beside `guide/` or `skills/`) must be named in `ARCHIVED` in `scripts/release-lib.ts`, or a release lacks it.
 
 ## A deploy
 
