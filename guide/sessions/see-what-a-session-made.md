@@ -14,7 +14,7 @@ A session can put screenshots, videos, files, links and a record of its checks o
 2. At the top: what it asks of you, its goal and summary, its newest evidence and the files it changed. Press a picture or a video to open it.
 3. Below is its story, day by day, with an index of all the rest: **Verified** (its checks), the goal and its criteria, decisions, evidence ([A session's three views](a-sessions-views.md)).
 
-A changed file opens to its changes. The page with no session open shows the newest pictures and videos of every session, under **New since you last looked**.
+A changed file opens to its changes, and its lines take [your comments](comment-on-changes.md). The page with no session open shows the newest pictures and videos of every session, under **New since you last looked**.
 
 ## Ask for it
 

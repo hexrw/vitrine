@@ -33,6 +33,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - see all of them at once, as one picture: [The Map](../sessions/the-map.md)
 - know what happened while I was gone: [The Inbox](../todo/the-inbox.md)
 - see what one did, with pictures: [What it made](../sessions/see-what-a-session-made.md)
+- comment on the lines it changed: [Comment on changes](../sessions/comment-on-changes.md)
 - try another way without losing this one: [Branch](../sessions/branch-a-session.md)
 - take back a prompt: [Go back](../sessions/rewind-a-session.md)
 - ask something without disturbing it: [Ask a session](../sessions/ask-a-session.md)
