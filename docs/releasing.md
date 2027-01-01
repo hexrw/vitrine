@@ -97,6 +97,7 @@ A program for a Mac has to be signed on a Mac: macOS refuses an unsigned one on 
 | Deploy this machine | `./deploy` |
 | Deploy another host | `./deploy -l <host>` |
 | Restart the session daemon on this run | `./deploy -e vitrine_restart_sessions=true` (or `./install.sh --restart-sessions`) |
+| Restart it once nothing works | `vitrine daemon restart --when-idle` after the run |
 
 ## What a deploy restarts
 

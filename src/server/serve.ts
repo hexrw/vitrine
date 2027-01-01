@@ -70,6 +70,7 @@ import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
 import { compressor } from './compress.ts';
 import { COMPUTERS_PREFIX } from './computer-routes.ts';
+import { DaemonRestart, type RestartDaemon } from './daemon-restart.ts';
 import { DesktopLease } from './desktop-lease.ts';
 import { type Answer, errorsSaid } from './errors.ts';
 import { followsOwner } from './follow-routes.ts';
@@ -125,7 +126,7 @@ import { tailscale } from './remote/tailscale.ts';
 import type { WayIn } from './remote/way-in.ts';
 import { type RegisteredRoute, routesOf } from './route-names.ts';
 import { WhenReader } from './routine-when.ts';
-import { Scheduler } from './scheduler.ts';
+import { Scheduler, testClock } from './scheduler.ts';
 import { SdkSessions } from './sdk-sessions.ts';
 import { SelfControl } from './self-control.ts';
 import { ServerSlot } from './slot-routes.ts';
@@ -314,6 +315,8 @@ export interface ServeOptions {
   findAccount?: FindAccount;
   /** Keep this Mac awake's hold, power source and working sessions (tests hand fakes). */
   awake?: Pick<MacAwakeOptions, 'hold' | 'power' | 'working'>;
+  /** What restarts the session daemon when nothing works (tests hand one that restarts nothing). */
+  restartDaemon?: RestartDaemon;
 }
 
 export interface Running {
@@ -339,6 +342,7 @@ export function serve({
   findSession,
   findAccount = accountBehind,
   awake: awakeOptions,
+  restartDaemon,
 }: ServeOptions = {}): Running {
   const db = open();
   const loose = tightenDataFolder();
@@ -581,6 +585,13 @@ export function serve({
     index: (sid, cwd) => void indexer.request(sid, cwd),
     plan,
   });
+  // The session daemon restarted when nothing works, once that was asked for, on the same tick.
+  const daemonRestart = new DaemonRestart({
+    db,
+    notify: () => hub.notify(),
+    now: testClock(),
+    ...(restartDaemon ? { daemon: restartDaemon } : {}),
+  });
   const scheduler: Scheduler = new Scheduler({
     db,
     notify: (ids) => hub.notify(ids),
@@ -590,6 +601,7 @@ export function serve({
     longKeeper,
     selfControl,
     teamPost,
+    daemonRestart,
     plan,
     limitCarryOn: new LimitCarryOn({
       db,
@@ -764,6 +776,7 @@ export function serve({
     afterSleep,
     awayDecline,
     selfControl,
+    daemonRestart,
     whenReader,
     github: new GitHubAccess(github),
     // The Ticket field's search reads GitHub as the dialog's clones do (tests hand their answers).

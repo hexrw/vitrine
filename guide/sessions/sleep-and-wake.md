@@ -30,7 +30,7 @@ Tell it so in the chat: "commit, then go to sleep". It finishes, and Vitrine put
 
 ## After a restart
 
-- When Vitrine's session service stops on purpose (an update, an install), the running sessions come back sleeping and wake when you open or prompt them.
+- When Vitrine's session service stops on purpose (an update, an install), the running sessions come back sleeping and wake when you open or prompt them. Restarted [when nothing works](restart-the-session-daemon.md), it wakes a few of them, as after a forced stop.
 - After a crash, a power loss or the Mac restarting, Vitrine also wakes a few of them by itself: up to **Resume after a forced restart** (`sessionEagerResume`, 3), only those cut off within **Only if cut off within** (`sessionRestartWithinHours`, 12 hours) whose prompt cache is still alive. Such a session says **Resumed after a restart**.
 - One cut off in the middle of a turn shows **Interrupted while working** and **Continue**. Press it to let it carry on; **Continue interrupted work by itself** (`sessionContinueAfterRestart`) does that for you.
 

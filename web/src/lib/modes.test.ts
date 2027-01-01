@@ -11,6 +11,7 @@ import { COMPOSIO_PALETTE } from './composio';
 import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
 import { COMPUTERS_PALETTE } from './glossary-computers';
+import { SESSION_DAEMON_PALETTE } from './glossary-daemon';
 import { REMOTE_PALETTE } from './glossary-remote';
 import { KEEP_MAC_AWAKE_PALETTE } from './glossary-settings';
 import { ACTS } from './inbox-acts';
@@ -86,6 +87,7 @@ const PALETTE_IDS = [
   COMPOSIO_CONNECT_PALETTE.id,
   ...Object.values(REMOTE_PALETTE).map((e) => e.id),
   KEEP_MAC_AWAKE_PALETTE.id,
+  SESSION_DAEMON_PALETTE.id,
   ...Object.values(COMPUTERS_PALETTE).map((e) => e.id),
 ];
 
@@ -283,9 +285,18 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
         kind: 'note',
         readAt: null,
         about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' },
-        acts: (['run', 'resume', 'accept', 'decline', 'wake', 'carryOn', 'endTeam'] as const).map(
-          (act) => ({ act, id: 'r1' }),
-        ),
+        acts: (
+          [
+            'run',
+            'resume',
+            'accept',
+            'decline',
+            'wake',
+            'carryOn',
+            'endTeam',
+            'cancelRestart',
+          ] as const
+        ).map((act) => ({ act, id: 'r1' })),
       },
       { open: false, path: '/s/c1', kind: 'Note', quiet: false, sessionMuted: false },
     ).concat(

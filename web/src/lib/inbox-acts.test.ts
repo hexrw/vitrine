@@ -59,6 +59,12 @@ test('a prompt declined while away is allowed by its button, never by the key', 
   expect(keyAct(notice)).toBeNull();
 });
 
+test('a restart of the session daemon that waits is called off by its button, never by the key', () => {
+  const notice = { acts: [{ act: 'cancelRestart' as const, id: 'r1' }], dismissedAt: null };
+  expect(ACTS.cancelRestart.label).toBe('Cancel restart');
+  expect(keyAct(notice)).toBeNull();
+});
+
 test('a team a session made: Undo by its button, never by the key, and the way to it', () => {
   const notice = { acts: [{ act: 'endTeam' as const, id: 't1' }], dismissedAt: null };
   expect(ACTS.endTeam.label).toBe('Undo');

@@ -78,8 +78,8 @@ import {
   SDK_NO_TERMINAL,
   startOptionsRefusal,
 } from '../daemon/protocol.ts';
-import { writeIntent } from '../daemon/restart.ts';
 import { daemonSdk } from '../daemon/sdk-load.ts';
+import { stopRunning } from '../daemon/service.ts';
 import { type TrustOutcome, watchTrust } from '../daemon/trust.ts';
 import { startAsk, stopAsks } from '../server/ask.ts';
 import { branchSession } from '../server/branch.ts';
@@ -207,24 +207,11 @@ async function daemonCommand(input: Input): Promise<void> {
 async function stopDaemon(): Promise<void> {
   const info = await hello();
   if (!info) die(`not running (socket ${socketPath()})`, 1);
-  writeIntent('command');
   // Said first: a session that runs this in one of the daemon's own terminals ends with it.
   tellOfAct('daemon-stop');
-  try {
-    process.kill(info.pid, 'SIGTERM');
-  } catch (error) {
-    die(`could not stop pid ${info.pid}: ${error instanceof Error ? error.message : error}`, 1);
-  }
-  const until = Date.now() + 30_000;
-  while (Date.now() < until) {
-    await rest(200);
-    const now = await hello();
-    if (!now || now.pid !== info.pid) {
-      console.log(`stopped on purpose (pid ${info.pid}): no session resumes by itself`);
-      return;
-    }
-  }
-  die(`pid ${info.pid} did not stop within 30 s`, 1);
+  const why = await stopRunning(info.pid, 'command');
+  if (why) die(why, 1);
+  console.log(`stopped on purpose (pid ${info.pid}): no session resumes by itself`);
 }
 
 // -------------------------------------------------------------------- list

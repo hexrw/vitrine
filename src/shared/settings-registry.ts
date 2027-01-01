@@ -769,6 +769,19 @@ const DEFINITIONS: {
       'A session resumed after a forced restart that was cut off while working gets a short prompt to continue, without waiting for Continue.',
     default: false,
   },
+  // The owner's alone, and for what they asked for themselves: a session may ask for a restart at a
+  // quiet moment, and must not turn that into one that ends what works.
+  daemonRestartAnyway: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'After a restart',
+    type: 'boolean',
+    label: 'Restart anyway at the latest moment',
+    description:
+      'A restart of the session daemon that you asked for, to be done when nothing works, goes ahead at its latest moment even while sessions work, which cuts off their turns. Off: it is given up and the Inbox says so. One a session asked for never goes ahead.',
+    default: false,
+    helper: 'never',
+  },
   // What this computer is (docs/machine.md): agents hear of it through `vitrine presence`. Mac-only,
   // never the helper's or the master's: it changes what every session is told.
   thisComputer: {

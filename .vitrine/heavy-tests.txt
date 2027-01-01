@@ -33,6 +33,7 @@ tests/computer-routes.test.ts
 tests/computer.test.ts
 tests/connections-cli.test.ts
 tests/connections.test.ts
+tests/daemon-restart-live.test.ts
 tests/desktop-routes.test.ts
 tests/diff.test.ts
 tests/e2e/restorable.test.ts

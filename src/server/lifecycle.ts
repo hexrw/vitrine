@@ -172,6 +172,35 @@ function outputTimes(db: Db, claudeIds: string[]): Map<string, number> {
 }
 
 /**
+ * What a running session would lose if its process ended now, beside a turn or a prompt that waits:
+ * text typed in its box and not sent, and what it runs in the background. Costly to read, so asked
+ * last; the processes are listed once for all the sessions one reader is asked about.
+ */
+export function looseEndsOf(
+  options: IdleSweepOptions = {},
+): (s: HostedSession) => Promise<{ draft: string | null | undefined; background: string | null }> {
+  let processes: Promise<ProcessLine[]> | null = null;
+  return async (s) => {
+    // An older daemon does not say what is typed: undefined, and the idle rule keeps it awake.
+    // One without a terminal has no box to type in.
+    const draft = hasTerminal(s)
+      ? (await call('read', { id: s.id, lines: 1 }, options)).draft
+      : null;
+    let background: string | null = null;
+    if (s.sdk?.background) background = `${s.sdk.background} background tasks`;
+    if (!background && s.claudeSessionId) {
+      const tasks = (options.background ?? stateBackground)(s.claudeSessionId, s.cwd);
+      if (tasks > 0) background = `${tasks} background tasks`;
+    }
+    if (!background && s.pid) {
+      processes ??= (options.processes ?? allProcesses)();
+      background = backgroundCommand(await processes, s.pid);
+    }
+    return { draft, background };
+  };
+}
+
+/**
  * Rule B: every running session that both the owner and Claude have left alone for the limit,
  * and that has nothing waiting, typed or running in the background, and no Keep awake, goes to
  * sleep. Returns what it decided for each running session.
@@ -199,7 +228,7 @@ export async function sleepIdle(
     sessions.flatMap((s) => (s.claudeSessionId ? [s.claudeSessionId] : [])),
   );
   const goesOn = goingHosted(db);
-  let processes: Promise<ProcessLine[]> | null = null;
+  const looseEnds = looseEndsOf(options);
   const out: { id: string; verdict: IdleVerdict }[] = [];
   for (const s of sessions) {
     const row = rows.get(s.id);
@@ -220,21 +249,7 @@ export async function sleepIdle(
     };
     let verdict = idleRule({ ...facts, draft: undefined, background: undefined }, now, limitMs);
     if (!verdict.sleep && verdict.why === 'unknown') {
-      // An older daemon does not say what is typed: undefined, and the session stays awake.
-      // One without a terminal has no box to type in.
-      const draft = hasTerminal(s)
-        ? (await call('read', { id: s.id, lines: 1 }, options)).draft
-        : null;
-      let background: string | null = null;
-      if (s.sdk?.background) background = `${s.sdk.background} background tasks`;
-      if (!background && s.claudeSessionId) {
-        const tasks = (options.background ?? stateBackground)(s.claudeSessionId, s.cwd);
-        if (tasks > 0) background = `${tasks} background tasks`;
-      }
-      if (!background && s.pid) {
-        processes ??= (options.processes ?? allProcesses)();
-        background = backgroundCommand(await processes, s.pid);
-      }
+      const { draft, background } = await looseEnds(s);
       verdict = idleRule({ ...facts, draft, background }, now, limitMs);
     }
     if (verdict.sleep) await putToSleep(db, s.id, 'idle', options);

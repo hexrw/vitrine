@@ -86,6 +86,10 @@ export const NO_SESSION_TEAMS = refusal(
   'changes a team here',
   'vitrine team does it for your own team and for the sessions you started',
 );
+export const NO_SESSION_RESTARTS = refusal(
+  'asks for a restart of the session daemon here, or calls it off',
+  'ask in your own name with vitrine daemon restart --when-idle; they see who asked, and can call it off',
+);
 export const NO_SESSION_ROUTINES = refusal(
   'adds, accepts, runs or changes a routine',
   'propose one with vitrine routine propose; they accept it on the Routines page',
@@ -366,6 +370,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['GET', '/api/helper'],
     ['GET', '/api/helper/*'],
   ),
+  ...owner(NO_SESSION_RESTARTS, ['writes', '/api/session-daemon/*']),
   ...owner(NO_SESSION_TEAMS, ['writes', '/api/teams'], ['writes', '/api/teams/*']),
   ...owner(NO_SESSION_ROUTINES, ['writes', '/api/routines'], ['writes', '/api/routines/*']),
   ...owner(NO_SESSION_IMPROVES, ['writes', '/api/improve/*']),

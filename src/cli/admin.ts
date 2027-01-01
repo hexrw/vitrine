@@ -25,6 +25,7 @@ import { relayDoctorLine } from '../core/composio/relay.ts';
 import { computersDoctor } from '../core/computers.ts';
 import { allLogins, variablesOf, whereText } from '../core/connection-list.ts';
 import { composioLogin, connectionsFile, connectionsFileMode } from '../core/connections.ts';
+import { pendingRestart } from '../core/daemon-restart-store.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
 import { dataFolderLine } from '../core/data-folder.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
@@ -95,10 +96,12 @@ import { callersLine, refusalSummary, traceSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
 import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { Running } from '../server/serve.ts';
+import { WHEN_IDLE_COMMAND } from '../shared/daemon-restart.ts';
 import { momentText } from '../shared/time-format.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { insideSession, isFile, missingLine, warn } from './common.ts';
+import { daemonNow, restartLines } from './daemon.ts';
 import { mailboxCounts, mailboxesDoctorLine } from './mail.ts';
 
 async function serveCommand(input: Input): Promise<void> {
@@ -786,7 +789,14 @@ async function doctorLines(
       : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service where launchd or systemd answers; by hand: vitrine session daemon)`,
   );
   const installed = daemon ? await installedBinary() : null;
-  if (daemon) for (const text of daemonVersionLines(daemon, installed)) line('', text);
+  if (daemon) {
+    const older = daemonVersionLines(daemon, installed);
+    for (const text of older) line('', text);
+    // A restart that waits for a quiet moment, else how to ask for one.
+    if (pendingRestart(db)) {
+      for (const text of restartLines(db, await daemonNow())) line('', text);
+    } else if (older.length > 0) line('', `to restart it when nothing works: ${WHEN_IDLE_COMMAND}`);
+  }
   const hosts = (await new ProviderSync(db, { log: () => {} }).status()).hosts;
   if (hosts.length === 0) line('providers', 'no pull requests or work items yet');
   hosts.forEach((h, i) => {

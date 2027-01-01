@@ -59,6 +59,8 @@ vitrine session sleep                     # the same, asleep; --cancel takes eit
 vitrine session list --archived           # list hides archived sessions; --all shows both
 vitrine session list --sdk                # only those without a terminal; --terminal the others
 vitrine session daemon --stop             # stop the daemon on purpose: nothing resumes by itself
+vitrine daemon restart --when-idle        # restart it once nothing works (--by 12h, --cancel)
+vitrine daemon status                     # which build it runs, and what its restart waits for
 vitrine session import-herdr --dry-run    # see below
 ```
 
@@ -165,6 +167,23 @@ The daemon keeps `<data>/terminals/lifecycle.json`: its pid, when it was last al
 When a daemon starts after a forced stop (`planRestart` in `src/daemon/restart.ts`), it resumes, through the wake queue, the sessions that were running then, only those cut off less than `sessionRestartWithinHours` ago (default 12, never more than 24), still hosted, not archived nor stopped since, whose prompt cache is still alive (`sessionCaches`); those cut off in the middle of a turn first, then the caches that expire soonest; at most `sessionEagerResume` (default 3, 0 for none). Everything else sleeps until opened, and after a stop on purpose nothing resumes. The daemon logs what it decided for each. A session whose last process is still ending (its live file names one that runs) is woken once that has gone, for at most 20 s: after that the wake is refused, as for any session that runs elsewhere.
 
 A session resumed this way has `restartResumedAt` ("Resumed after a restart" on its row and bar); one cut off mid-turn also `cutBusy` ("Interrupted while working", with Continue in the bar: `POST .../:id/continue` sends `CONTINUE_PROMPT`). `cutBusy` clears once it works again or a prompt goes in. `sessionContinueAfterRestart` (default off) sends that prompt by itself once the session is ready.
+
+### Restarting the daemon when nothing works
+
+Asked for once, the restart waits until no session would lose anything. What runs it is the web server, on the scheduler's tick, so it needs no change in the daemon that waits to be replaced.
+
+| Part | Where |
+|---|---|
+| The request | `src/core/daemon-restart-store.ts`: one row of `settings` that is no setting (`daemonRestartAsked`), with how the last one ended. `by`, the session, `askedAt`, `until` (24 h by default, 5 minutes to 7 days), `goingAt` once it goes |
+| When it is quiet | `waitsFor` in `src/core/daemon-quiet.ts`, a plain function over the sessions (status, last key or prompt, text not sent, background, a move), routines' runs, what is due within 3 minutes and the load. Empty for a minute (`SETTLE_MS`), and it goes; a gap in the clock begins the minute anew. The draft and the background are costly (`looseEndsOf` in `src/server/lifecycle.ts`, as rule B reads them), so they are read only when nothing else waits |
+| The wait | `DaemonRestart` in `src/server/daemon-restart.ts`. The tick waits for the restart, so the scheduler starts nothing meanwhile. A session in a terminal whose draft cannot be read holds nothing up: the daemon to be replaced may be one that cannot say |
+| The restart | `restartRunning` in `src/daemon/service.ts`: the stop intent, then SIGTERM under launchd (`KeepAlive` starts the next one) or `systemctl --user restart` (the unit's `Restart=on-failure` leaves a clean stop alone). Only a daemon whose pid is the service's: one run by hand would stay stopped, so the request is refused. 30 s to stop, 60 s to come back |
+| The sessions | A stop on purpose resumes nothing, so the server wakes those `planRestart` picks for a forced one, by the same settings, and marks them the same (`restartResumedAt`, `cutBusy`) |
+| The words | `src/shared/daemon-restart.ts`, for the page, the Inbox, `vitrine daemon status` and doctor |
+
+Past `until` the request ends and the Inbox is told once. With `daemonRestartAnyway` (default off) one of the owner's goes all the same, unless the moment passed more than 10 minutes ago, as after a night asleep. A daemon that started after `askedAt` was restarted another way: the request ends. A server that ended in the middle of a restart finds `goingAt` at its next start, and says whether the next daemon came.
+
+Who may: the owner, with the command, on the Settings page (`POST` and `DELETE /api/session-daemon/restart`, Mac-only, never a linked computer's) or from the Inbox. A session, with the command in its own name, changes and calls off what it asked for itself; the routes refuse it. `GET /api/session-daemon` is a plain read behind the terminal token. Tests: `tests/daemon-restart.test.ts`, `tests/daemon-service.test.ts`, `tests/daemon-restart-live.test.ts` (a real daemon), `tests/e2e/daemon-restart.e2e.ts`.
 
 ### D: archive
 

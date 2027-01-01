@@ -53,7 +53,7 @@ Vitrine knows the sessions that ran since you installed it. To add those of your
 
 By hand, in Vitrine's folder: `git pull && ./install.sh`. Run both together: the pull alone already changes what your sessions read. Do it this way when you installed with a flag such as `--no-hooks`, and give the flag again.
 
-An open page may say "Vitrine’s server is not answering" for a moment, then goes on. Sessions in Vitrine's terminals keep running, unless the list names a restart of the session daemon. Then they go to sleep, and each one resumes when you open it.
+An open page may say "Vitrine’s server is not answering" for a moment, then goes on. Sessions in Vitrine's terminals keep running, unless the list names a restart of the session daemon. Then they go to sleep, and each one resumes when you open it. What an update adds to the session daemon works once that is restarted, which can wait for a quiet moment ([Restart the session daemon when nothing works](../sessions/restart-the-session-daemon.md)).
 
 `vitrine --version` prints the version you have and, in brackets, the commit it was built from. What each version changed, and what you may notice after an update: [the changelog](https://github.com/hexrw/vitrine/blob/main/CHANGELOG.md). [To go back to an earlier version](../troubleshooting/get-going-again.md#an-update-went-wrong) takes two commands. It still opens your data, without what the newer one added, and `vitrine doctor` warns about it.
 

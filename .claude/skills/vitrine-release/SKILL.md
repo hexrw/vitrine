@@ -51,7 +51,16 @@ curl -s <url>/ | grep -o 'assets/index-[^"]*'   # the same entry as in web/dist/
 
 `<url>` is the install's address, as `vitrine doctor` prints it on its `server` line. Doctor's `bun` line names the pinned Bun with no warning under it; a warning there means `dist/vitrine` was not rebuilt with the pin, and `./install.sh --rebuild --yes` builds it again. After a deploy that built, one daemon line is expected while the daemon is not restarted: that it started before the binary was built, or that it was built with another Bun than the binary (or does not say which, when it predates the check). The daemon keeps the build it started from, its Bun included, until it is restarted; that line alone is no reason to restart it. An empty `diff` means every session kept its process; a session that ended on its own during the deploy also shows up there, so look at its `exitReason` before calling it a failure. Then check the change itself, view-only, with the `vitrine-live-check` skill.
 
-## Restarting the daemon, when agreed
+## Restarting the daemon
+
+When the release changes the daemon, ask for the restart at a quiet moment, unless the owner said not to. It waits until no session works, the owner is told who asked, and can call it off:
+
+```sh
+vitrine daemon restart --when-idle            # --by 12h for an earlier latest moment
+vitrine daemon status                         # what it waits for, or how it ended
+```
+
+At once, which ends what works now, only when agreed:
 
 ```sh
 ./deploy -e vitrine_restart_sessions=true     # or ./install.sh --restart-sessions --yes

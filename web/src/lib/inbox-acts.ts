@@ -4,6 +4,7 @@
 // matter now (InboxNotification.acts); a permission, a plan or a question that waits is never among
 // them, only one that was declined while the owner was away.
 import type { InboxAct, InboxNotification } from '@shared/types';
+import { SESSION_DAEMON } from './glossary-daemon';
 import { DECLINED } from './glossary-inbox';
 import { ROUTINE_ACTIONS, ROUTINES } from './glossary-routines';
 import { TEAM } from './glossary-team';
@@ -59,6 +60,12 @@ export const ACTS: Record<ActName, ActWords> = {
     done: () => TEAM.undone,
     failed: TEAM.failed,
   },
+  // A restart of the session daemon that a session asked for, while it waits.
+  cancelRestart: {
+    label: SESSION_DAEMON.cancel,
+    done: () => SESSION_DAEMON.cancelled,
+    failed: SESSION_DAEMON.refused,
+  },
 };
 
 type Acting = Pick<InboxNotification, 'acts' | 'dismissedAt'>;
@@ -73,11 +80,18 @@ export const actsOf = (n: Acting): InboxAct[] =>
 /** It asked for something once and no longer does. */
 export const settled = (n: Acting): boolean => n.acts?.length === 0;
 
-const READ_FIRST: ReadonlySet<ActName> = new Set(['accept', 'decline', 'allow', 'endTeam']);
+const READ_FIRST: ReadonlySet<ActName> = new Set([
+  'accept',
+  'decline',
+  'allow',
+  'endTeam',
+  'cancelRestart',
+]);
 
 /**
  * What the key runs: the main act, never one of a proposal or of a declined command, which is read
- * before it is accepted, nor the end of a team, which a key meant for the next line could cause.
+ * before it is accepted, nor the end of a team or of a restart that waits, which a key meant for the
+ * next line could cause.
  */
 export function keyAct(n: Acting): InboxAct | null {
   const main = actsOf(n)[0];

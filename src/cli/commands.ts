@@ -10,6 +10,7 @@ import { BATCH } from './batch.ts';
 import { CAPTURE } from './capture.ts';
 import { COMPACT } from './compact.ts';
 import { CONNECTIONS_COMMANDS } from './connections.ts';
+import { DAEMON } from './daemon.ts';
 import { GUIDE } from './guide.ts';
 import { HOOK } from './hook.ts';
 import { ICON } from './icon.ts';
@@ -64,12 +65,12 @@ export const ORDER = [
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
   'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
   'session mode', 'session memory', 'charter', 'lesson', 'next', 'team',
-  'session import-herdr', 'session daemon',
+  'session import-herdr', 'session daemon', 'daemon status', 'daemon restart',
 ];
 // biome-ignore format: a list
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, sessionMoveCommand, ...LONG, ...NEXT, ...TEAM, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
+  ...SESSION, ...DAEMON, sessionMoveCommand, ...LONG, ...NEXT, ...TEAM, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
   ...GUIDE, ...PRESENCE, ...LIMITS, ...USAGE, ...SYSTEM, ...WORKTREES,
   ...accessCommands(() => COMMANDS),
 ].sort(
@@ -119,8 +120,8 @@ async function main(argv: string[]): Promise<void> {
     console.log(sayHere(systemHelp()));
     return;
   }
-  // `vitrine slot` and `vitrine master` alone: their status.
-  const bare = (name === 'slot' || name === 'master') && rest.length === 0;
+  // `vitrine slot`, `vitrine master` and `vitrine daemon` alone: their status.
+  const bare = (name === 'slot' || name === 'master' || name === 'daemon') && rest.length === 0;
   // `vitrine mail` alone, or with options only: the mailboxes in reach.
   const mailBoxes =
     name === 'mail' && (rest.length === 0 || (rest[0]?.startsWith('--') && rest[0] !== '--help'));
@@ -128,6 +129,7 @@ async function main(argv: string[]): Promise<void> {
   const grouped =
     name === 'session' ||
     name === 'slot' ||
+    name === 'daemon' ||
     name === 'master' ||
     name === 'vault' ||
     name === 'system' ||

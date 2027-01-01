@@ -133,6 +133,7 @@ import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { RemoteSection } from './remote-section';
 import { SAVED_ACTIONS_WORDS, SavedActions } from './saved-actions';
+import { SESSION_DAEMON_WORDS, SessionDaemonRow } from './session-daemon-row';
 import {
   Group,
   GroupSections,
@@ -623,7 +624,7 @@ const EXTRA: Partial<Record<string, readonly string[]>> = {
   mode: [OWN_MODE_WORDS],
   layout: [`${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`],
   board: [GROUP_BY, `${defOf('hiddenProjects').label} ${SETTINGS.projectsAbout}`],
-  sessions: [BROWSER_NOTIFICATIONS_WORDS],
+  sessions: [BROWSER_NOTIFICATIONS_WORDS, SESSION_DAEMON_WORDS],
   composio: [
     `${COMPOSIO.key} ${COMPOSIO.region} ${COMPOSIO_PALETTE.words} ${COMPOSIO_APPS.connectWords}`,
   ],
@@ -1502,6 +1503,13 @@ function Groups({
             </>
           ),
           thisComputer: <ThisComputerRow ctx={ctx} />,
+          // Before its setting: the button, and how the daemon stands.
+          daemonRestartAnyway: (
+            <>
+              <SessionDaemonRow query={query} />
+              <Setting ctx={ctx} setting="daemonRestartAnyway" />
+            </>
+          ),
           // All of its settings and the line on what it does now.
           keepMacAwake: <KeepMacAwakeRows ctx={ctx} />,
           keepAwakeOnBattery: null,

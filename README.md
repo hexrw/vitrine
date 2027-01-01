@@ -230,7 +230,7 @@ git pull && ./install.sh
 
 Run the install right after the pull: the skills are links into this folder, so the pull changes what every session reads at once, and the hooks call the built command. The install rebuilds when the sources changed and restarts the server. It lists and asks only when something outside the folder changes (a new hook, rule or skill, a changed service); otherwise it asks nothing.
 
-The session daemon keeps running the build it started with, so the sessions in its terminals go on. The install restarts it by itself only when its protocol changed, and names that restart in its list before it asks. `./install.sh --restart-sessions` restarts it now, to run the new build: every terminal it runs ends, and those sessions come back sleeping and resume when you open or prompt them. `vitrine doctor` says when the daemon runs older code.
+The session daemon keeps running the build it started with, so the sessions in its terminals go on. The install restarts it by itself only when its protocol changed, and names that restart in its list before it asks. `vitrine daemon restart --when-idle` restarts it once nothing works. `./install.sh --restart-sessions` restarts it now, to run the new build: every terminal it runs ends, and those sessions come back sleeping and resume when you open or prompt them. `vitrine doctor` says when the daemon runs older code.
 
 ### Versions and reporting a problem
 
