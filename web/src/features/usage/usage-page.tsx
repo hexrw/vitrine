@@ -2,8 +2,8 @@
 // from the usage history the server keeps. It answers what the range cost and what drove it: the one
 // large figure against the period before, a chart per day or week, one table split by project, model
 // or kind of subagent, the most expensive sessions and subagents, what the cost went on, a line to
-// the plan's limits (limits-page.tsx), and (?session=) one session's part. Below, working time and turns as a table. With cost
-// turned off in Settings, every figure is tokens.
+// the plan's limits (limits-page.tsx), and (?session=) one session's part. Below, working time and
+// turns as a table. With cost turned off in Settings, every figure is tokens.
 import type { SpendGroup, TopAgent, TopSession, UsageHistoryResponse } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';

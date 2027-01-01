@@ -1159,6 +1159,8 @@ describe('the accounts file', () => {
     bad.accounts['2'] = { email: 'not an e-mail', lastGood: {}, fetchedAt: 1 };
     bad.accounts['3'] = { email: GRACE, lastGood: { five_hour: { pct: 'x' } }, fetchedAt: 1 };
     bad.accounts['4'] = { email: 'lin@example.org', lastGood: null };
+    // A row without a reading beside one that has one is the same account, under the same key.
+    bad.accounts['5'] = { email: ADA, organizationUuid: '55555555-aaaa', lastGood: null };
     const checked = accountsOfClaudeSwap(bad, NOW);
     expect(checked.ok && checked.accounts.map((a) => a.key)).toEqual([ADA]);
     // Known by name, with nothing read that could be used: told of, with no figure.

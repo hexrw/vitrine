@@ -158,8 +158,11 @@ export function accountsOfClaudeSwap(data: unknown, now: number): FileRead {
   }
   // One e-mail in two organizations: each is its own account, told apart by its organization.
   const count = new Map<string, number>();
-  for (const f of found)
-    count.set(f.email.toLowerCase(), (count.get(f.email.toLowerCase()) ?? 0) + 1);
+  for (const f of found) {
+    const email = f.email.toLowerCase();
+    // One without a reading changes no key of one that has one.
+    if (f.limits) count.set(email, (count.get(email) ?? 0) + 1);
+  }
   const read: FileAccount[] = [];
   const unread: FileUnread[] = [];
   for (const f of found) {
@@ -171,7 +174,9 @@ export function accountsOfClaudeSwap(data: unknown, now: number): FileRead {
       label: twice && label ? `${label} (${f.org?.slice(0, 4)})` : label,
     };
     if (f.limits) read.push({ ...named, limits: f.limits });
-    else unread.push(named);
+    else if (!count.has(f.email.toLowerCase()) && !unread.some((u) => u.key === key)) {
+      unread.push(named);
+    }
   }
   return { ok: true, accounts: read, unread };
 }
