@@ -139,6 +139,10 @@ test('search goes to a session, Enter opens it, and Back returns to the same pla
   await page.keyboard.press('/');
   const field = page.getByRole('textbox', { name: 'Search the map' });
   await expect(field).toBeFocused();
+  // It has a row of its own: in the map it would hide the region in the corner.
+  const bottom = await page.getByRole('search').evaluate((el) => el.getBoundingClientRect().bottom);
+  const top = await stage(page).evaluate((el) => el.getBoundingClientRect().top);
+  expect(top).toBeGreaterThanOrEqual(bottom);
   await field.fill('no session has this name');
   await expect(page.getByText('Nothing found')).toBeVisible();
   await field.fill(target.title ?? '');

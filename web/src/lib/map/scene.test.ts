@@ -132,6 +132,17 @@ describe('who is on the map', () => {
     expect(s.node.get(nodeKey('c'))?.project).toBeNull();
   });
 
+  test('a region ends under its last session: the rows kept free for more are not drawn', () => {
+    const places = {
+      regions: [{ key: 'f:a', x: 0, y: 0, cols: 2, rows: 3 }],
+      nodes: [{ key: nodeKey('a'), region: 'f:a', col: 0, row: 1 }],
+    };
+    const s = scene([hosted('a')], { map: { places, starters: {} } });
+    const [rect, card] = [s.regions[0]?.rect, s.nodes[0]?.rect];
+    expect(rect?.h).toBe((card?.y ?? 0) + (card?.h ?? 0) + 24);
+    expect(s.bounds?.h).toBe(rect?.h);
+  });
+
   test('a session with no place yet stands in the cell the server will give it', () => {
     const places = {
       regions: [{ key: 'f:a', x: 480, y: 240, cols: 2, rows: 1 }],

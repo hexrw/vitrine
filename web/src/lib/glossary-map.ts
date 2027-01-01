@@ -86,7 +86,7 @@ export const MAP = {
       .join(', '),
   lastSeen: (ago: string) => `Last seen ${ago}`,
 
-  /** At an edge of the window: how many wait beyond it. */
+  /** In the corner of the window: how many wait beyond one of its edges. */
   beyond: (n: number, edge: 'left' | 'right' | 'top' | 'bottom') =>
     `${TERMINAL.needCount(n)} ${{ left: 'to the left', right: 'to the right', top: 'further up', bottom: 'further down' }[edge]}`,
 

@@ -1,6 +1,7 @@
-// What lies over the map and keeps its size: at an edge of the window how many wait beyond it, at
-// the top the region one is in once its name is out of sight, and under a tile, which has no words,
+// What lies over the map and keeps its size: in a corner how many wait beyond each edge, at the
+// top the region one is in once its name is out of sight, and under a tile, which has no words,
 // what it is. Each follows the camera by itself, so the map's cards make no pass for it.
+import { REGION_HEAD } from '@shared/map-layout';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { StateShape } from '@/components/state-shape';
@@ -8,7 +9,7 @@ import { MAP } from '@/lib/glossary-map';
 import { rectInWindow, seenOf } from '@/lib/map/camera';
 import { percentOf } from '@/lib/map/levels';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
-import { beyond, type Edge } from '@/lib/map/view';
+import { beyond } from '@/lib/map/view';
 import { cn } from '@/lib/utils';
 import type { MapCamera } from './map-camera';
 import type { Said } from './use-said';
@@ -42,12 +43,6 @@ function useFollowed<T>(camera: MapCamera, read: () => T, equal: (a: T, b: T) =>
   return value;
 }
 
-const PLACE: Record<Edge, string> = {
-  left: 'left-2 top-1/2 -translate-y-1/2',
-  right: 'right-2 top-1/2 -translate-y-1/2',
-  top: 'top-2 left-1/2 -translate-x-1/2',
-  bottom: 'bottom-2 left-1/2 -translate-x-1/2',
-};
 const ARROW = { left: ArrowLeft, right: ArrowRight, top: ArrowUp, bottom: ArrowDown } as const;
 const EDGES = ['left', 'right', 'top', 'bottom'] as const;
 
@@ -70,28 +65,32 @@ export function EdgeChips({
       ),
     (a, b) => EDGES.every((e) => a[e].length === b[e].length && a[e][0]?.key === b[e][0]?.key),
   );
-  return EDGES.map((edge) => {
-    const [first] = away[edge];
-    if (!first) return null;
-    const Arrow = ARROW[edge];
-    const n = away[edge].length;
-    return (
-      <button
-        key={edge}
-        type="button"
-        data-map-over=""
-        data-map-beyond={edge}
-        aria-label={MAP.beyond(n, edge)}
-        onClick={() => onGo(first)}
-        className={cn(CHIP, 'absolute z-10 text-waiting-ink', PLACE[edge])}
-      >
-        {edge !== 'right' && <Arrow aria-hidden="true" className="size-3" />}
-        <StateShape shape="waiting" />
-        {n}
-        {edge === 'right' && <Arrow aria-hidden="true" className="size-3" />}
-      </button>
-    );
-  });
+  // Together in a corner: in the middle of its edge a chip stood on a card's words.
+  return (
+    <div className="pointer-events-none absolute bottom-2 left-2 z-10 flex gap-1">
+      {EDGES.map((edge) => {
+        const [first] = away[edge];
+        if (!first) return null;
+        const Arrow = ARROW[edge];
+        const n = away[edge].length;
+        return (
+          <button
+            key={edge}
+            type="button"
+            data-map-over=""
+            data-map-beyond={edge}
+            aria-label={MAP.beyond(n, edge)}
+            onClick={() => onGo(first)}
+            className={cn(CHIP, 'text-waiting-ink')}
+          >
+            <Arrow aria-hidden="true" className="size-3" />
+            <StateShape shape="waiting" />
+            {n}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 /** The region in the middle of the window, while its own name is above it. */
@@ -113,7 +112,7 @@ export function RegionInView({
         return (
           at.x <= size.width / 2 &&
           at.x + at.w > size.width / 2 &&
-          at.y + 40 * cam.zoom < 0 &&
+          at.y + (REGION_HEAD / 2) * cam.zoom < 7 &&
           at.y + at.h > size.height / 3
         );
       });

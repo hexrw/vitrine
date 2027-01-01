@@ -34,7 +34,7 @@ Each level ends a little lower than it begins, so a zoom at rest on the border d
 
 The whole map grows about as wide as it is high (`SHAPE`, 1.15): the page beside the Sessions list is 1.24 on a laptop's screen and about 1 in half of one.
 
-Everything is a multiple of 24: a card 360 by 240, 24 between two, 96 for a region's head, 48 between regions.
+Everything is a multiple of 24: a card 360 by 240, 24 between two, 96 for a region's head, 48 between regions. A region is drawn down to its last session; the rows kept free for more are the map's ground until one comes (`shownRect` in `scene.ts`).
 
 `GET /api/map` answers the places and who started whom, and changes nothing. What a session is called, does and asks comes from `GET /api/hosted-sessions`, which the Sessions list holds already; so the map is open with one small request (1.2 ms and 9 kB gzipped with 300 sessions). A paired device may read it, a Claude Code session may not.
 
@@ -46,7 +46,7 @@ Everything is a multiple of 24: a card 360 by 240, 24 between two, 96 for a regi
 | Same files (dashed; never orange, which means that something waits) | for all, as above |
 | Branch, same ticket; same folder while at most 4 sessions share it | for the session one points at or chose |
 
-Far out, lines between the same two regions are one with their number, and those inside a region are left out. Between cards only the lines of the session one points at or chose are drawn, on a second canvas over the cards: under them, all of them were stubs in the gaps. None while one searches. The one chosen shows all of its own, with words on them unless the map is far, and everything else fades. **Show** in the bar switches the first two; the setting is `mapLines`, and it is the person's, so linked computers share it.
+Far out, lines between the same two regions are one with their number, and those inside a region are left out; they are at half strength, and a region's name has its ground under it, so a line never reads as a part of the words. Between cards only the lines of the session one points at or chose are drawn, on a second canvas over the cards: under them, all of them were stubs in the gaps. None while one searches. The one chosen shows all of its own, with words on them unless the map is far, and everything else fades. The search has a row of its own over the map: lying on it, it hid a region. **Show** in the bar switches the first two; the setting is `mapLines`, and it is the person's, so linked computers share it.
 
 ## Moving
 
@@ -62,14 +62,14 @@ The canvas and the cards are hidden from a reader. Beside them is a list out of 
 
 ## What it costs
 
-Measured on an Apple M4 in headless Chromium with the graphics card, 1440 by 900 at double density, 300 sessions. Each number is the page's own work for one frame out of a trace, in two runs: half of the frames under the first, 95 % under the second.
+Measured on an Apple M4 in headless Chromium with the graphics card, 1440 by 900 at double density, 300 sessions. Each number is the page's own work for one frame out of a trace, in three runs: half of the frames under the first, 95 % under the second.
 
 | | Moving | Zooming |
 |---|---|---|
-| far, the whole map | 5 to 7 / 14 ms | 5 to 6 / 14 ms |
-| mid, 40 %, about 90 cards | 5 to 10 / 23 to 30 ms | 11 / 30 ms |
-| mid, 63 %, 40 to 80 cards | 4 / 15 to 17 ms | 13 to 23 / 38 to 85 ms |
-| near, 100 %, about 20 cards | 3 to 4 / 16 ms | 10 to 13 / 21 to 26 ms |
+| far, the whole map | 5 to 8 / 11 to 14 ms | 5 to 7 / 14 ms |
+| mid, 40 %, about 90 cards | 5 to 13 / 23 to 30 ms | 11 to 16 / 30 ms |
+| mid, 63 %, 40 to 80 cards | 3 to 4 / 15 to 29 ms | 13 to 23 / 26 to 85 ms |
+| near, 100 %, about 20 cards | 3 to 7 / 16 to 18 ms | 9 to 13 / 21 to 26 ms |
 
 There a frame came only every 50 to 130 ms, so nearly every one had a pass of React in it, which on a running screen is one in four: these are the dear frames.
 

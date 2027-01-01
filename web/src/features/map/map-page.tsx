@@ -464,8 +464,40 @@ export function MapPage(): ReactNode {
         onEnter={enter}
         onFocus={onFocus}
       />
+      {typed !== null && (
+        <search className="absolute inset-x-0 top-0 flex h-11 items-center gap-1 border-border border-b bg-background px-2">
+          <Input
+            ref={field}
+            autoFocus
+            value={typed}
+            aria-label={MAP.search}
+            placeholder={MAP.searchHint}
+            className="h-7 border-0 bg-transparent shadow-none focus-visible:ring-0"
+            onChange={(event) => setTyped(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                closeSearch();
+              }
+              const [first] = hits ?? [];
+              if (event.key === 'Enter' && first) {
+                event.preventDefault();
+                setTyped(null);
+                goTo(first);
+              }
+            }}
+          />
+          <span aria-live="polite" className="shrink-0 text-muted-foreground text-xs">
+            {hits ? MAP.found(hits.length) : ''}
+          </span>
+          <Button size="icon-sm" variant="ghost" aria-label={MAP.clearSearch} onClick={closeSearch}>
+            <X aria-hidden="true" />
+          </Button>
+        </search>
+      )}
       <MapStage
         camera={camera}
+        lowered={typed !== null}
         scene={scene}
         view={view}
         drawing={drawing}
@@ -499,49 +531,8 @@ export function MapPage(): ReactNode {
           scene={scene}
           onGo={(n) => goTo(n, Math.max(camera.now.zoom, 0.63))}
         />
-        {typed === null && (
-          <RegionInView camera={camera} scene={scene} onGo={(r) => fitTo(r.key)} />
-        )}
+        <RegionInView camera={camera} scene={scene} onGo={(r) => fitTo(r.key)} />
         {labelled && <TileLabel camera={camera} node={labelled} said={said(labelled)} />}
-        {typed !== null && (
-          <search
-            data-map-over=""
-            className="absolute top-2 left-2 z-20 flex w-80 max-w-[calc(100%-1rem)] items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-(--lift-shadow)"
-          >
-            <Input
-              ref={field}
-              autoFocus
-              value={typed}
-              aria-label={MAP.search}
-              placeholder={MAP.searchHint}
-              className="h-7 border-0 bg-transparent shadow-none focus-visible:ring-0"
-              onChange={(event) => setTyped(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  closeSearch();
-                }
-                const [first] = hits ?? [];
-                if (event.key === 'Enter' && first) {
-                  event.preventDefault();
-                  setTyped(null);
-                  goTo(first);
-                }
-              }}
-            />
-            <span aria-live="polite" className="shrink-0 text-muted-foreground text-xs">
-              {hits ? MAP.found(hits.length) : ''}
-            </span>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={MAP.clearSearch}
-              onClick={closeSearch}
-            >
-              <X aria-hidden="true" />
-            </Button>
-          </search>
-        )}
       </MapStage>
     </PageFrame>
   );

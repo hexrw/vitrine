@@ -13,6 +13,7 @@ import {
 import { type Camera, pan, pinch, toMap, zoomTo } from '@/lib/map/camera';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
 import { under } from '@/lib/map/view';
+import { cn } from '@/lib/utils';
 import { type Point, type WheelIntent, wheelIntent, wheelPan, wheelZoomFactor } from '@/lib/zoom';
 import type { MapCamera } from './map-camera';
 import { type Drawing, drawMap, drawOver, headAt } from './map-canvas';
@@ -37,6 +38,7 @@ export function MapStage({
   onEnter,
   onMenu,
   onPoint,
+  lowered,
   children,
 }: {
   camera: MapCamera;
@@ -49,7 +51,9 @@ export function MapStage({
   onMenu: (node: MapNode, at: Point) => void;
   /** The session the pointer rests on. */
   onPoint: (key: string | null) => void;
-  /** What lies over the map and keeps its size: chips, the search. */
+  /** The search has a row of its own over the map: in it, it would hide a region. */
+  lowered: boolean;
+  /** What lies over the map and keeps its size: the chips, a tile's words. */
   children?: ReactNode;
 }): ReactNode {
   const stage = useRef<HTMLDivElement>(null);
@@ -87,12 +91,10 @@ export function MapStage({
         c.height = Math.round(size.height * density);
       }
       camera.resize(size);
-      camera.redraw();
+      // At once: a canvas given a size is empty, and waiting for the next frame would show that.
+      draw(camera.now, true);
     };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(el);
-    const unfollow = camera.follow((cam, moving) => {
+    const draw = (cam: Camera, moving: boolean) => {
       if (layer.current) {
         layer.current.style.transform = layerAt(cam, step.current);
         layer.current.style.willChange = moving ? 'transform' : '';
@@ -106,7 +108,11 @@ export function MapStage({
         }
         drawnOver = any;
       }
-    });
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    const unfollow = camera.follow(draw);
     const uncolour = onColours(() => {
       paint.current = readPaint(el);
       camera.redraw();
@@ -175,7 +181,10 @@ export function MapStage({
     <div
       ref={stage}
       data-map-stage={view.level}
-      className="absolute inset-0 touch-none select-none overflow-hidden bg-background data-[dragging]:cursor-grabbing"
+      className={cn(
+        'absolute inset-x-0 bottom-0 touch-none select-none overflow-hidden bg-background data-[dragging]:cursor-grabbing',
+        lowered ? 'top-11' : 'top-0',
+      )}
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0 || onTop(event)) return;
         const at = pointIn(event.currentTarget, event);

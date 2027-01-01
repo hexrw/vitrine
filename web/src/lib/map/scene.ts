@@ -8,7 +8,9 @@ import {
   type MapPlaces,
   nodeRect,
   place,
+  REGION_PAD,
   type Rect,
+  type RegionPlace,
   regionRect,
   type ToPlace,
 } from '@shared/map-layout';
@@ -221,7 +223,7 @@ export function sceneOf({ list, computers, map, now }: SceneFrom): Scene {
       const inside = byRegion.get(r.key) ?? [];
       return {
         key: r.key,
-        rect: regionRect(r),
+        rect: shownRect(r, inside),
         ...headOf(r.key, inside, teams, computers),
         count: inside.length,
         waits: inside.filter((n) => n.waits).length,
@@ -246,6 +248,13 @@ export function sceneOf({ list, computers, map, now }: SceneFrom): Scene {
     running: nodes.filter((n) => !n.faint && n.shape !== 'failed').length,
     waiting: nodes.filter((n) => n.waits).length,
   };
+}
+
+/** A region as far down as its sessions stand: the rows kept free for more stay the map's ground. */
+function shownRect(region: RegionPlace, inside: readonly MapNode[]): Rect {
+  const rect = regionRect(region);
+  const last = Math.max(...inside.map((n) => n.rect.y + n.rect.h));
+  return inside.length > 0 ? { ...rect, h: last + REGION_PAD - rect.y } : rect;
 }
 
 /** What a region's head says of it. */

@@ -17,7 +17,7 @@ To find one session on it, open its menu in the Sessions list and choose **Open 
 
 ## Look around
 
-- From far each session is a tile in its icon's colour. An orange diamond waits for you, and an arrow at the edge of the window counts those that wait beyond it.
+- From far each session is a tile in its icon's colour. An orange diamond waits for you, and the arrows in the corner count those that wait beyond the window's edges.
 - Closer each is a card with its title and what it asks or does. From near you also see what is known of it, and **Open**.
 - Move with two fingers or by dragging. Zoom with a pinch or the mouse wheel. **Fit** shows the whole map again.
 - Click a session to choose it, click it twice to go to it, and once more twice to open it. Back brings you to where you were.

@@ -2,7 +2,7 @@
 // names, the lines, a tile for every session that is no card in the page, and last what waits for
 // the person. Names and marks keep their size at every zoom. Nothing here measures the page. What a
 // line joins and which are drawn is lib/map/lines.ts; the colours are map-paint.ts.
-import { REGION_HEAD, type Rect } from '@shared/map-layout';
+import { REGION_HEAD, REGION_PAD, type Rect } from '@shared/map-layout';
 import type { Camera } from '@/lib/map/camera';
 import { rectInWindow, seenOf, toWindow } from '@/lib/map/camera';
 import type { Bundle, MapLine, Relation } from '@/lib/map/lines';
@@ -34,6 +34,10 @@ export interface Drawing {
 
 const DIM = 0.35;
 const NAME_PX = 13;
+/** At 100%, where the cards' own titles are 14 px. */
+const NAME_NEAR_PX = 17;
+/** At rest the lines between regions stand behind the sessions: pointing at one brings its own out. */
+const PALE = 0.5;
 /** A region narrower than this on the screen has no name. */
 const NAMED_FROM = 56;
 /** A tile narrower than this is its mark alone. */
@@ -79,8 +83,10 @@ function mark(ctx: Ctx, paint: Paint, shape: Shape, at: Point, size: number): vo
       ctx.stroke();
       return;
     case 'asleep':
-      ctx.moveTo(at.x - r, at.y);
-      ctx.lineTo(at.x + r, at.y);
+      // On whole pixels: of two beside each other one was thick and one thin.
+      ctx.lineWidth = Math.max(1, Math.round(ctx.lineWidth));
+      ctx.moveTo(at.x - r, Math.round(at.y));
+      ctx.lineTo(at.x + r, Math.round(at.y));
       ctx.strokeStyle = paint.quiet;
       ctx.stroke();
       return;
@@ -118,7 +124,7 @@ function cut(ctx: Ctx, text: string, width: number): string {
   return short;
 }
 
-/** A region's ground, and for a team its edge in the team's colour: it is more than a place. */
+/** A region's ground and its edge; a team's is in the team's colour: it is more than a place. */
 function ground(
   ctx: Ctx,
   { paint }: Drawing,
@@ -130,30 +136,46 @@ function ground(
   box(ctx, at, Math.max(4, Math.min(16, 32 * zoom)));
   ctx.fillStyle = paint.region;
   ctx.fill();
-  if (r.kind !== 'team') return;
-  ctx.globalAlpha = strong ? 0.55 : 0.55 * DIM;
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = paint.icon[r.color] ?? paint.edge;
+  const team = r.kind === 'team';
+  ctx.globalAlpha = (team ? 0.55 : 1) * (strong ? 1 : DIM);
+  ctx.lineWidth = team ? 1.5 : 1;
+  ctx.strokeStyle = (team && paint.icon[r.color]) || paint.edge;
   ctx.stroke();
   ctx.globalAlpha = 1;
 }
 
 /** A region's name over its cells, and how many of its sessions wait. */
-function head(ctx: Ctx, { paint, paused }: Drawing, r: MapRegion, at: Rect, zoom: number): void {
-  // It stays in sight while a part of the region is, as its left edge leaves the window.
-  const left = Math.max(at.x, 0);
-  if (at.x + at.w - left < NAMED_FROM) return;
+function head(
+  ctx: Ctx,
+  { paint, paused }: Drawing,
+  r: MapRegion,
+  at: Rect,
+  zoom: number,
+  width: number,
+): void {
+  // Both stay in sight while a part of the region is, as its edges leave the window.
+  const [left, right] = [Math.max(at.x, 0), Math.min(at.x + at.w, width)];
+  if (right - left < NAMED_FROM) return;
   const room = REGION_HEAD * zoom;
-  const size = Math.round(Math.max(10, Math.min(NAME_PX, room * 0.95)));
+  const size = Math.round(Math.max(10, Math.min(NAME_PX, room * 0.95), NAME_NEAR_PX * zoom));
   const y = at.y + room / 2;
-  const pad = Math.min(24 * zoom, 16);
-  let [x, end] = [left + Math.max(3, pad), at.x + at.w - Math.max(3, pad)];
+  const pad = Math.max(3, REGION_PAD * Math.min(1, zoom));
+  let [x, end] = [left + pad, right - pad];
+  // A line that passes under the words is not read as a part of them.
+  const clear = (from: number, to: number) => {
+    const before = ctx.globalAlpha;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = paint.region;
+    ctx.fillRect(from - 2, y - size * 0.7, to - from + 4, size * 1.4);
+    ctx.globalAlpha = before;
+  };
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   if (r.waits > 0) {
     ctx.font = `600 ${size}px ${paint.font}`;
     const words = String(r.waits);
     end -= ctx.measureText(words).width;
+    clear(end - 15, right - pad);
     ctx.fillStyle = paint.waitingInk;
     ctx.fillText(words, end, y);
     end -= 9;
@@ -161,14 +183,9 @@ function head(ctx: Ctx, { paint, paused }: Drawing, r: MapRegion, at: Rect, zoom
     end -= 10;
   }
   const roomy = zoom >= 0.28;
-  if (r.kind === 'team' || roomy) {
-    // Its colour, as the list's heading has its icon.
-    ctx.beginPath();
-    ctx.roundRect(x, y - 4, 8, 8, r.kind === 'computer' ? 1 : 3);
-    ctx.fillStyle = paint.icon[r.color] ?? paint.soft;
-    ctx.fill();
-    x += 14;
-  }
+  const marked = r.kind === 'team' || roomy;
+  const start = x;
+  if (marked) x += 14;
   const facts = roomy
     ? [r.paused ? paused : null, String(r.count)].filter(Boolean).join(' · ')
     : '';
@@ -176,10 +193,18 @@ function head(ctx: Ctx, { paint, paused }: Drawing, r: MapRegion, at: Rect, zoom
   const factsWide = facts ? ctx.measureText(facts).width + 10 : 0;
   ctx.font = `${r.kind === 'team' ? 600 : 500} ${size}px ${paint.font}`;
   const name = cut(ctx, r.name, Math.max(0, end - x - factsWide));
+  const after = x + ctx.measureText(name).width + 8;
+  clear(start, facts ? after + factsWide - 10 : after - 8);
   ctx.fillStyle = paint.ink;
   ctx.fillText(name, x, y);
+  if (marked) {
+    // Its colour, as the list's heading has its icon.
+    ctx.beginPath();
+    ctx.roundRect(start, y - 4, 8, 8, r.kind === 'computer' ? 1 : 3);
+    ctx.fillStyle = paint.icon[r.color] ?? paint.soft;
+    ctx.fill();
+  }
   if (!facts) return;
-  const after = x + ctx.measureText(name).width + 8;
   ctx.font = `400 12px ${paint.font}`;
   ctx.fillStyle = paint.soft;
   ctx.fillText(facts, after, y);
@@ -279,7 +304,9 @@ function lines(ctx: Ctx, cam: Camera, d: Drawing): Said[] {
     const [from, to] = [scene.region.get(b.from), scene.region.get(b.to)];
     if (!from || !to) continue;
     const wide = Math.min(3, 1 + b.count * 0.5);
+    ctx.globalAlpha = PALE;
     const { half } = curve(ctx, paint, b.kind, at(from.rect), at(to.rect), wide, -10);
+    ctx.globalAlpha = 1;
     if (b.count > 1) said.push({ words: String(b.count), half });
   }
   return said;
@@ -315,7 +342,7 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   }
   for (const r of regions) {
     fade(!lit || litIn.has(r.key));
-    head(ctx, d, r, at(r.rect), zoom);
+    head(ctx, d, r, at(r.rect), zoom, size.width);
   }
   for (const n of nodes) {
     if (!n.waits || cards.has(n.key)) continue;
