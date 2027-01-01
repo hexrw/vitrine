@@ -13,7 +13,7 @@
 
 import { homedir } from 'node:os';
 import { neverRunLines } from '../core/never-run-file.ts';
-import { logSlotError, Slot, whoIs } from '../core/slot.ts';
+import { commandDeps, logSlotError, Slot, whoIs } from '../core/slot.ts';
 import { classify, compile, readConfig } from '../core/slot-config.ts';
 import { ASK_ENV, askGuard } from '../hooks/ask-guard.ts';
 import { longGuard, refusal } from '../hooks/long-guard.ts';
@@ -82,7 +82,7 @@ export async function preTool(data: Data): Promise<string | null> {
   const heavy = classify(command, compile(config), cwd);
   if (!heavy || !usableId(data.session_id)) return null;
   const me = whoIs(data.session_id, cwd, null);
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     // Another session's hold may have ended without a server to notice: a pass of the reaper
     // when one is due (at most every 30 s, whoever asks).
@@ -117,7 +117,7 @@ async function goesOn(sid: string): Promise<boolean> {
 export async function sessionEnd(data: Data): Promise<void> {
   if (!usableId(data.session_id) || data.reason === 'clear') return;
   if (await goesOn(data.session_id)) return;
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     await slot.sessionEnded(data.session_id);
   } finally {

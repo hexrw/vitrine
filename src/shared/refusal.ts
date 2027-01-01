@@ -14,6 +14,13 @@ export type RefusalChoice = (typeof REFUSAL_CHOICES)[number];
 export const isRefusalChoice = (value: unknown): value is RefusalChoice =>
   REFUSAL_CHOICES.some((choice) => choice === value);
 
+const REFUSED = ' refused to answer';
+/** The card's heading, and what its session waits for: "Opus 5.6 refused to answer". */
+export const refusedWords = (model: string): string => `${model}${REFUSED}`;
+/** Whether what a session waits for is that choice. */
+export const waitsOnRefusal = (waitingFor: string | null | undefined): boolean =>
+  waitingFor?.endsWith(REFUSED) ?? false;
+
 const TEXT_CHARS = 1000;
 const NAME_CHARS = 120;
 

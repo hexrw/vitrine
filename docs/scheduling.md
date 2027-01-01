@@ -211,7 +211,8 @@ When a limit refuses a request, Claude Code ends the turn with an API error entr
 - **Dropped** when the transcript goes on (the owner typed) or the switch is turned off; turned on again before the reset, it is put back.
 - **Never a loop.** A stop within an hour of the last carry-on, or one whose reset nobody knows, is held (`limit-again`, `no-reset`) and told in the Inbox (`plan-held`). A stop whose reset passed over 15 minutes ago is left alone, so turning the switch on wakes nothing old.
 - **The readings hear of it.** A fresh stop sets the window to spent in the plan's readings, so the gate and the forecast know at night too.
-- **Tests.** `tests/limit-stop.test.ts`, `tests/plan-share.test.ts`, `tests/plan-hold.test.ts` (on the scheduler's tick).
+- **Through the Agent SDK** a session's transcript is read the same way, and its stream counts too where the transcript shows no stop: a turn whose last message carries the error `rate_limit` after a `rate_limit_event` that was `rejected` and has not reset (`streamStop`, kept by `src/server/sdk-live.ts`). Both name the stop by that message's uuid, so there is one wake-up. What the stream said is gone when the session sleeps or the server restarts; the wake-up then stays until a later turn stands in the transcript.
+- **Tests.** `tests/limit-stop.test.ts`, `tests/sdk-limit.test.ts` (messages written from the SDK's types, not recorded), `tests/plan-share.test.ts`, `tests/plan-hold.test.ts` (on the scheduler's tick).
 
 ## What the session is told
 

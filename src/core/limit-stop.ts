@@ -1,8 +1,9 @@
 // A session a plan limit stopped (docs/scheduling.md, "After a plan limit"), as plain functions of
-// their facts: which entry at a transcript's end is such a stop, whether it is carried on and when,
-// the prompt and its marker. When a limit refuses a request, Claude Code writes one API error entry
-// and the session waits until somebody types; nothing is read from the screen. The rows are
-// limit-wake.ts, the clock that acts on them src/server/limit-carry-on.ts.
+// their facts: which entry at a transcript's end is such a stop (through the Agent SDK, which end of
+// a turn), whether it is carried on and when, the prompt and its marker. When a limit refuses a
+// request, Claude Code writes one API error entry and the session waits until somebody types;
+// nothing is read from the screen. The rows are limit-wake.ts, the clock that acts on them
+// src/server/limit-carry-on.ts.
 import { lastTurn, timeOf } from './after-sleep.ts';
 import { MINUTE, type ScheduleWhy } from './schedule.ts';
 
@@ -48,16 +49,30 @@ export function limitStop(entries: readonly unknown[]): LimitStop | null {
   const last = lastTurn(entries);
   if (last?.type !== 'assistant' || last.isApiErrorMessage !== true) return null;
   const quota = isEntry(last.quotaLimits) ? last.quotaLimits : null;
-  const refused = quota?.status === 'rejected';
   const named = LIMIT_ERRORS.includes(str(last.apiError) ?? '');
-  if (!refused && !named) return null;
-  const window = str(quota?.rateLimitType);
-  if (quota?.errorCode === 'credits_required' || (window && CREDIT_LIMITS.includes(window))) {
+  if (quota?.status !== 'rejected' && !named) return null;
+  const at = timeOf(last);
+  return at === null ? null : stopBy(quota, str(last.uuid) ?? `at-${at}`, at);
+}
+
+/** The stop a refused limit made; null for one of money, which has no reset to wait for. */
+function stopBy(limit: Entry | null, key: string, at: number): LimitStop | null {
+  const window = str(limit?.rateLimitType);
+  if (limit?.errorCode === 'credits_required' || (window && CREDIT_LIMITS.includes(window))) {
     return null;
   }
-  const at = timeOf(last);
-  if (at === null) return null;
-  return { key: str(last.uuid) ?? `at-${at}`, at, window, resetsAt: resetOf(quota?.resetsAt) };
+  return { key, at, window, resetsAt: resetOf(limit?.resetsAt) };
+}
+
+/**
+ * The same of a session through the Agent SDK, from its stream: a turn ended at `at` with the
+ * message `key`, which says a limit refused it, and `limit` is the last `rate_limit_info` that was
+ * `rejected`. Null when that one has reset since: what refused the turn was a busy moment.
+ */
+export function streamStop(limit: unknown, key: string, at: number): LimitStop | null {
+  if (!isEntry(limit) || limit.status !== 'rejected') return null;
+  const stop = stopBy(limit, key, at);
+  return stop?.resetsAt != null && stop.resetsAt <= at ? null : stop;
 }
 
 /** Whether a session is carried on: its own switch, else the setting. */

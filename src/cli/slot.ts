@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { open } from '../core/db.ts';
 import { lastLoad } from '../core/load-file.ts';
 import { claudeDir, dbPath } from '../core/paths.ts';
+import { rest } from '../core/rest.ts';
 import { getSettings } from '../core/settings.ts';
 import {
+  commandDeps,
   describeHold,
   describeSlots,
   REAP_EVERY_MS,
@@ -20,7 +22,7 @@ import {
 import { MAX_COUNT, parseCount, readConfig, writeConfig } from '../core/slot-config.ts';
 import { countReason, RULE } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
-import { rest, waitTurn } from '../core/slot-wait.ts';
+import { waitTurn } from '../core/slot-wait.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { followSlot } from '../hooks/follow-settings.ts';
 import { slotHooked } from '../hooks/settings.ts';
@@ -132,7 +134,7 @@ export function machineLines(load: MachineLoad | null): string[] {
 }
 
 async function status(input: Input): Promise<void> {
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     await slot.measure({ fresh: true });
     await slot.reap({ force: true });
@@ -146,7 +148,7 @@ async function status(input: Input): Promise<void> {
 }
 
 async function queue(input: Input): Promise<void> {
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     await slot.reap();
     const v = view(slot, slot.state());
@@ -167,7 +169,7 @@ async function queue(input: Input): Promise<void> {
 
 async function acquire(input: Input): Promise<void> {
   const who = me(input);
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   if (slot.config().count === 'auto') await slot.measure();
   const place: { ticket: number | null } = { ticket: null };
   const leave = () => {
@@ -217,7 +219,7 @@ async function acquire(input: Input): Promise<void> {
 async function release(input: Input): Promise<void> {
   const who = me(input);
   const force = input.flag('force');
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     const done = await slot.release(
       force ? { all: true } : { session: who.session },
@@ -251,7 +253,7 @@ async function release(input: Input): Promise<void> {
 async function keep(input: Input): Promise<void> {
   const raw = input.str('minutes');
   const who = me(input);
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     let minutes: number | null = slot.config().limits.keepMinutes;
     if (raw === 'forever') minutes = null;
@@ -283,7 +285,7 @@ async function keep(input: Input): Promise<void> {
 
 function unkeep(input: Input): void {
   const who = me(input);
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     const hold = slot.unkeep({ session: who.session, orOnly: true });
     const runs = hold ? runsOf(slot.state().runs, hold) : [];
@@ -301,7 +303,7 @@ const ownersSlot = (what: string) =>
 async function count(input: Input): Promise<void> {
   const raw = input.str('count');
   if (raw !== undefined) ownersSlot('the number of heavy slots');
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     if (raw !== undefined) {
       const setting = parseCount(raw);

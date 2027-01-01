@@ -97,7 +97,7 @@ Claude Code reads the usage endpoint with its own login. Vitrine never reads a t
 **When they are read** (`src/server/limits.ts`):
 
 - **After a turn Vitrine runs anyway.** The driver's watcher hears of each turn's open Query once its claude starts, and the service asks it, at most once per 5 minutes (the usage endpoint is itself rate-limited). A turn on an API key is not asked: it has no plan, and its answer would hide the login's.
-- **Every rate-limit event** of any turn updates its window at once.
+- **Every rate-limit event** of any turn updates its window at once. So does one of a session through the Agent SDK (`PlanLimitsService.heard`), unless it names no reset to come, another period than the known one (another account's) or is older than what is known.
 - **By itself**, with `planLimitsRefresh` on and only while a page is connected to the event stream (one hidden for over 30 s is not): every 10 minutes, a Query of its own that sends no prompt, with no tools, no MCP servers, no setting sources and no transcript kept, closed as soon as it answers. It is off by default until a real run confirms it costs no model turn.
 - **The owner's Read now** on the Plan limits page: the same Query of its own, which sends no prompt and so starts no model turn, at most once per 5 minutes.
 

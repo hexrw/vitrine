@@ -1,5 +1,6 @@
 // What a waiting session needs from the owner, in a line (the sidebar and the cards show it).
 // What the owner did and decided is in decisions.ts.
+import { waitsOnRefusal } from '@shared/refusal';
 import type { NeedsBrief, NeedsKind } from '@shared/types';
 import { NEEDS_YOU } from './glossary';
 
@@ -11,6 +12,16 @@ export const NEEDS_TITLE: Record<NeedsKind, string> = {
   input: 'Waiting for your input',
   dialog: 'A dialog is open in Claude Code',
 };
+
+/**
+ * What kind of wait it is, above the detail: a model that refused by its card's own words, and with
+ * no kind what Claude Code says it waits for.
+ */
+export const needsTitle = (
+  kind: NeedsKind | null,
+  waitingFor: string | null | undefined,
+): string =>
+  kind && !waitsOnRefusal(waitingFor) ? NEEDS_TITLE[kind] : needsLine(null, waitingFor);
 
 const capital = (text: string) => (text ? (text[0] ?? '').toUpperCase() + text.slice(1) : text);
 

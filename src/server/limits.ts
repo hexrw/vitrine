@@ -9,7 +9,8 @@
 //   long-living     while a session goes on by itself (src/server/long/keeper.ts): a Query of its
 //                   own every LONG_EVERY_MS, since its bounds count what is known of the plan
 //   the owner       the Plan limits page's Read now: a Query of its own, at most once per READ_EVERY_MS
-//   an event        every turn's rate_limit_event updates its window at once
+//   an event        every turn's rate_limit_event updates its window at once, and so does one of a
+//                   session through the Agent SDK
 //
 // A window at planLimitsWarnAt or past it, or one Claude Code warned or refused on, raises one
 // `plan-limit` notification per account, window and reset period; a refusal after the warning
@@ -708,10 +709,9 @@ export class PlanLimitsService {
     this.#changed();
   }
 
-  /** A turn's rate-limit event: the active account's window updated at once. */
-  limit(event: LimitInfo): void {
+  /** A turn's rate-limit event, heard at `now`: the active account's window updated at once. */
+  limit(event: LimitInfo, now = this.#now()): void {
     if (!this.#settings().on) return;
-    const now = this.#now();
     const kept = this.#kept;
     // No account known yet: the event starts one whose login is not named.
     const active: KeptAccount = activeOf(kept) ?? {
@@ -792,10 +792,8 @@ export class PlanLimitsService {
    * is another than the known one's, still to come, was another account's and is left out.
    */
   stopped(stop: { window: string | null; resetsAt: number | null }): void {
-    if (!stop.window || stop.resetsAt === null || stop.resetsAt <= this.#now()) return;
-    const known = activeOf(this.#kept)?.limits.windows.find((w) => w.key === stop.window);
-    const at = known?.resetsAt ?? null;
-    if (at !== null && at > this.#now() && Math.abs(at - stop.resetsAt) > SAME_PERIOD_MS) return;
+    const known = this.#ours(stop.window, stop.resetsAt);
+    if (known === null) return;
     if (known && levelOf(known, 0) === 'reached' && !hasReset(known, this.#now())) return;
     this.limit({
       status: 'rejected',
@@ -803,6 +801,32 @@ export class PlanLimitsService {
       rateLimitType: stop.window,
       usedPercent: null,
     });
+  }
+
+  /**
+   * A rate-limit event of a session through the Agent SDK, heard at `at`. Such a session runs for
+   * days, so what `stopped` leaves out is left out here; and after a restart of this server its
+   * daemon sends once more what came before, which is older than what is known by then.
+   */
+  heard(event: LimitInfo, at: number): void {
+    const known = this.#ours(event.rateLimitType, event.resetsAt);
+    if (known === null || (known?.readAt ?? 0) >= at) return;
+    // It lets through and names no share: nothing new.
+    if (event.status === 'allowed' && event.usedPercent === null) return;
+    this.limit(event, at);
+  }
+
+  /**
+   * The active account's reading of a window a session names (undefined: none yet); null when the
+   * session's word does not count: it names no window or no reset to come, or its reset is another
+   * than the known one's, still to come, and so another account's.
+   */
+  #ours(window: string | null, resetsAt: number | null): PlanLimitWindow | undefined | null {
+    const now = this.#now();
+    if (!window || resetsAt === null || resetsAt <= now) return null;
+    const known = activeOf(this.#kept)?.limits.windows.find((w) => w.key === window);
+    const at = known?.resetsAt ?? null;
+    return at !== null && at > now && Math.abs(at - resetsAt) > SAME_PERIOD_MS ? null : known;
   }
 
   #changed(tell = true): void {

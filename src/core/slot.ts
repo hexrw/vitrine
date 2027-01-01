@@ -39,6 +39,7 @@ import { strainAdvice } from '../shared/load-words.ts';
 import type { MachineLoad, SlotCount } from '../shared/types.ts';
 import { lastLoad } from './load-file.ts';
 import { claudeDir, homeDir } from './paths.ts';
+import { rest } from './rest.ts';
 import { runCommand } from './run.ts';
 import {
   type Heavy,
@@ -197,6 +198,9 @@ export const systemDeps = (): SlotDeps => ({
   gate: () => mayStartByItself('slot'),
   load: () => lastLoad(),
 });
+
+/** The same for a command, which waits for nothing else while what it stopped ends (rest.ts). */
+export const commandDeps = (): SlotDeps => ({ ...systemDeps(), sleep: rest });
 
 // ------------------------------------------------------------------- sessions
 

@@ -53,7 +53,7 @@ The children hang on the memory's id, so only `long_memories` names a session. T
 
 ## How it is told apart
 
-The server says it on a hosted session (`long`), a board card (`SessionCard.long`) and a linked computer's row (`LinkedSession.long`). Wherever one of these is a card, the element has `data-long` and wears a gold edge (`--gold` in `styles/app.css`, in `session-card` and `entry-card`), and `LongMark` stands after the title, since colour alone tells nobody who cannot see it. The ring of what waits, of the open card and of a chosen one is drawn inside the gold. `--gold` is used for nothing else; `web/src/lib/session-tint.test.ts` holds it at 3:1 on every card in both themes and checks that no edge is there without the mark.
+The server says it on a hosted session (`long`), a board card (`SessionCard.long`) and a linked computer's row (`LinkedSession.long`). Wherever one of these is a card, the element has `data-long` and wears a gold edge (`--gold` in `styles/app.css`, in `session-card` and `entry-card`), and `LongMark` stands after the title, since colour alone tells nobody who cannot see it. One that also waits on the owner shows both edges: in the Sessions list the orange line lies inside the gold one, on Everything the gold line lies round the orange border. The orange is at half its strength there, as on any card that waits: whole, it is as light as the gold and the two read as one (`web/src/lib/session-tint.test.ts`). The ring of what waits, of the open card and of a chosen one is drawn inside the gold. `--gold` is used for nothing else; `web/src/lib/session-tint.test.ts` holds it at 3:1 on every card in both themes and checks that no edge is there without the mark.
 
 ## A lesson is data
 

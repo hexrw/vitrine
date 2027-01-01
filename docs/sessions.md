@@ -582,7 +582,7 @@ Tests: `tests/sdk-switch.test.ts` (the rules, the order, each failure, without a
 
 - It is held as kind `dialog`, with everything said above of an MCP server's question: "needs you" after 3 s, closed by the daemon in 30 s unless a server holds it (`sdkHold`). So a server from before it, which has no card for it, leaves no turn waiting. Claude Code itself withdraws it after a few minutes.
 - `sdkAnswer` takes `{ behavior: 'completed', result }` with `retry_fallback` (the turn goes on with the other model) or `edit_prompt` (the turn is aborted), or `{ behavior: 'cancelled' }` (the turn ends with the refusal, as where nothing is asked).
-- The server makes a card of kind `refusal` of it ([chat.md](chat.md#a-session-through-the-agent-sdk)).
+- The server makes a card of kind `refusal` of it ([chat.md](chat.md#a-session-through-the-agent-sdk)). Until it is chosen the session waits for "Opus 5.6 refused to answer", the card's own heading (`sdkWaitsFor`), where every other request of this kind of session says "permission prompt": the home pane, To do and the cards show those words.
 
 **What fails stays with its session.** A callback that throws is logged; a call that fails is that call's refusal, in words. The SDK itself runs in the daemon's process, so from the first session of this kind on a rejection or an error nobody handles is logged and the daemon goes on (`src/daemon/sdk-load.ts`). The SDK is loaded then too: a daemon that runs no such session never loads it.
 

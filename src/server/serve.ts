@@ -392,6 +392,7 @@ export function serve({
       },
     }),
     onAuto: accepted,
+    onLimit: (limit, at) => planLimits.heard(limit, at),
   });
   sdkSessions.start();
   // The gate's refusals: a line each in the log, within its caps, and a count for the doctor.
@@ -591,6 +592,7 @@ export function serve({
     limitCarryOn: new LimitCarryOn({
       db,
       stopped: (stop) => planLimits.stopped(stop),
+      said: (id) => sdkSessions.limitStop(id),
       resetKnown: (stop, now) => spentReset(db, stop.window, now),
     }),
     // The master's scheduled check-ins ride on this clock (docs/master.md, "Check-ins").

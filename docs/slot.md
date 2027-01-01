@@ -11,7 +11,8 @@ A limited number of heavy processes at a time on this machine, across every Clau
 | `src/core/slot-config.ts` | What counts as heavy and whether the slot is on: `<data>/slot/config.json`, the default patterns, matching a shell line (read as the shell reads it: `shell-line.ts`; wrapper scripts given by path: `wrapper-script.ts`) |
 | `src/core/heavy-tests.ts` | The test files a repository says are heavy (`.vitrine/heavy-tests.txt`): finding the list, whether a command runs one |
 | `src/core/slot.ts` | The coordinator: the state file and its upgrade, grant and refuse, the queue, release, keep, the reaper, what a hold recorded and stopping it |
-| `src/core/slot-wait.ts` | How `vitrine slot acquire` waits: its loop, and a rest that a wake from hibernation does not stretch |
+| `src/core/slot-wait.ts` | How `vitrine slot acquire` waits: its loop |
+| `src/core/rest.ts` | How a command waits between two looks: a rest that a wake from hibernation does not stretch |
 | `src/core/slot-count.ts` | How many at once: the automatic rule, reading what the machine has (sysctl, sysfs), the count's words |
 | `src/core/slot-view.ts` | The state as the page and `vitrine slot status` show it, each session under the name Vitrine knows |
 | `src/cli/slot-hook.ts` | `vitrine hook pre-tool` and `vitrine hook session-end`; `src/cli/main.ts` loads only this module for them |
@@ -158,7 +159,7 @@ The 30 s are counted in watched time (`#watched`, kept in `meta`): it runs while
 
 ### Waiting through a sleep
 
-The loop is `waitTurn` in `src/core/slot-wait.ts`. Between two tries it waits with `rest`, never with `Bun.sleep` or a timer. As a Mac wakes from hibernation (not from an ordinary sleep) its clocks read, for a moment, the time the image was written; Bun works out how long to wait for its next timer from that reading, so a timer of 2 s pending then was seen waiting for 10 hours (the timeout of its `kevent64`). Anything else that happens on the event loop would end that wait, and a command that only waits has nothing else. `rest` blocks in the system's own relative wait, 250 ms at a time, and gives the event loop a turn in between, so that signals are heard. Any other loop of a command that does nothing but wait for a timer has the same fault.
+The loop is `waitTurn` in `src/core/slot-wait.ts`. Between two tries it waits with `rest`, never with `Bun.sleep` or a timer. As a Mac wakes from hibernation (not from an ordinary sleep) its clocks read, for a moment, the time the image was written; Bun works out how long to wait for its next timer from that reading, so a timer of 2 s pending then was seen waiting for 10 hours (the timeout of its `kevent64`). Anything else that happens on the event loop would end that wait, and a command that only waits has nothing else. `rest` blocks in the system's own relative wait, 250 ms at a time, and gives the event loop a turn in between, so that signals are heard. It is in `src/core/rest.ts`, and every loop of a command that does nothing but wait uses it: `vitrine session wait`, `session new --wait`, `session move`, `session daemon stop`, `mail code --wait`, `doctor --server`, the one that compacts a session, and what releases or reaps a hold while it waits for the processes it stopped (`commandDeps`; the server has `systemDeps`). `tests/rest.test.ts` refuses a `Bun.sleep` in `src/cli/` and `src/hooks/`, a single pause aside. The server and the session daemon keep Bun's timers: their event loop has other events, each of which ends a late one.
 
 A try more than 60 s after the one before means the computer slept: the waiter says so and asks at once.
 

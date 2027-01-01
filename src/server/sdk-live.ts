@@ -26,6 +26,8 @@ import {
   autoVerdict,
   ruleOf,
 } from '../core/auto-accept.ts';
+import { SDK_WAITS } from '../core/hosted.ts';
+import { type LimitStop, streamStop } from '../core/limit-stop.ts';
 import { clip, redact } from '../core/redact.ts';
 import { toolAction } from '../core/transcript.ts';
 import {
@@ -36,7 +38,8 @@ import {
   elicitUrl,
   NO_EXPIRY,
 } from '../shared/elicitation.ts';
-import { refusalOf } from '../shared/refusal.ts';
+import { modelName } from '../shared/model-name.ts';
+import { refusalOf, refusedWords } from '../shared/refusal.ts';
 import type {
   AutoAcceptRule,
   ChatAnswer,
@@ -159,6 +162,15 @@ export interface SdkLive {
   readonly made: number;
   /** A message of this turn said why it failed: its result says it no second time. */
   readonly failed: boolean;
+  /** The plan limit last said to refuse; null once it is said to let through again. */
+  readonly spent: SDKRateLimitInfo | null;
+  /** The turn's last message when it says that a limit refused the request: its uuid. */
+  readonly refused: string | null;
+  /**
+   * The plan limit that stopped it (src/core/limit-stop.ts); null when its last turn went on or
+   * ended another way, undefined while no turn was heard.
+   */
+  readonly stop: LimitStop | null | undefined;
   readonly mode: string | null;
   readonly model: string | null;
   readonly commands: readonly string[];
@@ -192,6 +204,9 @@ export const sdkLive = (sessionId: string): SdkLive => ({
   lines: [],
   made: 0,
   failed: false,
+  spent: null,
+  refused: null,
+  stop: undefined,
   mode: null,
   model: null,
   commands: [],
@@ -288,13 +303,14 @@ function system(
           (c): c is string => typeof c === 'string' && !inTerminal.has(c) && !NOT_OFFERED.has(c),
         )
         .slice(0, COMMANDS);
+      const going = onward(state);
       const same =
         state.sessionId === sessionId &&
         state.mode === mode &&
         state.model === model &&
         state.commands.length === commands.length &&
         state.commands.every((c, i) => c === commands[i]);
-      return same ? state : { ...state, sessionId, mode, model, commands };
+      return same ? going : { ...going, sessionId, mode, model, commands };
     }
     case 'status': {
       const next = {
@@ -509,7 +525,8 @@ function finished(state: SdkLive, message: SDKAssistantMessage, now: number): Sd
   if (!parent) {
     const replaced: readonly string[] = message.supersedes ?? [];
     next = {
-      ...state,
+      ...onward(state),
+      refused: message.error === 'rate_limit' ? message.uuid : null,
       turn: true,
       thinking: null,
       messages: state.messages.filter((m) => !m.uuid || !replaced.includes(m.uuid)),
@@ -636,6 +653,10 @@ const RESULTS: Record<Exclude<SDKResultMessage['subtype'], 'success'>, string> =
   error_max_structured_output_retries: 'Stopped: it gave no answer in the form asked for',
 };
 
+/** A turn goes on: what stopped the one before is over. */
+const onward = (state: SdkLive): SdkLive =>
+  state.stop === null && state.refused === null ? state : { ...state, stop: null, refused: null };
+
 /** No turn runs: nothing is written, thought or waited for, and a call with no end never got one. */
 const settled = (state: SdkLive): SdkLive => ({
   ...state,
@@ -663,6 +684,7 @@ function turnOver(state: SdkLive, message: SDKResultMessage, now: number): SdkLi
     // Messages wait: the next turn follows with nothing more sent, and nothing says it started.
     turn: (message.queued_turn_count ?? 0) > 0,
     failed: false,
+    stop: state.refused ? streamStop(state.spent, state.refused, now) : null,
   };
   const reason = message.terminal_reason;
   if (reason === 'aborted_streaming' || reason === 'aborted_tools') {
@@ -691,9 +713,13 @@ function turnOver(state: SdkLive, message: SDKResultMessage, now: number): SdkLi
   );
 }
 
-function limit(state: SdkLive, said: SDKRateLimitInfo, now: number): SdkLive {
+function limit(before: SdkLive, said: SDKRateLimitInfo, now: number): SdkLive {
   const info = limitInfoOf(said);
-  if (!info || info.status === 'allowed') return state;
+  if (!info) return before;
+  const again = (before.spent?.rateLimitType ?? null) === info.rateLimitType;
+  const spent = info.status === 'rejected' ? said : again ? null : before.spent;
+  const state = spent === before.spent ? before : { ...before, spent };
+  if (info.status === 'allowed') return state;
   const name = info.rateLimitType ? `, ${windowName(info.rateLimitType).label}` : '';
   const used = info.usedPercent === null ? 'nearly used' : `${Math.round(info.usedPercent)}% used`;
   const line = {
@@ -968,6 +994,10 @@ export function holdSdkRefusal(
   );
   return step(state, { ...state, held }, now);
 }
+
+/** What a session waits for while `held` is its oldest request, as Claude's live file would say it. */
+export const sdkWaitsFor = (held: Pick<ChatRequest, 'kind' | 'tool'>): string =>
+  held.kind === 'refusal' ? refusedWords(modelName(held.tool)) : SDK_WAITS;
 
 /** An MCP server's question, or one after a refusal, has this time from now on. */
 export function timeSdkElicitation(

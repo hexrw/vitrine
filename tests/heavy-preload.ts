@@ -6,9 +6,14 @@
 // It also keeps every test, and what a test starts with this environment, from the account
 // switcher's files of whoever runs them (src/core/agent/limits-file.ts): the home they are looked
 // for under is a folder that is not there.
+//
+// And it puts HOME and its like back before each file of a run of several
+// (tests/own-environment.ts). A preload's own `afterAll` would not do: Bun runs it once, after the
+// last file.
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { heavyReason, mayRunHeavy, ROOT, refusal } from './heavy.ts';
+import { keepOwn } from './own-environment.ts';
 
 process.env.VITRINE_SWITCHER_HOME = join(tmpdir(), 'vitrine-tests-no-switcher');
 
@@ -31,16 +36,18 @@ function check(file: string): void {
   process.exit(1);
 }
 
-// The first file is known here; the others of a run of several as Bun resolves each.
+const putBack = keepOwn(process.env);
+
+// The first file is known here; the others of a run of several as Bun resolves each, which is
+// after the tests of the one before it and before its own code runs.
 check(Bun.main);
-if (!allowed) {
-  Bun.plugin({
-    name: 'heavy test files',
-    setup(build) {
-      build.onResolve({ filter: TEST_FILE }, ({ path }) => {
-        check(path);
-        return undefined;
-      });
-    },
-  });
-}
+Bun.plugin({
+  name: 'test files',
+  setup(build) {
+    build.onResolve({ filter: TEST_FILE }, ({ path }) => {
+      putBack();
+      check(path);
+      return undefined;
+    });
+  },
+});

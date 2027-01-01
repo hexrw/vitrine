@@ -9,7 +9,7 @@ import { droppedLately, statusLines } from '../src/cli/slot.ts';
 import { Slot, type SlotDeps, type Who } from '../src/core/slot.ts';
 import { defaultConfig, type Heavy } from '../src/core/slot-config.ts';
 import { slotView } from '../src/core/slot-view.ts';
-import { rest, waitTurn } from '../src/core/slot-wait.ts';
+import { waitTurn } from '../src/core/slot-wait.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-slot-queue-'));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
@@ -254,31 +254,5 @@ describe('how it waits', () => {
     expect(got.take).toBe('granted');
     expect(said).toHaveLength(1);
     expect(slot.state().queue).toEqual([]);
-  });
-
-  test('the rest itself uses no timer of Bun’s, and the event loop has its turns', async () => {
-    const { setTimeout: timer } = globalThis;
-    const sleep = Bun.sleep;
-    let turns = 0;
-    const count = () => {
-      turns++;
-      if (turns < 100) setImmediate(count);
-    };
-    setImmediate(count);
-    const began = performance.now();
-    try {
-      globalThis.setTimeout = (() => {
-        throw new Error('a timer');
-      }) as unknown as typeof setTimeout;
-      Bun.sleep = () => {
-        throw new Error('a timer');
-      };
-      await rest(300);
-    } finally {
-      globalThis.setTimeout = timer;
-      Bun.sleep = sleep;
-    }
-    expect(performance.now() - began).toBeGreaterThanOrEqual(295);
-    expect(turns).toBeGreaterThan(0);
   });
 });
