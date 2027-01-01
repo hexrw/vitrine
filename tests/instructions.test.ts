@@ -56,8 +56,8 @@ describe('the texts', () => {
       questionTool: true,
       masterTalk: true,
     });
-    expect(sum(DEFAULTS)).toBe('a4a677f94a968f52f0a7118b9394a53926ddac72916998c9ee807e4116d2ccf1');
-    expect(sum(ALL_ON)).toBe('a26ee12dfddb474d14fecc2d1e64e5ab32aa36631c7330651b6f321ef6f074a0');
+    expect(sum(DEFAULTS)).toBe('3e29bf8904bd770e2ae8fda60fc9214cafa41fb7ef02830b380387fce6657cfb');
+    expect(sum(ALL_ON)).toBe('a48b39d474f12b04e0f35d29aaec1ed3565155e4fdaf9c0865e83f4402f285f6');
   });
 
   test('each marked part is there only while its feature is on', () => {
