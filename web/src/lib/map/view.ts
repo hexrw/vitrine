@@ -66,6 +66,33 @@ export function under<T extends Spot>(spots: readonly T[], p: Point): T | null {
   return null;
 }
 
+const GAP = 12;
+
+/**
+ * Where something of its own size stands beside a session: at its right, else at its left, else over
+ * it, and always whole in the window as far as it fits. In px of the window.
+ */
+export function beside(
+  rect: Rect,
+  cam: { x: number; y: number; zoom: number },
+  window: { width: number; height: number },
+  size: { width: number; height: number },
+): Point {
+  const left = cam.x + rect.x * cam.zoom;
+  const right = left + rect.w * cam.zoom;
+  const within = (at: number, room: number) => Math.max(GAP, Math.min(at, room - GAP));
+  const x =
+    right + GAP + size.width <= window.width - GAP
+      ? right + GAP
+      : left - GAP - size.width >= GAP
+        ? left - GAP - size.width
+        : within(left, window.width - size.width);
+  return {
+    x: within(x, window.width - size.width),
+    y: within(cam.y + rect.y * cam.zoom, window.height - size.height),
+  };
+}
+
 export type Arrow = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 
 /**

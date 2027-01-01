@@ -6,7 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { Maximize, Minus, Network, Plus, Search, Waypoints, X } from 'lucide-react';
 import {
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -32,11 +34,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { askRowMenu } from '@/features/terminal/row-menu-ask';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { useSaveSetting } from '@/hooks/use-save-setting';
+import { loadMapFront } from '@/lazy';
+import { boxState, canSend } from '@/lib/conversation';
 import { MAP_PAGE } from '@/lib/glossary';
 import { MAP } from '@/lib/glossary-map';
 import { centred, filled, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
@@ -45,14 +50,18 @@ import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/
 import { found, linesOf, type MapNode, nextWaiting, regionsMoved, sceneOf } from '@/lib/map/scene';
 import { type Arrow, neighbour } from '@/lib/map/view';
 import { parseMapSearch } from '@/lib/route-search';
+import { paneOf } from '@/lib/session-kind';
 import { nextStop } from '@/lib/zoom';
 import { MapCamera } from './map-camera';
-import { MapCards } from './map-card';
+import { type CardActs, MapCards } from './map-card';
 import { MapList } from './map-list';
 import { EdgeChips, TileLabel, ZoomNumber } from './map-overlay';
 import { type Hit, MapStage } from './map-stage';
 import { useMapView } from './use-map-view';
+import { usePreviews } from './use-previews';
 import { useSaid } from './use-said';
+
+const MapFront = lazy(loadMapFront);
 
 /** From here on Enter opens the session in focus; further out it goes closer first. */
 const OPENS_FROM = 0.77;
@@ -100,6 +109,26 @@ export function MapPage(): ReactNode {
   const [pointed, setPointed] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
+
+  // ------------------------------------------------------------ what shows live
+
+  // Chat or terminal as this browser last looked at a session; a card turned here stays turned.
+  const [paneView] = usePaneView(settings?.sessionDefaultView);
+  const [turned, setTurned] = useState<ReadonlyMap<string, PaneView>>(new Map());
+  const paneFor = useCallback(
+    (node: MapNode) => paneOf(node.session, turned.get(node.key) ?? paneView),
+    [turned, paneView],
+  );
+  const near = view.level === 'near';
+  const previews = usePreviews(camera, scene, { near, chosen: focus, paneOf: paneFor });
+  const daemon = list.data?.daemon ?? true;
+  const takes = useCallback(
+    (node: MapNode) => !!node.session && canSend(boxState(node.session, daemon)),
+    [daemon],
+  );
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [boxWanted, setBoxWanted] = useState(false);
+  const [answering, setAnswering] = useState<string | null>(null);
 
   // ------------------------------------------------------------ where one looks
 
@@ -231,12 +260,12 @@ export function MapPage(): ReactNode {
   const chosenLines = settings?.mapLines ?? SWITCHED;
   const kinds = useMemo(() => new Set<Relation>(chosenLines), [chosenLines]);
   const hits = useMemo(() => found(scene.nodes, typed ?? ''), [scene.nodes, typed]);
-  const near = pointed ?? focus;
+  const subject = pointed ?? focus;
   const drawn = useMemo(
-    () => linesFor(near ? linesOf(scene, near) : scene.lines, kinds, near),
-    [scene, kinds, near],
+    () => linesFor(subject ? linesOf(scene, subject) : scene.lines, kinds, subject),
+    [scene, kinds, subject],
   );
-  const far = camera.now.zoom < MID_FROM && near === null;
+  const far = camera.now.zoom < MID_FROM && subject === null;
   const lit = useMemo(() => {
     if (hits) return new Set(hits.map((n) => n.key));
     if (!focus) return null;
@@ -245,10 +274,10 @@ export function MapPage(): ReactNode {
   }, [hits, focus, scene]);
   // Far out the words would cover the tiles they are about.
   const words =
-    near && view.level !== 'far'
+    subject && view.level !== 'far'
       ? (line: MapLine) =>
           line.kind === 'started'
-            ? line.from === near
+            ? line.from === subject
               ? MAP.started(scene.node.get(line.to)?.title ?? '')
               : MAP.startedBy(scene.node.get(line.from)?.title ?? '')
             : [MAP.lines[line.kind], line.says].filter(Boolean).join(': ')
@@ -256,7 +285,7 @@ export function MapPage(): ReactNode {
   const drawing = {
     over: view.level !== 'far',
     // Between cards only those of one session: under so many cards the others were but stubs.
-    lines: far || hits || (view.level !== 'far' && !near) ? [] : drawn.lines,
+    lines: far || hits || (view.level !== 'far' && !subject) ? [] : drawn.lines,
     bundles: far && !hits ? bundled(drawn.lines, (key) => scene.node.get(key)?.region) : [],
     words,
     focus,
@@ -305,8 +334,33 @@ export function MapPage(): ReactNode {
   const onEnter = (hit: Hit) => {
     if (hit && 'node' in hit) enter(hit.node);
   };
+  /** To its box, from further out by going there first. */
+  const write = useCallback(
+    (node: MapNode) => {
+      if (camera.now.zoom < OPENS_FROM) goTo(node);
+      else choose(node.key, true);
+      setBoxWanted(true);
+    },
+    [camera, choose, goTo],
+  );
+  const acts = useMemo<CardActs>(
+    () => ({
+      open,
+      turn: (node, to) => setTurned((was) => new Map(was).set(node.key, to)),
+      write,
+      answer: (node) => {
+        choose(node.key, true);
+        setAnswering(node.key);
+      },
+    }),
+    [open, write, choose],
+  );
+  const closeAnswer = useCallback(() => setAnswering(null), []);
+  const boxTaken = useCallback(() => setBoxWanted(false), []);
+  const front = near && focus ? scene.node.get(focus) : undefined;
   const back = () => {
-    if (typed !== null) closeSearch();
+    if (answering) closeAnswer();
+    else if (typed !== null) closeSearch();
     else if (focus && camera.now.zoom >= OPENS_FROM) outOf(focus);
     else if (focus) setFocus(null);
     else fitTo();
@@ -339,6 +393,11 @@ export function MapPage(): ReactNode {
 
   useShortcuts('map', {
     'map.move': (event) => step(event.key as Arrow),
+    'map.write': () => {
+      const node = focus ? scene.node.get(focus) : undefined;
+      if (!node || !takes(node)) return false;
+      write(node);
+    },
     'map.search': openSearch,
     'map.in': () => zoomBy(1),
     'map.out': () => zoomBy(-1),
@@ -355,7 +414,7 @@ export function MapPage(): ReactNode {
 
   // --------------------------------------------------------------------- the page
 
-  const labelled = view.level === 'far' ? scene.node.get(near ?? '') : undefined;
+  const labelled = view.level === 'far' ? scene.node.get(subject ?? '') : undefined;
   return (
     <PageFrame
       crumb={MAP_PAGE}
@@ -506,12 +565,14 @@ export function MapPage(): ReactNode {
             keys={view.cards}
             scene={scene}
             step={view.step}
-            near={view.level === 'near'}
+            near={near}
+            previews={previews}
+            takes={takes}
             said={said}
             now={now}
             lit={lit}
             focus={focus}
-            onOpen={open}
+            acts={acts}
           />
         }
         onPress={onPress}
@@ -531,6 +592,25 @@ export function MapPage(): ReactNode {
           scene={scene}
           onGo={(n) => goTo(n, Math.max(camera.now.zoom, 0.63))}
         />
+        {front?.session && (takes(front) || answering === front.key) && (
+          <Suspense>
+            <MapFront
+              camera={camera}
+              node={front}
+              session={front.session}
+              daemon={daemon}
+              step={view.step}
+              takes={takes(front)}
+              answering={answering === front.key}
+              box={box}
+              wanted={boxWanted}
+              onTaken={boxTaken}
+              onLeave={() => choose(front.key, true)}
+              onOpen={() => open(front)}
+              onAnswered={closeAnswer}
+            />
+          </Suspense>
+        )}
         {labelled && <TileLabel camera={camera} node={labelled} said={said(labelled)} />}
       </MapStage>
     </PageFrame>

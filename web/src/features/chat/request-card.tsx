@@ -64,11 +64,13 @@ import {
   answersOf,
   autoSecondsLeft,
   type CardKeySays,
+  type CarefulStep,
   cardFoot,
   cardHeading,
   cardHint,
   cardNotes,
   cardReason,
+  carefulStep,
   changesNothing,
   editLine,
   endedAnswered,
@@ -121,6 +123,26 @@ interface AnswerRoute {
   cwd?: string | null;
 }
 const ROUTE = createContext<AnswerRoute>({});
+/** The card came up over other work (carefulStep): how to get to its session. */
+const CAREFUL = createContext<(() => void) | null>(null);
+
+/** Why Allow is off on such a card, or the way to where it is. */
+function CarefulLine({ step, open }: { step: CarefulStep; open: () => void }) {
+  if (step === 'allow') return null;
+  return (
+    <p
+      data-card-careful={step}
+      className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
+    >
+      {step === 'read' ? CARD.readFirst : CARD.openFirst}
+      {step === 'open' && (
+        <Button size="xs" variant="outline" onClick={open}>
+          {CARD.openSession}
+        </Button>
+      )}
+    </p>
+  );
+}
 
 function useAnswer(request: ChatRequest) {
   const client = useQueryClient();
@@ -300,7 +322,8 @@ function AutoLine({
 }: {
   request: ChatRequest;
   pending: boolean;
-  onAccept: () => void;
+  /** Null: not from this card. */
+  onAccept: (() => void) | null;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [kept, setKept] = useState(false);
@@ -343,9 +366,11 @@ function AutoLine({
         )}
         <span className="text-muted-foreground">{CARD.auto.rule[request.auto.rule]}</span>
       </span>
-      <Button size="xs" disabled={pending} onClick={onAccept}>
-        {CARD.auto.now}
-      </Button>
+      {onAccept && (
+        <Button size="xs" disabled={pending} onClick={onAccept}>
+          {CARD.auto.now}
+        </Button>
+      )}
       <Button size="xs" variant="outline" disabled={pending} onClick={() => void keep()}>
         {CARD.auto.keep}
       </Button>
@@ -586,6 +611,8 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   });
   const unread = part && parts[part];
   const key = permissionKey(request, unread !== null);
+  const openInstead = useContext(CAREFUL);
+  const step = openInstead ? carefulStep(request, unread !== null) : 'allow';
   const reads = key === 'read';
   const byKey = key === 'allow';
   const keyName = useCardKeyName();
@@ -596,11 +623,11 @@ function PermissionCard({ request }: { request: ChatRequest }) {
     reads ? CARD.readOn : CARD.allowOnce,
     key === 'click',
   );
-  const allow = (
+  const allow = step !== 'open' && (
     <Button
       size="sm"
       variant={no ? 'outline' : 'default'}
-      disabled={pending}
+      disabled={pending || step === 'read'}
       aria-keyshortcuts={byKey ? keyName : undefined}
       onClick={() => void send({ kind: 'allow' })}
     >
@@ -617,12 +644,17 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   );
   const always =
     !inSheet &&
+    step !== 'open' &&
     suggestions.map((s) => (
-      <AlwaysButton key={s.index} suggestion={s} pending={pending} send={send} />
+      <AlwaysButton key={s.index} suggestion={s} pending={pending || step === 'read'} send={send} />
     ));
   return (
     <Frame request={request} reason={reason}>
-      <AutoLine request={request} pending={pending} onAccept={() => void send({ kind: 'allow' })} />
+      <AutoLine
+        request={request}
+        pending={pending}
+        onAccept={step === 'allow' ? () => void send({ kind: 'allow' }) : null}
+      />
       {request.target && diff === null && (
         <Asked code reading={target} keyed={reads && unread === target}>
           {request.target}
@@ -663,6 +695,7 @@ function PermissionCard({ request }: { request: ChatRequest }) {
           {CARD.shell.unsandboxed}
         </p>
       )}
+      {openInstead && <CarefulLine step={step} open={openInstead} />}
       <CardActions className="flex flex-wrap items-start gap-2">
         {no ? (
           <>
@@ -1028,8 +1061,20 @@ function QuestionCard({ request }: { request: ChatRequest }) {
  * A plan's text in the card: as much of it as the window has room for, its last lines fading while
  * there is more to scroll to, and then a button that opens the whole of it (`onWhole`).
  */
-function PlanText({ plan, onWhole }: { plan: string; onWhole: () => void }) {
-  const { box, measure, cut, more } = useReading();
+function PlanText({
+  plan,
+  onWhole,
+  onRead,
+}: {
+  plan: string;
+  onWhole: () => void;
+  /** Its end was in view. */
+  onRead: () => void;
+}) {
+  const { box, measure, cut, more, read } = useReading();
+  useEffect(() => {
+    if (read) onRead();
+  }, [read, onRead]);
   return (
     <div className="grid min-w-0 gap-1.5">
       <div className="relative min-w-0">
@@ -1067,6 +1112,10 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const [mode, setMode] = useState<PlanMode>(modes[0] ?? 'default');
   const inSheet = useInCardSheet();
   const [whole, setWhole] = useState(false);
+  const [read, setRead] = useState(false);
+  const onRead = useCallback(() => setRead(true), []);
+  const openInstead = useContext(CAREFUL);
+  const step = openInstead ? carefulStep(request, !!request.plan && !read) : 'allow';
   // What to change, the same on the card and in the whole plan's dialog.
   const change = useState('');
   const keyName = useCardKeyName();
@@ -1091,6 +1140,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
         </div>
       )}
       {request.cut && <CutLine />}
+      {openInstead && <CarefulLine step={step} open={openInstead} />}
       {/* With the actions, so what Approve leads to is in view beside it. */}
       <CardActions className="flex flex-wrap items-center gap-2">
         <span className="text-muted-foreground text-xs">{CARD.thenMode}</span>
@@ -1119,7 +1169,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
       <CardActions className="flex flex-wrap items-start gap-2">
         <Button
           size="sm"
-          disabled={pending}
+          disabled={pending || step !== 'allow'}
           aria-keyshortcuts={byKey ? keyName : undefined}
           onClick={approve}
         >
@@ -1154,7 +1204,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
             <Markdown text={request.plan} />
           </div>
         ) : (
-          <PlanText plan={request.plan} onWhole={() => setWhole(true)} />
+          <PlanText plan={request.plan} onWhole={() => setWhole(true)} onRead={onRead} />
         ))}
       {actions}
       {request.plan && !inSheet && (
@@ -1203,8 +1253,11 @@ export function RequestCard({
   waiting,
   cwd,
   keyed = null,
+  careful = null,
 }: {
   request: ChatRequest;
+  /** It came up over other work (carefulStep, lib/chat-cards.ts); opens the session itself. */
+  careful?: (() => void) | null;
   className?: string;
   /** The session's folder, where the caller knows it. */
   cwd?: string | null;
@@ -1239,7 +1292,8 @@ export function RequestCard({
     ) : (
       inner
     );
-  const drawn = keyed ? <CardKeyed.Provider value={keyed}>{card}</CardKeyed.Provider> : card;
+  const known = keyed ? <CardKeyed.Provider value={keyed}>{card}</CardKeyed.Provider> : card;
+  const drawn = careful ? <CAREFUL.Provider value={careful}>{known}</CAREFUL.Provider> : known;
   return className ? <div className={className}>{drawn}</div> : drawn;
 }
 

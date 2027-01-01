@@ -149,6 +149,7 @@ export type ShortcutId =
   | 'todo.leave'
   | 'map.move'
   | 'map.enter'
+  | 'map.write'
   | 'map.search'
   | 'map.in'
   | 'map.out'
@@ -354,6 +355,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'map.move', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] },
     // The link in focus answers it.
     { id: 'map.enter', keys: ['Enter'], listed: true },
+    { id: 'map.write', keys: ['i'] },
     { id: 'map.search', keys: ['/'] },
     { id: 'map.in', keys: ['+', '='] },
     { id: 'map.out', keys: ['-'] },

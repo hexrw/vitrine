@@ -558,6 +558,7 @@ export function PromptBox({
   project = null,
   phoneLine = null,
   commands = null,
+  onLeave = null,
 }: {
   /** What this page's box offers (lib/prompt-box.ts). */
   box: BoxConfig;
@@ -611,6 +612,8 @@ export function PromptBox({
   phoneLine?: string | null;
   /** The / menu's commands where the session says them itself (useMenuChoices); null: Claude Code's. */
   commands?: readonly string[] | null;
+  /** Esc leaves the box for what it lies on (the map) in place of interrupting the turn. */
+  onLeave?: (() => void) | null;
 }) {
   // This conversation's draft, as it was left.
   const [initial] = useState(() => (box.draft ? loadDraft(box.draft) : null));
@@ -1429,6 +1432,9 @@ export function PromptBox({
     ) {
       event.preventDefault();
       step(1);
+    } else if (event.key === 'Escape' && onLeave && !event.defaultPrevented && !dialogOpen()) {
+      event.preventDefault();
+      onLeave();
     } else if (event.key === 'Escape') {
       const does = boxEscape({
         screen: held && onCloseScreen !== null,

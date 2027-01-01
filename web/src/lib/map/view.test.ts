@@ -3,6 +3,7 @@ import { levelAt, MOST_CARDS, TEXT_STEPS, textStep } from './levels';
 import { bundled, linesFor, type MapLine, MOST_LINES } from './lines';
 import {
   aFewNew,
+  beside,
   beyond,
   cardsFor,
   edgeToward,
@@ -215,4 +216,23 @@ test('a region keeps its name at the top of the window while its head is above i
   expect(stripOf({ x: -300, y: -500, w: 800, h: 540 }, 1, 400)).toBeNull();
   // A hand's breadth of a region beside the one that fills the window has none.
   expect(stripOf({ x: 950, y: -500, w: 800, h: 900 }, 1, 1000)).toBeNull();
+});
+
+describe('what stands beside a session', () => {
+  const window = { width: 1200, height: 800 };
+  const size = { width: 500, height: 300 };
+  const at = (x: number, y: number) =>
+    beside({ x, y, w: 360, h: 240 }, { x: 0, y: 0, zoom: 1 }, window, size);
+
+  test('at its right, at its left where there is no room, over it where there is none at all', () => {
+    expect(at(100, 50)).toEqual({ x: 472, y: 50 });
+    expect(at(700, 50)).toEqual({ x: 188, y: 50 });
+    expect(at(420, 50)).toEqual({ x: 420, y: 50 });
+  });
+
+  test('whole in the window, also for a session at its edge or out of it', () => {
+    expect(at(100, 700).y).toBe(488);
+    expect(at(100, -400).y).toBe(12);
+    expect(at(-900, 50).x).toBe(12);
+  });
 });

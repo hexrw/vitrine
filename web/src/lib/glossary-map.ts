@@ -69,6 +69,18 @@ export const MAP = {
   },
 
   open: 'Open',
+  /** From near: what a card shows, and the line that becomes the message box. */
+  toChat: 'Show the chat',
+  toTerminal: 'Show the terminal',
+  writing: 'Writing',
+  message: 'Message…',
+  messageTo: (title: string) => `Message to ${title}`,
+  notSent: 'The message was not sent',
+  answer: 'Answer…',
+  asks: (title: string) => `What ${title} asks`,
+  closeAsk: 'Close',
+  /** No hook told of it: a dialog on the terminal's own screen. */
+  asksThere: 'It asks this in its terminal.',
   lead: 'lead',
   paused: 'paused',
   blocked: 'Blocked',

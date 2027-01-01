@@ -131,6 +131,9 @@ export function MapStage({
     if (!el) return;
     let last: { intent: WheelIntent; at: number } | null = null;
     const onWheel = (event: WheelEvent) => {
+      // What lies in front scrolls itself; a pinch over it still zooms the map, never the page.
+      const front = event.target instanceof Element && event.target.closest('[data-map-front]');
+      if (front && !event.ctrlKey) return;
       event.preventDefault();
       const at = performance.now();
       const intent = wheelIntent(event, last, at);
