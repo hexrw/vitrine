@@ -9,6 +9,7 @@ import {
   groupKeyOf,
   groupSessions,
   hasFilters,
+  longCount,
   NO_FILTERS,
   NO_TICKET,
   nextNeedingYou,
@@ -388,6 +389,23 @@ describe('sessions without a terminal', () => {
     expect(noTerminalChoice(terminals, NO_FILTERS, false)).toBeNull();
     expect(noTerminalChoice(terminals, NO_FILTERS, true)).toBe(0);
     expect(noTerminalChoice(terminals, { ...NO_FILTERS, noTerminal: true }, false)).toBe(0);
+  });
+});
+
+describe('long-living', () => {
+  const list = [
+    hosted('keeper', { long: { mode: 'long' } }),
+    hosted('brief', { long: null }),
+    hosted('older server'),
+  ];
+  test('the filter keeps those alone; a view stored before it has it off', () => {
+    const filters = { ...NO_FILTERS, long: true };
+    expect(hasFilters(NO_FILTERS)).toBe(false);
+    expect(hasFilters(filters)).toBe(true);
+    expect(filterSessions(list, filters).map((s) => s.id)).toEqual(['keeper']);
+    expect(longCount(list)).toBe(1);
+    expect(parseView('{"filters":{"cache":true}}').filters.long).toBe(false);
+    expect(parseView('{"filters":{"long":true}}').filters.long).toBe(true);
   });
 });
 
@@ -842,6 +860,7 @@ describe('remembering the view', () => {
         quick: 'running',
         cache: true,
         noTerminal: true,
+        long: true,
       },
       collapsed: ['p:p-catalog'],
     };

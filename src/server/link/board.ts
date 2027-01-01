@@ -78,6 +78,7 @@ export function linkedSessions(
       statusAt: s.statusAt ?? card?.statusAt ?? null,
       updatedAt: s.activeAt ?? s.updatedAt,
       cacheUntil: s.cache?.expiresAt ?? null,
+      ...(s.long ? { long: true as const } : {}),
       path: `/sessions/${s.id}`,
     };
   });
@@ -103,6 +104,7 @@ export function linkedSessions(
       statusAt: card.statusAt ?? null,
       updatedAt,
       cacheUntil: card.cache?.expiresAt ?? null,
+      ...(card.long ? { long: true as const } : {}),
       path: `/s/${card.id}`,
     });
   }

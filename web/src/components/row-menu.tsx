@@ -9,6 +9,7 @@ import {
   type ComponentProps,
   createContext,
   Fragment,
+  type ReactElement,
   type ReactNode,
   useContext,
   useLayoutEffect,
@@ -47,6 +48,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { opensMenu } from '@/lib/menu-keys';
@@ -394,6 +396,23 @@ export function MenuEntries<Id extends string>({
   );
 }
 
+/** An entry with what it does and does not do beside it, while it is pointed at or has the focus. */
+function About({ text, children }: { text: string; children: ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent
+        side="right"
+        sideOffset={6}
+        collisionPadding={12}
+        className="max-w-64 text-pretty text-left"
+      >
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function Entry<Id extends string>({
   entry,
   run,
@@ -475,8 +494,10 @@ function Entry<Id extends string>({
       </kit.Sub>
     );
   }
+  const explained = (item: ReactElement) =>
+    entry.about ? <About text={entry.about}>{item}</About> : item;
   if (entry.checked !== undefined) {
-    return (
+    return explained(
       <kit.CheckboxItem {...props} checked={entry.checked}>
         {/* In the tick's place while there is none, on the line of the other entries' icons. */}
         {Icon && !entry.checked && (
@@ -487,10 +508,10 @@ function Entry<Id extends string>({
         )}
         {words}
         {shortcut}
-      </kit.CheckboxItem>
+      </kit.CheckboxItem>,
     );
   }
-  return (
+  return explained(
     <kit.Item
       {...props}
       variant={entry.group === 'danger' || entry.group === 'erase' ? 'destructive' : 'default'}
@@ -502,7 +523,7 @@ function Entry<Id extends string>({
       )}
       {words}
       {shortcut}
-    </kit.Item>
+    </kit.Item>,
   );
 }
 

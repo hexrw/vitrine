@@ -242,3 +242,52 @@ describe('a grouped list (To do, the Inbox, Routines, Improvements)', () => {
     });
   }
 });
+
+describe('the edge of a long-living session', () => {
+  const rule = (name: string) => {
+    const from = APP_CSS.indexOf(`@utility ${name} {`);
+    return APP_CSS.slice(from, APP_CSS.indexOf('\n}\n', from));
+  };
+  for (const { scheme, at, cards } of THEMES) {
+    test(`${scheme}: gold is 3:1 on every card and on the page`, () => {
+      const grounds: [string, Rgb][] = [...cards, ['the page', at('--background')]];
+      const below = grounds
+        .map(([card, ground]) => [card, contrast(at('--gold'), ground)] as const)
+        .filter(([, ratio]) => ratio < 3)
+        .map(([card, ratio]) => `${card}: ${ratio.toFixed(2)}`);
+      expect(below).toEqual([]);
+    });
+
+    test(`${scheme}: gold is no colour of what waits`, () => {
+      for (const waits of ['--waiting', '--mark-waiting', '--waiting-ink'])
+        expect(at('--gold')).not.toEqual(at(waits));
+    });
+  }
+
+  test('stays when the session waits, is open or is chosen: their ring goes inside it', () => {
+    const card = rule('session-card');
+    const long = card.slice(card.indexOf('data-long'));
+    expect(long).toContain('var(--gold)');
+    // Nothing after it draws over it.
+    expect(long.slice(long.indexOf('}')).includes('box-shadow')).toBe(false);
+    expect(rule('entry-card')).toContain('0 0 0 1.5px var(--gold)');
+  });
+
+  test('is never there without the mark that says it in a word', () => {
+    const files = [
+      'features/terminal/session-list.tsx',
+      'features/terminal/computer-group.tsx',
+      'features/terminal/home-pane.tsx',
+      'features/switcher/switcher-list.tsx',
+      'features/palette/command-palette.tsx',
+      'features/master/master-arrival.tsx',
+      'features/board/entry-card.tsx',
+      'components/session-line.tsx',
+    ];
+    for (const file of files) {
+      const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+      expect([file, source.includes('data-long')]).toEqual([file, true]);
+      expect([file, /<LongMark|<LongTitle|long=\{/.test(source)]).toEqual([file, true]);
+    }
+  });
+});

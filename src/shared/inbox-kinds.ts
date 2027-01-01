@@ -211,6 +211,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'mac-slept',
+    label: 'Mac slept during work',
+    description:
+      'This Mac went to sleep while sessions were working, which stood still until it woke: from when to when, and how many. Once per sleep, with a link to Keep this Mac awake.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'after-sleep',
     label: 'Carry on held',
     description:

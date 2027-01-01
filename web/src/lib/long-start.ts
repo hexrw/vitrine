@@ -1,5 +1,6 @@
-// What New session sends of a long-living session (docs/long-living.md): whether it is one, and what
-// it is for.
+// A session's type, long-living or short-living (docs/long-living.md): what New session sends of it, and
+// which sessions of a list are long-living.
+import type { HostedSession, SessionCard } from '@shared/types';
 
 /** The most of a first prompt that is taken as the purpose; a longer one is a task, not a purpose. */
 export const PURPOSE_FROM_PROMPT = 1000;
@@ -22,4 +23,15 @@ export function longRequest(
     ...(chosen === null || chosen === byDefault ? {} : { long: chosen }),
     ...(on && purpose.trim() ? { purpose: purpose.trim() } : {}),
   };
+}
+
+/** The long-living sessions of the lists, by every id a line may name them by. */
+export function longIds(
+  cards: readonly Pick<SessionCard, 'id' | 'long'>[],
+  hosted: readonly Pick<HostedSession, 'id' | 'claudeSessionId' | 'long'>[],
+): ReadonlySet<string> {
+  return new Set([
+    ...cards.filter((s) => s.long).map((s) => s.id),
+    ...hosted.filter((s) => s.long).flatMap((s) => [s.id, s.claudeSessionId ?? s.id]),
+  ]);
 }

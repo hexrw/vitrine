@@ -1,5 +1,7 @@
 # Long-living sessions
 
+A session's type is short-living (the default) or long-living. In the store and the API a short-living one's mode is `normal`, the word it had first.
+
 A session for work of days or weeks. It keeps a memory of its own beside its conversation, in the store, and that memory comes back to it after every compaction and after `/clear`. What people read about it is [the guide's page](../guide/sessions/long-living-sessions.md), which the helper and the Master read too.
 
 **Built:** the mode, the memory, going on by itself with its bounds and its guard, looking back on its own work, the score and the daily digest. **Not built yet:** lessons shared between the sessions of a project, routines that share a memory, a hook of Claude Code's own compaction, and a compaction Vitrine starts when the reminder was ignored. Columns in the tables below that nothing writes are there for these.
@@ -40,14 +42,18 @@ The children hang on the memory's id, so only `long_memories` names a session. T
 - a branch, and another conversation resumed in the terminal, have none: two sessions writing one playbook would fight;
 - a move to a linked computer takes all of it along; removing the session for good removes it.
 
-`longDefault` is for the sessions the owner starts in New session or with `vitrine session new`. One that another session, a routine or the Master starts is a normal one, and so is a branch.
+`longDefault` is for the sessions the owner starts in New session or with `vitrine session new`. One that another session, a routine or the Master starts is short-living, and so is a branch.
 
 ## Who changes what
 
-- **The mode** is turned on by the owner at the computer that runs the session: `longDefault` (off), New session, the session's menus, `vitrine session mode long`. A session and a paired device may turn it off. Off keeps everything and gives nothing back.
+- **The mode** is turned on by the owner at the computer that runs the session: `longDefault` (off: short-living), New session, the session's menus and the type in its page's header (`web/src/features/long/session-type.tsx`), `vitrine session mode long`. A session and a paired device may turn it off. Off keeps everything and gives nothing back.
 - **The charter** is the owner's. `setText`, `keepText` and `dropText` are reached from the owner's routes and from the command outside a session. `vitrine charter propose` writes a row with the state `proposed`, which is no part of the charter; the owner keeps or drops it on the page or in To do. One they dropped is not proposed again.
 - **Words proposed as the owner's** have to stand, exactly and as whole sentences, in a prompt they typed in this session: not one another session or the session itself sent by command, not the Master's, a wake-up or a helper's. A piece cut out of a sentence is refused, since "never merge it" would read "merge it".
 - **The routes** are the owner's, the reads too: a session reads its own memory with the command. A linked computer reaches none of them. `vitrine sql` refuses a session a statement that names `long_texts` or `long_events`, which holds the owner's corrections in their words.
+
+## How it is told apart
+
+The server says it on a hosted session (`long`), a board card (`SessionCard.long`) and a linked computer's row (`LinkedSession.long`). Wherever one of these is a card, the element has `data-long` and wears a gold edge (`--gold` in `styles/app.css`, in `session-card` and `entry-card`), and `LongMark` stands after the title, since colour alone tells nobody who cannot see it. The ring of what waits, of the open card and of a chosen one is drawn inside the gold. `--gold` is used for nothing else; `web/src/lib/session-tint.test.ts` holds it at 3:1 on every card in both themes and checks that no edge is there without the mark.
 
 ## A lesson is data
 
@@ -77,7 +83,7 @@ Claude Code passes at most 10,000 characters of each hook's answer on whole, so 
 
 What a session was told is a hash of each part in `<data>/hooks/<session>/long-told`. A change the session makes itself is not said to it again (`ownChange`). A full block is under 9,800 characters (`tests/long-hook.test.ts` measures it); one with a one-line purpose and no lessons is under 1,200.
 
-A normal session's handoff still comes from its file, at most 12 hours old. A long-living one's comes from the store, however old, unless a newer file is there.
+A short-living session's handoff still comes from its file, at most 12 hours old. A long-living one's comes from the store, however old, unless a newer file is there.
 
 ## Going on by itself
 
@@ -131,7 +137,7 @@ Each stop is told once in the Inbox (`long-stopped`) with what to do.
 
 **The budget** counts the turns the owner did not start: the runs of its prompts and of the wake-ups it set, each from the session's whole spend where it began to where the owner next wrote. A run that goes on over midnight is split there. The hooks tell the session at 80 % and when it is used; a turn the owner started is never held back. The bounds on the plan count only a reading of the limits under two hours old, so the server reads them every 30 minutes while a session goes on.
 
-**Paused** (`Pause` for one, `longPaused` for all) also holds the wake-ups it set, as quiet hours and a used budget do. After the computer slept a long-living session is carried on by this clock and not by `afterSleep`; while it is about to go on, the idle rule leaves it running and Keep awake counts it as working.
+**Paused** (`Pause` for one, `longPaused` for all) also holds the wake-ups it set, as quiet hours and a used budget do. After the computer slept a long-living session is carried on by this clock and not by `afterSleep`; while it is about to go on, the idle rule leaves it running; Keep this Mac awake counts it only with `keepAwakeLong`.
 
 ### The guard
 

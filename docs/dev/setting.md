@@ -6,7 +6,7 @@ A setting is one entry in a registry. The store, the API, `vitrine settings`, th
 2. **The entry** in `DEFINITIONS` (`src/shared/settings-registry.ts`):
    - `group`, and in a long group the `section` it stands under;
    - `label` and a one-line `description` of what it changes: the page, its search and the helper show these words;
-   - `type` (`boolean`, `choice`, `number`, `list`, `text`), `default` and what it takes;
+   - `type` (`boolean`, `choice`, `number`, `list`, `text`), `default` and what it takes; a `boolean` whose two sides have names of their own says them in `names`, and the page offers the two;
    - `of`: `person` (looks and reading, the same on every linked computer) or `computer` (what Vitrine does, keeps, spends or asks here). In doubt, `computer`;
    - `helper: 'never'` when neither the helper nor a session may change it; `session: 'never'` when only a session may not. Mark whatever holds a session back, spends usage or hides something from the owner.
 3. **A paired device:** the key goes into `MAC_ONLY_SETTINGS` or, with the reason, into `DEVICE_MAY_GROUPS` (both in `src/server/mac-only.ts`). `tests/gate.test.ts` fails until it is in one of them. In doubt, Mac-only.

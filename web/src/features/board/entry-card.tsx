@@ -10,6 +10,7 @@ import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
 import { KindCounts } from '@/components/kind-counts';
+import { LongMark } from '@/components/long-mark';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -168,6 +169,7 @@ function StackLink({
       <StatusDot status={session.status} className="size-2" />
       <OwnMark mark={markOf(session)} className="size-3.5" />
       <span className="min-w-0 flex-1 truncate">{displayTitle(session).name}</span>
+      <LongMark long={session.long} />
       {session.unread && (
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-link" />
       )}
@@ -550,6 +552,7 @@ function Title({ entry, mark }: { entry: BoardEntry; mark: MarkOf | null }) {
           </span>
         )}
       </span>
+      {entry.kind === 'session' && <LongMark long={entry.session.long} />}
       <InboxMark mark={mergeMarks(entry.kind === 'ticket' ? entry.sessions : [entry.session])} />
       {entry.pinned && (
         <span data-card-pinned="" className="hidden shrink-0 pointer-coarse:inline">
@@ -591,7 +594,11 @@ export function EntryCard({
   // A session's card takes its icon's colour; a ticket's, which holds several, none.
   const markOf = useMarks().card;
   const mark = entry.kind === 'session' ? markOf(entry.session) : null;
-  const frame = { className: FRAME, 'data-needs': waiting || undefined };
+  const frame = {
+    className: FRAME,
+    'data-needs': waiting || undefined,
+    'data-long': entry.kind === 'session' ? entry.session.long : undefined,
+  };
   const look = (height: number) => ({ ...(mark && cardTint(mark)), height: rem(height) });
   const [cover] = entry.covers;
   // On a touch screen the card's buttons are always there, so they stand beside the title and the

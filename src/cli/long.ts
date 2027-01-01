@@ -79,7 +79,7 @@ function refusing<T>(fn: () => T): T {
   }
 }
 
-/** This session's memory; ends the command when it has none, or (`on`) while it is a normal one. */
+/** This session's memory; ends the command when it has none, or (`on`) while it is short-living. */
 function mine(db: Db, sid: string, { on = false } = {}): MemoryRow {
   const memory = memoryOf(db, sid);
   if (!memory || (on && !isLong(memory))) {
@@ -159,7 +159,7 @@ function showCharter(db: Db, memory: MemoryRow, json: boolean): void {
     return;
   }
   const charter = charterOf(db, memory.id);
-  if (!isLong(memory)) console.log('(A normal session now: nothing of this comes back to it.)');
+  if (!isLong(memory)) console.log('(Short-living now: nothing of this comes back to it.)');
   console.log(charterText(charter) || 'The charter is empty.');
   if (charter.proposed.length === 0) return;
   console.log('\nProposed, waiting for the owner:');
@@ -394,7 +394,7 @@ function listLessons(db: Db, memory: MemoryRow, input: Input): void {
     console.log(JSON.stringify(shown, null, 2));
     return;
   }
-  if (!isLong(memory)) console.log('(A normal session now: nothing of this comes back to it.)');
+  if (!isLong(memory)) console.log('(Short-living now: nothing of this comes back to it.)');
   if (shown.length === 0) {
     console.log('no lessons');
     return;
@@ -562,9 +562,11 @@ function modeCommand(input: Input): void {
     return;
   }
   const [given, id] = [input.str('mode'), input.str('id')];
-  const mode = given === 'long' || given === 'normal' ? given : null;
+  // `normal` is what the mode was called before; the store keeps that word.
+  const mode =
+    given === 'long' ? 'long' : given === 'short' || given === 'normal' ? 'normal' : null;
   // `vitrine session mode ID` shows that one's.
-  if (given && !mode && id) die('session mode: long or normal');
+  if (given && !mode && id) die('session mode: long or short');
   const db = open();
   const who = whose(db, mode ? id : given, 'session mode');
   const known = memoryFor(db, who);
@@ -576,7 +578,7 @@ function modeCommand(input: Input): void {
       'vitrine session mode --pause ID (or --go-on)',
     );
     if (!known || !isLong(known))
-      die('session mode: it is a normal session, which nothing has go on', 1);
+      die('session mode: it is short-living, and nothing has it go on', 1);
     setPaused(db, known.id, paused);
     console.log(
       paused
@@ -586,7 +588,7 @@ function modeCommand(input: Input): void {
     return;
   }
   if (!mode) {
-    console.log(isLong(known) ? 'long' : 'normal');
+    console.log(isLong(known) ? 'long' : 'short');
     if (known && isLong(known)) {
       console.log(longLine(wordOf(known), known.stoppedWhy));
       if (getSettings(db).longPaused === true) console.log('All long-living sessions are paused.');
@@ -594,11 +596,11 @@ function modeCommand(input: Input): void {
     return;
   }
   if (mode === 'normal') {
-    if (!known || !isLong(known)) console.log('It is a normal session already.');
+    if (!known || !isLong(known)) console.log('It is short-living already.');
     else {
       setMode(db, known, 'normal');
       console.log(
-        'A normal session from now on. Its charter, playbook and handoffs are kept and no longer come back to it.',
+        'Short-living from now on. Its charter, playbook and handoffs are kept and no longer come back to it.',
       );
     }
     return;
@@ -665,7 +667,7 @@ export function longWanted(input: Pick<Input, 'flag' | 'str'>, byDefault: boolea
     );
   if (input.str('purpose') !== undefined && !on && !byDefault)
     die('--purpose is for a long-living session: add --long');
-  // A session that another one starts is a normal one, whatever the owner's default is.
+  // A session that another one starts is short-living, whatever the owner's default is.
   return on || (byDefault && !off && !insideSession());
 }
 
@@ -679,7 +681,7 @@ export function startLong(
   refusing(() => makeLong(db, { sessionId: resumed, hostedId }, purpose));
   installGuard();
   console.log(
-    'long-living: its memory comes back after every compaction (vitrine session mode normal turns that off)',
+    'long-living: its memory comes back after every compaction (vitrine session mode short turns that off)',
   );
 }
 
@@ -791,17 +793,17 @@ export const LONG: CommandSpec[] = [
   {
     name: 'session mode',
     group: 'sessions',
-    summary: 'Whether a session is long-living; long or normal changes it',
+    summary: 'A session’s type: long-living or short-living; long or short changes it',
     details: [
-      'A long-living session keeps a memory of its own beside the conversation: its charter, its playbook and ' +
-        'its last handoff come back after every compaction and after /clear. normal stops that and keeps all of it.',
+      'A short-living session, the default, is for one piece of work. A long-living session keeps a memory of its own beside the conversation: its charter, its playbook and ' +
+        'its last handoff come back after every compaction and after /clear. short stops that and keeps all of it.',
       'While it has steps left (vitrine next) it also goes on by itself once its turn has ended and nobody is there, ' +
         'within the bounds in Settings, Sessions. --pause holds one, --pause-all all of them.',
-      'Inside a session it shows that session’s mode and may only go back to normal: the owner makes one ' +
+      'Inside a session it shows that session’s type and may only make it short-living: the owner makes one ' +
         'long-living, in its menu, on its page or with this command outside a session.',
     ],
     args: [
-      { name: 'mode', count: '?', help: 'long or normal; without one, the mode is shown' },
+      { name: 'mode', count: '?', help: 'long or short; without one, its type is shown' },
       { name: 'id', count: '?', help: 'the session, outside one: its id, or its first characters' },
     ],
     options: [
@@ -823,7 +825,7 @@ export const LONG: CommandSpec[] = [
     examples: [
       'vitrine session mode',
       'vitrine session mode long 3f2a --purpose "Keep the shop’s tests green"',
-      'vitrine session mode normal 3f2a',
+      'vitrine session mode short 3f2a',
       'vitrine session mode --pause 3f2a',
       'vitrine session mode --pause-all',
     ],

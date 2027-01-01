@@ -4,6 +4,7 @@
 import type { HostedSession } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { LongTitle } from '@/components/long-mark';
 import { CARDS } from '@/components/page-group';
 import { CardFace, cardLink, cardTint } from '@/features/terminal/session-card';
 import { StateMark } from '@/features/terminal/state-mark';
@@ -41,6 +42,7 @@ export function MasterArrival({
                 className="session-card"
                 style={cardTint(mark)}
                 data-needs={second?.tone === 'waiting' || undefined}
+                data-long={Boolean(s.long)}
               >
                 <Link
                   to="/sessions/{-$id}"
@@ -61,7 +63,7 @@ export function MasterArrival({
                     second={second?.text}
                     tone={second?.tone}
                   >
-                    {named.title}
+                    <LongTitle long={s.long}>{named.title}</LongTitle>
                   </CardFace>
                 </Link>
               </li>

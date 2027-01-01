@@ -79,6 +79,7 @@ import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
 import { KindMark } from '@/components/kind-mark';
+import { LongMark } from '@/components/long-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import {
@@ -1774,6 +1775,7 @@ export function TerminalsPage({
               <StateMarks
                 sessionId={current.state === 'running' ? current.claudeSessionId : null}
               />
+              <LongMark long={current.long} />
               <AutoAcceptMark auto={current.autoAccept} />
               <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
               <WakeUpMark session={current} now={now} wide className="px-1" />

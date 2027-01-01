@@ -41,7 +41,7 @@ import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
 import { nextWakeUp, wakeUpActs } from './wake-ups';
 
-/** Long-living or a normal session again (docs/long-living.md). */
+/** Its type, long-living or short-living (docs/long-living.md). */
 export type LongAction = 'makeLong' | 'backToNormal' | 'pauseLong' | 'goOnLong';
 
 export type SessionAction =
@@ -279,6 +279,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           id: 'keepAwake',
           label: LIFECYCLE.keepAwake,
           group: 'state',
+          about: LIFECYCLE.keepAwakeAbout,
           checked: s.keepAwake === true,
         },
     // An older server has no such switch.
@@ -539,11 +540,17 @@ function autoAcceptEntry(s: HostedSession, away: boolean): MenuEntry<SessionActi
   };
 }
 
-/** Make long-living…, which a paired device cannot, or Back to normal, which it can. */
+/** Make long-living…, which a paired device cannot, or Make short-living, which it can. */
 const longEntry = (long: boolean, away: boolean): MenuEntry<LongAction> =>
   long
-    ? { id: 'backToNormal', label: LONG.normal, group: 'state', note: LONG.normalNote }
-    : { id: 'makeLong', label: LONG.make, group: 'state', disabled: away ? ONLY_ON_MAC : null };
+    ? { id: 'backToNormal', label: LONG.makeShort, group: 'state', note: LONG.makeShortNote }
+    : {
+        id: 'makeLong',
+        label: LONG.make,
+        group: 'state',
+        note: LONG.makeNote,
+        disabled: away ? ONLY_ON_MAC : null,
+      };
 
 /**
  * "Decline prompts while I am away" for this session: a switch while the setting is on, and nothing
@@ -994,7 +1001,7 @@ export type PageAction =
  * page renames the title in place (its R), the resume command where no button beside the menu
  * copies it, its link, its pull request, in the desktop app its folder in the person's own programs,
  * Change icon…, the row's Remind me…, Carry on while a
- * carry-on is held after the Mac slept (its Scheduled block's button), Make long-living… or Back to
+ * carry-on is held after the Mac slept (its Scheduled block's button), Make long-living… or Make
  * normal, Continue in Vitrine for one
  * not in Vitrine (disabled, saying why, while it runs elsewhere), then Archive or Bring back.
  * features/session/session-actions.tsx runs them.

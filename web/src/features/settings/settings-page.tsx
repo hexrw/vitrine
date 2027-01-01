@@ -35,6 +35,7 @@ import { usePatchSettings } from '@/api/mutations';
 import { projectsQuery, settingsQuery } from '@/api/queries';
 import { keepAwakeQuery, machineQuery, useResetSettings } from '@/api/settings';
 import { BarBack } from '@/components/bar-back';
+import { Explain, type Explained } from '@/components/explain';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import {
   AlertDialog,
@@ -81,7 +82,12 @@ import {
   THIS_COMPUTER,
 } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
-import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeLine } from '@/lib/keep-awake';
+import {
+  KEEP_MAC_AWAKE_ANCHOR,
+  keepAwakeExplained,
+  keepAwakeLine,
+  untilWords,
+} from '@/lib/keep-awake';
 import { machineLine } from '@/lib/machine';
 import { type ModeContext, partShows, settingShows, settingsGroupShows } from '@/lib/modes';
 import { optionsHere } from '@/lib/open-with';
@@ -119,6 +125,7 @@ import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './
 import { DesktopNoticesLine } from './desktop-notices';
 import { focusGroup, GroupIndex, GroupList, jumpToGroup, showMatch } from './group-index';
 import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
+import { KeepAwakeUntil } from './keep-awake-until';
 import { NeverRunEditor } from './never-run-editor';
 import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
 import { AppearancePreview, TerminalPreview } from './previews';
@@ -169,7 +176,7 @@ function defsShown(
     settingShows(id, d.key, modes) ||
     changed(d) ||
     // Its row holds the other's, which has none of its own.
-    (d.key === 'keepMacAwake' && changed(defOf('keepAwakeOnBattery')));
+    (d.key === 'keepMacAwake' && KEEP_AWAKE_CONDITIONS.some((key) => changed(defOf(key))));
   const all = defsOf(id);
   return { defs: all.filter(stands), more: all.filter((d) => !stands(d)) };
 }
@@ -292,6 +299,7 @@ function Setting({
   ownReset = false,
   placeholder,
   here,
+  explain,
   children,
 }: {
   ctx: Ctx;
@@ -306,6 +314,8 @@ function Setting({
   placeholder?: string;
   /** The programs on this computer, for a setting that chooses one. */
   here?: readonly DesktopProgram[];
+  /** What it does, does not do and costs: over the control and behind an "i" beside it. */
+  explain?: Explained;
   children?: (id: string) => ReactNode;
 }) {
   const id = useId();
@@ -344,6 +354,19 @@ function Setting({
           onChange={change}
           decor={decor}
           here={here}
+        />
+      );
+    } else if (def.type === 'boolean' && def.names) {
+      // Two sides with names of their own: a choice of the two, not a switch.
+      control = (
+        <Segmented
+          label={def.label}
+          value={value === true ? 'on' : 'off'}
+          options={[
+            { value: 'off', label: def.names.off },
+            { value: 'on', label: def.names.on },
+          ]}
+          onChange={(next) => change(next === 'on')}
         />
       );
     } else if (def.type === 'boolean') {
@@ -394,7 +417,15 @@ function Setting({
       );
     }
   }
-  const labelled = def.type === 'number' || def.type === 'text' || def.type === 'boolean';
+  if (explain) {
+    control = (
+      <Explain name={title ?? def.label} says={explain}>
+        {control}
+      </Explain>
+    );
+  }
+  const labelled =
+    def.type === 'number' || def.type === 'text' || (def.type === 'boolean' && !def.names);
   return (
     <Row
       settings={def.key}
@@ -413,19 +444,61 @@ function Setting({
   );
 }
 
+/** Keep this Mac awake's conditions, rows under its own. */
+const KEEP_AWAKE_CONDITIONS = [
+  'keepAwakeOnBattery',
+  'keepAwakeBatteryFloor',
+  'keepAwakeUntil',
+  'keepAwakeLong',
+] as const;
+
 /**
- * Keep this Mac awake's two rows and, under them, what it does now (src/server/awake/, docs/remote.md
- * "While the Mac sleeps"); Remote access's quiet line links here.
+ * Keep this Mac awake with its explanation, what it does now and why under it, and its conditions
+ * (src/server/awake/, docs/remote.md "While the Mac sleeps"); Remote access's quiet line links here.
+ * The simple mode shows the conditions once it is on.
  */
 function KeepMacAwakeRows({ ctx }: { ctx: Ctx }) {
   const state = useQuery(keepAwakeQuery).data?.keepAwake;
+  const now = useNow();
+  const choice = settingValue(ctx.settings, defOf('keepMacAwake'));
+  const off = choice === 'off';
+  const all = !off || ctx.query !== '' || settingShows('sessions', 'keepAwakeOnBattery', ctx.modes);
   return (
     <div id={KEEP_MAC_AWAKE_ANCHOR} className="scroll-mt-32">
-      <Setting ctx={ctx} setting="keepMacAwake" />
-      <Setting ctx={ctx} setting="keepAwakeOnBattery" />
+      <Setting ctx={ctx} setting="keepMacAwake" explain={keepAwakeExplained(state, now)} />
       <p className="px-3 pb-2 text-muted-foreground text-xs" role="status" data-keep-awake-state>
-        {state ? keepAwakeLine(state) : KEEP_MAC_AWAKE.reading}
+        {state ? keepAwakeLine(state, now) : KEEP_MAC_AWAKE.reading}
       </p>
+      {all && (
+        <>
+          <Setting ctx={ctx} setting="keepAwakeOnBattery" disabled={off} />
+          <Setting
+            ctx={ctx}
+            setting="keepAwakeBatteryFloor"
+            disabled={off || ctx.settings.keepAwakeOnBattery !== true}
+          />
+          <Setting ctx={ctx} setting="keepAwakeUntil">
+            {(id) => (
+              <KeepAwakeUntil
+                id={id}
+                label={defOf('keepAwakeUntil').label}
+                value={ctx.settings.keepAwakeUntil ?? ''}
+                onChange={(next) =>
+                  ctx.save(
+                    { keepAwakeUntil: next },
+                    SETTINGS.saved(defOf('keepAwakeUntil').label, untilWords(next, now)),
+                  )
+                }
+              />
+            )}
+          </Setting>
+          <Setting
+            ctx={ctx}
+            setting="keepAwakeLong"
+            disabled={choice !== 'sessions' && choice !== 'both'}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -1428,9 +1501,12 @@ function Groups({
             </>
           ),
           thisComputer: <ThisComputerRow ctx={ctx} />,
-          // Both of its settings and the line on what it does now.
+          // All of its settings and the line on what it does now.
           keepMacAwake: <KeepMacAwakeRows ctx={ctx} />,
           keepAwakeOnBattery: null,
+          keepAwakeBatteryFloor: null,
+          keepAwakeUntil: null,
+          keepAwakeLong: null,
           // What it gives and what it takes, a line each, whole: it is a choice between two kinds.
           sdkSessions: (
             <Setting

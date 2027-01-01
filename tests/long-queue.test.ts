@@ -48,8 +48,9 @@ import {
   runsSince,
   setSince,
 } from '../src/core/schedule-store.ts';
+import { getSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
-import { hostedWorking } from '../src/server/awake/keeper.ts';
+import { comingFrom, hostedWorking } from '../src/server/awake/keeper.ts';
 import { QUEUE_MAX, STEP_MAX } from '../src/shared/long-keep.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-long-queue-')));
@@ -194,7 +195,7 @@ describe('how it stands', () => {
 });
 
 describe('while it is about to go on', () => {
-  test('the idle rule leaves it running, and the computer stays awake for it', () => {
+  test('the idle rule leaves it running; the computer stays awake for it where the setting says', () => {
     const idle = {
       state: 'running',
       status: 'idle',
@@ -210,11 +211,18 @@ describe('while it is about to go on', () => {
       sleep: false,
       why: 'goes-on',
     });
-    const before = hostedWorking(db, new Map());
+    const counted = (keepAwakeLong: boolean) =>
+      comingFrom(db, { ...getSettings(db), keepAwakeLong }, T0).longWaiting;
+    const before = counted(true);
+    const working = hostedWorking(db, new Map());
     setWord(db, memory, 'going', 'just-ended', T0);
-    expect(hostedWorking(db, new Map())).toBe(before + 1);
+    expect(counted(true)).toBe(before + 1);
+    // It is no working session, and without the setting it does not count at all.
+    expect(hostedWorking(db, new Map())).toBe(working);
+    expect(getSettings(db).keepAwakeLong).toBe(false);
+    expect(counted(false)).toBe(0);
     setWord(db, getMemory(db, memory.id) as MemoryRow, 'waiting', 'nothing-left', T0);
-    expect(hostedWorking(db, new Map())).toBe(before);
+    expect(counted(true)).toBe(before);
   });
 
   test('its own wake-ups are held while it is paused, or a bound stopped it, and no other stop', () => {

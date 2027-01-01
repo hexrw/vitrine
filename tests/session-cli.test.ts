@@ -23,6 +23,7 @@ import {
 } from '../src/core/hosted.ts';
 import { listInbox } from '../src/core/inbox.ts';
 import { limitSwitches } from '../src/core/limit-wake.ts';
+import { makeLong } from '../src/core/long/memory.ts';
 import { recordLink } from '../src/core/session-links.ts';
 import { sendsOf } from '../src/core/session-sends.ts';
 import { readLive } from '../src/core/sessions.ts';
@@ -949,6 +950,25 @@ describe('vitrine session', () => {
     const listed = (await listJson()).sessions;
     expect(listed.find((s) => s.id === row.id)).toMatchObject({ parentId, threadRoot: parentId });
     expect(listed.some((s) => s.id !== row.id && s.parentId)).toBe(false);
+  });
+
+  test('session list --long and --short: by type, said after the title and in --json', async () => {
+    const made = (title: string) =>
+      createHosted(db, { cwd: folder(title), title, state: 'sleeping', origin: 'new' });
+    const [keeper, brief] = [made('Keeps the shop up'), made('One small fix')];
+    makeLong(db, { sessionId: null, hostedId: keeper.id }, 'Keep the shop up');
+    const long = (await run('session', 'list', '--long')).out;
+    expect(long).toContain('Keeps the shop up (long-living)');
+    expect(long).not.toContain('One small fix');
+    const short = (await run('session', 'list', '--short')).out;
+    expect(short).toContain('One small fix');
+    expect(short).not.toContain('Keeps the shop up');
+    const listed = (await listJson()).sessions;
+    expect(listed.find((s) => s.id === keeper.id)?.long).toEqual({ mode: 'long' });
+    expect(listed.find((s) => s.id === brief.id)?.long).toBeNull();
+    const both = await run('session', 'list', '--long', '--short');
+    expect(both.code).toBe(2);
+    expect(both.err).toContain('give --long or --short, not both');
   });
 
   test('session branch is the owner’s, says why it cannot, and is in the help', async () => {

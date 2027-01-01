@@ -155,26 +155,41 @@ export const SETTINGS = {
 
 /** The sample a terminal preview shows: a prompt, a command and what it printed. */
 /**
- * Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the line under its two rows, what
- * it does now. The machine's idle sleep, held off by Vitrine; never a session's Keep awake
- * (LIFECYCLE.keepAwake in glossary-terminal.ts), which only keeps one session from being put to
- * sleep. The setting's own name and choices come from the registry.
+ * Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): what its explanation says, the time
+ * it ends and the line beside it. The machine's idle sleep, held off by Vitrine; never a session's
+ * Keep awake (LIFECYCLE.keepAwake in glossary-terminal.ts), which only keeps one session from being
+ * put to sleep. The settings' own names and choices come from the registry, the line's reasons from
+ * src/shared/keep-awake.ts, as `vitrine doctor` says them too.
  */
 export const KEEP_MAC_AWAKE = {
   off: 'Off: Vitrine does not keep the Mac awake.',
-  holding: (what: string) => `Keeping the Mac awake: ${what}.`,
-  working: (n: number) => (n === 1 ? '1 session working' : `${n} sessions working`),
-  remote: 'remote access is on',
-  always: 'always',
-  notHolding: (why: string) => `Not holding: ${why}.`,
-  idleSessions: 'nothing is working',
-  idleRemote: 'remote access is off',
-  idleBoth: 'nothing is working and remote access is off',
-  battery: 'on battery',
-  unknownPower: 'the power source is not known, so it counts as battery',
-  couldNot: (problem: string) => `Could not hold: ${problem}.`,
   /** The line while its state is not read yet. */
   reading: 'Reading what it does now…',
+  explain: {
+    does: ['Does', 'the Mac does not go to sleep by itself, so sessions go on working.'],
+    not: [
+      'Does not',
+      'keep the display lit, or stop the sleep of a closed lid, a low battery or heat.',
+    ],
+    costs: ['Costs', 'some charge and warmth. On battery it lets go unless you allow it.'],
+    now: 'Now',
+  },
+  until: {
+    none: 'No end',
+    hours: (n: number) => (n === 1 ? 'For 1 hour' : `For ${n} hours`),
+    time: 'Until a time…',
+    timeLabel: 'Keep this Mac awake until',
+    set: (when: string) => `Until ${when}`,
+    ended: (when: string) => `Ended ${when}`,
+  },
+} as const;
+
+/** The palette's way to it: the setting, found by the words people have for it. */
+export const KEEP_MAC_AWAKE_PALETTE = {
+  id: 'keep-mac-awake',
+  label: 'Keep this Mac awake…',
+  words: 'sleep asleep slept stay awake battery caffeinate no sleep settings',
+  search: { q: 'Keep this Mac awake' },
 } as const;
 
 /** This computer's line on the Settings page: what was detected, and whether you are at it. */

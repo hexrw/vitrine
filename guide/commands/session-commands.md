@@ -10,7 +10,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 
 | Command | Does |
 |---|---|
-| `vitrine session list` | The sessions Vitrine runs (`--archived`, `--all`, `--sdk`, `--terminal`, `--json`); a branch says which session it was copied from |
+| `vitrine session list` | The sessions Vitrine runs (`--archived`, `--all`, `--sdk`, `--terminal`, `--long`, `--short`, `--json`); a long-living one says so, and a branch says which session it was copied from |
 | `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir`, `--sdk` or `--terminal` for what it runs in, `--carry-on` to go on after a plan limit, `--long` for a long-living one. Run by a session it is capped, and held while this machine is critical (`--wait` waits; [When this machine is under load](../slot/when-the-machine-is-loaded.md)). While the rest of the 5-hour window is kept for you, it starts at the reset by itself ([Plan limits](../usage/plan-limits.md)) |
 | `vitrine session attach <id>` | Shows it in this terminal; Ctrl+\ detaches; not from inside a session |
 | `vitrine session prompt <id> "<text>"` | Types a prompt and submits it (`--wait` until the turn ends) |
@@ -27,7 +27,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session archive <id>`, `unarchive <id>` | Archives it or brings it back |
 | `vitrine session sleep`, `vitrine session archive --why "<text>"` | Run by a session on itself, when you tell it to: asleep or archived once its turn has ended (`--cancel`, `--status`) |
 | `vitrine session sleep --status <id>`, `--cancel <id>` | Run by you, outside a session: what that session scheduled for itself, sleep or archive, and taking it back |
-| `vitrine session mode`, `mode long <id>`, `mode normal <id>` | Whether it is [long-living](../sessions/long-living-sessions.md), and changing it (`--purpose` says what it is for); a session may only go back to normal |
+| `vitrine session mode`, `mode long <id>`, `mode short <id>` | Its type, [long-living or short-living](../sessions/long-living-sessions.md), and changing it (`--purpose` says what it is for); a session may only make itself short-living |
 | `vitrine session memory export <id>` | A long-living session's charter, playbook and last handoff as Markdown (`--out FILE`, `--part charter`) |
 | `vitrine charter` | What a long-living session is for: `charter set`, `charter keep` and `charter drop` are yours, with `--session <id>`; inside a session `charter propose` asks you for a change |
 | `vitrine lesson` | Its notes about its own work: `lesson list`, `lesson add`, `lesson again`, `lesson drop`, `lesson merge`, `lesson show`, `lesson import`; `lesson look` shows what Vitrine recorded of its work since it last looked back, and takes the session's answer |

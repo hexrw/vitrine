@@ -333,19 +333,25 @@ describe('a row’s menu, by state', () => {
     expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('startFresh');
   });
 
-  test('long-living: made at the computer alone, back to normal from a phone too', () => {
+  test('its type: made long-living at the computer alone, short-living from a phone too', () => {
     const of = (over: Partial<HostedSession>, away = false) =>
       sessionMenu(hosted(over), ctx({ away })).filter((e) =>
         ['makeLong', 'backToNormal'].includes(e.id),
       );
     expect(of({ long: null })).toMatchObject([
-      { id: 'makeLong', label: 'Make long-living…', group: 'state', disabled: null },
+      {
+        id: 'makeLong',
+        label: 'Make long-living…',
+        note: 'Short-living now',
+        group: 'state',
+        disabled: null,
+      },
     ]);
     expect(of({ long: null }, true)).toMatchObject([
       { id: 'makeLong', disabled: 'Only on the Mac.' },
     ]);
     const long = of({ long: { mode: 'long' } }, true);
-    expect(long).toMatchObject([{ id: 'backToNormal', label: 'Back to normal' }]);
+    expect(long).toMatchObject([{ id: 'backToNormal', label: 'Make short-living' }]);
     expect(long[0]?.disabled ?? null).toBeNull();
     // A server that does not know them, and an archived session: neither.
     expect(of({})).toEqual([]);
@@ -471,6 +477,8 @@ describe('a row’s menu, by state', () => {
     );
     expect(entry(menu, 'activity')?.checked).toBe(true);
     expect(entry(menu, 'keepAwake')?.checked).toBe(true);
+    // It says what it does, and that it is not the Mac's own sleep.
+    expect(entry(menu, 'keepAwake')?.about).toContain('The Mac itself still sleeps');
     expect(entry(menu, 'full')?.label).toBe('Leave full window');
   });
 
@@ -992,7 +1000,7 @@ describe('the session page’s menu (/s/$id)', () => {
     }
   });
 
-  test('Make long-living… or Back to normal, once the server says which it is', () => {
+  test('Make long-living… or Make short-living, once the server says which it is', () => {
     const long = (value: boolean, archived = false) =>
       pageMenu({ ...page, archived }, { rename: false, resume: false, long: value })
         .map((e) => e.id)

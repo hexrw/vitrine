@@ -26,6 +26,7 @@ import {
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import { setLimitSwitch } from '../core/limit-wake.ts';
+import { longHosted } from '../core/long/memory.ts';
 import { localUrl } from '../core/paths.ts';
 import { heldWhy } from '../core/plan-share.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
@@ -257,6 +258,9 @@ async function listCommand(input: Input): Promise<void> {
   const sdk = input.flag('sdk');
   const terminal = input.flag('terminal');
   if (sdk && terminal) die('give --sdk or --terminal, not both');
+  const long = input.flag('long');
+  const brief = input.flag('short');
+  if (long && brief) die('give --long or --short, not both');
   const db = open();
   let sessions: HostedSession[];
   let up = true;
@@ -278,6 +282,13 @@ async function listCommand(input: Input): Promise<void> {
   });
   // Which were branched from another session, and from which (its id in the fourth column).
   sessions = withThreads(db, withArchivedFrom(db, sessions));
+  // Which are long-living (docs/long-living.md): said of them, and the list may be of those alone.
+  const living = longHosted(db);
+  sessions = sessions.map((s) => ({
+    ...s,
+    long: living.has(s.id) ? { mode: 'long' as const } : null,
+  }));
+  if (long || brief) sessions = sessions.filter((s) => (s.long !== null) === long);
   // By what they run in; the archived ones are then counted among those.
   if (sdk || terminal) sessions = sessions.filter((s) => hasTerminal(s) === terminal);
   // Archived sessions are out of the list unless asked for.
@@ -295,7 +306,9 @@ async function listCommand(input: Input): Promise<void> {
         ? 'no archived sessions'
         : sdk
           ? 'no sessions through the Agent SDK'
-          : 'no sessions (vitrine session new <folder>, or vitrine session import-herdr)',
+          : long
+            ? 'no long-living sessions (vitrine session mode long <id> makes one)'
+            : 'no sessions (vitrine session new <folder>, or vitrine session import-herdr)',
     );
     if (archived > 0 && !input.flag('archived'))
       console.log(`${archived} archived: --archived lists them`);
@@ -307,7 +320,7 @@ async function listCommand(input: Input): Promise<void> {
     statusLine(s),
     short(s.claudeSessionId),
     s.viewers > 0 ? String(s.viewers) : '',
-    `${s.title ?? ''}${s.parentId ? ` (branch of ${short(s.parentId)})` : ''}  ${s.cwd}`,
+    `${s.title ?? ''}${s.parentId ? ` (branch of ${short(s.parentId)})` : ''}${s.long ? ' (long-living)' : ''}  ${s.cwd}`,
   ]);
   if (archived > 0 && !input.flag('archived') && !input.flag('all')) {
     rows.push(['', '', `${archived} archived (--archived lists them)`, '', '', '']);
@@ -576,6 +589,9 @@ export function askedKindOf(
   const terminal = input.flag('terminal');
   if (!sdk && !terminal) return null;
   if (sdk && terminal) die('give --sdk or --terminal, not both');
+  const long = input.flag('long');
+  const brief = input.flag('short');
+  if (long && brief) die('give --long or --short, not both');
   if (env[TERMINAL_ENV] || env.CLAUDE_CODE_SESSION_ID) die(OWNER_ONLY, 1);
   return sdk ? 'chat' : 'terminal';
 }
@@ -1288,7 +1304,7 @@ export const SESSION: CommandSpec[] = [
         'folder. Without the session daemon, the records alone.',
       'A session branched from another (its conversation copied into a session of its own) says ' +
         '"branch of" and the first characters of the Claude session id it was copied from; with ' +
-        '--json that id is parentId.',
+        '--json that id is parentId. A long-living one says so after its title.',
     ],
     options: [
       { name: 'json', type: 'boolean', help: 'print { daemon, sessions: HostedSession[] }' },
@@ -1296,6 +1312,8 @@ export const SESSION: CommandSpec[] = [
       { name: 'all', type: 'boolean', help: 'list archived sessions too' },
       { name: 'sdk', type: 'boolean', help: 'only those that run through the Agent SDK' },
       { name: 'terminal', type: 'boolean', help: 'only those that run in a terminal' },
+      { name: 'long', type: 'boolean', help: 'only the long-living ones' },
+      { name: 'short', type: 'boolean', help: 'only the short-living ones' },
     ],
     run: listCommand,
   },
@@ -1412,7 +1430,7 @@ export const SESSION: CommandSpec[] = [
         type: 'boolean',
         help: 'make it long-living: its memory comes back after every compaction (default: the setting longDefault)',
       },
-      { name: 'no-long', type: 'boolean', help: 'a normal session, whatever longDefault says' },
+      { name: 'no-long', type: 'boolean', help: 'make it short-living, whatever longDefault says' },
       {
         name: 'purpose',
         type: 'string',

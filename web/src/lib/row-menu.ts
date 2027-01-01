@@ -42,6 +42,8 @@ export interface MenuEntry<Id extends string = string> {
   checked?: boolean;
   /** A short line under the label, when the label alone would not say what happens. */
   note?: string | null;
+  /** What it does and does not do, on hover and by keyboard; a phone's sheet shows it as the note. */
+  about?: string;
   /**
    * What the action is run with, when one action has several entries (Move to group: which
    * group); handed to the runner with the id.

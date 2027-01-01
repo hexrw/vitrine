@@ -63,6 +63,7 @@ import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { PowerReader } from './awake/power.ts';
+import { MacSlept } from './awake/slept.ts';
 import { AwayDecline } from './away-decline.ts';
 import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
@@ -593,6 +594,13 @@ export function serve({
       return master.checkInTick(now, settled);
     },
     everyTick: () => void awake.evaluate(),
+    // This Mac slept while sessions were working: the Inbox says so, once per sleep.
+    slept: new MacSlept({
+      db,
+      state: () => awake.state(),
+      working: awakeOptions?.working,
+      notify: () => hub.notify(),
+    }),
   });
   // The New routine form's When box: words its reader refused, read by the helper's small model
   // (src/server/routine-when.ts), through the helper's SDK and claude (tests hand a fake).

@@ -5,6 +5,7 @@
 // titles in grey, and the heading says when that was. Which rows, and in what order:
 // lib/computer-rows.ts.
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
+import { LongTitle } from '@/components/long-mark';
 import { computerState, type ComputerGroup as Group } from '@/lib/computer-rows';
 import { ago } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
@@ -89,9 +90,11 @@ export function ComputerGroup({
                   )
                 }
               >
-                <span title={row.title} className={cn(away && 'text-muted-foreground')}>
-                  {row.title}
-                </span>
+                <LongTitle long={row.long || null}>
+                  <span title={row.title} className={cn(away && 'text-muted-foreground')}>
+                    {row.title}
+                  </span>
+                </LongTitle>
               </CardFace>
             );
             return (
@@ -103,13 +106,19 @@ export function ComputerGroup({
                     rel="noopener noreferrer"
                     data-computer-link=""
                     data-needs={asks}
+                    data-long={row.long}
                     style={cardTint(mark)}
                     className={look}
                   >
                     {card}
                   </a>
                 ) : (
-                  <div data-needs={asks} style={cardTint(mark)} className={look}>
+                  <div
+                    data-needs={asks}
+                    data-long={row.long}
+                    style={cardTint(mark)}
+                    className={look}
+                  >
                     {card}
                   </div>
                 )}

@@ -12,6 +12,7 @@ import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
 import { COMPUTERS_PALETTE } from './glossary-computers';
 import { REMOTE_PALETTE } from './glossary-remote';
+import { KEEP_MAC_AWAKE_PALETTE } from './glossary-settings';
 import { ACTS } from './inbox-acts';
 import { type InboxAction, inboxMenu, inboxPageMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
@@ -82,6 +83,7 @@ const PALETTE_IDS = [
   COMPOSIO_PALETTE.id,
   COMPOSIO_CONNECT_PALETTE.id,
   ...Object.values(REMOTE_PALETTE).map((e) => e.id),
+  KEEP_MAC_AWAKE_PALETTE.id,
   ...Object.values(COMPUTERS_PALETTE).map((e) => e.id),
 ];
 
@@ -526,6 +528,7 @@ describe('what the simple mode shows', () => {
       'Open a session on',
       'System notifications',
       'Sleep when idle for',
+      'Keep this Mac awake',
     ]);
     expect(shown({ ...SIMPLE, device: true })).toEqual(shown({ ...SIMPLE, mode: 'advanced' }));
     expect(shown({ ...SIMPLE, mode: 'advanced' })).toContain('Voice languages');

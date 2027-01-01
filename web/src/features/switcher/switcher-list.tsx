@@ -187,6 +187,7 @@ function SwitcherRow({
       data-current={current}
       data-active={current}
       data-needs={look.needsYou}
+      data-long={Boolean(s.long)}
       aria-current={current ? 'page' : undefined}
       onSelect={onOpen}
       style={cardTint(mark)}
@@ -201,7 +202,7 @@ function SwitcherRow({
         quiet={line.text}
         age={<time dateTime={new Date(activeAt).toISOString()}>{shortAgo(activeAt, now)}</time>}
       >
-        <PickTitle ticket={ticket}>
+        <PickTitle ticket={ticket} long={s.long}>
           {name}
           {unseen && <span className="sr-only">, {SWITCHER.unseen}</span>}
           {current && <span className="sr-only">, {SWITCHER.current}</span>}

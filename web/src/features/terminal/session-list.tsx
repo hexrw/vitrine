@@ -1204,6 +1204,7 @@ function Row({
         data-active={active}
         data-needs={look.needsYou}
         data-chosen={chosen}
+        data-long={Boolean(session.long)}
         data-session-row={session.id}
         {...springs('session', session.id)}
         {...(renaming ? {} : menu.triggers(session))}

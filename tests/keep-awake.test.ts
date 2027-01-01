@@ -34,6 +34,7 @@ import { PowerReader } from '../src/server/awake/power.ts';
 import { changeableSettings } from '../src/server/helper/tools.ts';
 import { MAC_ONLY_SETTINGS, routeAnswer } from '../src/server/mac-only.ts';
 import { type Running, serve } from '../src/server/serve.ts';
+import { AWAKE_LINGER_MS } from '../src/shared/keep-awake.ts';
 import { settingOf } from '../src/shared/settings-registry.ts';
 import type {
   KeepAwakeResponse,
@@ -455,7 +456,12 @@ describe('the keeper', () => {
     o: { power?: PowerSource; working?: number; remote?: boolean; program?: ChildHold } = {},
   ) => {
     const fake = fakeRunner();
-    const facts = { power: o.power ?? 'mains', working: o.working ?? 0, remote: o.remote ?? false };
+    const facts = {
+      power: o.power ?? 'mains',
+      working: o.working ?? 0,
+      remote: o.remote ?? false,
+      now: Date.now(),
+    };
     let powerReads = 0;
     let notified = 0;
     const hold = o.program ?? new ChildHold({ program: { argv: ARGV }, run: fake.run });
@@ -468,6 +474,7 @@ describe('the keeper', () => {
         powerReads += 1;
         return facts.power;
       },
+      now: () => facts.now,
       notify: () => {
         notified += 1;
       },
@@ -492,7 +499,7 @@ describe('the keeper', () => {
     expect(k.keeper.state()).toMatchObject({ choice: 'off', holding: false, why: 'off' });
   });
 
-  test('sessions: held while one works, let go when none does; the pages hear each change', async () => {
+  test('sessions: held while one works and five minutes after; the pages hear each change', async () => {
     setSettings(db, { keepMacAwake: 'sessions' });
     const k = make({ working: 2 });
     await k.keeper.evaluate();
@@ -509,19 +516,23 @@ describe('the keeper', () => {
     const heard = k.notified();
     k.facts.working = 0;
     await k.keeper.evaluate();
+    expect(k.keeper.state()).toMatchObject({ holding: true, why: 'resting', pid: 4100 });
+    expect(k.notified()).toBe(heard + 1);
+    k.facts.now += AWAKE_LINGER_MS;
+    await k.keeper.evaluate();
     expect(k.fake.started[0]?.child.killed).toBe(true);
     expect(k.keeper.state()).toMatchObject({ holding: false, why: 'idle', pid: null });
-    expect(k.notified()).toBe(heard + 1);
+    expect(k.notified()).toBe(heard + 2);
     resetSettings(db, null);
   });
 
-  test('on battery: not held without the switch, held with it (and power then not read)', async () => {
+  test('on battery: not held without the switch, held with it (and with no floor power is not read)', async () => {
     setSettings(db, { keepMacAwake: 'remote' });
     const k = make({ remote: true, power: 'battery' });
     await k.keeper.evaluate();
     expect(k.keeper.state()).toMatchObject({ holding: false, why: 'battery', power: 'battery' });
     expect(k.fake.started).toHaveLength(0);
-    setSettings(db, { keepAwakeOnBattery: true });
+    setSettings(db, { keepAwakeOnBattery: true, keepAwakeBatteryFloor: 0 });
     const reads = k.powerReads();
     await k.keeper.evaluate();
     expect(k.powerReads()).toBe(reads);
@@ -574,29 +585,23 @@ describe('the keeper', () => {
 
 // ----------------------------------------------------------------------------- words
 
+// The line in each of its states: tests/awake-rule.test.ts.
 describe("the doctor's line", () => {
-  const state = (s: Partial<KeepAwakeState>): KeepAwakeState => ({ ...AWAKE_OFF, ...s });
-  test('each state in one line', () => {
-    expect(awakeDoctorLine(state({}))).toBe('off: nothing is held');
-    expect(
-      awakeDoctorLine(
-        state({ choice: 'sessions', holding: true, why: 'working', working: 2, pid: 321 }),
-      ),
-    ).toBe('holding (sessions): 2 sessions working, child pid 321');
-    expect(
-      awakeDoctorLine(state({ choice: 'remote', onBattery: true, holding: true, why: 'remote' })),
-    ).toBe('holding (remote, on battery too): remote access is on');
-    expect(awakeDoctorLine(state({ choice: 'both', why: 'idle' }))).toBe(
-      'not holding (both): nothing is working and remote access is off',
+  const line = (s: Partial<KeepAwakeState>): string =>
+    awakeDoctorLine({ ...AWAKE_OFF, ...s }, (at) => `at ${at}`);
+  test('what it does, why, and what it is set to', () => {
+    expect(line({})).toBe('off: nothing is held');
+    expect(line({ choice: 'sessions', holding: true, why: 'working', working: 2, pid: 321 })).toBe(
+      'awake: 2 sessions working; lets go 5 min after they rest (set to sessions; child pid 321)',
     );
-    expect(awakeDoctorLine(state({ choice: 'always', why: 'battery', power: 'battery' }))).toBe(
-      'not holding (always): on battery',
+    expect(line({ choice: 'remote', onBattery: true, holding: true, why: 'remote' })).toBe(
+      'awake: remote access is on (set to remote, on battery too)',
     );
-    expect(awakeDoctorLine(state({ choice: 'always', why: 'battery', power: 'unknown' }))).toBe(
-      'not holding (always): power source not known, counted as battery',
+    expect(line({ choice: 'both', why: 'idle' })).toBe(
+      'not holding: nothing is working and remote access is off (set to both)',
     );
-    expect(awakeDoctorLine(state({ choice: 'always', why: 'failed', problem: 'it broke' }))).toBe(
-      'could not hold (always): it broke',
+    expect(line({ choice: 'always', why: 'failed', problem: 'it broke' })).toBe(
+      'could not hold: it broke (set to always)',
     );
   });
 });
@@ -604,7 +609,7 @@ describe("the doctor's line", () => {
 // ----------------------------------------------------------------------------- settings, route
 
 describe('the settings and the route', () => {
-  test('two settings in Sessions, off by default, Mac-only, never the helper’s or the master’s', () => {
+  test('its settings are in Sessions, off by default, Mac-only, never the helper’s or the master’s', () => {
     expect(settingOf('keepMacAwake')).toMatchObject({
       group: 'sessions',
       type: 'choice',
@@ -618,6 +623,16 @@ describe('the settings and the route', () => {
       default: false,
       helper: 'never',
     });
+    expect(DEFAULT_SETTINGS).toMatchObject({
+      keepAwakeBatteryFloor: 20,
+      keepAwakeUntil: '',
+      keepAwakeLong: false,
+    });
+    for (const key of ['keepAwakeBatteryFloor', 'keepAwakeUntil', 'keepAwakeLong'] as const) {
+      expect(settingOf(key)).toMatchObject({ group: 'sessions', helper: 'never' });
+      expect(MAC_ONLY_SETTINGS.has(key)).toBe(true);
+      expect(changeableSettings()).not.toContain(key);
+    }
     // One word per concept: a session's Keep awake is another thing.
     expect(settingOf('keepMacAwake')?.label).not.toBe('Keep awake');
     expect(MAC_ONLY_SETTINGS.has('keepMacAwake')).toBe(true);

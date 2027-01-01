@@ -99,3 +99,6 @@ export const PAGE_ACTION = {
   on: 'on',
   off: 'off',
 } as const;
+
+/** The "i" beside a control that explains it (components/explain.tsx). */
+export const EXPLAIN = { about: (name: string) => `About ${name}` } as const;

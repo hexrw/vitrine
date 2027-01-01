@@ -54,7 +54,7 @@ describe('the mode', () => {
   test(
     'is the owner’s to turn on; a session shows its own and may only go back',
     async () => {
-      expect(await said(inside('session', 'mode'))).toEqual([0, 'normal']);
+      expect(await said(inside('session', 'mode'))).toEqual([0, 'short']);
       expect(await said(inside('session', 'mode', 'long'))).toEqual([
         2,
         expect.stringContaining('only the owner changes'),
