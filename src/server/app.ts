@@ -165,6 +165,8 @@ import { longModeOf, longRoutes } from './long-routes.ts';
 import { machineRoutes } from './machine-routes.ts';
 import { mapRoutes } from './map-routes.ts';
 import { neverRunRoutes } from './never-run-routes.ts';
+import { noticeRoutes } from './notice-routes.ts';
+import type { SystemNotices } from './notices.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { savedRoutes } from './saved-routes.ts';
@@ -350,6 +352,8 @@ export interface AppOptions {
   awake?: SettingsRouteOptions['awake'];
   /** Whether the desktop app sends the system notifications (desktop-lease.ts). */
   lease?: DesktopLease;
+  /** Finds and sends the system notifications (notices.ts); absent: none are. */
+  notices?: SystemNotices;
   /** What reads this computer for GET /api/machine; the system's when not given (tests). */
   machine?: MachineReader;
   /** This machine's load (load-watch.ts); one that never reads when not given. */
@@ -635,6 +639,7 @@ export function createApp({
   machine = new MachineReader(),
   load,
   lease = new DesktopLease(db),
+  notices,
   desktopInstalled = appInstalled,
   own,
 }: AppOptions) {
@@ -1564,8 +1569,10 @@ export function createApp({
     lease,
     machine,
     runs,
+    notices,
     notify: (sessions) => hub.notify(sessions),
   });
+  if (notices) noticeRoutes(app, db, notices);
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills

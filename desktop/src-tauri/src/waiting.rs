@@ -52,6 +52,44 @@ pub struct Notify {
     pub hide: bool,
 }
 
+/// A notification as the server made it (`SystemNotice` in src/shared/types.ts).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Made {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub body: String,
+    /// The path of the session's picture on the server.
+    pub picture: Option<String>,
+    /// Those of one group stack.
+    pub group: String,
+    /// A newer one with the same word takes the older one's place.
+    pub replaces: String,
+    /// It waits for an answer, and is over with it.
+    pub urgent: bool,
+    pub sound: bool,
+    /// The page a click opens.
+    pub to: String,
+    pub actions: Vec<Action>,
+}
+
+/// A button the server put on one.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+}
+
+/// The notifications the server made for this app, and which still wait for an answer
+/// (`DesktopNotices`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Making {
+    pub show: Vec<Made>,
+    /// None while the server does not know yet.
+    pub open: Option<Vec<String>>,
+}
+
 /// The sessions at work: all of them counted, the latest active named.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Working {
@@ -72,6 +110,8 @@ pub struct Waiting {
     pub resting: Vec<String>,
     /// None from a server older than the app's notifications.
     pub notify: Option<Notify>,
+    /// None from a server that makes none: the app then works out its own (notices.rs).
+    pub notices: Option<Making>,
     /// The shortcut the owner set for the panel; None for the app's own, and from an older server.
     #[serde(rename = "panelShortcut")]
     pub shortcut: Option<String>,

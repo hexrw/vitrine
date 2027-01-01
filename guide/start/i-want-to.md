@@ -13,6 +13,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - have what runs the sessions take up an update: [When nothing works](../sessions/restart-the-session-daemon.md)
 - see the sessions I ran before: [Older sessions](install-update-remove.md#bring-in-older-sessions)
 - have it in its own window, with notifications: [Desktop app](the-desktop-app.md)
+- answer from a notification, or get fewer: [Notifications on your computer](../todo/notifications.md)
 - see every page and setting: [Advanced mode](start-here.md#advanced-mode)
 - learn the keys: [Keyboard shortcuts](keyboard-shortcuts.md)
 - give it to a friend: [For a friend](give-vitrine-to-a-friend.md)

@@ -51,9 +51,7 @@ A session's row says on hover how many unread notices it has, and its menu then 
 
 ## System notifications
 
-When a running session starts waiting on you, or finishes a turn after working 45 seconds or more, your Mac shows a notification; clicking it opens the session. At most one per session per 30 seconds, none while you are typing in it. **System notifications** in Settings, **Sessions** turns them off.
-
-**Browser notifications**, in the same group, is a switch of its own for each browser: the same moments, while Vitrine's page is in the background. Neither reaches a paired device: notifications show on the Mac.
+Your computer also tells you when a session needs you or is done, with the session's icon and, in the desktop app, with buttons to answer. What of the Inbox is told that way too is yours to choose: [Notifications on your computer](notifications.md).
 
 ## From a session or a script
 

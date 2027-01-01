@@ -194,17 +194,17 @@ Copied both ways: the settings that are the person's (`of: 'person'` in `src/sha
 
 ## One notification
 
-A session that stops to ask is told by its own computer, as ever (`src/daemon/notify.ts`, the setting System notifications). When something begins to wait on a linked computer, this one asks how near the person is there and tells it itself if they are nearer to this one (`notifiesOn`): `here` before `near`, not known, `away` and `nobody`; equally near, the person's own computer before a server; else the one it waits on. When the two do not reach each other, each tells its own.
+A session that stops to ask is told by its own computer, as ever ([notifications.md](notifications.md), the setting System notifications). When something begins to wait on a linked computer, this one asks how near the person is there and tells it itself if they are nearer to this one (`notifiesOn`): `here` before `near`, not known, `away` and `nobody`; equally near, the person's own computer before a server; else the one it waits on. When the two do not reach each other, each tells its own.
 
-What was waiting before is no news: a list is compared with the last one heard, which is on disk, so a question is told once, also after a night's sleep. One that nobody answered is told again as on its own computer ([inbox.md](inbox.md), "Told again"): what is sent says how often each was told (`told`), and more often than before is news. Action items and Inbox notifications send none, as on one computer. At Look only that something waits is told, without a name. On a server without a desktop there is none.
+What was waiting before is no news: a list is compared with the last one heard, which is on disk, so a question is told once, also after a night's sleep. One that nobody answered is told again as on its own computer ([inbox.md](inbox.md), "Told again"): what is sent says how often each was told (`told`), and more often than before is news. Action items send none, as on one computer. At Look only that something waits is told, without a name. On a server without a desktop there is none.
 
-**The computer it waits on stays silent meanwhile.** Its session daemon sends its notifications and knows nothing of links, so its server holds them back as for the desktop app, by the row the daemon reads at each notice (`DesktopLease.elsewhere`, [desktop.md](desktop.md)). It does so on the other computer's word, by a rule under which the person may be told twice, and never not at all:
+**The computer it waits on stays silent meanwhile.** Its server sends none while that holds (`DesktopLease.elsewhere`, `wayOf` in `src/core/notice-way.ts`), by its desktop app neither, and its session daemon is silent as ever while a server runs. It does so on the other computer's word, by a rule under which the person may be told twice, and never not at all:
 
 - **Said** (`LinkNotices.tells`) on the stream with each sign of life: the person is `here`, and is told here what waits there. Only while this computer hears of it over a line that stands, by name (from Work on), with System notifications on and something to show them with.
 - **Heard** (`HeldBack`) only from a computer that may work here, and only while the person is nearer to that one (`notifiesOn`). It holds 65 seconds (`WORD_MS`), ends with the line, and is let go as the server stops; the row is put right as it starts.
 - **Kept to.** What waits is heard of some seconds later, when the person may have gone from one computer to the other. So the one that was silent says so with how near they are (`quiet`), up to 30 seconds after its silence ended, and the other one tells them whatever the two words are by then; also when no answer comes.
 
-All the daemon's notifications are held back, the one for a finished turn too, which no other computer sends. The desktop app of the computer it waits on is not: it sends its own. A computer that this one cannot reach (`inward`) has no stream to say anything on, and each tells its own.
+All of its notifications are held back, the one for a finished turn too, which no other computer sends. Only a desktop app from before the server made them sends its own. A computer that this one cannot reach (`inward`) has no stream to say anything on, and each tells its own.
 
 ## The routes for the page
 
@@ -304,4 +304,4 @@ VITRINE_LINK_LOOPBACK=1 VITRINE_COMPUTER_NAME=Second VITRINE_HOME=/tmp/second \
 
 ## Not built yet
 
-The pages for acting on a session of the other computer and for what waits there; the dialog that moves a session; a notification of the desktop app held back on the computer the person is not at, and cloning a repository the other computer lacks.
+The pages for acting on a session of the other computer and for what waits there; the dialog that moves a session, and cloning a repository the other computer lacks.

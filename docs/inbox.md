@@ -209,7 +209,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 What nobody answered is told once more after `remindAfterMinutes` (15) and a last time after `remindLastHours` (4), then never (`src/core/unanswered.ts` has the rules, `src/server/unanswered.ts` looks every half minute).
 
 - **What.** An open question on record, and the dialog a session Vitrine runs waits on (a permission prompt, a question, a plan). Not a question the owner put off, not one of a session that moved to another computer. One whose session went on without the answer (`wentOn` on its record, where a build keeps it) is told again once at most.
-- **By which way.** The Inbox (`unanswered`, one row per question, "Asked 4 h ago, told three times."), and one notification for all that is due at one look, the way the first came: the desktop app while it notifies (`asking[].request.id` gets a `~2`, so an app of any build takes the prompt for a new one and withdraws the older notification; an answer names the request without it), a linked computer while the person is told there (`told` in what it is sent), else this server as the session daemon would. `systemNotifications` off: the Inbox alone.
+- **By which way.** The Inbox (`unanswered`, one row per question, "Asked 4 h ago, told three times."), and one notification for all that is due at one look, by the way any goes ([notifications.md](notifications.md#by-which-way)), with the buttons of the dialog's own; a linked computer tells it while the person is told there (`told` in what it is sent). An older desktop app tells a dialog itself: `asking[].request.id` gets a `~2`, which is a new one to it, and an answer names the request without it. `systemNotifications` off: the Inbox alone.
 - **Not** while the presence says `here` and the session is on the screen (its chat open on a page, or looked at in the last 2 minutes): the step then passes in silence.
 - **Kept.** One row of `settings` that is no setting (`unansweredTold`): when each began to wait, its steps, how often it was told. A restart goes on from it. After a sleep of the computer, or a start, two minutes pass first, and steps missed are one. The first look ever tells nothing of what was open before.
 
@@ -223,6 +223,10 @@ Every 15 seconds the server compares the hosted sessions, as the daemon lists th
 - it is no routine's run (the routine tells of those), no branch (a rewind carries the session itself on), not archived, and not in a folder of Vitrine's own agents.
 
 The title is "<session> finished, 34 min", the time worked. The body is the line that sums up the last reply (`resultLine` in `src/core/replies.ts`, redacted), then what the session made since the prompt: "3 pictures, 1 video, PR #12". No model is asked. The turns and the wait are kept in memory: a turn that ended before the server started is never told, one under way then is, from the time its status began.
+
+### On the system too
+
+The setting `notifyKinds` (Settings, Notifications, **What is told**) tells groups of these kinds as system notifications too, all off by default: `src/shared/notice-kinds.ts` has which, [notifications.md](notifications.md) how. One that arrives read, as a quiet kind's does, is not.
 
 ### Adding a kind
 

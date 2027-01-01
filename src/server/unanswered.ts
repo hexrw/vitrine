@@ -1,16 +1,17 @@
 // Tells the owner again of what nobody answered (src/core/unanswered.ts has the rules; docs/inbox.md,
 // "Told again"): a look every half minute. Each goes to the Inbox, one row per question, and all that
-// is due at one look is one notification, by the way the first one came: the desktop app while it
-// notifies, a linked computer while the person is told there, else this server, as the session daemon
-// would. A question answered, dropped or expired is no longer among what waits, so nothing has to be
+// is due at one look is one notification, by the way any goes (notices.ts), but while the person is
+// told on a linked computer. A question answered, dropped or expired is no longer among what waits, so nothing has to be
 // called off.
 import type { Db } from '../core/db.ts';
 import { sessionNames } from '../core/desktop.ts';
 import { raiseNotification } from '../core/inbox.ts';
-import { localUrl } from '../core/paths.ts';
+import type { NoticeFacts } from '../core/notices.ts';
 import { clip, redact } from '../core/redact.ts';
 import { getSettings } from '../core/settings.ts';
 import {
+  ageWords,
+  answered,
   asked,
   type Due,
   lookAtWaiting,
@@ -19,7 +20,6 @@ import {
   toldLine,
   waitingNow,
 } from '../core/unanswered.ts';
-import type { Notifier } from '../daemon/notify.ts';
 import type { PresenceWord } from '../shared/types.ts';
 import type { DesktopLease } from './desktop-lease.ts';
 import { onScreen } from './on-screen.ts';
@@ -35,8 +35,15 @@ export interface UnansweredOptions {
   presence: () => Promise<{ word: PresenceWord }>;
   /** Whether a page shows the session's chat now. */
   watched: (sessionId: string) => boolean;
-  lease: Pick<DesktopLease, 'held' | 'toldElsewhere'>;
-  notifier: Pick<Notifier, 'notify'>;
+  lease: Pick<DesktopLease, 'app' | 'toldElsewhere'>;
+  /**
+   * Shows one on the system. `over`: whether what it tells of has been answered since; `asks`: the
+   * session whose dialog it is, which it may then answer.
+   */
+  tell: (
+    facts: Omit<NoticeFacts, 'id' | 'at'>,
+    options: { over: () => boolean; asks: string | null },
+  ) => unknown;
   notify: (sessions?: readonly string[]) => void;
   now?: () => number;
 }
@@ -100,7 +107,7 @@ export class Unanswered {
   }
 
   #tell(due: readonly Due[], now: number): void {
-    const { db, lease, notifier, notify } = this.#options;
+    const { db, lease, tell, notify } = this.#options;
     const texts = asked(db, due);
     const nameOf = sessionNames(
       db,
@@ -130,27 +137,35 @@ export class Unanswered {
       }
     }
     notify([...new Set(due.map((w) => w.sessionId))]);
-    const { systemNotifications, desktopNotifications, notificationsHide } = getSettings(db);
+    const { systemNotifications, desktopNotifications } = getSettings(db);
     // The linked computer the person is at hears of it over the link (link/notices.ts).
     if (systemNotifications === false || lease.toldElsewhere()) return;
-    // The app takes a dialog told again for a new one (src/core/desktop.ts); it knows no questions.
-    const app = lease.held() && desktopNotifications !== false;
-    const ours = said.filter((w) => !(app && w.kind === 'dialog'));
+    // An app that makes its own takes a dialog told again for a new one (src/core/desktop.ts); it
+    // knows no questions.
+    const itself = lease.app() === 'older' && desktopNotifications !== false;
+    const ours = said.filter((w) => !(itself && w.kind === 'dialog'));
     const [first] = ours;
     if (!first) return;
-    const alone = ours.length === 1;
-    notifier.notify({
-      session: 'unanswered',
-      title: alone
-        ? `${first.title} still waits for you`
-        : `${ours.length} questions still wait for you`,
-      body:
-        notificationsHide === true
-          ? ''
-          : alone
-            ? `${clip(first.text, 140)} ${first.line}`
-            : clip(ours.map((w) => w.title).join(', '), 140),
-      url: alone ? `${localUrl()}/s/${first.sessionId}` : `${localUrl()}/todo`,
-    });
+    const over = () => ours.every((w) => answered(db, w.key));
+    if (ours.length === 1) {
+      const what = `Still waits, asked ${ageWords(now - first.from)} ago`;
+      const asks = first.kind === 'dialog' ? first.sessionId : null;
+      tell(
+        { kind: 'again', session: nameOf(first.sessionId), what, text: first.text },
+        { over, asks },
+      );
+      return;
+    }
+    tell(
+      {
+        kind: 'again',
+        session: null,
+        title: `${ours.length} questions still wait for you`,
+        text: ours.map((w) => w.title).join(', '),
+        group: 'unanswered',
+        to: '/todo',
+      },
+      { over, asks: null },
+    );
   }
 }

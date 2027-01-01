@@ -234,6 +234,30 @@ export const SHORTCUT_FIELD = {
 } as const;
 
 /** In the desktop app, under Notifications from the desktop app: how the system stands to them. */
+/** The palette's way to Settings, Notifications; `find` is what its search is given. */
+export const NOTIFICATIONS_PALETTE = {
+  label: 'Notification settings',
+  words: 'system notifications browser sound alerts quiet kinds test hide settings',
+  find: 'Notifications',
+} as const;
+
+/** Settings, Notifications: the button that shows one, and what came of it, by the way it went. */
+export const TEST_NOTICE = {
+  title: 'Try it',
+  about: 'Shows one now, as the session that moved last would send it, the way they come here.',
+  send: 'Send a test notification',
+  sending: 'Sending…',
+  ways: {
+    app: 'Sent to the desktop app, which shows it within a few seconds.',
+    page: 'Shown by a page in this computer’s browser.',
+    fallback: 'Shown by Vitrine’s server. The desktop app’s have buttons as well.',
+    off: 'Not shown: System notifications is off.',
+    'nothing-here':
+      'This computer has nothing to show one with. Open the desktop app, or turn on Browser notifications.',
+  },
+  failed: 'Could not send it',
+} as const;
+
 export const DESKTOP_NOTICES = {
   allowed: 'On: the system lets Vitrine’s app notify.',
   /** With the button beside it. */

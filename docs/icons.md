@@ -55,6 +55,12 @@ Every body is rebuilt tag by tag from an allow list before it is kept (`cleanBod
 
 Where it shows: the Sessions list's cards (at the left, without a tile: the card has the icon's colour, thinly, and is its tile; a session with no icon shows its project's, else its letter, in the colour the default gives), the session bar, the board's cards and a ticket's sessions, a session's page beside its title (a button: Change icon…), a project's group heading in the list, the project's page, the Projects list, the sidebar's projects and the board's project filter.
 
+## As a picture
+
+What cannot draw the page's mark, such as a system notification, asks `GET /api/sessions/:id/icon.png?size=` (64, 128, the default, or 256). It is the mark as a light page draws it at its larger sizes: the same drawing in the same colour on the same tile, on white, as the system shows it over any ground. A session with no icon of its own has its project's, as on its card, else Vitrine's sign on the colour its id gives. Whoever may read the session may read it.
+
+`src/core/session-picture.ts` puts the checked drawing into an SVG and draws that with `@resvg/resvg-wasm`, a WebAssembly build of resvg with no native part, whose one file is in the finished program. It loads at the first picture. Each picture is kept in `<data>/icons/drawn` by icon, colour and size. While an icon's set is still on its way the picture shows Vitrine's sign, and the next asks again. The colours stand there a second time, and `tests/session-picture.test.ts` compares them with `app.css`.
+
 ## Choosing one
 
 - **A session, itself:** `vitrine icon --suggest` lists names that fit its titles, goal and first prompt (the icons common words of software work call for, then the kept sets' best match for its other words, then general ones) and the colours its project's recent sessions use least (ties turned per session); `vitrine icon <set:name> --color <colour>` sets it (the least used colour when left out). A name its set lacks is refused with close names; a twin icon and colour in a running session of the same project gets a gentle note; an owner's choice is kept and the command says so. The instructions block asks for it in one line, and the hooks ask once (below).

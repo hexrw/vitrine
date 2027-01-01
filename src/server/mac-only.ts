@@ -93,6 +93,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['GET', '/api/desktop/login'],
   ['POST', '/api/desktop/lease'],
   ['POST', '/api/desktop/answer'],
+  ['POST', '/api/desktop/notices/:id/press'],
+  // A system notification is this computer's: a page here shows one, and only here it is tried.
+  ['POST', '/api/notices/:id/claim'],
+  ['POST', '/api/notices/test'],
   ['POST', '/api/desktop/work/claim'],
   ['POST', '/api/desktop/work/:id/outcome'],
   ['GET', '/api/desktop/actions'],
@@ -371,7 +375,10 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'panelShortcut',
   'captureShortcut',
   'captureTarget',
-  // Its notifications: who sends them, whether one can allow a command, what is read over a shoulder.
+  // The notifications on this computer: which, whether with a sound, who sends them, whether one can
+  // allow a command, what is read over a shoulder.
+  'notifyKinds',
+  'notificationSound',
   'desktopNotifications',
   'notificationAnswers',
   'notificationsHide',

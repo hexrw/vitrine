@@ -418,7 +418,7 @@ fn take_orders(app: &AppHandle) {
                 Some(Order::Press(press)) => {
                     let last = desk.notifying.last.lock().unwrap().clone();
                     match last {
-                        Some(key) => notifying::pressed(&app, key, press),
+                        Some(key) => notifying::pressed(&app, key, press, None),
                         None => desk.say(format_args!("no notice to press")),
                     }
                 }

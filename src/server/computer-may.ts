@@ -75,6 +75,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['GET', '/api/events'],
       ['GET', '/api/sessions'],
       ['GET', CARD],
+      ['GET', `${CARD}/icon.png`],
       ['GET', `${CARD}/work`],
       ['GET', `${CARD}/activity`],
       ['GET', `${CARD}/plan`],
@@ -414,6 +415,8 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['all', '/api/machine'],
       ['all', '/api/machine/*'],
       ['all', '/api/desktop/*'],
+      // Shown on this computer's screen, by a page or the app on it.
+      ['all', '/api/notices/*'],
       ['all', '/api/gate'],
     ],
   },

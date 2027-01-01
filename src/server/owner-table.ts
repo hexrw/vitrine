@@ -287,6 +287,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/master/cards/:id'],
     // Allow and Deny on the desktop app's notification of a held request.
     ['POST', '/api/desktop/answer'],
+    ['POST', '/api/desktop/notices/:id/press'],
   ),
   ...owner(NO_SESSION_ACCEPTS, ['PUT', `${ONE}/auto-accept`]),
   // Itself or another; its plan too, which asks the other computer.
@@ -422,7 +423,13 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['GET', '/api/desktop/actions'],
     ['POST', '/api/desktop/actions/:id/run'],
   ),
-  ...owner(NO_SESSION_LEASES, ['POST', '/api/desktop/lease']),
+  ...owner(
+    NO_SESSION_LEASES,
+    ['POST', '/api/desktop/lease'],
+    // A page shows the one it claims, so a session that claimed it would keep it from the owner.
+    ['POST', '/api/notices/:id/claim'],
+  ),
+  ...owner(NO_SESSION_NOTIFIES, ['POST', '/api/notices/test']),
   ...owner(
     NO_SESSION_OPENS,
     ['GET', '/api/desktop/sessions/:id/folder'],

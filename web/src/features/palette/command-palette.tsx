@@ -5,6 +5,7 @@ import { useCommandState } from 'cmdk';
 import {
   ArrowDownToLine,
   BellPlus,
+  BellRing,
   Bookmark,
   BookOpen,
   Bot,
@@ -139,7 +140,7 @@ import {
 } from '@/lib/glossary-reminders';
 import { REMOTE_PALETTE } from '@/lib/glossary-remote';
 import { ROUTINES } from '@/lib/glossary-routines';
-import { KEEP_MAC_AWAKE_PALETTE } from '@/lib/glossary-settings';
+import { KEEP_MAC_AWAKE_PALETTE, NOTIFICATIONS_PALETTE } from '@/lib/glossary-settings';
 import { TEAM } from '@/lib/glossary-team';
 import { AFTER_SLEEP, LONG, LONG_PALETTE_WORDS, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
 import {
@@ -601,6 +602,15 @@ export default function CommandPalette({
       icon: Settings,
       hint: hintOf('goSettings'),
       run: then(() => void navigate({ to: '/settings' })),
+    },
+    {
+      id: 'notifications',
+      label: NOTIFICATIONS_PALETTE.label,
+      words: NOTIFICATIONS_PALETTE.words,
+      icon: BellRing,
+      run: then(
+        () => void navigate({ to: '/settings', search: { q: NOTIFICATIONS_PALETTE.find } }),
+      ),
     },
     ...Object.values(CONNECTIONS_PALETTE).map((entry) => ({
       id: entry.id,

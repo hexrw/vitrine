@@ -161,3 +161,25 @@ describe('whether the app runs', () => {
     app.stop();
   });
 });
+
+test('silent from the start to the end of a server that sends them itself, app or none', () => {
+  lease.stop();
+  const tells = new DesktopLease(db, () => now, true);
+  tells.settle();
+  expect(speaks()).toBe(false);
+  tells.take(true);
+  tells.take(false);
+  expect(speaks()).toBe(false);
+  tells.stop();
+  expect(speaks()).toBe(true);
+});
+
+test('says which app notifies: one that shows what the server makes, an older one, or none', () => {
+  expect(lease.app()).toBeNull();
+  lease.take(true);
+  expect(lease.app()).toBe('older');
+  lease.take(true, true);
+  expect(lease.app()).toBe('rich');
+  lease.take(false, true);
+  expect(lease.app()).toBeNull();
+});

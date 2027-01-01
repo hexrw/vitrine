@@ -1811,11 +1811,19 @@ export interface AppSettings {
    */
   videoRetentionDays?: number | null;
   /**
-   * A system notification when a session the session daemon runs starts
-   * waiting on the owner, or finishes a turn after working a while: from the desktop app while it
-   * sends them (desktopNotifications), else from the daemon. Default true.
+   * A system notification when a session Vitrine runs starts waiting on the owner, or finishes a
+   * turn after working a while: from the desktop app while it sends them (desktopNotifications),
+   * else from an open page, else from the server (docs/notifications.md). Default true.
    */
   systemNotifications?: boolean;
+  /**
+   * What is told that way, by the ids of src/shared/notice-kinds.ts. Default: questions, permission
+   * prompts, finished turns, what nobody answered, linked computers. This and the next: Mac-only,
+   * never the helper's or a session's.
+   */
+  notifyKinds?: string[];
+  /** One that waits for an answer makes the system's sound. Default false. */
+  notificationSound?: boolean;
   /**
    * The server's own, no setting of the owner's: whether the session daemon may notify now, which
    * it reads from the store at each notice (src/core/settings.ts, `letDaemonNotify`). It was the
@@ -2317,7 +2325,7 @@ export interface AppSettings {
   desktopNotifications?: boolean;
   /** Its notifications have Allow and Deny where all that is asked fits in one. Default true. */
   notificationAnswers?: boolean;
-  /** Its notifications name the session and not what it asks. Default false. */
+  /** System notifications say a session's title and the kind, and not what it said. Default false. */
   notificationsHide?: boolean;
   /**
    * The editor the desktop app opens a session's folder or file in, by its id in
@@ -2664,6 +2672,7 @@ export type SettingGroupId =
   | 'retention'
   | 'helper'
   | 'master'
+  | 'notifications'
   | 'inbox'
   | 'compaction'
   | 'usage'
@@ -12113,6 +12122,11 @@ export interface DesktopStatusResponse {
   openAtLogin?: boolean;
   /** What the owner wants of the app's notifications; an older server leaves it out: send none. */
   notify?: DesktopNotify;
+  /**
+   * The notifications as the server makes them, for an app that said it shows these
+   * (`POST /api/desktop/lease`, `notices`). Absent, it works out its own from what is above.
+   */
+  notices?: DesktopNotices;
   /** How many allowed requests of sessions wait to be done: the app then claims them, one by one. */
   work?: number;
   /**
@@ -12120,6 +12134,90 @@ export interface DesktopStatusResponse {
    * more: every session can read this. Null for none.
    */
   saved?: string | null;
+}
+
+/**
+ * What a system notification is about (src/core/notices.ts). `waiting` is a dialog that is neither a
+ * question nor a permission; `again` is what nobody answered, told once more; `computer` is what
+ * waits on a linked computer. Each but `test` is turned on and off by a group of
+ * src/shared/notice-kinds.ts.
+ */
+export type NoticeKind =
+  | 'question'
+  | 'permission'
+  | 'waiting'
+  | 'finished'
+  | 'again'
+  | 'computer'
+  | 'limits'
+  | 'routines'
+  | 'reminders'
+  | 'stopped'
+  | 'teams'
+  | 'messages'
+  | 'vitrine'
+  | 'test';
+
+/** A button of a notification, where the way it is shown can have any. */
+export interface NoticeAction {
+  /** `reply` takes a text; `choice:<n>` is the question's option with that number, from 0. */
+  id: 'allow' | 'deny' | 'reply' | `choice:${number}`;
+  label: string;
+}
+
+/**
+ * One system notification as every way shows it: the desktop app, a page in a browser and the
+ * server's own. Made in one place (src/core/notices.ts); each way leaves out what it cannot show.
+ */
+export interface SystemNotice {
+  /** One for each thing that happened. */
+  id: string;
+  kind: NoticeKind;
+  /** The session's title as the lists show it; without a session, what happened. */
+  title: string;
+  /** What kind it is, in a few words, and the project. */
+  subtitle: string;
+  /** Empty when the owner wants only the title and the kind. */
+  body: string;
+  /** The session's icon on its colour, a path of this server; null for Vitrine's own. */
+  picture: string | null;
+  /** Those of one group stack: a session's. */
+  group: string;
+  /** A newer one with the same word takes the older one's place: the group's, of one kind. */
+  replaces: string;
+  /** A session stands still until it is answered. */
+  urgent: boolean;
+  sound: boolean;
+  /** Where a click goes, a path of this server. */
+  to: string;
+  actions: NoticeAction[];
+  at: number;
+}
+
+/** The stream's `notice` event (GET /api/events): one that a page may claim and show. */
+export interface NoticeOffer {
+  id: string;
+}
+
+/** POST /api/notices/:id/claim: the page that asks shows it; 404 when another way has. */
+export interface NoticeClaimResponse {
+  notice: SystemNotice;
+}
+
+/** POST /api/notices/test: which way showed it, or why none did. */
+export interface NoticeTestResponse {
+  way: 'app' | 'page' | 'fallback' | 'off' | 'nothing-here';
+}
+
+/** What the desktop app shows of them (GET /api/desktop/status, to the app alone). */
+export interface DesktopNotices {
+  /** Those for the app to show, each once, the oldest first. */
+  show: SystemNotice[];
+  /**
+   * The ids of all that still wait for an answer: one of these kinds that the app shows and that is
+   * not here is over. Null while the server does not know yet, just after it started.
+   */
+  open: string[] | null;
 }
 
 /** The settings behind the desktop app's notifications. */

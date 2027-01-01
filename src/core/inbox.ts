@@ -252,7 +252,7 @@ function sessionLabel(
 }
 
 /** What a stored notification is about, with its name and link now. */
-function aboutOf(db: Db, type: string | null, id: string | null): InboxAbout | null {
+export function aboutOf(db: Db, type: string | null, id: string | null): InboxAbout | null {
   if (!type || !id) return null;
   switch (type) {
     case 'session': {

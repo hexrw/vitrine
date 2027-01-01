@@ -128,7 +128,13 @@ import { focusGroup, GroupIndex, GroupList, jumpToGroup, showMatch } from './gro
 import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
 import { KeepAwakeUntil } from './keep-awake-until';
 import { NeverRunEditor } from './never-run-editor';
-import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
+import {
+  BROWSER_NOTIFICATIONS_WORDS,
+  BrowserNotificationsRow,
+  NoticeKindsEditor,
+  TEST_NOTIFICATION_WORDS,
+  TestNotificationRow,
+} from './notifications-section';
 import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { RemoteSection } from './remote-section';
@@ -624,7 +630,8 @@ const EXTRA: Partial<Record<string, readonly string[]>> = {
   mode: [OWN_MODE_WORDS],
   layout: [`${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`],
   board: [GROUP_BY, `${defOf('hiddenProjects').label} ${SETTINGS.projectsAbout}`],
-  sessions: [BROWSER_NOTIFICATIONS_WORDS, SESSION_DAEMON_WORDS],
+  sessions: [SESSION_DAEMON_WORDS],
+  notifications: [BROWSER_NOTIFICATIONS_WORDS, TEST_NOTIFICATION_WORDS],
   composio: [
     `${COMPOSIO.key} ${COMPOSIO.region} ${COMPOSIO_PALETTE.words} ${COMPOSIO_APPS.connectWords}`,
   ],
@@ -1185,8 +1192,7 @@ function Groups({
   const shortcutLabel = defOf('panelShortcut').label;
   const captureLabel = defOf('captureShortcut').label;
   const programs = useProgramsHere();
-  const appNotifies =
-    settings.systemNotifications !== false && settings.desktopNotifications !== false;
+  const notifies = settings.systemNotifications !== false;
   const checkInTimesDef = defOf('masterCheckInTimes');
   const checkInTime = new RegExp(
     checkInTimesDef.type === 'list' && checkInTimesDef.pattern ? checkInTimesDef.pattern : '.',
@@ -1493,15 +1499,6 @@ function Groups({
               disabled={settingValue(ctx.settings, defOf('ticketStartsWork')) === false}
             />
           ),
-          systemNotifications: (
-            <>
-              <Setting ctx={ctx} setting="systemNotifications" />
-              <BrowserNotificationsRow
-                match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
-                query={query}
-              />
-            </>
-          ),
           thisComputer: <ThisComputerRow ctx={ctx} />,
           // Before its setting: the button, and how the daemon stands.
           daemonRestartAnyway: (
@@ -1539,6 +1536,65 @@ function Groups({
             </>
           ),
           ...startRows,
+        }}
+      />
+    ),
+    notifications: (
+      <RegistryGroup
+        ctx={ctx}
+        id="notifications"
+        rows={{
+          systemNotifications: (
+            <>
+              <Setting ctx={ctx} setting="systemNotifications" />
+              <TestNotificationRow
+                match={query !== '' && matchesText(TEST_NOTIFICATION_WORDS, query)}
+                query={query}
+                disabled={!notifies}
+              />
+            </>
+          ),
+          notifyKinds: (
+            <Setting ctx={ctx} setting="notifyKinds" disabled={!notifies}>
+              {() => (
+                <NoticeKindsEditor
+                  chosen={settings.notifyKinds ?? []}
+                  disabled={!notifies}
+                  onChange={(next, label, on) =>
+                    ctx.save(
+                      { notifyKinds: next },
+                      SETTINGS.saved(label, on ? WORDS.on : WORDS.off),
+                    )
+                  }
+                />
+              )}
+            </Setting>
+          ),
+          notificationSound: <Setting ctx={ctx} setting="notificationSound" disabled={!notifies} />,
+          desktopNotifications: (
+            <>
+              <div>
+                <Setting ctx={ctx} setting="desktopNotifications" disabled={!notifies} />
+                <DesktopNoticesLine />
+              </div>
+              <BrowserNotificationsRow
+                match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
+                query={query}
+              />
+            </>
+          ),
+          notificationAnswers: (
+            <Setting
+              ctx={ctx}
+              setting="notificationAnswers"
+              disabled={
+                !notifies ||
+                settings.desktopNotifications === false ||
+                settings.notificationsHide === true
+              }
+            />
+          ),
+          notificationsHide: <Setting ctx={ctx} setting="notificationsHide" disabled={!notifies} />,
         }}
       />
     ),
@@ -1804,26 +1860,6 @@ function Groups({
                 />
               )}
             </Setting>
-          ),
-          desktopNotifications: (
-            <div>
-              <Setting
-                ctx={ctx}
-                setting="desktopNotifications"
-                disabled={settings.systemNotifications === false}
-              />
-              <DesktopNoticesLine />
-            </div>
-          ),
-          notificationAnswers: (
-            <Setting
-              ctx={ctx}
-              setting="notificationAnswers"
-              disabled={!appNotifies || settings.notificationsHide === true}
-            />
-          ),
-          notificationsHide: (
-            <Setting ctx={ctx} setting="notificationsHide" disabled={!appNotifies} />
           ),
           // In the desktop app, those it found here; in a browser, all it knows.
           editorProgram: <Setting ctx={ctx} setting="editorProgram" here={programs?.editors} />,

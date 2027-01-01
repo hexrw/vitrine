@@ -562,7 +562,6 @@ describe('what the simple mode shows', () => {
       );
     expect(shown(SIMPLE)).toEqual([
       'Open a session on',
-      'System notifications',
       'Sleep when idle for',
       'Keep this Mac awake',
     ]);
@@ -572,7 +571,7 @@ describe('what the simple mode shows', () => {
     expect(settingShows('appearance', 'theme', SIMPLE)).toBe(true);
   });
 
-  test('Settings: the mode, Appearance, Sessions, the Inbox, the chat’s hooks and the desktop app', () => {
+  test('Settings: the mode, Appearance, Sessions, Notifications, the Inbox, the chat’s hooks and the desktop app', () => {
     const shown = Object.keys(SETTINGS_GROUPS).filter((g) => settingsGroupShows(g, SIMPLE));
     expect(shown.sort()).toEqual(
       [
@@ -582,6 +581,7 @@ describe('what the simple mode shows', () => {
         'desktop',
         'inbox',
         'mode',
+        'notifications',
         'remote',
         'sessions',
       ].sort(),

@@ -166,6 +166,7 @@ export const PALETTE = {
   worktrees: 'advanced',
   guide: 'both',
   settings: 'both',
+  notifications: 'both',
   // Settings' Remote access, and Pair a device there: in both modes, as the group is.
   'remote-access': 'both',
   'remote-pair': 'both',
@@ -616,6 +617,7 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   mode: 'both',
   appearance: 'both',
   sessions: 'both',
+  notifications: 'both',
   inbox: 'both',
   'chat-hooks': 'both',
   // Remote access: how anyone sets a phone up, so in both modes; on a device only This device.
@@ -652,7 +654,7 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
 export const SIMPLE_SETTINGS: Readonly<
   Partial<Record<SettingGroupId, readonly (keyof AppSettings)[]>>
 > = {
-  sessions: ['sessionDefaultView', 'systemNotifications', 'sessionSleepAfterHours', 'keepMacAwake'],
+  sessions: ['sessionDefaultView', 'sessionSleepAfterHours', 'keepMacAwake'],
 };
 
 /** Whether a setting of a group that shows stands on the page here, nothing being searched. */

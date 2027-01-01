@@ -62,25 +62,18 @@ In **Settings**, **Desktop app**, **Shortcut for quick capture** changes the key
 
 ## Get notifications you can answer
 
-While the app runs, it tells you when a session Vitrine runs needs you, or finishes a turn after working a while.
+While the app runs, it shows the notifications about your sessions itself, each with the session's icon and, on a Mac, with buttons.
 
-1. In the app's window, open **Settings**, **Desktop app**. Under **Notifications from the desktop app**, press **Turn on**.
+1. In the app's window, open **Settings**, **Notifications**. Under **Notifications from the desktop app**, press **Turn on**.
 2. On a Mac, allow Vitrine's notifications when the system asks. On Linux nothing asks: they are on as soon as the app runs.
-
-Then:
+3. Press **Send a test notification** to see one.
 
 - Click a notification to open the session.
-- On a Mac, one about a permission has "Allow", "Deny" and "Open" when all it asks fits in it: a command, an address or a file to read. "Allow" and "Deny" answer the session, and you stay in the program you are in. When a session asks to open something on your screen, "Allow" is for this once. On a locked Mac, "Allow" asks you to unlock it first.
-- On Linux none has "Allow" or "Deny", since another program could press them there. Click it and answer in Vitrine.
-- A change to a file has no buttons, as the notification cannot show the change. Neither has a longer command, one that cannot be taken back (such as deleting a folder), a question or a plan. Click it and answer on the session's page.
-- If the session asks something else by the time you press, nothing is answered, and its page opens.
-- You get none for a session whose page is in front of you, at most one per session in 30 seconds, and at most six a minute. When you answer elsewhere, the notification goes away.
+- On a Mac, **Allow once** and **Deny** answer a permission whose whole command, address or file stands in it; a question has its choices, or **Reply**.
+- On Linux none has an answer, as another program could press it there.
+- When you answer elsewhere, the notification goes away.
 
-When you quit the app, or never turn its notifications on, the ones you had before go on: they come from Vitrine itself, without the buttons.
-
-If others can see your screen, turn on **Hide what a session asks** there: a notification then names the session alone. To get none at all, turn off **System notifications** in **Settings**, **Sessions**.
-
-If you pressed "Don't Allow", Vitrine cannot ask again. On a Mac, open System Settings, Notifications, choose Vitrine and turn them on there.
+If you pressed "Don't Allow", Vitrine cannot ask again. On a Mac, open System Settings, Notifications, choose Vitrine and turn them on there. What each says, what its buttons do and how to get fewer: [Notifications on your computer](../todo/notifications.md).
 
 ## Open a session's folder in your own programs
 

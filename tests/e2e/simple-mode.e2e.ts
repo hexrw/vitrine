@@ -170,7 +170,6 @@ test('Settings, Sessions: what a newcomer looks for, the rest behind More in Adv
   const group = page.locator('#settings-sessions');
   const row = (key: string) => group.locator(`[data-setting~="${key}"]`);
   await expect(row('sessionDefaultView')).toBeVisible();
-  await expect(row('systemNotifications')).toBeVisible();
   await expect(row('sessionSleepAfterHours')).toBeVisible();
   await expect(row('voiceLanguages')).toHaveCount(0);
   const height = (await group.boundingBox())?.height ?? 0;

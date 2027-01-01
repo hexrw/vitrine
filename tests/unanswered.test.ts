@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { NoticeFacts } from '../src/core/notices.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-unanswered-'));
 process.env.VITRINE_HOME = HOME;
@@ -27,11 +28,7 @@ const START = Date.UTC(2026, 5, 1, 8);
 
 afterAll(() => rmSync(HOME, { recursive: true, force: true }));
 
-interface Said {
-  title: string;
-  body: string;
-  url?: string;
-}
+type Said = Omit<NoticeFacts, 'id' | 'at'>;
 
 const made = <T>(record: T | null): T => {
   if (record === null) throw new Error('no such session');
@@ -43,7 +40,11 @@ let n = 0;
 async function setUp() {
   const db = open(join(HOME, `t${++n}.db`));
   const person = { word: 'away' as 'away' | 'here', watching: false, asked: 0 };
-  const lease = { app: false, elsewhere: false };
+  const lease: { app: 'rich' | 'older' | null; elsewhere: boolean } = {
+    app: null,
+    elsewhere: false,
+  };
+  let over = () => false;
   const said: Said[] = [];
   let now = START;
   const session = (id: string, over: Partial<typeof schema.sessions.$inferInsert> = {}) => {
@@ -79,8 +80,11 @@ async function setUp() {
         return { word: person.word };
       },
       watched: () => person.watching,
-      lease: { held: () => lease.app, toldElsewhere: () => lease.elsewhere },
-      notifier: { notify: (notice) => said.push(notice) > 0 },
+      lease: { app: () => lease.app, toldElsewhere: () => lease.elsewhere },
+      tell: (facts, options) => {
+        said.push(facts);
+        over = options.over;
+      },
       notify: () => {},
       now: () => now,
     });
@@ -106,6 +110,7 @@ async function setUp() {
     person,
     lease,
     said,
+    over: () => over(),
     session,
     ask,
     pass,
@@ -133,9 +138,13 @@ describe('a question a session asked', () => {
     expect(s.said).toEqual([]);
     await s.pass(2 * MIN);
     expect(s.said).toHaveLength(1);
-    expect(s.said[0]).toMatchObject({ title: 'Fix the cart still waits for you' });
-    expect(s.said[0]?.body).toBe('Red or blue? Asked 15 min ago, told twice.');
-    expect(s.said[0]?.url).toEndWith('/s/cart');
+    expect(s.said[0]).toMatchObject({
+      kind: 'again',
+      session: { id: 'cart', hostedId: 'h-cart', title: 'Fix the cart' },
+      what: 'Still waits, asked 15 min ago',
+      text: 'Red or blue?',
+    });
+    expect(s.over()).toBe(false);
     await s.pass(3 * HOUR);
     expect(s.said).toHaveLength(1);
     await s.pass(HOUR);
@@ -155,12 +164,13 @@ describe('a question a session asked', () => {
     updateRecord(s.db, other, { state: 'answered', answer: 'now' }, 'owner', { now: s.now() });
     await s.pass(2 * MIN);
     expect(s.said).toHaveLength(1);
-    expect(s.said[0]?.title).toBe('Fix the cart still waits for you');
+    expect(s.said[0]?.session?.title).toBe('Fix the cart');
     settleInbox(s.db, s.now());
     expect(s.inbox()[0]?.read_at).toBeNull();
     updateRecord(s.db, id, { state: 'answered', answer: 'red' }, 'owner', { now: s.now() });
     settleInbox(s.db, s.now());
     expect(s.inbox()[0]?.read_at).not.toBeNull();
+    expect(s.over()).toBe(true);
     await s.pass(HOUR);
     expect(s.said).toHaveLength(1);
   });
@@ -174,9 +184,9 @@ describe('a question a session asked', () => {
     expect(s.said).toHaveLength(1);
     expect(s.said[0]).toMatchObject({
       title: '2 questions still wait for you',
-      body: 'Fix the cart, Fix the docs',
+      text: 'Fix the cart, Fix the docs',
+      to: '/todo',
     });
-    expect(s.said[0]?.url).toEndWith('/todo');
     expect(s.inbox()).toHaveLength(2);
   });
 
@@ -191,7 +201,8 @@ describe('a question a session asked', () => {
     s.person.watching = false;
     await s.pass(HOUR);
     expect(s.said).toHaveLength(1);
-    expect(s.said[0]?.body).toContain('told twice');
+    expect(s.said[0]?.what).toBe('Still waits, asked 1 h ago');
+    expect(s.inbox()[0]?.body).toContain('told twice');
     // Nobody was asked where the person is while nothing was due.
     expect(s.person.asked).toBe(2);
   });
@@ -218,7 +229,8 @@ describe('a question a session asked', () => {
     expect(s.said).toHaveLength(1);
     await s.pass(10 * MIN);
     expect(s.said).toHaveLength(2);
-    expect(s.said[1]?.body).toContain('told three times');
+    expect(s.said[1]?.what).toBe('Still waits, asked 1 h ago');
+    expect(s.inbox()[0]?.body).toContain('told three times');
   });
 
   test('one its session went on without is told once more and no last time', async () => {
@@ -274,8 +286,8 @@ test('what was open before the first look ever is not told', async () => {
     db,
     presence: async () => ({ word: 'away' }),
     watched: () => false,
-    lease: { held: () => false, toldElsewhere: () => false },
-    notifier: { notify: (notice) => said.push(notice) > 0 },
+    lease: { app: () => null, toldElsewhere: () => false },
+    tell: (facts) => said.push(facts),
     notify: () => {},
     now: () => now,
   });
@@ -301,10 +313,10 @@ describe('a permission prompt that waits', () => {
     expect(s.said).toHaveLength(2);
   });
 
-  test('by the desktop app while it notifies: a request it has not seen', async () => {
+  test('by a desktop app that makes its own notifications: a request it has not seen', async () => {
     const at = s.now();
     waits(at);
-    s.lease.app = true;
+    s.lease.app = 'older';
     const held = {
       id: 'r1',
       sessionId: 'cart',
