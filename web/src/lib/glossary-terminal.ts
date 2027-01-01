@@ -332,7 +332,7 @@ export const TERMINAL = {
   exitedNote: (how: string) =>
     `${how}: this is its last screen. Resuming starts Claude again here.`,
   removedTitle: 'This session was removed',
-  removedBody: 'Its terminal and record are gone; Claude’s own transcript stays.',
+  removedBody: 'Its record here is gone; Claude’s own transcript stays.',
   notFoundTitle: 'Session not found',
   notFoundBody:
     'No session in Vitrine has this id: the link may be cut short or mistyped. The list shows every session.',
@@ -1020,7 +1020,7 @@ export const LIFECYCLE = {
 export const COMPACT_NOW = {
   action: 'Compact',
   title: (name: string) => `Compact “${name}”?`,
-  body: 'Claude Code replaces the conversation so far with a summary, so the next turns read less. The terminal shows it as it goes.',
+  body: 'Claude Code replaces the conversation so far with a summary, so the next turns read less. The chat says when it is done.',
   focus: 'Focus',
   focusPlaceholder: 'What the summary keeps in view (optional)',
   focusHint: 'One line; Claude Code’s own summary when left empty.',
