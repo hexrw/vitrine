@@ -8,7 +8,7 @@ export const NODE_W = 360;
 export const NODE_H = 240;
 export const NODE_GAP = 24;
 /** A region's head, where its name stands, and the space round its cells. */
-export const REGION_HEAD = 72;
+export const REGION_HEAD = 96;
 export const REGION_PAD = 24;
 /** Between two regions, at least. */
 export const REGION_GAP = 48;

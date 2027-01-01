@@ -34,7 +34,7 @@ Each level ends a little lower than it begins, so a zoom at rest on the border d
 
 The whole map grows about as wide as it is high (`SHAPE`, 1.15): the page beside the Sessions list is 1.24 on a laptop's screen and about 1 in half of one.
 
-Everything is a multiple of 24: a card 360 by 240, 24 between two, 72 for a region's head, 48 between regions.
+Everything is a multiple of 24: a card 360 by 240, 24 between two, 96 for a region's head, 48 between regions.
 
 `GET /api/map` answers the places and who started whom, and changes nothing. What a session is called, does and asks comes from `GET /api/hosted-sessions`, which the Sessions list holds already; so the map is open with one small request (1.2 ms and 9 kB gzipped with 300 sessions). A paired device may read it, a Claude Code session may not.
 
@@ -43,10 +43,10 @@ Everything is a multiple of 24: a card 360 by 240, 24 between two, 72 for a regi
 | Line | Drawn |
 |---|---|
 | Who started whom (an arrow) | for all, at most 60 at once, those that wait first, then the newest |
-| Same files (dashed, in the waiting ink) | for all, as above |
+| Same files (dashed; never orange, which means that something waits) | for all, as above |
 | Branch, same ticket; same folder while at most 4 sessions share it | for the session one points at or chose |
 
-Far out, lines between the same two regions are one with their number, and those inside a region are left out. The one chosen shows all of its own, with words on them unless the map is far, and everything else fades. **Show** in the bar switches the first two; the setting is `mapLines`, and it is the person's, so linked computers share it.
+Far out, lines between the same two regions are one with their number, and those inside a region are left out. Between cards only the lines of the session one points at or chose are drawn, on a second canvas over the cards: under them, all of them were stubs in the gaps. None while one searches. The one chosen shows all of its own, with words on them unless the map is far, and everything else fades. **Show** in the bar switches the first two; the setting is `mapLines`, and it is the person's, so linked computers share it.
 
 ## Moving
 

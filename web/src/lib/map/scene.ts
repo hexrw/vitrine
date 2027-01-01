@@ -395,11 +395,10 @@ export function found(nodes: readonly MapNode[], typed: string): MapNode[] | nul
   return hits.sort((a, b) => rank(a) - rank(b) || Number(b.waits) - Number(a.waits));
 }
 
-/** The next that waits for the person after `from`, round the whole map; null when none does. */
+/** The next that waits for the person, in the Sessions list's order: who waits longest first. */
 export function nextWaiting(nodes: readonly MapNode[], from: string | null): MapNode | null {
-  const at = nodes.findIndex((n) => n.key === from);
-  const round = [...nodes.slice(at + 1), ...nodes.slice(0, at + 1)];
-  return round.find((n) => n.waits) ?? null;
+  const round = nodes.filter((n) => n.waits).sort((a, b) => a.at - b.at);
+  return round[round.findIndex((n) => n.key === from) + 1] ?? round[0] ?? null;
 }
 
 /** Regions that stood somewhere else before: each was full and had to go where there was room. */

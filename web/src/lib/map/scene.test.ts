@@ -141,7 +141,7 @@ describe('who is on the map', () => {
       map: { places, starters: {} },
     });
     expect(s.node.get(nodeKey('a'))?.rect.x).toBe(480 + 24 + 384);
-    expect(s.node.get(nodeKey('b'))?.rect).toMatchObject({ x: 480 + 24, y: 240 + 72 });
+    expect(s.node.get(nodeKey('b'))?.rect).toMatchObject({ x: 480 + 24, y: 240 + 96 });
   });
 
   test("a linked computer's sessions have its region, and ask for nobody while it is away", () => {
@@ -269,6 +269,16 @@ describe('finding', () => {
       'Release notes',
       'Release notes 34',
     ]);
+  });
+
+  test('who waits longest is the first of those that wait, wherever it stands', () => {
+    const waits = { status: 'waiting' } as const;
+    const late = scene([
+      hosted('a', { ...waits, activeAt: NOW - 60_000 }),
+      hosted('b', { ...waits, activeAt: NOW - 3_600_000 }),
+    ]);
+    const [first, second] = [nextWaiting(late.nodes, null), nextWaiting(late.nodes, 's:b')];
+    expect([first?.title, second?.title]).toEqual(['b', 'a']);
   });
 
   test('the next that waits goes round the map', () => {

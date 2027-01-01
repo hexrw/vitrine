@@ -2,7 +2,7 @@
 // names, the lines, a tile for every session that is no card in the page, and last what waits for
 // the person. Names and marks keep their size at every zoom. Nothing here measures the page. What a
 // line joins and which are drawn is lib/map/lines.ts; the colours are map-paint.ts.
-import type { Rect } from '@shared/map-layout';
+import { REGION_HEAD, type Rect } from '@shared/map-layout';
 import type { Camera } from '@/lib/map/camera';
 import { rectInWindow, seenOf, toWindow } from '@/lib/map/camera';
 import type { Bundle, MapLine, Relation } from '@/lib/map/lines';
@@ -17,6 +17,8 @@ export interface Drawing {
   paint: Paint;
   /** Those that are cards in the page: no tile for them. */
   cards: ReadonlySet<string>;
+  /** Cards stand over this canvas: the lines are on one over them (drawOver). */
+  over: boolean;
   /** Single lines, or while far those between two regions as one. */
   lines: readonly MapLine[];
   bundles: readonly Bundle[];
@@ -33,13 +35,14 @@ export interface Drawing {
 const DIM = 0.35;
 const NAME_PX = 13;
 /** A region narrower than this on the screen has no name. */
-const NAMED_FROM = 80;
+const NAMED_FROM = 56;
 /** A tile narrower than this is its mark alone. */
 const TILE_FROM = 24;
 const DASHED: ReadonlySet<Relation> = new Set(['files']);
 const DOTTED: ReadonlySet<Relation> = new Set(['branch']);
 
 type Ctx = CanvasRenderingContext2D;
+type Said = { words: string; half: Point };
 
 const box = (ctx: Ctx, r: Rect, radius: number) => {
   ctx.beginPath();
@@ -116,30 +119,39 @@ function cut(ctx: Ctx, text: string, width: number): string {
 }
 
 /** A region's ground, and for a team its edge in the team's colour: it is more than a place. */
-function region(ctx: Ctx, { paint }: Drawing, r: MapRegion, at: Rect, zoom: number): void {
+function ground(
+  ctx: Ctx,
+  { paint }: Drawing,
+  r: MapRegion,
+  at: Rect,
+  zoom: number,
+  strong: boolean,
+): void {
   box(ctx, at, Math.max(4, Math.min(16, 32 * zoom)));
   ctx.fillStyle = paint.region;
   ctx.fill();
   if (r.kind !== 'team') return;
-  ctx.globalAlpha *= 0.55;
+  ctx.globalAlpha = strong ? 0.55 : 0.55 * DIM;
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = paint.icon[r.color] ?? paint.edge;
   ctx.stroke();
-  ctx.globalAlpha /= 0.55;
+  ctx.globalAlpha = 1;
 }
 
 /** A region's name over its cells, and how many of its sessions wait. */
 function head(ctx: Ctx, { paint, paused }: Drawing, r: MapRegion, at: Rect, zoom: number): void {
-  if (at.w < NAMED_FROM) return;
-  const room = 72 * zoom;
-  // Where the head is lower than the letters, they stand half in the gap over the region.
-  const y = at.y + (room >= 20 ? room / 2 : (72 - 48) * 0.5 * zoom);
+  // It stays in sight while a part of the region is, as its left edge leaves the window.
+  const left = Math.max(at.x, 0);
+  if (at.x + at.w - left < NAMED_FROM) return;
+  const room = REGION_HEAD * zoom;
+  const size = Math.round(Math.max(10, Math.min(NAME_PX, room * 0.95)));
+  const y = at.y + room / 2;
   const pad = Math.min(24 * zoom, 16);
-  let [x, end] = [at.x + Math.max(3, pad), at.x + at.w - Math.max(3, pad)];
+  let [x, end] = [left + Math.max(3, pad), at.x + at.w - Math.max(3, pad)];
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   if (r.waits > 0) {
-    ctx.font = `600 ${NAME_PX}px ${paint.font}`;
+    ctx.font = `600 ${size}px ${paint.font}`;
     const words = String(r.waits);
     end -= ctx.measureText(words).width;
     ctx.fillStyle = paint.waitingInk;
@@ -149,7 +161,6 @@ function head(ctx: Ctx, { paint, paused }: Drawing, r: MapRegion, at: Rect, zoom
     end -= 10;
   }
   const roomy = zoom >= 0.28;
-  ctx.font = `600 ${NAME_PX}px ${paint.font}`;
   if (r.kind === 'team' || roomy) {
     // Its colour, as the list's heading has its icon.
     ctx.beginPath();
@@ -163,7 +174,7 @@ function head(ctx: Ctx, { paint, paused }: Drawing, r: MapRegion, at: Rect, zoom
     : '';
   ctx.font = `400 12px ${paint.font}`;
   const factsWide = facts ? ctx.measureText(facts).width + 10 : 0;
-  ctx.font = `${r.kind === 'team' ? 600 : 500} ${NAME_PX}px ${paint.font}`;
+  ctx.font = `${r.kind === 'team' ? 600 : 500} ${size}px ${paint.font}`;
   const name = cut(ctx, r.name, Math.max(0, end - x - factsWide));
   ctx.fillStyle = paint.ink;
   ctx.fillText(name, x, y);
@@ -208,12 +219,13 @@ function curve(
   from: Rect,
   to: Rect,
   wide: number,
+  /** So far outside the two it ends; negative: inside, so that one between neighbours shows. */
+  gap = 1,
 ): { half: Point } {
-  const a = edgeToward(from, middle(to), 1);
-  const b = edgeToward(to, middle(from), 2);
+  const a = edgeToward(from, middle(to), gap);
+  const b = edgeToward(to, middle(from), gap);
   const { by, half } = bend(a, b);
-  const warns = kind === 'files';
-  ctx.strokeStyle = warns ? paint.waitingInk : paint.line;
+  ctx.strokeStyle = paint.line;
   ctx.fillStyle = ctx.strokeStyle;
   ctx.lineWidth = wide;
   ctx.setLineDash(DASHED.has(kind) ? [5, 4] : DOTTED.has(kind) ? [1.5, 3.5] : []);
@@ -252,6 +264,34 @@ function label(ctx: Ctx, paint: Paint, words: string, at: Point): void {
   ctx.fillText(text, at.x, at.y + 0.5);
 }
 
+/** The lines, and where their words go: those are drawn last. */
+function lines(ctx: Ctx, cam: Camera, d: Drawing): Said[] {
+  const { scene, paint } = d;
+  const at = (r: Rect) => rectInWindow(cam, r);
+  const said: Said[] = [];
+  for (const line of d.lines) {
+    const [from, to] = [scene.node.get(line.from), scene.node.get(line.to)];
+    if (!from || !to) continue;
+    const { half } = curve(ctx, paint, line.kind, at(from.rect), at(to.rect), d.words ? 2 : 1.5);
+    if (d.words && said.length < 12) said.push({ words: d.words(line), half });
+  }
+  for (const b of d.bundles) {
+    const [from, to] = [scene.region.get(b.from), scene.region.get(b.to)];
+    if (!from || !to) continue;
+    const wide = Math.min(3, 1 + b.count * 0.5);
+    const { half } = curve(ctx, paint, b.kind, at(from.rect), at(to.rect), wide, -10);
+    if (b.count > 1) said.push({ words: String(b.count), half });
+  }
+  return said;
+}
+
+/** On a canvas of its own over the cards: the lines of the session one points at or chose. */
+export function drawOver(ctx: Ctx, cam: Camera, size: Size, density: number, d: Drawing): void {
+  ctx.setTransform(density, 0, 0, density, 0, 0);
+  ctx.clearRect(0, 0, size.width, size.height);
+  for (const s of lines(ctx, cam, d)) label(ctx, d.paint, s.words, s.half);
+}
+
 export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: Drawing): void {
   const { scene, paint, cards, lit, focus } = d;
   const { zoom } = cam;
@@ -266,23 +306,8 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
     ctx.globalAlpha = on ? 1 : DIM;
   };
 
-  ctx.globalAlpha = 1;
-  for (const r of regions) region(ctx, d, r, at(r.rect), zoom);
-
-  const said: { words: string; half: Point }[] = [];
-  for (const line of d.lines) {
-    const [from, to] = [scene.node.get(line.from), scene.node.get(line.to)];
-    if (!from || !to) continue;
-    const { half } = curve(ctx, paint, line.kind, at(from.rect), at(to.rect), d.words ? 2 : 1.5);
-    if (d.words && said.length < 12) said.push({ words: d.words(line), half });
-  }
-  for (const b of d.bundles) {
-    const [from, to] = [scene.region.get(b.from), scene.region.get(b.to)];
-    if (!from || !to) continue;
-    const { half } = curve(ctx, paint, b.kind, at(from.rect), at(to.rect), 1.5);
-    if (b.count > 1) said.push({ words: String(b.count), half });
-  }
-
+  for (const r of regions) ground(ctx, d, r, at(r.rect), zoom, !lit || litIn.has(r.key));
+  const said = d.over ? [] : lines(ctx, cam, d);
   for (const n of nodes) {
     if (cards.has(n.key)) continue;
     fade(!lit || lit.has(n.key));
@@ -299,7 +324,8 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
     mark(ctx, paint, 'waiting', middle(r), Math.max(10, Math.min(16, r.w * 0.24)));
   }
   ctx.globalAlpha = 1;
-  const chosen = focus ? scene.node.get(focus) : undefined;
+  // A card wears its own ring.
+  const chosen = focus && !cards.has(focus) ? scene.node.get(focus) : undefined;
   if (chosen) {
     const r = inflate(at(chosen.rect), 3);
     box(ctx, r, Math.max(4, 14 * Math.min(1, zoom * 1.4)));
@@ -312,8 +338,8 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
 
 /** Where a region's name is pressed: its head, and the gap over it. */
 export const headAt = (cam: Camera, r: MapRegion, p: Point): boolean => {
-  const top = toWindow(cam, { x: r.rect.x, y: r.rect.y - 24 });
+  const top = toWindow(cam, r.rect);
   const wide = r.rect.w * cam.zoom;
-  const tall = Math.max(18, 96 * cam.zoom);
+  const tall = Math.max(14, REGION_HEAD * cam.zoom);
   return p.x >= top.x && p.x < top.x + wide && p.y >= top.y && p.y < top.y + tall;
 };

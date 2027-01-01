@@ -15,7 +15,7 @@ import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
 import { under } from '@/lib/map/view';
 import { type Point, type WheelIntent, wheelIntent, wheelPan, wheelZoomFactor } from '@/lib/zoom';
 import type { MapCamera } from './map-camera';
-import { type Drawing, drawMap, headAt } from './map-canvas';
+import { type Drawing, drawMap, drawOver, headAt } from './map-canvas';
 import { onColours, type Paint, readPaint } from './map-paint';
 import type { MapView } from './use-map-view';
 
@@ -54,6 +54,8 @@ export function MapStage({
 }): ReactNode {
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  /** Over the cards, for the lines of the session one points at or chose. */
+  const over = useRef<HTMLCanvasElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const paint = useRef<Paint | null>(null);
   const now = useRef<Omit<Drawing, 'paint'>>({ ...drawing, scene, cards: new Set() });
@@ -71,14 +73,19 @@ export function MapStage({
     const el = stage.current;
     const surface = canvas.current;
     const ctx = surface?.getContext('2d');
-    if (!el || !surface || !ctx) return;
+    const upper = over.current;
+    const top = upper?.getContext('2d');
+    if (!el || !surface || !ctx || !upper || !top) return;
+    let drawnOver = false;
     paint.current = readPaint(el);
     let density = 1;
     const fit = () => {
       const size = { width: el.clientWidth, height: el.clientHeight };
       density = Math.min(DENSITY_MOST, window.devicePixelRatio || 1);
-      surface.width = Math.round(size.width * density);
-      surface.height = Math.round(size.height * density);
+      for (const c of [surface, upper]) {
+        c.width = Math.round(size.width * density);
+        c.height = Math.round(size.height * density);
+      }
       camera.resize(size);
       camera.redraw();
     };
@@ -91,7 +98,13 @@ export function MapStage({
         layer.current.style.willChange = moving ? 'transform' : '';
       }
       if (paint.current) {
-        drawMap(ctx, cam, camera.size, density, { ...now.current, paint: paint.current });
+        const drawing = { ...now.current, paint: paint.current };
+        drawMap(ctx, cam, camera.size, density, drawing);
+        const any = drawing.over && drawing.lines.length > 0;
+        if (any || drawnOver) {
+          drawOver(top, cam, camera.size, density, any ? drawing : { ...drawing, lines: [] });
+        }
+        drawnOver = any;
       }
     });
     const uncolour = onColours(() => {
@@ -153,7 +166,7 @@ export function MapStage({
   };
   useEffect(() => () => window.clearTimeout(resting.current.timer), []);
 
-  const over = (event: { target: EventTarget }) =>
+  const onTop = (event: { target: EventTarget }) =>
     event.target instanceof Element && event.target.closest('[data-map-over], button') !== null;
 
   return (
@@ -164,7 +177,7 @@ export function MapStage({
       data-map-stage={view.level}
       className="absolute inset-0 touch-none select-none overflow-hidden bg-background data-[dragging]:cursor-grabbing"
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
-        if (event.button !== 0 || over(event)) return;
+        if (event.button !== 0 || onTop(event)) return;
         const at = pointIn(event.currentTarget, event);
         fingers.current.set(event.pointerId, at);
         if (fingers.current.size === 1) {
@@ -180,7 +193,7 @@ export function MapStage({
         const before = fingers.current.get(event.pointerId);
         if (!before) {
           if (event.pointerType !== 'mouse') return;
-          const hit = over(event) ? null : hitAt(at);
+          const hit = onTop(event) ? null : hitAt(at);
           el.style.cursor = hit ? 'pointer' : '';
           point(hit && 'node' in hit ? hit.node.key : null);
           return;
@@ -211,13 +224,13 @@ export function MapStage({
       onPointerLeave={() => point(null)}
       onClick={(event: MouseEvent<HTMLDivElement>) => {
         // A drag's end is no press.
-        if (moved.current || over(event)) return;
+        if (moved.current || onTop(event)) return;
         const hit = hitAt(pointIn(event.currentTarget, event));
         if (event.detail > 1) onEnter(hit);
         else onPress(hit);
       }}
       onContextMenu={(event) => {
-        if (over(event)) return;
+        if (onTop(event)) return;
         event.preventDefault();
         const hit = hitAt(pointIn(event.currentTarget, event));
         if (hit && 'node' in hit) onMenu(hit.node, { x: event.clientX, y: event.clientY });
@@ -229,6 +242,7 @@ export function MapStage({
         <div ref={layer} data-map-cards="" className="absolute top-0 left-0 size-0 origin-top-left">
           {cards}
         </div>
+        <canvas ref={over} className="pointer-events-none absolute inset-0 size-full" />
       </div>
       {children}
     </div>

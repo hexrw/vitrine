@@ -246,14 +246,18 @@ export function MapPage(): ReactNode {
   // Far out the words would cover the tiles they are about.
   const words =
     near && view.level !== 'far'
-      ? (line: { kind: Relation; says?: string }) =>
-          [MAP.lines[line.kind], line.kind === 'started' ? null : line.says]
-            .filter(Boolean)
-            .join(': ')
+      ? (line: { kind: Relation; from: string; says?: string }) =>
+          line.kind === 'started'
+            ? line.from === near
+              ? MAP.started
+              : MAP.lines.started
+            : [MAP.lines[line.kind], line.says].filter(Boolean).join(': ')
       : null;
   const drawing = {
-    lines: far ? [] : drawn.lines,
-    bundles: far ? bundled(drawn.lines, (key) => scene.node.get(key)?.region) : [],
+    over: view.level !== 'far',
+    // Between cards only those of one session: under so many cards the others were but stubs.
+    lines: far || hits || (view.level !== 'far' && !near) ? [] : drawn.lines,
+    bundles: far && !hits ? bundled(drawn.lines, (key) => scene.node.get(key)?.region) : [],
     words,
     focus,
     lit,

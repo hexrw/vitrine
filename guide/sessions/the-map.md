@@ -33,8 +33,8 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 ## The lines
 
 - An arrow goes from a session to one it started.
-- A dashed orange line joins two sessions that change the same files.
-- Choose a session to see all of its own lines with words, its branches, its folder and its ticket among them. The rest fades.
+- A dashed line joins two sessions that change the same files.
+- From far you see those between teams and projects. Point at a session, or choose it, to see all of its own lines with words, its branches, its folder and its ticket among them. The rest fades.
 
 **Show** in the bar switches the arrows and the dashed lines off and on. With very many, only the 60 that matter most are drawn until you choose a session.
 
