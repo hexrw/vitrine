@@ -1,0 +1,539 @@
+// The Map (docs/map.md): every session at its own place, those of a team, a project or a linked
+// computer together, with the lines between them. Far out each is a tile with its state; nearer, a
+// card. This file holds what is chosen, searched and shown, the bar and the keys; the drawing and
+// the hands are map-stage.tsx, where each session stands is the server's (src/core/map/places.ts).
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { Maximize, Minus, Network, Plus, Search, Waypoints, X } from 'lucide-react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { toast } from 'sonner';
+import { computersQuery } from '@/api/computers';
+import { hostedSessionsQuery } from '@/api/hosted';
+import { mapQuery } from '@/api/map';
+import { settingsQuery } from '@/api/queries';
+import { EmptyState } from '@/components/empty-state';
+import { PageFrame } from '@/components/page-frame';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { useShortcuts } from '@/features/shortcuts/registry';
+import { askRowMenu } from '@/features/terminal/row-menu-ask';
+import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useNow } from '@/hooks/use-now';
+import { useSaveSetting } from '@/hooks/use-save-setting';
+import { MAP_PAGE } from '@/lib/glossary';
+import { MAP } from '@/lib/glossary-map';
+import { centred, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
+import { MID_FROM } from '@/lib/map/levels';
+import { bundled, linesFor, type Relation, SWITCHED } from '@/lib/map/lines';
+import {
+  found,
+  linesOf,
+  type MapNode,
+  nextWaiting,
+  regionsMoved,
+  relationsInWords,
+  sceneOf,
+} from '@/lib/map/scene';
+import { type Arrow, neighbour } from '@/lib/map/view';
+import { nextStop } from '@/lib/zoom';
+import { MapCamera } from './map-camera';
+import { MapCard } from './map-card';
+import { MapList } from './map-list';
+import { EdgeChips, RegionInView, TileLabel, ZoomNumber } from './map-overlay';
+import { type Hit, MapStage } from './map-stage';
+import { useMapView } from './use-map-view';
+import { useSaid } from './use-said';
+
+/** From here on Enter opens the session in focus; further out it goes closer first. */
+const OPENS_FROM = 0.77;
+const NO_FACTS: readonly string[] = [];
+
+const still = (): boolean => {
+  const { motion } = document.documentElement.dataset;
+  return (
+    motion === 'on' ||
+    (motion !== 'off' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  );
+};
+
+const anchorOf = (key: string): HTMLElement | null =>
+  document.querySelector<HTMLElement>(`[data-map-node="${CSS.escape(key)}"]`);
+
+export function MapPage(): ReactNode {
+  useDocumentTitle(MAP_PAGE);
+  const now = useNow();
+  const search = useSearch({ from: '/map' });
+  const navigate = useNavigate();
+  const save = useSaveSetting();
+  const list = useQuery(hostedSessionsQuery);
+  const places = useQuery(mapQuery);
+  const computers = useQuery({ ...computersQuery, enabled: list.data !== undefined }).data;
+  const settings = useQuery(settingsQuery).data?.settings;
+  // Without the places every session would stand elsewhere for a moment.
+  const ready = list.data !== undefined && !places.isPending;
+  const scene = useMemo(
+    () => sceneOf({ list: ready ? list.data : undefined, computers, map: places.data, now }),
+    [ready, list.data, computers, places.data, now],
+  );
+  const said = useSaid(scene.waiting > 0, now);
+
+  const [camera] = useState(() => new MapCamera());
+  useEffect(() => () => camera.stop(), [camera]);
+  const view = useMapView(camera, scene);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [pointed, setPointed] = useState<string | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+
+  // ------------------------------------------------------------ where one looks
+
+  const placed = useRef(false);
+  const { at, to } = search;
+  useLayoutEffect(() => {
+    camera.bound(scene.bounds);
+    if (placed.current || !ready || camera.size.width === 0) return;
+    placed.current = true;
+    camera.move(fromAddress(at, camera.size) ?? fit(scene.bounds, camera.size));
+  }, [camera, scene.bounds, ready, at]);
+
+  // The address keeps the view, so Back from a session returns to it.
+  useEffect(
+    () =>
+      camera.follow((cam, moving) => {
+        if (moving || !placed.current || camera.size.width === 0) return;
+        const here = toAddress(cam, camera.size);
+        void navigate({
+          to: '/map',
+          search: (was) => (was.at === here ? was : { ...was, at: here }),
+          replace: true,
+          resetScroll: false,
+        });
+      }),
+    [camera, navigate],
+  );
+
+  const byHand = useRef(false);
+  /** The focus goes to a session's link in the list; the map follows only as far as it must. */
+  const choose = useCallback((key: string, hand = false) => {
+    byHand.current = hand;
+    anchorOf(key)?.focus({ preventScroll: true });
+    byHand.current = false;
+    setFocus(key);
+  }, []);
+  const goTo = useCallback(
+    (node: MapNode, zoom = 1) => {
+      camera.fly(centred(node.rect, zoom, camera.size), still());
+      choose(node.key, true);
+    },
+    [camera, choose],
+  );
+  const fitTo = (key?: string) => {
+    const rect = key ? scene.region.get(key)?.rect : scene.bounds;
+    camera.fly(fit(rect ?? null, camera.size), still());
+  };
+  const onFocus = useCallback(
+    (key: string) => {
+      setFocus(key);
+      const node = nodes.current.get(key);
+      if (!byHand.current && node) {
+        camera.fly(reveal(camera.now, node.rect, camera.size), still());
+      }
+    },
+    [camera],
+  );
+  const nodes = useRef(scene.node);
+  useLayoutEffect(() => {
+    nodes.current = scene.node;
+  });
+
+  const open = useCallback(
+    (node: MapNode) => {
+      if (node.session) {
+        void navigate({ to: '/sessions/{-$id}', params: { id: node.session.id } });
+      } else if (node.linked?.href) {
+        window.open(node.linked.href, '_blank', 'noopener');
+      }
+    },
+    [navigate],
+  );
+  /** Closer first, and from near into the session itself. */
+  const enter = useCallback(
+    (node: MapNode) => {
+      if (camera.now.zoom >= OPENS_FROM) open(node);
+      else goTo(node);
+    },
+    [camera, open, goTo],
+  );
+
+  // Show on the map: from a session's menu or the palette (`?to=`), once it is known.
+  useEffect(() => {
+    if (!to || !ready || camera.size.width === 0) return;
+    const node = scene.node.get(to);
+    if (node) goTo(node);
+    else toast(MAP.notOnMap);
+    void navigate({ to: '/map', search: (was) => ({ ...was, to: undefined }), replace: true });
+  }, [to, ready, scene.node, camera, goTo, navigate]);
+
+  // A region that had to go elsewhere says so: nothing on the map moves unseen.
+  const before = useRef(places.data?.places);
+  useEffect(() => {
+    const [key] = regionsMoved(before.current, places.data?.places);
+    before.current = places.data?.places;
+    const region = key ? scene.region.get(key) : undefined;
+    if (!region) return;
+    toast(MAP.moved(region.name), {
+      action: {
+        label: MAP.goThere,
+        onClick: () => camera.fly(fit(region.rect, camera.size), still()),
+      },
+    });
+  }, [places.data, scene.region, camera]);
+
+  // ------------------------------------------------------- what is drawn strongly
+
+  const chosenLines = settings?.mapLines ?? SWITCHED;
+  const kinds = useMemo(() => new Set<Relation>(chosenLines), [chosenLines]);
+  const hits = useMemo(() => found(scene.nodes, typed ?? ''), [scene.nodes, typed]);
+  const near = pointed ?? focus;
+  const drawn = useMemo(
+    () => linesFor(near ? linesOf(scene, near) : scene.lines, kinds, near),
+    [scene, kinds, near],
+  );
+  const far = camera.now.zoom < MID_FROM && near === null;
+  const lit = useMemo(() => {
+    if (hits) return new Set(hits.map((n) => n.key));
+    if (!focus) return null;
+    const own = linesOf(scene, focus);
+    return own.length > 0 ? new Set([focus, ...own.flatMap((l) => [l.from, l.to])]) : null;
+  }, [hits, focus, scene]);
+  const words = near
+    ? (line: { kind: Relation; says?: string }) =>
+        [MAP.lines[line.kind], line.kind === 'started' ? null : line.says]
+          .filter(Boolean)
+          .join(': ')
+    : null;
+  const drawing = {
+    lines: far ? [] : drawn.lines,
+    bundles: far ? bundled(drawn.lines, (key) => scene.node.get(key)?.region) : [],
+    words,
+    focus,
+    lit,
+    paused: MAP.paused,
+  };
+
+  // --------------------------------------------------------------------- acting
+
+  const zoomBy = (direction: 1 | -1) => {
+    const middle = { x: camera.size.width / 2, y: camera.size.height / 2 };
+    camera.fly(zoomTo(camera.now, nextStop(camera.now.zoom, direction), middle), still());
+  };
+  const zoomFull = () => {
+    const node = focus ? scene.node.get(focus) : undefined;
+    if (node) goTo(node);
+    else {
+      const middle = { x: camera.size.width / 2, y: camera.size.height / 2 };
+      camera.fly(zoomTo(camera.now, 1, middle), still());
+    }
+  };
+  const openSearch = () => {
+    setTyped((was) => was ?? '');
+    requestAnimationFrame(() => field.current?.select());
+  };
+  const closeSearch = () => {
+    setTyped(null);
+    if (focus) choose(focus, true);
+  };
+  const menuFor = (node: MapNode, place: { x: number; y: number } | null) => {
+    if (!node.session) return;
+    choose(node.key, true);
+    const box = document.querySelector('[data-map-stage]')?.getBoundingClientRect();
+    const cam = camera.now;
+    const under = {
+      x: (box?.left ?? 0) + node.rect.x * cam.zoom + cam.x + 12,
+      y: (box?.top ?? 0) + (node.rect.y + node.rect.h) * cam.zoom + cam.y - 2,
+    };
+    askRowMenu(node.session, anchorOf(node.key), place ?? under);
+  };
+  const onPress = (hit: Hit) => {
+    if (!hit) setFocus(null);
+    else if ('node' in hit) choose(hit.node.key, true);
+    else fitTo(hit.region.key);
+  };
+  const onEnter = (hit: Hit) => {
+    if (hit && 'node' in hit) enter(hit.node);
+  };
+  const back = () => {
+    if (typed !== null) closeSearch();
+    else if (focus && camera.now.zoom >= OPENS_FROM) fitTo(scene.node.get(focus)?.region);
+    else if (focus) setFocus(null);
+    else fitTo();
+  };
+  const step = (arrow: Arrow) => {
+    const from = focus ? scene.node.get(focus) : undefined;
+    const middle = camera.size;
+    const here = {
+      key: '',
+      rect: {
+        x: (middle.width / 2 - camera.now.x) / camera.now.zoom,
+        y: (middle.height / 2 - camera.now.y) / camera.now.zoom,
+        w: 0,
+        h: 0,
+      },
+    };
+    const next = from
+      ? neighbour(scene.nodes, from, arrow)
+      : [...scene.nodes].sort(
+          (a, b) =>
+            Math.hypot(a.rect.x - here.rect.x, a.rect.y - here.rect.y) -
+            Math.hypot(b.rect.x - here.rect.x, b.rect.y - here.rect.y),
+        )[0];
+    if (next) choose(next.key);
+  };
+  const nextWaits = () => {
+    const next = nextWaiting(scene.nodes, focus);
+    if (next) goTo(next, Math.max(camera.now.zoom, 0.63));
+  };
+
+  useShortcuts('map', {
+    'map.move': (event) => step(event.key as Arrow),
+    'map.search': openSearch,
+    'map.in': () => zoomBy(1),
+    'map.out': () => zoomBy(-1),
+    'map.all': () => fitTo(),
+    'map.full': zoomFull,
+    'map.menu': () => {
+      const node = focus ? scene.node.get(focus) : undefined;
+      if (!node) return false;
+      menuFor(node, null);
+    },
+    'map.back': back,
+    nextNeeds: nextWaits,
+  });
+
+  // --------------------------------------------------------------------- the page
+
+  const labelled = view.level === 'far' ? scene.node.get(near ?? '') : undefined;
+  const cards = view.cards.flatMap((key) => {
+    const node = scene.node.get(key);
+    if (!node) return [];
+    const close = view.level === 'near';
+    return (
+      <MapCard
+        key={key}
+        node={node}
+        step={view.step}
+        near={close}
+        said={said(node)}
+        facts={
+          close
+            ? [
+                node.lead ? MAP.lead : null,
+                node.project,
+                ...(node.session?.tickets ?? []).slice(0, 2),
+                ...relationsInWords(scene, key),
+              ].filter((f): f is string => !!f)
+            : NO_FACTS
+        }
+        now={now}
+        dim={lit !== null && !lit.has(key)}
+        chosen={focus === key}
+        onOpen={open}
+      />
+    );
+  });
+
+  return (
+    <PageFrame
+      crumb={MAP_PAGE}
+      underBoard={false}
+      width="whole"
+      count={
+        scene.nodes.length > 0 && (
+          <span className="flex items-center gap-2">
+            {MAP.running(scene.running)}
+            {scene.waiting > 0 && (
+              <button
+                type="button"
+                onClick={nextWaits}
+                title={MAP.nextWaiting}
+                className="rounded-sm text-waiting-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {MAP.waiting(scene.waiting)}
+              </button>
+            )}
+          </span>
+        )
+      }
+      actions={
+        <div className="flex items-center gap-1">
+          <Button size="icon-sm" variant="ghost" aria-label={MAP.search} onClick={openSearch}>
+            <Search aria-hidden="true" />
+          </Button>
+          <div className="flex items-center text-muted-foreground text-xs @max-lg/pane:hidden">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={MAP.zoomOut}
+              onClick={() => zoomBy(-1)}
+            >
+              <Minus aria-hidden="true" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              title={MAP.full}
+              className="px-0 font-normal text-xs"
+              onClick={zoomFull}
+            >
+              <ZoomNumber camera={camera} />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={MAP.zoomIn}
+              onClick={() => zoomBy(1)}
+            >
+              <Plus aria-hidden="true" />
+            </Button>
+          </div>
+          <Button size="sm" variant="ghost" title={MAP.fitAbout} onClick={() => fitTo()}>
+            <Maximize aria-hidden="true" />
+            {MAP.fit}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="ghost">
+                <Waypoints aria-hidden="true" />
+                {MAP.show}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              <DropdownMenuLabel>{MAP.showAbout}</DropdownMenuLabel>
+              {SWITCHED.map((kind) => (
+                <DropdownMenuCheckboxItem
+                  key={kind}
+                  checked={kinds.has(kind)}
+                  onSelect={(event) => event.preventDefault()}
+                  onCheckedChange={(on) =>
+                    save({
+                      mapLines: SWITCHED.filter((k) => (k === kind ? on === true : kinds.has(k))),
+                    })
+                  }
+                >
+                  <span className="grid">
+                    {MAP.lines[kind]}
+                    <span className="text-muted-foreground text-xs">{MAP.linesAbout[kind]}</span>
+                  </span>
+                </DropdownMenuCheckboxItem>
+              ))}
+              <p className="px-2 py-1.5 text-muted-foreground text-xs">
+                {drawn.more > 0 ? MAP.more(drawn.more) : MAP.ofOne}
+              </p>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() =>
+                  void navigate({ to: '/sessions/{-$id}', params: { id: undefined } })
+                }
+              >
+                {MAP.asList}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      }
+    >
+      <MapList
+        scene={scene}
+        focus={focus}
+        said={said}
+        now={now}
+        onEnter={enter}
+        onFocus={onFocus}
+      />
+      <MapStage
+        camera={camera}
+        scene={scene}
+        view={view}
+        drawing={drawing}
+        cards={cards}
+        onPress={onPress}
+        onEnter={onEnter}
+        onMenu={menuFor}
+        onPoint={setPointed}
+      >
+        {ready && scene.nodes.length === 0 && (
+          <div data-map-over="" className="absolute inset-0 grid place-items-center">
+            <EmptyState title={MAP.empty} icon={Network}>
+              {MAP.emptyAbout}
+            </EmptyState>
+          </div>
+        )}
+        <EdgeChips
+          camera={camera}
+          scene={scene}
+          onGo={(n) => goTo(n, Math.max(camera.now.zoom, 0.63))}
+        />
+        {typed === null && (
+          <RegionInView camera={camera} scene={scene} onGo={(r) => fitTo(r.key)} />
+        )}
+        {labelled && <TileLabel camera={camera} node={labelled} said={said(labelled)} />}
+        {typed !== null && (
+          <search
+            data-map-over=""
+            className="absolute top-2 left-2 z-20 flex w-80 max-w-[calc(100%-1rem)] items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-(--lift-shadow)"
+          >
+            <Input
+              ref={field}
+              autoFocus
+              value={typed}
+              aria-label={MAP.search}
+              placeholder={MAP.searchHint}
+              className="h-7 border-0 bg-transparent shadow-none focus-visible:ring-0"
+              onChange={(event) => setTyped(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  closeSearch();
+                }
+                const [first] = hits ?? [];
+                if (event.key === 'Enter' && first) {
+                  event.preventDefault();
+                  setTyped(null);
+                  goTo(first);
+                }
+              }}
+            />
+            <span aria-live="polite" className="shrink-0 text-muted-foreground text-xs">
+              {hits ? MAP.found(hits.length) : ''}
+            </span>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={MAP.clearSearch}
+              onClick={closeSearch}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </search>
+        )}
+      </MapStage>
+    </PageFrame>
+  );
+}

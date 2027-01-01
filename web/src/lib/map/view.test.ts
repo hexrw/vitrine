@@ -1,7 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { levelAt, MOST_CARDS, TEXT_STEPS, textStep } from './levels';
 import { bundled, linesFor, type MapLine, MOST_LINES } from './lines';
-import { beyond, cardsFor, neighbour, type Spot, seen, touches, under } from './view';
+import {
+  aFewNew,
+  beyond,
+  cardsFor,
+  edgeToward,
+  neighbour,
+  type Spot,
+  seen,
+  touches,
+  under,
+} from './view';
 
 /** A grid of sessions `cols` wide, as cells of one region. */
 const grid = (count: number, cols: number): Spot[] =>
@@ -157,4 +167,17 @@ describe('lines', () => {
       { kind: 'files', from: 'left', to: 'right', count: 2 },
     ]);
   });
+});
+
+test('a pass while moving makes only a few new cards, and keeps those there are', () => {
+  const before = new Set(['a', 'd']);
+  expect(aFewNew(before, ['a', 'b', 'c', 'd', 'e'], 2)).toEqual(['a', 'b', 'c', 'd']);
+  expect(aFewNew(before, ['b'], 0)).toEqual([]);
+});
+
+test('a line ends on the edge that faces where it comes from', () => {
+  const card = { x: 0, y: 0, w: 360, h: 240 };
+  expect(edgeToward(card, { x: 1180, y: 120 })).toEqual({ x: 360, y: 120 });
+  expect(edgeToward(card, { x: 180, y: -500 }, 10)).toEqual({ x: 180, y: -10 });
+  expect(edgeToward(card, { x: 180, y: 120 })).toEqual({ x: 180, y: 120 });
 });

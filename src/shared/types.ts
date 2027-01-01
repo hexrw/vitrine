@@ -2104,6 +2104,8 @@ export interface AppSettings {
   teamMessagesDay?: number;
   /** A teammate's message wakes a session that sleeps, within the caps. Default false. */
   teamWakes?: boolean;
+  /** The lines the Map draws between sessions while none is chosen: `started`, `files`. */
+  mapLines?: ('started' | 'files')[];
   /**
    * Percent of the 5-hour window used on every account from which work that starts by itself waits
    * for the reset (src/core/plan-share.ts); 0: never. Default 85.
@@ -2435,6 +2437,7 @@ export type SidebarItem =
   | 'improvements'
   | 'vault'
   | 'sessions'
+  | 'map'
   | 'skills'
   | 'days'
   | 'projects'

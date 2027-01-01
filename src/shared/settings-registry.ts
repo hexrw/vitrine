@@ -149,6 +149,7 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'improvements', label: 'Improvements' },
   { value: 'vault', label: 'Vault' },
   { value: 'sessions', label: 'Sessions' },
+  { value: 'map', label: 'Map' },
   { value: 'skills', label: 'Skills' },
   { value: 'days', label: 'Day by day' },
   { value: 'projects', label: 'Projects' },
@@ -933,6 +934,22 @@ const DEFINITIONS: {
       'Off, a session that sleeps gets what its team wrote with its next prompt. On, it is woken for it, as far as the numbers of running sessions allow.',
     default: false,
     helper: 'never',
+  },
+  mapLines: {
+    group: 'sessions',
+    of: 'person',
+    section: 'Map',
+    type: 'list',
+    label: 'Lines on the map',
+    description:
+      'The lines the Map draws between sessions: who started whom, and who changes the same files.',
+    default: ['started', 'files'],
+    ordered: false,
+    options: [
+      { value: 'started', label: 'Started by' },
+      { value: 'files', label: 'Same files' },
+    ],
+    maxItems: 2,
   },
   longDefault: {
     group: 'sessions',

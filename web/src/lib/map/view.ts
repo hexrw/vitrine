@@ -124,3 +124,28 @@ export function beyond<T extends Spot>(spots: readonly T[], part: Rect): Record<
     bottom: nearest(found.bottom),
   };
 }
+
+/**
+ * The next set of cards, no more than `most` new ones at a time: while the fingers move, a pass that
+ * makes forty cards at once is felt. Those left out stand as tiles until the next pass.
+ */
+export function aFewNew(
+  before: ReadonlySet<string>,
+  next: readonly string[],
+  most: number,
+): string[] {
+  let fresh = 0;
+  return next.filter((key) => before.has(key) || ++fresh <= most);
+}
+
+/** Where a line between two cards begins or ends: on the edge that faces the other's middle. */
+export function edgeToward(rect: Rect, to: Point, gap = 0): Point {
+  const from = middleOf(rect);
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  if (dx === 0 && dy === 0) return from;
+  const share = Math.min(
+    dx === 0 ? Number.POSITIVE_INFINITY : (rect.w / 2 + gap) / Math.abs(dx),
+    dy === 0 ? Number.POSITIVE_INFINITY : (rect.h / 2 + gap) / Math.abs(dy),
+  );
+  return { x: from.x + dx * share, y: from.y + dy * share };
+}

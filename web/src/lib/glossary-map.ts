@@ -1,0 +1,97 @@
+// The Map's words (docs/map.md). Loaded with the page; its name is in glossary.ts, where the column
+// and the palette read it.
+
+import { TERMINAL } from './glossary-terminal';
+import type { Relation } from './map/lines';
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The first names of a list, and how many more there are. */
+function names(files: readonly string[], all: number): string {
+  const shown = files.slice(0, 3).map((f) => f.split('/').pop() || f);
+  const more = all - shown.length;
+  return more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ');
+}
+
+export const MAP = {
+  region: { team: 'Team', project: 'Project', computer: 'Computer' },
+  running: (n: number) => `${n} running`,
+  waiting: (n: number) => TERMINAL.needCount(n),
+  nextWaiting: 'Go to the next one (W)',
+
+  search: 'Search the map',
+  searchHint: 'Session, team, project',
+  found: (n: number) => (n === 0 ? 'Nothing found' : count(n, 'session', 'sessions')),
+  clearSearch: 'Clear the search',
+
+  fit: 'Fit',
+  fitAbout: 'Show the whole map',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  full: 'Zoom to 100%',
+  zoom: (percent: number) => `${percent}%`,
+  zoomNow: (percent: number) => `Zoom: ${percent}%`,
+
+  show: 'Show',
+  showAbout: 'Lines between sessions',
+  lines: {
+    started: 'Started by',
+    files: 'Same files',
+    branch: 'Branch of',
+    folder: 'Same folder',
+    ticket: 'Same ticket',
+  } satisfies Record<Relation, string>,
+  linesAbout: {
+    started: 'An arrow from the session that started it',
+    files: 'Both change the same files',
+  },
+  ofOne: 'Branches, folders and tickets in common show for the session you choose.',
+  more: (n: number) => `${count(n, 'more line', 'more lines')}: choose a session to see its own`,
+
+  files: names,
+  /** One line in words, as seen from one of its two sessions. */
+  relation: (kind: Relation, from: boolean, other: string, says?: string): string => {
+    switch (kind) {
+      case 'started':
+        return from ? `Started ${other}` : `Started by ${other}`;
+      case 'files':
+        return `Changes the same files as ${other}${says ? `: ${says}` : ''}`;
+      case 'branch':
+        return from ? `${other} is a branch of it` : `Branch of ${other}`;
+      case 'folder':
+        return `In the same folder as ${other}`;
+      case 'ticket':
+        return `Same ticket as ${other}${says ? `: ${says}` : ''}`;
+    }
+  },
+
+  open: 'Open',
+  lead: 'lead',
+  paused: 'paused',
+  blocked: 'Blocked',
+  asList: 'Show as a list',
+  /** The list a screen reader gets, and its headings. */
+  listName: 'Sessions on the map',
+  listHelp:
+    'Arrow keys go to the nearest session that way, Enter goes closer and then opens it, W goes to the next one that waits for you.',
+  heading: (kind: 'team' | 'project' | 'computer', name: string, n: number, waits: number) =>
+    [
+      `${name}, ${kind}`,
+      count(n, 'session', 'sessions'),
+      waits > 0 ? TERMINAL.needCount(waits) : null,
+    ]
+      .filter(Boolean)
+      .join(', '),
+  lastSeen: (ago: string) => `Last seen ${ago}`,
+
+  /** At an edge of the window: how many wait beyond it. */
+  beyond: (n: number, edge: 'left' | 'right' | 'top' | 'bottom') =>
+    `${TERMINAL.needCount(n)} ${{ left: 'to the left', right: 'to the right', top: 'further up', bottom: 'further down' }[edge]}`,
+
+  moved: (name: string) => `${name} moved: it needed room`,
+  goThere: 'Go there',
+  notOnMap: 'That session is not on the map: it has slept for more than a day, or it is archived.',
+
+  empty: 'No session runs',
+  emptyAbout: 'Each session you start gets a place here, beside those of its team or its project.',
+} as const;

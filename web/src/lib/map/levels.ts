@@ -34,3 +34,5 @@ export const TEXT_STEPS = [0.33, 0.4, 0.5, 0.63, 0.75, 0.85, 1, 1.25, 1.6, 2, 2.
 /** The largest step that is no larger than the zoom, so letters only ever grow a little. */
 export const textStep = (zoom: number): number =>
   [...TEXT_STEPS].reverse().find((step) => step <= zoom + 1e-3) ?? TEXT_STEPS[0];
+
+export const percentOf = (zoom: number): number => Math.round(zoom * 100);

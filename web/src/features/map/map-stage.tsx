@@ -1,0 +1,244 @@
+// The map's window: the canvas, over it the cards in one layer with one transform, and the hands
+// that move both. A wheel's notch and a pinch zoom, two fingers on a trackpad and a drag move, as in
+// the screenshot viewer (lib/zoom.ts). A press chooses a session, a second one goes to it, a right
+// click opens its row's menu; the same is done by the keys (map-page.tsx).
+import {
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react';
+import { type Camera, pan, pinch, toMap, zoomTo } from '@/lib/map/camera';
+import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
+import { under } from '@/lib/map/view';
+import { type Point, type WheelIntent, wheelIntent, wheelPan, wheelZoomFactor } from '@/lib/zoom';
+import type { MapCamera } from './map-camera';
+import { type Drawing, drawMap, headAt } from './map-canvas';
+import { onColours, type Paint, readPaint } from './map-paint';
+import type { MapView } from './use-map-view';
+
+/** So far a press may wander and still be one. */
+const SLOP = 4;
+/** The pointer rests so long on a session before its lines show. */
+const POINT_MS = 120;
+const DENSITY_MOST = 2;
+
+export type Hit = { node: MapNode } | { region: MapRegion } | null;
+
+export function MapStage({
+  camera,
+  scene,
+  view,
+  drawing,
+  cards,
+  onPress,
+  onEnter,
+  onMenu,
+  onPoint,
+  children,
+}: {
+  camera: MapCamera;
+  scene: Scene;
+  view: MapView;
+  drawing: Omit<Drawing, 'paint' | 'cards' | 'scene'>;
+  cards: ReactNode;
+  onPress: (hit: Hit) => void;
+  onEnter: (hit: Hit) => void;
+  onMenu: (node: MapNode, at: Point) => void;
+  /** The session the pointer rests on. */
+  onPoint: (key: string | null) => void;
+  /** What lies over the map and keeps its size: chips, the search. */
+  children?: ReactNode;
+}): ReactNode {
+  const stage = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const paint = useRef<Paint | null>(null);
+  const now = useRef<Omit<Drawing, 'paint'>>({ ...drawing, scene, cards: new Set() });
+  const step = useRef(view.step);
+
+  // What is drawn next follows each pass; the layer's transform goes with its cards' new size.
+  useLayoutEffect(() => {
+    now.current = { ...drawing, scene, cards: new Set(view.cards) };
+    step.current = view.step;
+    if (layer.current) layer.current.style.transform = layerAt(camera.now, view.step);
+    camera.redraw();
+  });
+
+  useLayoutEffect(() => {
+    const el = stage.current;
+    const surface = canvas.current;
+    const ctx = surface?.getContext('2d');
+    if (!el || !surface || !ctx) return;
+    paint.current = readPaint(el);
+    let density = 1;
+    const fit = () => {
+      const size = { width: el.clientWidth, height: el.clientHeight };
+      density = Math.min(DENSITY_MOST, window.devicePixelRatio || 1);
+      surface.width = Math.round(size.width * density);
+      surface.height = Math.round(size.height * density);
+      camera.resize(size);
+      camera.redraw();
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    const unfollow = camera.follow((cam, moving) => {
+      if (layer.current) {
+        layer.current.style.transform = layerAt(cam, step.current);
+        layer.current.style.willChange = moving ? 'transform' : '';
+      }
+      if (paint.current) {
+        drawMap(ctx, cam, camera.size, density, { ...now.current, paint: paint.current });
+      }
+    });
+    const uncolour = onColours(() => {
+      paint.current = readPaint(el);
+      camera.redraw();
+    });
+    return () => {
+      observer.disconnect();
+      unfollow();
+      uncolour();
+    };
+  }, [camera]);
+
+  // React's own wheel listener may not hold the page still.
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    let last: { intent: WheelIntent; at: number } | null = null;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const at = performance.now();
+      const intent = wheelIntent(event, last, at);
+      last = { intent, at };
+      const cam = camera.now;
+      camera.move(
+        intent === 'zoom'
+          ? zoomTo(cam, cam.zoom * wheelZoomFactor(event), pointIn(el, event))
+          : pan(cam, wheelPan(event)),
+      );
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [camera]);
+
+  const hitAt = (p: Point): Hit => {
+    const node = under(scene.nodes, toMap(camera.now, p));
+    if (node) return { node };
+    const region = scene.regions.find((r) => headAt(camera.now, r, p));
+    return region ? { region } : null;
+  };
+
+  const fingers = useRef(new Map<number, Point>());
+  const hold = useRef<{ cam: Camera; from: readonly [Point, Point] } | null>(null);
+  const moved = useRef(false);
+  const start = useRef<Point>({ x: 0, y: 0 });
+  const resting = useRef<{ key: string | null; timer: number }>({ key: null, timer: 0 });
+  const pair = (): readonly [Point, Point] | null => {
+    const [a, b] = [...fingers.current.values()];
+    return a && b ? [a, b] : null;
+  };
+
+  const point = (key: string | null) => {
+    if (resting.current.key === key) return;
+    window.clearTimeout(resting.current.timer);
+    resting.current = {
+      key,
+      timer: window.setTimeout(() => onPoint(key), key ? POINT_MS : 0),
+    };
+  };
+  useEffect(() => () => window.clearTimeout(resting.current.timer), []);
+
+  const over = (event: { target: EventTarget }) =>
+    event.target instanceof Element && event.target.closest('[data-map-over], button') !== null;
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys and a reader have the list beside it
+    // biome-ignore lint/a11y/useKeyWithClickEvents: as above
+    <div
+      ref={stage}
+      data-map-stage={view.level}
+      className="absolute inset-0 touch-none select-none overflow-hidden bg-background data-[dragging]:cursor-grabbing"
+      onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0 || over(event)) return;
+        const at = pointIn(event.currentTarget, event);
+        fingers.current.set(event.pointerId, at);
+        if (fingers.current.size === 1) {
+          start.current = at;
+          moved.current = false;
+        }
+        const two = pair();
+        hold.current = two ? { cam: camera.now, from: two } : null;
+      }}
+      onPointerMove={(event) => {
+        const el = event.currentTarget;
+        const at = pointIn(el, event);
+        const before = fingers.current.get(event.pointerId);
+        if (!before) {
+          if (event.pointerType !== 'mouse') return;
+          const hit = over(event) ? null : hitAt(at);
+          el.style.cursor = hit ? 'pointer' : '';
+          point(hit && 'node' in hit ? hit.node.key : null);
+          return;
+        }
+        const far = Math.hypot(at.x - start.current.x, at.y - start.current.y) > SLOP;
+        if (!moved.current && !far && fingers.current.size === 1) return;
+        if (!moved.current) {
+          moved.current = true;
+          point(null);
+          el.dataset.dragging = '';
+        }
+        if (!el.hasPointerCapture(event.pointerId)) el.setPointerCapture(event.pointerId);
+        fingers.current.set(event.pointerId, at);
+        const two = pair();
+        if (two && hold.current) camera.move(pinch(hold.current.cam, hold.current.from, two));
+        else camera.move(pan(camera.now, { x: at.x - before.x, y: at.y - before.y }));
+      }}
+      onPointerUp={(event) => {
+        fingers.current.delete(event.pointerId);
+        hold.current = null;
+        delete event.currentTarget.dataset.dragging;
+      }}
+      onPointerCancel={(event) => {
+        fingers.current.delete(event.pointerId);
+        hold.current = null;
+        delete event.currentTarget.dataset.dragging;
+      }}
+      onPointerLeave={() => point(null)}
+      onClick={(event: MouseEvent<HTMLDivElement>) => {
+        // A drag's end is no press.
+        if (moved.current || over(event)) return;
+        const hit = hitAt(pointIn(event.currentTarget, event));
+        if (event.detail > 1) onEnter(hit);
+        else onPress(hit);
+      }}
+      onContextMenu={(event) => {
+        if (over(event)) return;
+        event.preventDefault();
+        const hit = hitAt(pointIn(event.currentTarget, event));
+        if (hit && 'node' in hit) onMenu(hit.node, { x: event.clientX, y: event.clientY });
+      }}
+    >
+      {/* A reader has the list instead (map-list.tsx). */}
+      <div aria-hidden="true" className="contents">
+        <canvas ref={canvas} className="absolute inset-0 size-full" />
+        <div ref={layer} data-map-cards="" className="absolute top-0 left-0 size-0 origin-top-left">
+          {cards}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const layerAt = (cam: Camera, step: number): string =>
+  `translate(${cam.x}px, ${cam.y}px) scale(${cam.zoom / step})`;
+
+function pointIn(el: Element, event: { clientX: number; clientY: number }): Point {
+  const box = el.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}

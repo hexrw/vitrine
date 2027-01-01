@@ -45,6 +45,7 @@ import {
   parseFindSearch,
   parseImprovementsSearch,
   parseInboxSearch,
+  parseMapSearch,
   parseRoutinesSearch,
   parseSettingsSearch,
   parseTerminalsSearch,
@@ -398,6 +399,17 @@ const teamRoute = createRoute({
   ),
 });
 
+/** The map of all sessions: `/map`, `?at=` where one looks, `?to=` the session to go to. */
+const mapRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/map',
+  validateSearch: parseMapSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/map-route')),
+    'MapRoute',
+  ),
+});
+
 /** One work item (a ticket or an issue) by its id: `/w/<id>`; `/t/<ticket>` finds it by key. */
 const workItemRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -528,6 +540,7 @@ const routeTree = rootRoute.addChildren([
   projectsRoute,
   projectRoute,
   teamRoute,
+  mapRoute,
   workItemRoute,
   dataRoute,
   storageRoute,

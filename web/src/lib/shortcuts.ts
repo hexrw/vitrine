@@ -1,7 +1,7 @@
 // Every keyboard shortcut in the app, by screen, in words: what the ? overlay lists and the
 // palette finds. The keys themselves are in keymap.ts.
 
-import { PALETTE_NAME } from './glossary';
+import { MAP_PAGE, PALETTE_NAME } from './glossary';
 import { PANEL } from './glossary-panel';
 import { KEYMAP, type KeyBinding, SCOPES, type ShortcutId, type ShortcutScope } from './keymap';
 
@@ -26,6 +26,10 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   terminals: {
     title: 'Sessions',
     note: 'While a terminal has focus every key goes to Claude Code, until Ctrl+\\ hands the keys back to the page. The exceptions: on a Mac the ⌘ keys but ⌘←, ⌘→ and ⌘⌫; elsewhere Ctrl+C with a selection and Ctrl+Shift+C, L, X and V. When Claude Code takes the mouse (its fullscreen view), hold Shift, or ⌥ on a Mac, while dragging to select in the terminal.',
+  },
+  map: {
+    title: MAP_PAGE,
+    note: 'A wheel and a pinch zoom; two fingers and a drag move the map.',
   },
   skills: { title: 'Skills' },
   inbox: { title: 'Inbox' },
@@ -74,6 +78,7 @@ const LABEL: Record<ShortcutId, string> = {
   goInbox: 'Go to the Inbox, what happened that is worth knowing',
   goMaster: 'Go to the Master, one chat that knows and manages every session',
   goCalendar: 'Go to the Calendar: reminders, events and wake-ups by day, week and month',
+  goMap: 'Go to the Map, all sessions at once and how they relate',
   goRoutines: 'Go to Routines, saved tasks that run on a schedule',
   goImprovements: 'Go to Improvements, what sessions suggest the sessions after them be told',
   goVault: 'Go to the Vault, logins and 2FA secrets in one encrypted file',
@@ -198,6 +203,15 @@ const LABEL: Record<ShortcutId, string> = {
   'todo.menu': 'The line’s menu',
   'todo.leave':
     'From an answer or the field back to the list; in the list, clears what is found, then what is selected',
+  'map.move': 'The nearest session that way',
+  'map.enter': 'Closer to the session in focus, then open it',
+  'map.search': 'Search the map',
+  'map.in': 'Zoom in',
+  'map.out': 'Zoom out',
+  'map.all': 'Fit: the whole map',
+  'map.full': 'Zoom to 100%',
+  'map.menu': 'The menu of the session in focus',
+  'map.back': 'Back out: the search, the session, its region, the whole map',
   'calendar.today': 'Today',
   'calendar.prev': 'The previous month, week or day',
   'calendar.next': 'The next month, week or day',

@@ -39,6 +39,7 @@ export const LIVE_KEYS = [
   'suggestions',
   'computers',
   'system',
+  'map',
 ] as const;
 
 /**
@@ -47,12 +48,13 @@ export const LIVE_KEYS = [
  * process, names none). A busy session's transcript changes every second or two and moves neither;
  * the settings, a small answer, were asked again on each. What hangs under the settings' key does
  * follow the sessions (Keep this Mac awake). The linked computers' list holds no session of this
- * computer, and has a signal of its own (`only: ['computers']`).
+ * computer, and has a signal of its own (`only: ['computers']`), and so have the places on the map.
  */
 const unnamedOnly = ([kind, id]: readonly unknown[]): boolean =>
   kind === 'slot' ||
   kind === 'machine-load' ||
   kind === 'computers' ||
+  kind === 'map' ||
   (kind === 'settings' && id === undefined);
 
 /**

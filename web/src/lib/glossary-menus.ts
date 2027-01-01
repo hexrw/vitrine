@@ -18,6 +18,7 @@ export const ROW_MENU = {
   openIn: { tab: 'In a new tab', page: 'Its session page', project: 'Its project' },
   openTab: 'Open in a new tab',
   /** A session's own notices, in the Inbox (docs/inbox.md). */
+  showOnMap: 'Show on the map',
   notices: (n: number) => `Its notifications, ${n} unread`,
   openProject: 'Open the project',
   /** The icon picker, for a session or a project (features/icons/icon-picker.tsx). */

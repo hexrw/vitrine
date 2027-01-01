@@ -75,6 +75,22 @@ export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
   return out;
 }
 
+/** The Map's address: where one looks (lib/map/camera.ts), and a session to go to once. */
+export interface MapSearch {
+  /** The middle of the window on the map and the zoom in percent: `480,1200,63`. */
+  at?: string;
+  /** A session's key on the map: `s:<hosted session>`. */
+  to?: string;
+}
+
+export function parseMapSearch(raw: Record<string, unknown>): MapSearch {
+  const { at, to } = raw;
+  return {
+    ...(typeof at === 'string' && /^-?\d{1,7},-?\d{1,7},\d{1,3}(\.\d)?$/.test(at) ? { at } : {}),
+    ...(typeof to === 'string' && /^[sc]:[\w:/-]{1,160}$/.test(to) ? { to } : {}),
+  };
+}
+
 export interface SettingsSearch {
   /** Words for the Settings page's search: a link to one setting (the helper's). */
   q?: string;

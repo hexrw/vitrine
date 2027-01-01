@@ -44,6 +44,7 @@ import {
   MessageSquareCode,
   MessageSquareReply,
   MoonStar,
+  Network,
   PanelLeftClose,
   Pause,
   Pencil,
@@ -178,6 +179,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   newTeam: Users,
   makeLead: Crown,
   leaveTeam: UserMinus,
+  showOnMap: Network,
   openTeam: Users,
   choose: SquareCheck,
   markRead: Eye,
@@ -413,6 +415,9 @@ export function useSessionRunner(
         return;
       case 'leaveTeam':
         actions.leaveTeam([s]);
+        return;
+      case 'showOnMap':
+        void navigate({ to: '/map', search: { to: `s:${s.id}` } });
         return;
       case 'openTeam':
         if (s.team) actions.openTeam(s.team.id);

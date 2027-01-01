@@ -131,6 +131,7 @@ import { TeamIcon } from '../team/team-icon';
 import { ComputerGroup } from './computer-group';
 import { useRemindAt } from './context-meter';
 import { RenameField } from './rename-field';
+import { offerRowMenu } from './row-menu-ask';
 import { SelfControlLine } from './self-control-mark';
 import { CardFace, cardLink, cardTint, HEADING } from './session-card';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
@@ -339,6 +340,11 @@ type DropShow = 'can' | 'over' | null;
 
 export function SessionList({ groups, ...props }: SessionListProps) {
   const menu = useRowMenu<HostedSession>((a, b) => a.id === b.id);
+  // The Map asks for this menu too (row-menu-ask.ts).
+  const { openAt } = menu;
+  const ask = useRef(openAt);
+  ask.current = openAt;
+  useEffect(() => offerRowMenu((s, from, place) => ask.current(s, from, place)), []);
   const headings = useRowMenu<HeadingTarget>((a, b) => headingKey(a) === headingKey(b));
   useSkipTarget(props.pageList !== false);
   const { actions, byProject, sessionGroups, groupActions, teams } = props;

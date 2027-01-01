@@ -59,8 +59,11 @@ export function PageFrame({
   actions?: React.ReactNode;
   /** The session the page shows: with the session switcher shown, its button is the title. */
   session?: SwitcherCurrent | null;
-  /** A list page's width (most pages), a reading page's, narrower, or the whole pane. */
-  width?: 'list' | 'reading' | 'pane';
+  /**
+   * A list page's width (most pages), a reading page's, narrower, or the whole pane. `whole`: all
+   * of the window under the bar, edge to edge, for a page that scrolls by itself (the Map).
+   */
+  width?: 'list' | 'reading' | 'pane' | 'whole';
   /**
    * What the page stands on: its own white, for a page that is read, or the frame's grey
    * (`grouped`), for one of lists, whose groups and cards are set off it (app.css, "Grouped lists"). On
@@ -146,7 +149,9 @@ export function PageFrame({
         <div
           data-page-width={width}
           className={cn(
-            'page-column pt-3 pb-12',
+            width === 'whole'
+              ? 'relative h-[calc(100dvh-var(--bar-h))] overflow-hidden phone:h-[calc(100dvh-var(--bar-h)-var(--phone-bar))]'
+              : 'page-column pt-3 pb-12',
             width === 'reading' && 'max-w-(--page-reading)',
             width === 'list' && 'max-w-(--page-list)',
           )}

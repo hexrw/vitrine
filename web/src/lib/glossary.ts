@@ -428,6 +428,8 @@ export const IMPROVE_ACTIONS = {
 export const VAULT_PAGE = 'Vault';
 
 export const SKILLS_PAGE = 'Skills';
+export const MAP_PAGE = 'Map';
+export const MAP_ABOUT = 'All sessions at once, and how they relate';
 export const SKILLS_ABOUT = 'the skills Claude Code loads in your sessions';
 
 /**

@@ -72,6 +72,8 @@ export const PAGES = {
   // A team's page: reached from its heading on the Sessions list and a session's bar. A session can
   // make a team by itself, so whoever meets one can look into it.
   '/team/$id': 'both',
+  // All sessions at once: for whoever runs many.
+  '/map': 'advanced',
   '/sessions/{-$id}': 'both',
   // The old address of Sessions, which sends on to it.
   '/terminals/{-$id}': 'both',
@@ -118,6 +120,7 @@ export const COLUMN: Table<SidebarItem | ColumnPart> = {
   improvements: 'advanced',
   vault: 'vault',
   sessions: 'both',
+  map: 'advanced',
   skills: 'advanced',
   days: 'advanced',
   projects: 'advanced',
@@ -181,6 +184,7 @@ export const PALETTE = {
   // Reminders live on the Calendar page.
   remind: 'advanced',
   calendar: 'advanced',
+  map: 'advanced',
   routines: 'advanced',
   'new-routine': 'advanced',
   agenda: 'advanced',
@@ -339,6 +343,7 @@ export const MENUS: {
     newTeam: 'advanced',
     makeLead: 'advanced',
     leaveTeam: 'both',
+    showOnMap: 'advanced',
     openTeam: 'both',
     choose: 'both',
     markRead: 'both',
@@ -535,6 +540,7 @@ export const KEY_SCOPES: Table<ShortcutScope> = {
   board: 'advanced',
   session: 'both',
   terminals: 'both',
+  map: 'advanced',
   skills: 'advanced',
   inbox: 'both',
   todo: 'both',
@@ -581,6 +587,7 @@ export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
   goMaster: 'advanced',
   goCalendar: 'advanced',
   goRoutines: 'advanced',
+  goMap: 'advanced',
   goImprovements: 'advanced',
   // Back to the board, which the simple mode has not.
   'session.back': 'advanced',
