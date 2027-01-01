@@ -40,7 +40,7 @@ The helper is a quick chat on every page (⌘J; [The helper](../agents/the-helpe
 **Advanced mode** shows every page:
 
 - **Everything**, as an icon in the sidebar: the full history of what sessions produced ([Everything](../search-and-data/everything.md)).
-- As icons under it, or under **More pages** in a low window: **Calendar**, **Routines**, **Improvements**, **Skills**, **Day by day**, **Projects** and **Usage**.
+- As icons under it, or under **More pages** in a low window: **Map**, **Calendar**, **Routines**, **Improvements**, **Skills**, **Day by day**, **Projects** and **Usage**.
 - At the foot **Master**, and under **More pages** there **Storage and backup**, **Trash** and **Data** (every table of Vitrine's store, read-only).
 
 The **Vault** page shows in both views once the vault is on ([The vault and 2FA codes](../vault/the-vault.md)).
@@ -53,7 +53,7 @@ To turn it on, do one of these:
 2. Or open the palette (⌘K) and choose **Turn on Advanced mode**.
 3. Or open **Settings**, group **Mode**, and turn on **Advanced mode** for every browser. Under **Only in this browser**, **Advanced mode here** or **Simple view here** keeps a choice for this browser alone.
 
-**Back to the simple view** turns it off again. A phone always shows the simple view, and so does a paired tablet.
+**Back to the simple view** turns it off again. A phone always shows the simple view, and so does a paired tablet; both have the **Map** too.
 
 Hidden pages keep working: opened by their address, such a page says "This page is part of Advanced mode." and offers the switch.
 

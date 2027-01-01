@@ -7,13 +7,13 @@ keywords: [answer on my phone, question on phone, permission on phone, later, pu
 since: 2026-12
 ---
 
-A phone, and any touch screen less than 640 pixels wide, shows Vitrine in a layout made for one hand. On a phone it is always the simple view. A computer and a tablet keep the desk's layout, paired or not. To pair a phone first: [Pair a phone or another device](pair-a-device.md).
+A phone, and any touch screen less than 640 pixels wide, shows Vitrine in a layout made for one hand. On a phone it is always the simple view, with the Map. A computer and a tablet keep the desk's layout, paired or not. To pair a phone first: [Pair a phone or another device](pair-a-device.md).
 
 ## The bar at the bottom
 
 The sidebar gives way to a bar at the bottom of the screen: **Sessions**, **To do** with the count of what needs you, **Inbox** with its unread count, and **More**. The current place is marked. The bar hides while the keyboard is up or while you write in a chat's box.
 
-**More** opens a sheet, **More pages and actions**. Its **Pages** are **Search**, **Settings** and the other pages the simple view shows (**Usage** and this **Guide**), with the master where it is on. Its **Actions** are **New session**, **Ask the helper** where it is on, the palette (the list of every session, page and action you can type in), the theme, and **Refresh**, which asks again for everything on screen, as a phone has no pull to refresh. While a session is open it also has **Views and actions**, that session's own menu.
+**More** opens a sheet, **More pages and actions**. Its **Pages** are **Search**, **Settings** and the other pages the simple view shows (**Usage** and this **Guide**) and the **Map** ([On a phone](../sessions/the-map.md#on-a-phone)), with the master where it is on. Its **Actions** are **New session**, **Ask the helper** where it is on, the palette (the list of every session, page and action you can type in), the theme, and **Refresh**, which asks again for everything on screen, as a phone has no pull to refresh. While a session is open it also has **Views and actions**, that session's own menu.
 
 ## Sessions is home
 

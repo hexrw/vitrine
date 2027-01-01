@@ -1,6 +1,6 @@
 # The map
 
-`/map` shows every session that runs, or rested for less than a day, as one large drawing: those of a team, a project or a linked computer stand together, each at a place of its own, with lines between those that have to do with each other. It is for the eye that knows where something stands; the Sessions list is for reading. In Advanced mode only.
+`/map` shows every session that runs, or rested for less than a day, as one large drawing: those of a team, a project or a linked computer stand together, each at a place of its own, with lines between those that have to do with each other. It is for the eye that knows where something stands; the Sessions list is for reading. On a computer it is a page of Advanced mode; a phone and a paired device have it under More (`'device'` in `lib/modes.ts`).
 
 Three levels, by the zoom and by how many are in view (`web/src/lib/map/levels.ts`):
 
@@ -16,21 +16,21 @@ Each level ends a little lower than it begins, so a zoom at rest on the border d
 
 | File | Holds |
 |---|---|
-| `src/shared/map-layout.ts` | Where things stand: regions and their cells, placed once. Pure; the server and a page agree by it |
+| `src/shared/map-layout.ts` | Where things stand: regions and their cells, placed once, and what a person moves (`moveNode`, `moveRegion`). Pure; the server and a page agree by it |
 | `src/shared/map-regions.ts` | Who is on the map, and each one's region and key |
 | `src/core/map/places.ts`, `db.ts` (entry 68) | The places in the store (`map_places`), what changed, the answer |
-| `src/server/map-keeper.ts`, `map-routes.ts` | Looks after every change; `GET /api/map` |
+| `src/server/map-keeper.ts`, `map-routes.ts` | Looks after every change; `GET /api/map`, `PUT /api/map/places`, `POST /api/map/tidy` |
 | `src/core/map/preview.ts`, `src/server/map-previews.ts` | What a session shows from near, read at its end and cut; the stream that tells it |
-| `web/src/lib/map/` | `scene.ts` (the nodes, regions and lines from what the list knows), `camera.ts` (the sums of moving), `levels.ts`, `view.ts` (what is in view, neighbours, where a card stands beside another), `lines.ts` (which lines), `live.ts` (who shows live), `several.ts` (one text to several) |
-| `web/src/features/map/` | `map-page.tsx` (what is chosen, searched, shown; bar and keys), `map-stage.tsx` (canvas, cards' layer, hands), `map-camera.ts`, `use-map-view.ts`, `map-canvas.ts`, `map-paint.ts`, `map-card.tsx`, `map-overlay.tsx` (the counts beyond the edges, a tile's words), `map-list.tsx` (a screen reader's), `use-previews.ts` and `map-preview.tsx` (the live part of a card), `map-front.tsx` (the message box and what a session asks), `map-several.tsx` (the dialog for several) |
+| `web/src/lib/map/` | `scene.ts` (the nodes, regions and lines from what the list knows), `camera.ts` (the sums of moving), `levels.ts`, `view.ts` (what is in view, neighbours, where a card stands beside another), `lines.ts` (which lines), `live.ts` (who shows live), `several.ts` (one text to several), `arrange.ts` (where what one holds would land), `minimap.ts`, `phone.ts` (where it opens on a phone) |
+| `web/src/features/map/` | `map-page.tsx` (what is chosen, searched, shown; bar and keys), `map-stage.tsx` (canvas, cards' layer, hands), `map-camera.ts`, `use-map-view.ts`, `map-canvas.ts`, `map-paint.ts`, `map-card.tsx`, `map-overlay.tsx` (the counts beyond the edges, a tile's words), `map-list.tsx` (a screen reader's), `use-previews.ts` and `map-preview.tsx` (the live part of a card), `map-front.tsx` (the message box and what a session asks), `map-box.tsx` (that box, the sheet's too), `map-several.tsx` (the dialog for several), `use-arrange.ts` (what a hand moved: shown, sent, undone), `map-minimap.tsx`, `map-sheet.tsx` (one session, on a phone) |
 | `web/src/lib/glossary-map.ts` | Its words |
 
 ## Places
 
 - **Who.** A session that runs here or in another terminal, or came to rest less than 24 hours ago; never an archived one. Of a linked computer, those its list names.
 - **Keys.** A session is `s:<hosted id>`, one of a linked computer `c:<computer>/<its key>`. A region is `t:<team>`, else `p:<project>`, else `f:<folder>`; all of a linked computer's are in `c:<computer>`.
-- **Placed once.** The server gives a session the first free cell of its region as it first belongs there, the team's lead the first of all, and a region the nearest free spot to the middle. Nothing else ever moves for it. A region that is full and hemmed in moves as a whole to where there is room, and the open page says so, with **Go there**. A session that left and comes back within the same region gets its cell again while it is free.
-- **Kept by the server alone.** No page writes a place. `MapKeeper` looks 300 ms after a change, at most every 2 seconds and once a minute, and tells the pages `only: ['map']` when something moved.
+- **Placed once.** The server gives a session the first free cell of its region as it first belongs there, the team's lead the first of all, and a region the nearest free spot to the middle. Nothing else ever moves for it, and what a person put somewhere stays there ("Arranging"). A region that is full and hemmed in moves as a whole to where there is room, and the open page says so, with **Go there**. A session that left and comes back within the same region gets its cell again while it is free.
+- **Kept by the server.** A page writes a place only when a person moves something. `MapKeeper` looks 300 ms after a change, at most every 2 seconds and once a minute, and tells the pages `only: ['map']` when something moved.
 - **One map for all devices**: the places are this computer's, and a desk and a laptop paired to it see the same.
 
 The whole map grows about as wide as it is high (`SHAPE`, 1.15): the page beside the Sessions list is 1.24 on a laptop's screen and about 1 in half of one.
@@ -38,6 +38,25 @@ The whole map grows about as wide as it is high (`SHAPE`, 1.15): the page beside
 Everything is a multiple of 24: a card 360 by 240, 24 between two, 96 for a region's head, 48 between regions. A region is drawn down to its last session; the rows kept free for more are the map's ground until one comes (`shownRect` in `scene.ts`). Its name stays in sight while a part of it is: at the window's left edge, and once its head is above the window, in a strip at the top (`stripOf` in `view.ts`), which one can press as the name itself.
 
 `GET /api/map` answers the places and who started whom, and changes nothing. What a session is called, does and asks comes from `GET /api/hosted-sessions`, which the Sessions list holds already; so the map is open with one small request (1.2 ms and 9 kB gzipped with 300 sessions). A paired device may read it, a Claude Code session may not.
+
+## Arranging
+
+A session goes into another cell of its own region, a region anywhere there is room. Both are kept as a person's (`placed_by`), and the map moves neither by itself.
+
+- **By hand.** A drag on the session in focus takes it along; a drag on any other card, or on the ground, moves the map. Nearer than far the cards cover nearly everything, so with a drag on any card one could not move the map at all, and would move sessions by accident. A region is held by the words of its name. Mouse and pen only: a finger always moves the map. Near the window's edge the map goes along, and Escape gives up.
+- **By the keys.** Alt and an arrow put the session in focus one cell that way, with Shift its region: 96 further, or to the next place that way with room for it.
+- **Where it lands** (`landingOf` in `lib/map/arrange.ts`) is worked out at each frame with the sums the server uses, and shown: the cell or the region's rectangle outlined, in the failed colour where it cannot go. In its region a session takes the cell most of it lies on, and who stood there takes the one it left. Over a team it opens the team's own dialog, since a place follows from being in the team and never the other way round; over another project or computer it goes back, and a line says why. A region stands on a multiple of 24 and is refused nearer than 48 to another.
+- **At once.** The page applies the same pure function to what it has, then sends the change; changes go one after the other, in the order they were made (`useArrange`). One that is refused goes back, with the server's words. Two pages at once: the last one wins, and the `map` change tells both.
+- **What a person placed.** A region of theirs grows to the left and up too before the map may move it; if it must move after all, it is the map's again and the line with **Go there** says so. It stays while it is empty, until its team ends or its computer's link does. A session of theirs keeps its cell while it rests for longer than a day, though it is not on the map then: a region in which only such sessions stand gives way to one that is put there, since nobody can see what would be in the way.
+- **Tidy up** (`POST /api/map/tidy`) places everybody anew, as if nobody had a place, and answers the places before; **Undo** sends those back. They are taken only when they could be this map's (`soundPlaces`): every session in a cell of its own, no region on another. Who came or left meanwhile is then placed or let go as always.
+
+| `PUT /api/map/places` with | Does |
+|---|---|
+| `{node, col, row}` | Puts a session into that cell of its region |
+| `{region, x, y}` | Puts a region there, on the nearest multiple of 24 |
+| `{places}` | All as they were: Undo |
+
+It answers the map as `GET /api/map` does; 404 when the session or the region is gone, 409 when something is in the way, 400 for anything else. The owner's page and a paired device may call both routes. A linked computer may not, having a map of its own, nor a Claude Code session: the places are the owner's.
 
 ## Lines
 
@@ -55,7 +74,8 @@ Far out, lines between the same two regions are one with their number, and those
 - The cards' layer has one transform. While the fingers move, cards are scaled; at rest they are laid out at the nearest of eleven sizes, so letters are never blurred and never under 12 px.
 - A wheel's notch and a pinch zoom at the pointer, two fingers and a drag move, as in the screenshot viewer (`lib/zoom.ts`). With less motion asked for, flights are jumps.
 - The address keeps the view (`at=<x>,<y>,<percent>`), written when the map rests and twice a second at most; Back from a session returns to it. `to=<key>` flies to a session and is then forgotten: the palette's and the row menu's *Show on the map* use it.
-- The row's menu on the map is the Sessions list's own, asked from it (`features/terminal/row-menu-ask.ts`).
+- The row's menu on the map is the Sessions list's own, asked from it (`features/terminal/row-menu-ask.ts`). Where no list is drawn, as on a phone, `SessionMenuAlone` opens the same menu, and Rename is a dialog.
+- **The small map** (`map-minimap.tsx`) stands in the lower right corner while the window shows only a part, from 640 px on: the regions, a dot for each session that waits, a frame round what one sees. A press goes there, a drag takes the frame along. It is drawn once for each change of the map; only the frame moves as the map does. It is hidden from a reader, who has the list, and the keys have `0`.
 
 ## What shows live
 
@@ -77,6 +97,15 @@ Far out, lines between the same two regions are one with their number, and those
 
 The dialog says for each what happens to the text or why it cannot go, and what it costs where the owner's rule asks before a large context is read again (`sendRows`). Each is a send of its own with its own id, and says what became of it. They go one at a time, those awake first: one that sleeps holds its connection until it woke, and a browser has six for all its tabs. The sending outlives the dialog (`SeveralRun` in `lib/map/several-run.ts`): closed and opened again, it shows the same one and starts no second. Who got it is no longer chosen; for those that missed it a second press sends the same id, so nothing is typed twice. Exactly a team's sessions, all of them, go through the team's own dialog and are kept on its page (`wholeTeam`; [teams.md](teams.md)). A prompt is never answered for several at once.
 
+## On a phone
+
+Where the phone's layout shows (`usePhoneLayout`), the map is for finding and answering, not for arranging.
+
+- **It opens on one region** (`firstLook` in `lib/map/phone.ts`): that of the session that has waited longest, else of the one that last did something, at the window's width and never further out than cards. All of 300 sessions on 393 px are tiles a few px wide. **Fit** shows them.
+- **No near level** (`levelAt` with `most: 'mid'`): a card with a chat would take the whole window, and a live chat in something one also drags fights the finger. Nor is there a small map, Tidy up or dragging.
+- **A tap opens one session in a sheet** (`map-sheet.tsx`, loaded with the first tap): its state and whose it is, its chat or terminal live (`alone` on `MapPreview`, in the chat's own size), the message box, **Answer…** and **Open**. It is the only one followed (`only` in `use-previews.ts`). The sheet has the looks and the measures of the chat's own ([web.md](web.md), "On a phone"). What is asked stands in it as beside a card: the whole sheet scrolls, but what must be read to its end keeps a box of its own, since it would count as read at once without one (`useSheetScrolls` in `request-card.tsx`).
+- **A long press opens the session's menu**, by the rows' own triggers (`menuTriggers`); a finger that wanders moves the map alone.
+
 ## For a screen reader and the keyboard
 
 The canvas and the cards are hidden from a reader. Beside them is a list out of sight: a heading for each region, a link for each session with its state, what it asks and its lines in words. The focus lives there and the ring on the map shows it, so both have one order and one Tab stop. The keys are in `lib/keymap.ts` under `map`.
@@ -94,17 +123,17 @@ Measured on an Apple M4 in headless Chromium with the graphics card, 1440 by 900
 
 With previews, near at 100 %, moving: 12 chats 4 / 23 ms (about 1,500 elements in them), 12 terminals 3 to 5 / 17 to 24 ms, against 4 / 13 to 17 ms with none. So the chat's own rows are drawn, and no simpler ones of the map's.
 
-There a frame came only every 50 to 130 ms, so nearly every one had a pass of React in it, which on a running screen is one in four: these are the dear frames.
+In a phone's size (393 by 852 at triple density, the processor slowed down four times), the same 300 sessions: far, moving 6 to 7 / 10 to 22 ms; cards at 33 and 40 %, 60 of them, 8 to 9 / 29 to 31 ms; at 50 % 7 / 23 ms; zooming 2 to 11 / 6 to 38 ms. So a phone draws the map as it is. Half of those 60 cards were the margin of 160 px kept ready round the window, which is why it is a quarter of a narrow window's width (`readyAround`).
+
+Moving something by hand: the sums of one move are 0.003 to 0.008 ms with 300 and with 1,000 sessions, so each frame tries the real one. A whole new layout is 0.3 and 1.5 ms.
+
+In the table a frame came only every 50 to 130 ms, so nearly every one had a pass of React in it, which on a running screen is one in four: these are the dear frames.
 
 - Drawing the canvas is 0.8 ms of script for 300 tiles, 2.7 ms with its pixels. Without a graphics card it is 10 ms at double density and 4 ms at single. So the canvas is always drawn at the screen's density, up to 2.
 - The longer frames are those in which new cards enter the page; zooming out past 63 % is the dearest, as many come at once.
 - **Do not measure by the time between two frames.** A headless browser on a Mac whose screen sleeps draws an empty page every 50 to 130 ms. Take a trace and add up the page's tasks.
 - What once cost the most was not the drawing: each pass of React wrote every session's sentence for the reader's list again, and each rest drew the app's column again for the new address. `MapList` and each card are kept until a session changes, and nothing follows the whole address (`useLocation` with a `select`).
 
-## Not built
-
-Moving a session or a region by hand; a small map of the whole; the map on a phone. A place has its `by` (`auto` or `person`) for the first.
-
 ## Tests
 
-`tests/map-layout.test.ts` and `tests/map-places.test.ts` (places stay, regions grow, who is on it), `tests/map-preview.test.ts` (the end of a transcript, a screen's part, what the stream says and when it reads nothing), `tests/gate.test.ts` (who may ask), `tests/model.test.ts` (the migration), `web/src/lib/map/*.test.ts`, and `tests/e2e/map.e2e.ts` with 300 invented sessions (`tests/e2e/map-rows.ts`): no session in the page far out, 120 cards at most nearer, nothing asked of single sessions, nothing entering the page as it moves; from near 12 live at most and none once the page is hidden, a message from a card, Allow off until what is asked was read, one text to several.
+`tests/map-layout.test.ts` and `tests/map-places.test.ts` (places stay, regions grow, who is on it, what a person moves, Tidy up and back), `tests/map-preview.test.ts` (the end of a transcript, a screen's part, what the stream says and when it reads nothing), `tests/gate.test.ts` (who may ask), `tests/model.test.ts` (the migration), `web/src/lib/map/*.test.ts`, and `tests/e2e/map.e2e.ts` with 300 invented sessions (`tests/e2e/map-rows.ts`): no session in the page far out, 120 cards at most nearer, nothing asked of single sessions, nothing entering the page as it moves; from near 12 live at most and none once the page is hidden, a message from a card, Allow off until what is asked was read, one text to several; what is dragged or moved by a key stays where it was put, and tidied up it can be undone; on a phone a tap, a long press, a message and an answer from the sheet.
