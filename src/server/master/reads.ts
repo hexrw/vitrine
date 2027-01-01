@@ -261,6 +261,8 @@ const REQUEST_CARD: Record<ChatRequest['kind'], MasterCardKind | null> = {
   question: 'answer_question',
   // An MCP server's question: the owner answers it on its own card.
   elicitation: null,
+  // Whether another model answers, which costs of its own: the owner's too.
+  refusal: null,
 };
 
 /** What a held request asks, as the session put it. */
@@ -271,6 +273,10 @@ function asksOf(r: ChatRequest): string {
   }
   if (r.kind === 'elicitation') {
     return clip(redact(oneLine(`${r.tool}: ${r.elicitation?.message ?? ''}`)), ASKS_CHARS);
+  }
+  if (r.kind === 'refusal') {
+    const other = r.refusal?.fallback ? ` ${r.refusal.fallback} could answer instead.` : '';
+    return `${r.tool} refused to answer.${other}`;
   }
   return clip(
     redact(oneLine(`${r.tool}: ${r.target ?? ''}${r.detail ? ` (${r.detail})` : ''}`)),

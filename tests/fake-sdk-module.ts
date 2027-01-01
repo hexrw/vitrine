@@ -5,6 +5,7 @@
 //   elicit    an MCP server asks for a size and whether to wrap it, says "elicited: <answer>"
 //   elicit url   it asks to open an address
 //   write F   writes the prompt into the file F of the folder; rewindFiles puts F back
+//   refuse    the model refuses: another one's reply, the turn aborted or its error, as is chosen
 //   work      writes, and goes on until it is interrupted
 //   reject    leaves a rejected promise nobody handles, then replies
 //   throw     the query throws
@@ -145,6 +146,31 @@ export function query({
         title: `Claude wants to run ${text.slice(4)}`,
       } as Parameters<CanUseTool>[2]);
       reply = `answer: ${said?.behavior}`;
+    }
+    if (text === 'refuse') {
+      const given = await options.onUserDialog?.(
+        {
+          dialogKind: 'refusal_fallback_prompt',
+          payload: {
+            originalModel: 'claude-opus-5-6',
+            fallbackModel: 'claude-sonnet-5-6',
+            servedNotice: { text: '{model} does not answer this.' },
+          },
+        },
+        { signal: new AbortController().signal, requestId: 'refusal-1' },
+      );
+      const chosen = given?.behavior === 'completed' ? given.result : 'cancelled';
+      if (chosen !== 'retry_fallback') {
+        yield result({
+          ...fields,
+          subtype: 'error_during_execution',
+          ...(chosen === 'edit_prompt'
+            ? { terminal_reason: 'aborted_streaming' }
+            : { is_error: true, errors: ['The model refused to answer.'] }),
+        });
+        return;
+      }
+      reply = 'reply: from another model';
     }
     if (text === 'elicit' || text === 'elicit url') {
       const given = await options.onElicitation?.(

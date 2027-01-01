@@ -36,6 +36,7 @@ import {
   elicitUrl,
   NO_EXPIRY,
 } from '../shared/elicitation.ts';
+import { refusalOf } from '../shared/refusal.ts';
 import type {
   AutoAcceptRule,
   ChatAnswer,
@@ -109,6 +110,8 @@ export const CLOSED = {
   restart: 'Cut off by a restart',
   /** An MCP server's question only: the session daemon declined it. */
   timeout: `Nobody answered within ${ELICIT_ANSWER_MS / 1000} seconds: declined`,
+  /** The choice after a refusal only: the session daemon closed it. */
+  undecided: 'Nobody chose in time: the turn ended with the refusal',
 } as const;
 /** The chat's line for an MCP server's question nobody answered in time. */
 export const inputDeclined = (server: string): string =>
@@ -331,6 +334,15 @@ function system(
       const text = words(message.content.trim(), COMMAND_CHARS);
       if (!text) return state;
       return withLine(state, { level: 'info', about: 'command', code: null, text }, now);
+    }
+    // Another model answers in the place of the one that refused: what that one began is taken back.
+    case 'model_refusal_fallback': {
+      const text = words(message.content.trim()) || 'Another model answers: the first one refused';
+      return withLine(
+        message.scope === 'local' ? state : unfinishedGone(state),
+        { level: 'info', about: 'message', code: 'refusal', text },
+        now,
+      );
     }
     case 'api_retry': {
       const seconds = Math.max(1, Math.round(message.retry_delay_ms / 1000));
@@ -918,7 +930,46 @@ export function holdSdkElicitation(
   return step(state, { ...state, held }, now);
 }
 
-/** An MCP server's question has this time from now on. */
+/**
+ * Holds Claude Code's own question after a model refused to answer (kind `refusal`) as a card. Only
+ * a person answers it. Its time is as an MCP server's question's: the daemon closes it at `until`
+ * unless it holds it for the card.
+ */
+export function holdSdkRefusal(
+  state: SdkLive,
+  asked: SdkHeld,
+  now: number,
+  until = asked.arrivedAt + ELICIT_ANSWER_MS,
+): SdkStep {
+  if (state.held.some((h) => h.request.id === asked.requestId)) {
+    return timeSdkElicitation(state, asked.requestId, until, now);
+  }
+  const refusal = refusalOf(asked.input);
+  const said = (text: string | null) => (text ? redact(text) : null);
+  const request: ChatRequest = {
+    id: asked.requestId,
+    sessionId: state.sessionId,
+    kind: 'refusal',
+    tool: refusal.model ?? 'Claude',
+    target: null,
+    detail: null,
+    suggestions: [],
+    questions: null,
+    plan: null,
+    mode: state.mode,
+    at: asked.arrivedAt,
+    until,
+    source: 'sdk',
+    arrivedAt: asked.arrivedAt,
+    refusal: { ...refusal, guidance: said(refusal.guidance), notice: said(refusal.notice) },
+  };
+  const held = [...state.held, { request, input: asked.input, suggestions: [] }].sort(
+    (a, b) => a.request.at - b.request.at,
+  );
+  return step(state, { ...state, held }, now);
+}
+
+/** An MCP server's question, or one after a refusal, has this time from now on. */
 export function timeSdkElicitation(
   state: SdkLive,
   requestId: string,
@@ -926,12 +977,16 @@ export function timeSdkElicitation(
   now: number,
 ): SdkStep {
   const known = state.held.find((h) => h.request.id === requestId)?.request;
-  if (known?.kind !== 'elicitation' || known.until === until) return { state, events: [] };
+  if (!known || !isTimed(known.kind) || known.until === until) return { state, events: [] };
   const held = state.held.map((h) =>
     h.request === known ? { ...h, request: { ...known, until } } : h,
   );
   return step(state, { ...state, held }, now);
 }
+
+/** The kinds the daemon closes by itself when no server says that it shows them. */
+const isTimed = (kind: ChatRequest['kind']): boolean =>
+  kind === 'elicitation' || kind === 'refusal';
 
 /** The state without a held request, which ended so. */
 function over(
@@ -1023,6 +1078,38 @@ export function answerSdkElicitation(
   return { ...over(state, held, { how: 'answered', answer }, now), result };
 }
 
+/** The dialog's own answer, as the SDK takes it. */
+export type SdkDialogResult = Extract<
+  SdkAnswerResult,
+  { behavior: 'completed' } | { behavior: 'cancelled' }
+>;
+
+const REFUSAL_RESULT: Record<Extract<ChatAnswer, { kind: 'refusal' }>['choice'], SdkDialogResult> =
+  {
+    fallback: { behavior: 'completed', result: 'retry_fallback' },
+    edit: { behavior: 'completed', result: 'edit_prompt' },
+    leave: { behavior: 'cancelled' },
+  };
+
+/** The owner's choice after a model refused. ChatAnswerError for an answer of another kind. */
+export function answerSdkRefusal(
+  state: SdkLive,
+  requestId: string,
+  given: ChatAnswer,
+  now: number,
+): SdkStep & { result: SdkDialogResult | null } {
+  const held = state.held.find((h) => h.request.id === requestId);
+  if (!held) return { state, events: [], result: null };
+  // An older page draws it as a permission: its Deny leaves it.
+  const choice = given.kind === 'deny' ? 'leave' : given.kind === 'refusal' ? given.choice : null;
+  const result = choice && Object.hasOwn(REFUSAL_RESULT, choice) ? REFUSAL_RESULT[choice] : null;
+  if (!choice || !result) {
+    throw new ChatAnswerError('this request takes one of its own choices: reload the page');
+  }
+  const answer: ChatAnswer = { kind: 'refusal', choice };
+  return { ...over(state, held, { how: 'answered', answer }, now), result };
+}
+
 /** The wait is over and nobody answered: accepted once, by the setting's rule. */
 export function acceptSdkRequest(
   state: SdkLive,
@@ -1066,7 +1153,12 @@ export function closeSdkRequest(
   const held = state.held.find((h) => h.request.id === requestId);
   if (!held) return { state, events: [] };
   const { kind, tool, until } = held.request;
-  if (why === 'elsewhere' && kind === 'elicitation' && now >= until - ELICIT_SLACK_MS) {
+  const late = why === 'elsewhere' && now >= until - ELICIT_SLACK_MS;
+  // The turn's own error, which follows, is in the chat already.
+  if (late && kind === 'refusal') {
+    return over(state, held, { how: 'expired', answer: null, why: CLOSED.undecided }, now);
+  }
+  if (late && kind === 'elicitation') {
     const line = {
       level: 'info',
       about: 'message',

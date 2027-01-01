@@ -44,6 +44,7 @@ import {
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
 import { DiffLines } from '@/components/diff-lines';
+import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -73,6 +74,7 @@ import {
   editLine,
   endedAnswered,
   endWords,
+  fallbackName,
   goneWords,
   OTHER,
   offeredSuggestions,
@@ -84,6 +86,7 @@ import {
   pickedIn,
   planAsks,
   planModes,
+  refusalLines,
   shellFacts,
   suggestionWords,
   unreadPart,
@@ -1194,6 +1197,71 @@ function ElicitationCard({ request }: { request: ChatRequest }) {
   );
 }
 
+/** The model refused: another one answers, the prompt is changed, or the turn ends. */
+function RefusalCard({ request }: { request: ChatRequest }) {
+  const { pending, send } = useAnswer(request);
+  const byKey = useContext(CardKeyed) !== null;
+  const { refusal } = request;
+  const another = CARD.refusal.fallback(fallbackName(refusal));
+  const choose = (choice: Extract<ChatAnswer, { kind: 'refusal' }>['choice']) =>
+    void send({ kind: 'refusal', choice });
+  useCardKey(() => choose('fallback'), !pending, another);
+  return (
+    <Frame request={request}>
+      {refusal && refusalLines(refusal).length > 0 && (
+        <div className="grid gap-1">
+          {refusalLines(refusal).map((line) => (
+            <p key={line} className="[overflow-wrap:anywhere]">
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
+      <p className="text-muted-foreground text-xs">{CARD.refusal.explain}</p>
+      {refusal?.learnMore && (
+        <p className="text-xs">
+          <OutLink
+            url={refusal.learnMore}
+            linkClassName="text-primary underline underline-offset-4"
+          >
+            {CARD.refusal.learnMore}
+          </OutLink>
+        </p>
+      )}
+      <CardActions className="flex flex-wrap items-start gap-2">
+        <Button
+          size="sm"
+          title={CARD.refusal.fallbackHint}
+          disabled={pending}
+          onClick={() => choose('fallback')}
+        >
+          {pending && <Spinner className="size-3" aria-hidden="true" />}
+          {another}
+          {byKey && <CardKeyHint />}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          title={CARD.refusal.editHint}
+          disabled={pending}
+          onClick={() => choose('edit')}
+        >
+          {CARD.refusal.edit}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          title={CARD.refusal.leaveHint}
+          disabled={pending}
+          onClick={() => choose('leave')}
+        >
+          {CARD.refusal.leave}
+        </Button>
+      </CardActions>
+    </Frame>
+  );
+}
+
 export function RequestCard({
   request,
   className,
@@ -1226,6 +1294,8 @@ export function RequestCard({
       <PlanCard key={request.id} request={request} />
     ) : request.kind === 'elicitation' ? (
       <ElicitationCard key={request.id} request={request} />
+    ) : request.kind === 'refusal' ? (
+      <RefusalCard key={request.id} request={request} />
     ) : (
       <PermissionCard key={request.id} request={request} />
     );

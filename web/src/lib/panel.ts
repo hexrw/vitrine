@@ -161,7 +161,7 @@ function screenAskOf(s: HostedSession): Ask {
 function rank(ask: Ask): number {
   const kind = ask.request?.kind ?? ask.dialog.kind;
   if (kind === 'permission') return 0;
-  if (kind === 'question' || kind === 'elicitation') return 1;
+  if (kind === 'question' || kind === 'elicitation' || kind === 'refusal') return 1;
   return kind === 'plan' ? 2 : 3;
 }
 

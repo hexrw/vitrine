@@ -32,7 +32,8 @@ export interface Waits {
 function requestEnds(r: ChatRequest): Waits['ends'] {
   if (r.auto && !r.autoNever) return { at: r.auto.at, how: 'accepted' };
   // One the session daemon does not hold for its card.
-  return r.kind === 'elicitation' && r.until !== NO_EXPIRY ? { at: r.until, how: 'waiting' } : null;
+  const timed = r.kind === 'elicitation' || r.kind === 'refusal';
+  return timed && r.until !== NO_EXPIRY ? { at: r.until, how: 'waiting' } : null;
 }
 
 /** A request of Claude Code's own (a permission, questions, a plan; any other kind by its heading). */

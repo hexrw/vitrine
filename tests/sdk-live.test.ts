@@ -24,12 +24,14 @@ import { ChatAnswerError, MESSAGE_CHARS } from '../src/server/chat-live.ts';
 import {
   acceptSdkRequest,
   answerSdkElicitation,
+  answerSdkRefusal,
   answerSdkRequest,
   CALLS,
   CLOSED,
   closeSdkRequest,
   DENIED,
   holdSdkElicitation,
+  holdSdkRefusal,
   holdSdkRequest,
   inputDeclined,
   keepSdkRequest,
@@ -953,6 +955,110 @@ describe('an MCP server’s question', () => {
     const early = closeSdkRequest(state, 'ask-1', 'elsewhere', 9000);
     expect(early.state.ended).toMatchObject({ how: 'elsewhere', why: CLOSED.elsewhere });
     expect(early.state.lines).toEqual([]);
+  });
+});
+
+describe('a model that refused to answer', () => {
+  const PAYLOAD = {
+    originalModel: 'claude-opus-5-6',
+    fallbackModel: 'claude-sonnet-5-6',
+    apiRefusalCategory: 'bio',
+    guidanceText: 'Say what it is for.',
+    servedNotice: { text: '{model} has limits.', learnMoreUrl: 'https://support.example.com/a' },
+  };
+  const asks = (input: Record<string, unknown> = PAYLOAD): SdkHeld => ({
+    requestId: 'dialog-1',
+    kind: 'dialog',
+    tool: 'refusal_fallback_prompt',
+    input,
+    arrivedAt: 5000,
+  });
+  const held = (input?: Record<string, unknown>) =>
+    holdSdkRefusal(run([init()]).state, asks(input), 5001);
+  const answer = (given: ChatAnswer) => answerSdkRefusal(held().state, 'dialog-1', given, 6000);
+
+  test('is a card of its own kind, for a person alone', () => {
+    const { state, events } = held();
+    expect(events[0]?.request).toMatchObject({
+      id: 'dialog-1',
+      kind: 'refusal',
+      source: 'sdk',
+      tool: 'claude-opus-5-6',
+      until: 5000 + ELICIT_ANSWER_MS,
+      refusal: {
+        model: 'claude-opus-5-6',
+        fallback: 'claude-sonnet-5-6',
+        category: 'bio',
+        guidance: 'Say what it is for.',
+        notice: '{model} has limits.',
+        learnMore: 'https://support.example.com/a',
+      },
+    });
+    expect(acceptSdkRequest(state, 'dialog-1', 90_000).result).toBeNull();
+    const timed = holdSdkRefusal(state, asks(), 5002, NO_EXPIRY).state;
+    expect(timed.held.map((h) => h.request.until)).toEqual([NO_EXPIRY]);
+  });
+
+  test('a dialog that says less, or something else, is a card all the same', () => {
+    const refusal = held({
+      originalModel: 7,
+      servedNotice: { learnMoreUrl: 'javascript:alert(1)' },
+    }).state.held[0]?.request;
+    expect(refusal).toMatchObject({
+      tool: 'Claude',
+      refusal: { model: null, fallback: null, notice: null, learnMore: null },
+    });
+  });
+
+  test('each choice is the dialog’s own answer; an older page’s Deny leaves it', () => {
+    const result = (given: ChatAnswer) => answer(given).result;
+    expect(result({ kind: 'refusal', choice: 'fallback' })).toEqual({
+      behavior: 'completed',
+      result: 'retry_fallback',
+    });
+    expect(result({ kind: 'refusal', choice: 'edit' })).toEqual({
+      behavior: 'completed',
+      result: 'edit_prompt',
+    });
+    expect(result({ kind: 'refusal', choice: 'leave' })).toEqual({ behavior: 'cancelled' });
+    expect(result({ kind: 'deny' })).toEqual({ behavior: 'cancelled' });
+    expect(answer({ kind: 'refusal', choice: 'edit' }).state).toMatchObject({
+      held: [],
+      ended: { how: 'answered', answer: { kind: 'refusal', choice: 'edit' } },
+    });
+    for (const wrong of [{ kind: 'allow' }, { kind: 'refusal', choice: 'toString' }]) {
+      expect(() => answer(wrong as ChatAnswer)).toThrow(ChatAnswerError);
+    }
+  });
+
+  test('closed by the daemon in its time, the card says that nobody chose', () => {
+    const late = closeSdkRequest(held().state, 'dialog-1', 'elsewhere', 5000 + ELICIT_ANSWER_MS);
+    expect(late.state.ended).toMatchObject({ how: 'expired', why: CLOSED.undecided });
+  });
+
+  test('another model answers: a line says so, and what the first one began is taken back', () => {
+    const said = {
+      type: 'system',
+      subtype: 'model_refusal_fallback',
+      trigger: 'refusal',
+      direction: 'retry',
+      original_model: 'claude-opus-5-6',
+      fallback_model: 'claude-sonnet-5-6',
+      request_id: null,
+      content: 'Switched to Sonnet 5.6.',
+      uuid: '11111111-2222-4333-8444-555555555555',
+      session_id: 's1',
+    } as unknown as SDKMessage;
+    const { state } = run([
+      init(),
+      begin('m1'),
+      block(0, { type: 'text', text: '' }),
+      text(0, 'I can'),
+    ]);
+    expect(state.messages.some((m) => !m.final)).toBe(true);
+    const after = readSdkMessage(state, said, 7000).state;
+    expect(after.messages.some((m) => !m.final)).toBe(false);
+    expect(after.lines.at(-1)).toMatchObject({ level: 'info', text: 'Switched to Sonnet 5.6.' });
   });
 });
 

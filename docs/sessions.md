@@ -459,7 +459,7 @@ Daemons with the feature `sdk` answer these calls and send these frames. The cal
 |---|---|---|
 | `sdkPending` | The requests held, the newest `seq` and the state, for a server that comes later | |
 | `sdkAnswer` | Answers a held request with the SDK's own result | Not held any more; an answer of the other kind |
-| `sdkHold` | Says that this connection's server shows an MCP server's question, which the daemon then does not decline while the connection lasts; from daemons with the feature `sdk-hold` | Not held any more; a tool's request, which has no time limit; not running |
+| `sdkHold` | Says that this connection's server shows an MCP server's question, or a dialog of Claude Code's own, which the daemon then does not decline while the connection lasts; from daemons with the feature `sdk-hold` | Not held any more; a tool's request, which has no time limit; not running |
 | `sdkControl` | `interrupt`, `setPermissionMode`, `setModel`, `stopTask`, `supportedCommands`, `getContextUsage` | Not running; Claude Code refused; a mode the session may not take |
 | `sdkSend` | Sends blocks (images), or a message with a priority; plain text stays with `prompt` | Could not start; no content |
 | `sdkWithdraw` | Takes back a queued message | Read already |
@@ -577,6 +577,12 @@ Tests: `tests/sdk-switch.test.ts` (the rules, the order, each failure, without a
 
 **Attached servers.** Any number. A message goes to each as one frame; a connection that is behind loses messages and gets `sdk-gap` once it has caught up, and one that cannot be written to is dropped. A message larger than a frame may be is an `sdk-gap` too.
 **An MCP server's question** (an elicitation) is held, relayed, listed and settled as a tool's request is, as kind `elicitation`, and the session waits on the owner meanwhile. `sdkAnswer` takes the SDK's `ElicitationResult` for it (`action`: accept, decline or cancel, with `content`) and refuses a tool's result, and the other way round. It raises "needs you" only after 3 s (`ELICIT_NOTICE_MS`), since a server that has no card for it declines it at once. One nobody answered in 30 s (`ELICIT_DECLINE_MS`) the daemon declines itself, so no turn waits on it for good. `sdkHold` ends that time for as long as the connection it was made on is there: the question then waits as a permission does. Any number of connections may hold one; when the last of them closes, the 30 s run again from the start, so a server that restarts has that long to hold it again. Its timers end where the request settles (`#dropQuestion` in `src/daemon/sdk-sessions.ts`).
+
+**When the model refuses.** Claude Code may ask whether another model should answer: a dialog of its own in a terminal, which the SDK hands over (`onUserDialog`) only for the kinds a host declares (`supportedDialogKinds`). The runtime declares one, `refusal_fallback_prompt`, and cancels any other. It asks when Claude Code's own setting does not switch the model by itself. `src/shared/refusal.ts` has the kind, its choices and the reader of its payload, which the SDK's types leave open: a field that is missing or of another type is left out of the card.
+
+- It is held as kind `dialog`, with everything said above of an MCP server's question: "needs you" after 3 s, closed by the daemon in 30 s unless a server holds it (`sdkHold`). So a server from before it, which has no card for it, leaves no turn waiting. Claude Code itself withdraws it after a few minutes.
+- `sdkAnswer` takes `{ behavior: 'completed', result }` with `retry_fallback` (the turn goes on with the other model) or `edit_prompt` (the turn is aborted), or `{ behavior: 'cancelled' }` (the turn ends with the refusal, as where nothing is asked).
+- The server makes a card of kind `refusal` of it ([chat.md](chat.md#a-session-through-the-agent-sdk)).
 
 **What fails stays with its session.** A callback that throws is logged; a call that fails is that call's refusal, in words. The SDK itself runs in the daemon's process, so from the first session of this kind on a rejection or an error nobody handles is logged and the daemon goes on (`src/daemon/sdk-load.ts`). The SDK is loaded then too: a daemon that runs no such session never loads it.
 

@@ -205,7 +205,7 @@ export interface Calls {
   };
   /**
    * Answers a held request; the first answer counts. Refused: the request is not held any more
-   * (answered elsewhere, cancelled, lost), or `result` is of the other kind (a tool's for an
+   * (answered elsewhere, cancelled, lost), or `result` is of another kind (a tool's for an
    * elicitation), which leaves it held.
    */
   sdkAnswer: {
@@ -213,8 +213,8 @@ export interface Calls {
     result: { ok: true } | { ok: false; why: string };
   };
   /**
-   * Says that this connection's server shows a held elicitation to a person: the daemon then no
-   * longer declines it after its time. It waits until it is answered, cancelled or lost; once the
+   * Says that this connection's server shows a held elicitation, or a dialog of Claude Code's own,
+   * to a person: the daemon then no longer declines it after its time. It waits until it is answered, cancelled or lost; once the
    * last connection that holds it has closed, its time runs again from the start. So make the call
    * on the connection that is attached: one made for the call alone lets go of it at once. Any
    * number of connections may hold one request, and one may say so twice. Refused: the request is

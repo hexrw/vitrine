@@ -626,6 +626,61 @@ describe('attached servers', () => {
   });
 });
 
+describe('the model’s refusal, Claude Code’s own dialog', () => {
+  const payload = { originalModel: 'claude-opus-5-6', fallbackModel: 'claude-sonnet-5-6' };
+  async function refused() {
+    const request = { dialogKind: 'refusal_fallback_prompt', payload };
+    const r = rig([[read, { do: 'dialog', request, options: {} }, ...say(said('ok'), result())]]);
+    const { id } = make();
+    await r.start(rowOf(id));
+    const listener = new Listener();
+    r.sessions.attach(id, listener, null);
+    r.sessions.prompt(id, 'hi', false);
+    await settle();
+    return { r, id, listener, given: () => r.sdks[0]?.answers.get('r1') };
+  }
+
+  test('is held and relayed, the session waits, and its owner is told', async () => {
+    const { r, id, listener } = await refused();
+    expect(listener.last('sdk-request')?.request).toMatchObject({
+      requestId: 'r1',
+      kind: 'dialog',
+      tool: 'refusal_fallback_prompt',
+      input: payload,
+    });
+    expect(r.sessions.look(rowOf(id))).toMatchObject({
+      status: 'waiting',
+      waitingFor: expect.stringContaining('refused'),
+    });
+    await r.clock.advance(3000);
+    expect(r.notices.filter((n) => n.title === 'Tide needs you')).toEqual([
+      expect.objectContaining({ body: expect.stringContaining('the model refused') }),
+    ]);
+  });
+
+  test('shown by no server, it is closed in its time and the turn goes on', async () => {
+    const { r, id, given } = await refused();
+    await r.clock.advance(29_999);
+    expect(given()).toBeUndefined();
+    await r.clock.advance(1);
+    expect(given()).toEqual({ behavior: 'cancelled' });
+    expect(r.sessions.facts(id)).toMatchObject({ waits: false, works: false });
+  });
+
+  test('held by a server that shows it, it waits for the choice', async () => {
+    const { r, id, given } = await refused();
+    expect(await r.sessions.call('sdkHold', id, { requestId: 'r1' }, {})).toEqual({ ok: true });
+    await r.clock.advance(200_000);
+    expect(given()).toBeUndefined();
+    const result = { behavior: 'completed', result: 'edit_prompt' };
+    expect(await r.sessions.call('sdkAnswer', id, { requestId: 'r1', result })).toEqual({
+      ok: true,
+    });
+    await settle();
+    expect(given()).toEqual(result);
+  });
+});
+
 describe('an MCP server’s question', () => {
   const request = { serverName: 'maps', message: 'Which city?' };
   const elicit = (signal?: AbortSignal): Step[] => [

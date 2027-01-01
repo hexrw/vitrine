@@ -3,7 +3,7 @@ title: Run a session without a terminal
 summary: Start a session that runs through the Agent SDK, work with it in the chat, and go on with it in a terminal later.
 section: Sessions
 order: 215
-keywords: [mcp server, elicitation, agent sdk, sdk, no terminal, without terminal, chat only, runs in, send now, withdraw, queued message, claude --resume, continue in terminal, continue without terminal, permission mode, plan mode, model, image, screenshot, slash command]
+keywords: [mcp server, elicitation, refusal, refused, another model, fallback model, agent sdk, sdk, no terminal, without terminal, chat only, runs in, send now, withdraw, queued message, claude --resume, continue in terminal, continue without terminal, permission mode, plan mode, model, image, screenshot, slash command]
 since: 2026-12
 ---
 
@@ -64,6 +64,16 @@ An MCP server can ask you for something itself, such as a choice or a sign-in. I
 - **Decline** tells the server no. **Cancel the request** closes the question: the tool is told you gave no answer. On a phone, **Later** only puts the card away; the question keeps waiting.
 
 The question waits until you answer it. If the card counts seconds down, answer before they run out: after that the question is declined by itself, and a line in the conversation says so.
+
+## When the model refuses to answer
+
+A model can refuse a prompt. Claude Code may then ask what to do, and a card shows who refused and which model could answer.
+
+- **Answer with …** has the other model answer. The turn goes on.
+- **Change the prompt** ends the turn and brings your prompt back to the box. The refused one stays in the conversation; to take it out, choose **Rewind to before this** on it first.
+- **End the turn** leaves it at the refusal.
+
+Claude Code waits a few minutes for your choice, then the turn ends. The card comes with a restart of the session daemon; before that, a refusal ends the turn with an error.
 
 ## Change its permission mode or model
 

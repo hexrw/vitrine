@@ -545,6 +545,32 @@ test('an MCP server’s question is a card: its form, no time limit, an address'
   });
 });
 
+test('the model refuses: another one answers, or the prompt comes back to be changed', async ({
+  page,
+}) => {
+  await onOwnSession(page, 'sdk-refuses', async () => {
+    const chat = page.locator('[data-chat-view]');
+    const box = chat.locator('[data-chat-input]');
+    const card = chat.locator('[data-request-card="refusal"]');
+    const rows = chat.locator('[data-chat-rows]');
+    await box.fill('refuse');
+    await box.press('Enter');
+    await expect(card).toContainText('Opus 5.6 refused to answer');
+    await expect(card).toContainText('Opus 5.6 does not answer this.');
+    await card.getByRole('button', { name: 'Answer with Sonnet 5.6' }).click();
+    await expect(rows).toContainText('reply: from another model');
+    await expect(card).toHaveCount(0);
+
+    await box.fill('refuse');
+    await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await box.press('Enter');
+    await card.getByRole('button', { name: 'Change the prompt' }).click();
+    await expect(card).toHaveCount(0);
+    await expect(box).toHaveValue('refuse');
+    await expect(chat).toContainText('The prompt the model refused');
+  });
+});
+
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true });
 

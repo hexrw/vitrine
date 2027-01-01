@@ -19,10 +19,12 @@ import type {
   SDKUserMessage,
   SpawnedProcess,
   SpawnOptions,
+  UserDialogResult,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentSdk } from '../core/agent/driver.ts';
 import { SDK_NO_BYPASS } from '../core/agent/session-options.ts';
 import { clip, redact } from '../core/redact.ts';
+import { isRefusalChoice, REFUSAL_DIALOG } from '../shared/refusal.ts';
 import { MODEL_NAME } from './protocol.ts';
 
 /**
@@ -142,13 +144,16 @@ const isUuid = (value: string): value is UUID => UUID_FORM.test(value);
 
 // ------------------------------------------------------------- the requests
 
-/** What waits for an answer: a tool call (canUseTool), or an MCP server's own question. */
+/**
+ * What waits for an answer: a tool call (canUseTool), an MCP server's own question, or a dialog of
+ * Claude Code's own.
+ */
 export interface HeldRequest {
   requestId: string;
-  kind: 'tool' | 'elicitation';
-  /** The tool; for an elicitation, the MCP server that asks. */
+  kind: 'tool' | 'elicitation' | 'dialog';
+  /** The tool; for an elicitation, the MCP server that asks; for a dialog, its kind. */
   tool: string;
-  /** The tool's input; for an elicitation, the SDK's whole request. */
+  /** The tool's input; for an elicitation, the SDK's whole request; for a dialog, its payload. */
   input: Record<string, unknown>;
   /** Everything the SDK said beside the input, keys its types do not name included; no `signal`. */
   options: Record<string, unknown>;
@@ -221,6 +226,20 @@ const elicitation: Answers<ElicitationResult> = {
       : "an elicitation's answer has an action (accept, decline or cancel) and its content";
   },
   none: () => ({ action: 'cancel' }),
+};
+
+/** The dialogs Vitrine draws. Claude Code asks no other, and does without where it would. */
+const DIALOGS = [REFUSAL_DIALOG];
+
+const dialog: Answers<UserDialogResult> = {
+  read(result) {
+    const said = obj(result);
+    if (said?.behavior === 'cancelled') return { behavior: 'cancelled' };
+    return said?.behavior === 'completed' && isRefusalChoice(said.result)
+      ? { behavior: 'completed', result: said.result }
+      : "a dialog's answer is completed with one of its choices, or cancelled";
+  },
+  none: () => ({ behavior: 'cancelled' }),
 };
 
 // -------------------------------------------------------------- the control
@@ -722,6 +741,20 @@ export class SdkRuntime {
           signal,
           elicitation,
         ),
+      supportedDialogKinds: [...DIALOGS],
+      onUserDialog: async ({ dialogKind, payload, toolUseID }, { signal, ...options }) =>
+        DIALOGS.includes(dialogKind)
+          ? this.#hold(
+              {
+                kind: 'dialog',
+                tool: dialogKind,
+                input: { ...payload },
+                options: { ...options, toolUseID },
+              },
+              signal,
+              dialog,
+            )
+          : dialog.none('cancelled'),
       spawnClaudeCodeProcess: (options) => this.#spawn(options),
     };
   }

@@ -428,6 +428,63 @@ describe('held requests', () => {
     expect(sdk.answers.get('r1')).toEqual(answer);
   });
 
+  describe('a dialog of Claude Code’s own', () => {
+    const refusal = {
+      dialogKind: 'refusal_fallback_prompt',
+      payload: { originalModel: 'claude-opus-5-6', fallbackModel: 'claude-sonnet-5-6' },
+    };
+
+    test('the one it can draw is declared and held, with its own answers', async () => {
+      const { runtime, sdk, requests } = await started([
+        read,
+        { do: 'dialog', request: refusal, options: {} },
+      ]);
+      expect(sdk.options?.supportedDialogKinds).toEqual(['refusal_fallback_prompt']);
+      expect(requests[0]).toMatchObject({
+        requestId: 'r1',
+        kind: 'dialog',
+        tool: 'refusal_fallback_prompt',
+        input: refusal.payload,
+      });
+      for (const wrong of [
+        { behavior: 'allow' },
+        { action: 'accept' },
+        { behavior: 'completed', result: 'rm' },
+        { behavior: 'completed' },
+      ]) {
+        expect(runtime.answer('r1', wrong).ok).toBe(false);
+      }
+      const answer = { behavior: 'completed', result: 'retry_fallback' };
+      expect(runtime.answer('r1', answer)).toEqual({ ok: true });
+      await settle();
+      expect(sdk.answers.get('r1')).toEqual(answer);
+    });
+
+    test('one it cannot draw, one withdrawn and one of a session that ends are cancelled', async () => {
+      const other = { dialogKind: 'something_new', payload: {} };
+      const { sdk, requests } = await started([
+        read,
+        { do: 'dialog', request: other, options: {} },
+      ]);
+      expect(requests).toEqual([]);
+      expect(sdk.answers.get('r1')).toEqual({ behavior: 'cancelled' });
+
+      const withdrawn = new AbortController();
+      const two = await started([
+        read,
+        { do: 'dialog', request: refusal, options: {}, signal: withdrawn.signal },
+      ]);
+      withdrawn.abort();
+      await settle();
+      expect(two.settled).toEqual([['r1', 'cancelled']]);
+      expect(two.sdk.answers.get('r1')).toEqual({ behavior: 'cancelled' });
+
+      const three = await started([read, { do: 'dialog', request: refusal, options: {} }]);
+      await three.runtime.close();
+      expect(three.settled).toEqual([['r1', 'lost']]);
+    });
+  });
+
   test('the recorded requests: a Write denied, then a question answered', async () => {
     const { runtime, sdk, requests, messages, exits } = await started([
       ...(await replay(3)),
