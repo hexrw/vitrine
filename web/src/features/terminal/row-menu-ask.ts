@@ -4,7 +4,23 @@
 import type { HostedSession } from '@shared/types';
 import type { MenuPlace } from '@/components/menu-triggers';
 
-type Ask = (session: HostedSession, from: HTMLElement | null, place: MenuPlace) => void;
+/** The choice of several where it was asked from, in place of the list's own. */
+export interface ChoiceThere {
+  /** The hosted sessions chosen there. */
+  chosen: readonly string[];
+  /** All that can be. */
+  sessions: readonly HostedSession[];
+  /** This one in or out of it. */
+  choose: (session: HostedSession) => void;
+  clear: () => void;
+}
+
+type Ask = (
+  session: HostedSession,
+  from: HTMLElement | null,
+  place: MenuPlace,
+  there: ChoiceThere,
+) => void;
 
 let offered: Ask | null = null;
 

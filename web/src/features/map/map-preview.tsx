@@ -59,8 +59,8 @@ export default function MapPreview({
       data-map-preview={preview.t}
       style={SMALL}
       className={cn(
-        'flex size-full flex-col justify-end overflow-hidden [&_[data-call-opens]]:hidden [&_button]:min-h-5',
-        cut && '[mask-image:linear-gradient(to_bottom,transparent,#000_1.75rem)]',
+        'flex size-full flex-col justify-end overflow-hidden [&_[data-call-opens]]:hidden [&_button]:min-h-5 [&_button]:pr-0',
+        cut && '[mask-image:linear-gradient(to_bottom,transparent_0.625rem,#000_1.75rem)]',
       )}
     >
       <div ref={said} className="min-h-full shrink-0">

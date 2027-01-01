@@ -249,12 +249,12 @@ function tile(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, at: Rect): void 
     return;
   }
   const before = ctx.globalAlpha;
-  if (n.faint) ctx.globalAlpha = before * 0.5;
+  if (n.faint && !among) ctx.globalAlpha = before * 0.5;
   box(ctx, at, Math.max(2, at.w * 0.08));
   ctx.fillStyle = among ? paint.picked : (paint.tile[n.color] ?? paint.card);
   ctx.fill();
-  ctx.lineWidth = among ? 2 : 1;
-  ctx.strokeStyle = among ? paint.ring : n.blocked ? paint.ink : paint.cardEdge;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = n.blocked ? paint.ink : paint.cardEdge;
   ctx.stroke();
   ctx.globalAlpha = before;
   if (among) tick(ctx, paint, at);
@@ -428,7 +428,8 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
     const r = inflate(at(chosen.rect), 3);
     box(ctx, r, Math.max(4, 14 * Math.min(1, zoom * 1.4)));
     ctx.lineWidth = 2;
-    ctx.strokeStyle = paint.ring;
+    // Blue says chosen while several are: the one in focus is ringed in ink then.
+    ctx.strokeStyle = d.picked.size > 0 ? paint.ink : paint.ring;
     ctx.stroke();
   }
   for (const s of said) label(ctx, paint, s.words, s.half);

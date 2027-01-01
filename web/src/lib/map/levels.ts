@@ -13,7 +13,8 @@ export const MID_FROM = 0.33;
 const MID_UNTIL = 0.3;
 /** A card is 306 px wide here. */
 export const NEAR_FROM = 0.85;
-const NEAR_UNTIL = 0.77;
+/** Under the zoom's own step of 75 %: one step out from 100 % keeps what the cards say. */
+export const NEAR_UNTIL = 0.72;
 
 /**
  * The level at this zoom with so many sessions in view. Each starts later than the one before it

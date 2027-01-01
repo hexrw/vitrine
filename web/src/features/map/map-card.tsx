@@ -44,6 +44,8 @@ interface MapCardProps {
   chosen: boolean;
   /** Among those chosen for one message to all of them. */
   picked: boolean;
+  /** Any are: blue says that then, and the one in focus is ringed in ink. */
+  picking: boolean;
   /** What it shows live; null: it is not among the nearest, or has nothing yet. */
   preview: Preview | null;
   /** It takes a message from here. */
@@ -59,6 +61,7 @@ const same = (a: MapCardProps, b: MapCardProps): boolean =>
   a.dim === b.dim &&
   a.chosen === b.chosen &&
   a.picked === b.picked &&
+  a.picking === b.picking &&
   a.now === b.now &&
   a.said?.text === b.said?.text &&
   a.said?.tone === b.said?.tone &&
@@ -100,6 +103,7 @@ export const MapCard = memo(function MapCard({
   dim,
   chosen,
   picked,
+  picking,
   preview,
   takes,
   asking,
@@ -115,10 +119,12 @@ export const MapCard = memo(function MapCard({
   // What waits says what it asks as soon as there is a line for it.
   const asks = waits && said && wide >= 140;
   const live = near && preview !== null;
-  const asked = near && !live ? node.session?.firstPrompt?.trim() : null;
+  const asked =
+    !live && (near || (wide >= 250 && !said)) ? node.session?.firstPrompt?.trim() : null;
   const ticket = node.session?.tickets?.[0];
   const name = (
     <span
+      title={live ? title : undefined}
       className={cn(
         'min-w-0 font-[500]',
         live
@@ -167,12 +173,15 @@ export const MapCard = memo(function MapCard({
         'session-card group/map absolute flex flex-col overflow-hidden text-foreground',
         near ? 'p-3' : 'p-2',
         live ? 'gap-2' : 'gap-1',
-        chosen && 'outline-2 outline-ring outline-offset-2',
+        chosen && 'outline-2 outline-offset-2',
+        chosen && (picking ? 'outline-foreground' : 'outline-ring'),
         dim && 'opacity-50',
       )}
       style={{
         ...cardTint(mark),
         ...(node.faint && !dim ? FAINT : null),
+        // Its fill and its tick say it: an edge as well would be the focus's ring once more.
+        ...(picked ? { boxShadow: 'inset 0 0 0 1px var(--session-edge)' } : null),
         left: rect.x * step,
         top: rect.y * step,
         width: wide,
@@ -237,7 +246,7 @@ export const MapCard = memo(function MapCard({
         </div>
       )}
       {live && !waits && words}
-      {live && takes && (
+      {live && takes && !picking && (
         // The box itself lies over this line once the session is chosen (map-front.tsx).
         <button
           type="button"
@@ -316,7 +325,7 @@ function CardButtons({
         tabIndex={-1}
         title={MAP.open}
         onClick={() => acts.open(node)}
-        className={button}
+        className={cn(button, 'ml-1.5')}
       >
         <ArrowUpRight className="size-3.5" />
       </button>
@@ -327,7 +336,7 @@ function CardButtons({
 interface PlacedProps
   extends Pick<
     MapCardProps,
-    'node' | 'step' | 'near' | 'now' | 'dim' | 'chosen' | 'picked' | 'asking' | 'acts'
+    'node' | 'step' | 'near' | 'now' | 'dim' | 'chosen' | 'picked' | 'picking' | 'asking' | 'acts'
   > {
   scene: Scene;
   said: (node: MapNode) => Said | null;
@@ -367,7 +376,7 @@ export const MapCards = memo(function MapCards({
   picked,
   answering,
   ...rest
-}: Omit<PlacedProps, 'node' | 'dim' | 'chosen' | 'picked' | 'asking'> & {
+}: Omit<PlacedProps, 'node' | 'dim' | 'chosen' | 'picked' | 'picking' | 'asking'> & {
   keys: readonly string[];
   /** Those not dimmed; null: none is. */
   lit: ReadonlySet<string> | null;
@@ -387,6 +396,7 @@ export const MapCards = memo(function MapCards({
           dim={lit !== null && !lit.has(key)}
           chosen={focus === key}
           picked={picked.has(key)}
+          picking={picked.size > 0}
           asking={answering === key}
         />
       )

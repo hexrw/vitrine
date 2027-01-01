@@ -235,12 +235,31 @@ describe('the lines', () => {
     expect(files[0]?.says).toBe('cart.ts, tax.ts and 3 more');
   });
 
-  test('the chosen one has its branches, its folder and its ticket too', () => {
+  test('the chosen one has its branches and its ticket too', () => {
     const kinds = linesOf(s, nodeKey('other')).map((l) => [l.kind, l.from, l.to, l.says]);
     expect(kinds).toContainEqual(['branch', nodeKey('other'), nodeKey('branch'), undefined]);
-    expect(kinds).toContainEqual(['folder', nodeKey('other'), nodeKey('branch'), undefined]);
     expect(kinds).toContainEqual(['ticket', nodeKey('other'), nodeKey('child'), 'PRJ-1']);
-    expect(kinds).toHaveLength(4);
+    expect(kinds).toHaveLength(3);
+  });
+
+  test('the same folder is said of a team’s, and not where the region is that folder’s', () => {
+    const cwd = '/srv/work/shop';
+    const both = scene(
+      [
+        hosted('a', { ...inTeam('t1'), cwd }),
+        hosted('b', { ...inTeam('t1'), cwd }),
+        hosted('c', { cwd }),
+        hosted('d', { cwd }),
+      ],
+      { teams: [brief('t1')] },
+    );
+    const folders = (id: string) =>
+      linesOf(both, nodeKey(id))
+        .filter((l) => l.kind === 'folder')
+        .map((l) => l.to)
+        .sort();
+    expect(folders('a')).toEqual([nodeKey('b'), nodeKey('c'), nodeKey('d')]);
+    expect(folders('c')).toEqual([nodeKey('a'), nodeKey('b')]);
   });
 
   test('are said in words', () => {

@@ -37,7 +37,7 @@ A session on a linked computer has **Open** only: it opens there.
 ## Send one message to several
 
 1. Hold Shift and click each session, or drag a frame round them. Shift and a click on a team's or a project's name chooses all of it. With the keys: X on each.
-2. Press **Message…** in the bar, or I.
+2. Press **Message** in the bar, or I. A right click on one of them has what else you can do with all of them, such as Done.
 3. Write, look at the list, and untick who should not get it. A session that works gets it when its turn comes, one that sleeps is woken. One that waits for an answer gets nothing: answer it first.
 4. Press **Send to …**. Each gets a message of its own. If one did not get it, its line says why, and **Send again** reaches only those.
 

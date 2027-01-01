@@ -9,6 +9,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { sendPrompt } from '@/api/chat';
 import { hostedSessionsQuery } from '@/api/hosted';
+import { IconMark } from '@/components/icon-mark';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -28,7 +29,7 @@ import { useNow } from '@/hooks/use-now';
 import { modEnter } from '@/lib/composing';
 import { COLD } from '@/lib/glossary-context';
 import { MAP_SEVERAL } from '@/lib/glossary-map';
-import { hostedTitle } from '@/lib/hosted';
+import { hostedTitle, rowTitle } from '@/lib/hosted';
 import {
   inTurn,
   SENT_TOGETHER,
@@ -38,6 +39,7 @@ import {
   TEXT_MAX,
 } from '@/lib/map/several';
 import { newSendId } from '@/lib/send-once';
+import { sessionMark } from '@/lib/session-tint';
 import { stateOf } from '@/lib/terminal-list';
 
 /** What was typed and not sent, while the page stays open. */
@@ -113,7 +115,8 @@ function SeveralForm({
 
   const rows = sendRows(sessions, { text, rule, now, daemon });
   const stateFor = (row: SendRow) => became.get(row.id)?.state;
-  const goes = rows.filter((r) => r.can && !off.has(r.id) && stateFor(r) !== 'sent');
+  const ticked = rows.filter((r) => r.can && !off.has(r.id));
+  const goes = ticked.filter((r) => stateFor(r) !== 'sent');
   const sending = [...became.values()].some((b) => b.state === 'sending');
   const failed = goes.some((r) => stateFor(r) === 'failed');
   const costs = goes.some((r) => r.cost !== null);
@@ -162,7 +165,7 @@ function SeveralForm({
       }}
     >
       <DialogHeader>
-        <DialogTitle className="pr-6">{MAP_SEVERAL.title(rows.length)}</DialogTitle>
+        <DialogTitle className="pr-6">{MAP_SEVERAL.title(ticked.length)}</DialogTitle>
         <DialogDescription>{MAP_SEVERAL.about}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-1.5">
@@ -234,13 +237,15 @@ function Recipient({
   onTick: (on: boolean) => void;
 }): ReactNode {
   const box = useId();
-  const title = hostedTitle(row.session);
+  const { session } = row;
+  const title = hostedTitle(session);
+  const { ticket, name } = rowTitle(session);
   const sent = became?.state === 'sent';
   return (
     <li
       data-map-several-to={row.id}
       data-became={became?.state}
-      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 rounded-md py-1 pointer-coarse:min-h-11"
+      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-md py-1 pointer-coarse:min-h-11"
     >
       <span className="grid h-5 w-4 place-items-center">
         {became?.state === 'sending' ? (
@@ -258,12 +263,29 @@ function Recipient({
           />
         )}
       </span>
-      <Label htmlFor={box} className="grid min-w-0 gap-0 font-normal leading-5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <StateMark state={stateOf(row.session)} />
-          <span className="truncate">{title}</span>
+      <Label
+        htmlFor={box}
+        className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] gap-x-1.5 gap-y-0 font-normal leading-5"
+      >
+        <span className="grid h-5 place-items-center">
+          <IconMark
+            {...sessionMark(session, title)}
+            size="line"
+            className="size-(--session-icon)"
+          />
         </span>
-        <span id={`${box}-says`} aria-live="polite" className="text-muted-foreground text-xs">
+        <span className="truncate">
+          {ticket && <span className="text-muted-foreground">{ticket} </span>}
+          {name}
+        </span>
+        <span className="max-w-40 truncate text-muted-foreground text-xs leading-5">
+          {session.project?.name}
+        </span>
+        <span
+          id={`${box}-says`}
+          aria-live="polite"
+          className="col-span-2 col-start-2 text-muted-foreground text-xs"
+        >
           {became?.state === 'failed' ? (
             <span className="text-destructive">{MAP_SEVERAL.failed(became.why)}</span>
           ) : sent ? (
@@ -274,7 +296,12 @@ function Recipient({
             <>
               {row.cost && <span className="text-foreground">{row.cost} </span>}
               {/* What it costs one that sleeps says already that it is woken. */}
-              {!(row.cost && stateOf(row.session) === 'sleeping') && row.words}
+              {!(row.cost && stateOf(session) === 'sleeping') && (
+                <>
+                  <StateMark state={stateOf(session)} className="mr-1 align-[-0.125rem]" />
+                  {row.words}
+                </>
+              )}
             </>
           )}
         </span>

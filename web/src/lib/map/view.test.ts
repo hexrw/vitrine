@@ -41,8 +41,9 @@ describe('the level', () => {
     expect(levelAt('mid', 0.29, 10)).toBe('far');
     expect(levelAt('far', 0.31, 10)).toBe('far');
     expect(levelAt('near', 0.8, 10)).toBe('near');
+    expect(levelAt('near', 0.75, 10)).toBe('near');
+    expect(levelAt('near', 0.7, 10)).toBe('mid');
     expect(levelAt('mid', 0.8, 10)).toBe('mid');
-    expect(levelAt('near', 0.76, 10)).toBe('mid');
   });
 
   test('is far while more are in view than may be cards, and for a little fewer after that', () => {

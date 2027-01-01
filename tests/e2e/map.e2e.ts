@@ -469,8 +469,19 @@ test('one text to several: who cannot take it says why, and a second press reach
   await page.keyboard.press('x');
   await expect(bar).toContainText('3 chosen');
 
+  // The row's menu is for all of them, and its Choose is the map's, not the list's beside it.
+  await on(c.id).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'More' }).hover();
+  await page.getByRole('menuitem', { name: 'Choose' }).click();
+  await expect(bar).toContainText('4 chosen');
+  await expect(page.locator('[data-session-row][data-chosen="true"]')).toHaveCount(0);
+  await on(c.id).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: /^Done/ })).toContainText('4');
+  await page.getByRole('menuitem', { name: 'Leave out of the choice' }).click();
+  await expect(bar).toContainText('3 chosen');
+
   await page.keyboard.press('i');
-  const dialog = page.getByRole('dialog', { name: 'Message to 3 sessions' });
+  const dialog = page.getByRole('dialog', { name: 'Message to 2 sessions' });
   const line = (id: string) => dialog.locator(`[data-map-several-to="${id}"]`);
   await expect(line(asks.id)).toContainText('Waits for you: answer it first');
   await expect(line(asks.id).getByRole('checkbox')).toBeDisabled();

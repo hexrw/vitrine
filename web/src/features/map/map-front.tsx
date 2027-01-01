@@ -228,7 +228,7 @@ function Answer({ camera, node, session, onOpen, onAnswered }: FrontProps): Reac
       aria-label={MAP.asks(node.title)}
       // One frame: the request's own, a waiting card inside a waiting one, draws none (app.css).
       data-card-tone="waiting"
-      className="absolute top-0 left-0 flex max-h-[70%] w-[min(35rem,calc(100%-1.5rem))] touch-auto select-text flex-col overflow-auto rounded-xl border border-(--waiting-edge) bg-popover p-3 text-popover-foreground shadow-(--lift-shadow)"
+      className="absolute top-0 left-0 z-20 flex max-h-[70%] w-[min(35rem,calc(100%-1.5rem))] touch-auto select-text flex-col overflow-auto rounded-xl border border-(--waiting-edge) bg-popover p-3 text-popover-foreground shadow-(--lift-shadow)"
     >
       <div className="mb-2 flex items-start gap-2">
         <span className="grid h-5 place-items-center">

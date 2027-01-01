@@ -131,7 +131,7 @@ import { TeamIcon } from '../team/team-icon';
 import { ComputerGroup } from './computer-group';
 import { useRemindAt } from './context-meter';
 import { RenameField } from './rename-field';
-import { offerRowMenu } from './row-menu-ask';
+import { type ChoiceThere, offerRowMenu } from './row-menu-ask';
 import { SelfControlLine } from './self-control-mark';
 import { CardFace, cardLink, cardTint, HEADING } from './session-card';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
@@ -344,7 +344,19 @@ export function SessionList({ groups, ...props }: SessionListProps) {
   const { openAt } = menu;
   const ask = useRef(openAt);
   ask.current = openAt;
-  useEffect(() => offerRowMenu((s, from, place) => ask.current(s, from, place)), []);
+  // While the menu is open for that very object, Choose and what is for several are the Map's.
+  const asked = useRef<{ target: HostedSession; there: ChoiceThere } | null>(null);
+  useEffect(
+    () =>
+      offerRowMenu((s, from, place, there) => {
+        const target = { ...s };
+        asked.current = { target, there };
+        ask.current(target, from, place);
+      }),
+    [],
+  );
+  const there =
+    menu.state && asked.current?.target === menu.state.target ? asked.current.there : null;
   const headings = useRowMenu<HeadingTarget>((a, b) => headingKey(a) === headingKey(b));
   useSkipTarget(props.pageList !== false);
   const { actions, byProject, sessionGroups, groupActions, teams } = props;
@@ -470,14 +482,18 @@ export function SessionList({ groups, ...props }: SessionListProps) {
       >
         <SessionRowMenu
           menu={menu}
-          shown={shown}
-          chosen={chosen}
+          shown={there?.sessions ?? shown}
+          chosen={there?.chosen ?? chosen}
           daemon={props.daemon}
           selected={props.selected}
           openView={props.openView}
           paneView={props.paneView}
           isUnseen={props.isUnseen}
-          actions={actions}
+          actions={
+            there
+              ? { ...actions, choose: (s) => there.choose(s), clearChoice: there.clear }
+              : actions
+          }
           startRename={(s) => props.onRenaming(s.id)}
           groupsFor={groupsFor}
           teamsFor={teamsFor}

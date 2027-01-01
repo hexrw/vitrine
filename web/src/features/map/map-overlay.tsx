@@ -13,7 +13,7 @@ import type { MapCamera } from './map-camera';
 import type { Said } from './use-said';
 
 const CHIP =
-  'pointer-events-auto inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2 text-xs tabular-nums outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:px-3';
+  'inline-flex h-7 max-w-full items-center gap-1.5 px-2 text-xs tabular-nums outline-none first:rounded-l-lg last:rounded-r-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11 pointer-coarse:px-3';
 
 /** A small state read from the camera: again at most ten times a second, a pass when it changed. */
 function useFollowed<T>(camera: MapCamera, read: () => T, equal: (a: T, b: T) => boolean): T {
@@ -65,8 +65,8 @@ export function EdgeChips({
   );
   // Together in a corner: in the middle of its edge a chip stood on a card's words.
   return (
-    // On the ground's colour: a region's edge ran into them like a line between two sessions.
-    <div className="pointer-events-none absolute bottom-1 left-1 z-10 flex gap-1 rounded-xl bg-background p-1 empty:hidden">
+    // One chip for all four: a region's edge ran on between two like a line between two sessions.
+    <div className="absolute bottom-2 left-2 z-10 flex divide-x divide-border rounded-lg border border-border bg-card shadow-(--lift-shadow) empty:hidden">
       {EDGES.map((edge) => {
         const [first] = away[edge];
         if (!first) return null;

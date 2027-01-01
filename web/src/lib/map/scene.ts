@@ -360,7 +360,9 @@ export function linesOf(scene: Scene, key: string): MapLine[] {
     }
     const ticket = s.tickets?.find((t) => tickets.has(t));
     if (ticket) own.push(lineOf('ticket', me, other, ticket));
-    if (few && s.cwd === mine.cwd) own.push(lineOf('folder', me, other));
+    // Within a project's own region it says what the region says.
+    const told = other.region === me.region && scene.region.get(me.region)?.kind === 'project';
+    if (few && !told && s.cwd === mine.cwd) own.push(lineOf('folder', me, other));
   }
   return own;
 }

@@ -45,7 +45,7 @@ Everything is a multiple of 24: a card 360 by 240, 24 between two, 96 for a regi
 |---|---|
 | Who started whom (an arrow) | for all, at most 60 at once, those that wait first, then the newest |
 | Same files (dashed; never orange, which means that something waits) | for all, as above |
-| Branch, same ticket; same folder while at most 4 sessions share it | for the session one points at or chose |
+| Branch, same ticket; same folder while at most 4 sessions share it, not within a project's own region | for the session one points at or chose |
 
 Far out, lines between the same two regions are one with their number, and those inside a region are left out. They run over the tiles, since one that went under a tile came out again as if that session had it, and under the marks and the names, which have the region's ground under them. They are pale; one that touches a session that waits is stronger. Between cards only the lines of the session one points at or chose are drawn, on a second canvas over the cards: under them, all of them were stubs in the gaps. None while one searches. The one chosen shows all of its own, with words on them unless the map is far (the other session's title, which may be out of sight), and everything else fades. The search has a row of its own over the map: lying on it, it hid a region. **Show** in the bar switches the first two; the setting is `mapLines`, and it is the person's, so linked computers share it.
 
@@ -71,7 +71,7 @@ Far out, lines between the same two regions are one with their number, and those
 
 ## Several at once
 
-`x`, Shift and a click, Shift and a drag, and Shift on a region's name choose up to 20 sessions of this computer; the bar then says how many, with **Message…** (`i`) and a way to clear them (Escape). They wear the tick and the colour of chosen rows in the Sessions list; the ring stays the focus's alone.
+`x`, Shift and a click, Shift and a drag, and Shift on a region's name choose up to 20 sessions of this computer; the bar then says how many, with **Message…** (`i`) and a way to clear them (Escape). They wear the tick and the colour of chosen rows in the Sessions list, without an edge: the ring is the focus's alone, in ink while several are chosen. Meanwhile the map draws no lines of the one in focus and no message box on a card, and a right click on one of them opens the list's menu for several (`ChoiceThere` in `features/terminal/row-menu-ask.ts`), whose Choose is the map's.
 
 The dialog says for each what happens to the text or why it cannot go, and what it costs where the owner's rule asks before a large context is read again (`sendRows`). Each is a send of its own with its own id, three at a time, and says what became of it. Who got it is no longer chosen; for those that missed it a second press sends the same id, so nothing is typed twice. Exactly a team's sessions, all of them, go through the team's own dialog and are kept on its page (`wholeTeam`; [teams.md](teams.md)). A prompt is never answered for several at once.
 

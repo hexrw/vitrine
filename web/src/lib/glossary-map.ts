@@ -117,19 +117,19 @@ const sessions = (n: number) => count(n, 'session', 'sessions');
 
 /** One text to several sessions chosen on the map. What is chosen itself is LIFECYCLE's. */
 export const MAP_SEVERAL = {
-  write: 'Message…',
+  write: (n: number) => `Message ${n}…`,
   most: (n: number, left: number) =>
     `At most ${n} at once: ${left === 1 ? 'one was' : `${left} were`} left out`,
   notHere: 'It runs on another computer: open it to write to it.',
-  title: (n: number) => `Message to ${sessions(n)}`,
-  about: 'Each gets it as a message of its own, as from its chat.',
+  title: (n: number) => (n === 0 ? 'Message to several sessions' : `Message to ${sessions(n)}`),
+  about: 'Each gets it separately, as if you wrote it in its chat.',
   text: 'Message',
   who: 'Who gets it',
   tick: (title: string) => `Send to ${title}`,
   takes: {
     ready: 'Gets it now',
-    busy: 'Works: it waits its turn there',
-    asleep: 'Asleep: sending wakes it',
+    busy: 'Working: it waits its turn there',
+    asleep: 'Sleeping: sending wakes it',
     waiting: 'Waits for you: answer it first',
     trust: 'Asks whether to trust its folder: answer it in the terminal first',
     'not-hosted': 'Runs in another terminal',

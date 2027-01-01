@@ -48,7 +48,7 @@ import { MAP_PAGE } from '@/lib/glossary';
 import { MAP, MAP_SEVERAL } from '@/lib/glossary-map';
 import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { centred, filled, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
-import { MID_FROM } from '@/lib/map/levels';
+import { MID_FROM, NEAR_UNTIL } from '@/lib/map/levels';
 import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/map/lines';
 import { found, linesOf, type MapNode, nextWaiting, regionsMoved, sceneOf } from '@/lib/map/scene';
 import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/map/several';
@@ -69,7 +69,7 @@ const MapFront = lazy(loadMapFront);
 const MapSeveral = lazy(() => loadMapSeveral().then((m) => ({ default: m.MapSeveral })));
 
 /** From here on Enter opens the session in focus; further out it goes closer first. */
-const OPENS_FROM = 0.77;
+const OPENS_FROM = NEAR_UNTIL;
 /** A card says its whole title from here on. */
 const READ_FROM = 0.4;
 /** The address is written so often at most: a browser refuses a page that does it all the time. */
@@ -140,7 +140,7 @@ export function MapPage(): ReactNode {
   }, [picks, scene.node]);
   /** The hosted sessions the dialog is open for. */
   const [writingTo, setWritingTo] = useState<readonly string[] | null>(null);
-  const pickAlso = (nodes: readonly MapNode[], how: 'add' | 'turn') => {
+  const pickAlso = (nodes: readonly Pick<MapNode, 'key' | 'session'>[], how: 'add' | 'turn') => {
     if (nodes.length > 0 && !nodes.some(canPick)) return void toast(MAP_SEVERAL.notHere);
     const next = pick(picked, nodes, how);
     setPicks(next.picked);
@@ -284,7 +284,9 @@ export function MapPage(): ReactNode {
   const chosenLines = settings?.mapLines ?? SWITCHED;
   const kinds = useMemo(() => new Set<Relation>(chosenLines), [chosenLines]);
   const hits = useMemo(() => found(scene.nodes, typed ?? ''), [scene.nodes, typed]);
-  const subject = pointed ?? focus;
+  // While several are chosen the map is about them: lines and names of the one in focus lay on them.
+  const picking = picked.size > 0;
+  const subject = pointed ?? (picking ? null : focus);
   const drawn = useMemo(
     () => linesFor(subject ? linesOf(scene, subject) : scene.lines, kinds, subject),
     [scene, kinds, subject],
@@ -350,7 +352,12 @@ export function MapPage(): ReactNode {
       x: (box?.left ?? 0) + node.rect.x * cam.zoom + cam.x + 12,
       y: (box?.top ?? 0) + (node.rect.y + node.rect.h) * cam.zoom + cam.y - 2,
     };
-    askRowMenu(node.session, anchorOf(node.key), place ?? under);
+    askRowMenu(node.session, anchorOf(node.key), place ?? under, {
+      chosen: [...picked].flatMap((key) => scene.node.get(key)?.session?.id ?? []),
+      sessions: scene.nodes.flatMap((n) => n.session ?? []),
+      choose: (s) => pickAlso([{ key: nodeKey(s.id), session: s }], 'turn'),
+      clear: () => setPicks(NONE),
+    });
   };
   const onPress = (hit: Hit, more: boolean) => {
     if (more) {
@@ -397,7 +404,8 @@ export function MapPage(): ReactNode {
   );
   const closeAnswer = useCallback(() => setAnswering(null), []);
   const boxTaken = useCallback(() => setBoxWanted(false), []);
-  const front = near && focus ? scene.node.get(focus) : undefined;
+  // One box writes to one: while several are chosen the bar's button is the way to write.
+  const front = near && focus && !picking ? scene.node.get(focus) : undefined;
   const back = () => {
     if (answering) closeAnswer();
     else if (typed !== null) closeSearch();
@@ -479,7 +487,7 @@ export function MapPage(): ReactNode {
               {LIFECYCLE.selected(picked.size)}
             </span>
             <Button size="sm" onClick={writeToPicked}>
-              {MAP_SEVERAL.write}
+              {MAP_SEVERAL.write(picked.size)}
             </Button>
             <Button
               size="icon-sm"
@@ -661,11 +669,14 @@ export function MapPage(): ReactNode {
             </EmptyState>
           </div>
         )}
-        <EdgeChips
-          camera={camera}
-          scene={scene}
-          onGo={(n) => goTo(n, Math.max(camera.now.zoom, 0.63))}
-        />
+        {/* Never on the buttons of what a session asks. */}
+        {answering === null && (
+          <EdgeChips
+            camera={camera}
+            scene={scene}
+            onGo={(n) => goTo(n, Math.max(camera.now.zoom, 0.63))}
+          />
+        )}
         {front?.session && (takes(front) || answering === front.key) && (
           <Suspense>
             <MapFront
