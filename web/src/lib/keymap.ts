@@ -6,6 +6,7 @@ export type ShortcutScope =
   | 'board'
   | 'session'
   | 'terminals'
+  | 'map'
   | 'skills'
   | 'inbox'
   | 'todo'
@@ -42,6 +43,7 @@ export type ShortcutId =
   | 'goMaster'
   | 'goCalendar'
   | 'goRoutines'
+  | 'goMap'
   | 'goImprovements'
   | 'goVault'
   | 'search'
@@ -145,6 +147,17 @@ export type ShortcutId =
   | 'todo.filters'
   | 'todo.menu'
   | 'todo.leave'
+  | 'map.move'
+  | 'map.enter'
+  | 'map.write'
+  | 'map.choose'
+  | 'map.search'
+  | 'map.in'
+  | 'map.out'
+  | 'map.all'
+  | 'map.full'
+  | 'map.menu'
+  | 'map.back'
   | 'calendar.today'
   | 'calendar.prev'
   | 'calendar.next'
@@ -224,6 +237,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'board',
   'session',
   'terminals',
+  'map',
   'skills',
   'inbox',
   'todo',
@@ -264,6 +278,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goMaster', keys: ['g m'] },
     { id: 'goCalendar', keys: ['g l'] },
     { id: 'goRoutines', keys: ['g r'] },
+    { id: 'goMap', keys: ['g w'] },
     { id: 'goImprovements', keys: ['g v'] },
     { id: 'goVault', keys: ['g e'] },
     { id: 'search', keys: ['/'] },
@@ -336,6 +351,20 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     // In the chat: from one of the person's own prompts to the one before or after it.
     { id: 'terminals.prevPrompt', keys: ['['] },
     { id: 'terminals.nextPrompt', keys: [']'] },
+  ],
+  map: [
+    { id: 'map.move', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] },
+    // The link in focus answers it.
+    { id: 'map.enter', keys: ['Enter'], listed: true },
+    { id: 'map.write', keys: ['i'] },
+    { id: 'map.choose', keys: ['x'] },
+    { id: 'map.search', keys: ['/'] },
+    { id: 'map.in', keys: ['+', '='] },
+    { id: 'map.out', keys: ['-'] },
+    { id: 'map.all', keys: ['0'] },
+    { id: 'map.full', keys: ['1'] },
+    { id: 'map.menu', keys: ['.'] },
+    { id: 'map.back', keys: ['Escape'] },
   ],
   skills: [
     { id: 'skills.next', keys: ['j'] },

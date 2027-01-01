@@ -3,22 +3,15 @@
 // draft's side is lib/card-drop.ts). Undo takes it out again.
 
 import { imagesRefusal } from '@shared/sdk-control';
-import type { HostedSession, KeptDraft } from '@shared/types';
+import type { HostedSession } from '@shared/types';
 import { toast } from 'sonner';
 import { attachFile, dropAttachment } from '@/api/chat';
-import { cardPage, readKeptDraft, saveKeptDraft } from '@/features/conversation/use-kept-draft';
+import { changeDraft } from '@/features/conversation/change-draft';
+import { readKeptDraft } from '@/features/conversation/use-kept-draft';
 import { toastUndo } from '@/features/todo/undo';
-import { readStored, writeStored } from '@/hooks/use-stored';
 import { attachRefusal, isImageName, turned } from '@/lib/attachments';
-import {
-  copyKept,
-  draftInput,
-  type HeldDraft,
-  heldDraft,
-  withDropped,
-  withoutDropped,
-} from '@/lib/card-drop';
-import { DRAFTS_KEY, type DraftFile, parseDrafts } from '@/lib/chat-draft';
+import { withDropped, withoutDropped } from '@/lib/card-drop';
+import type { DraftFile } from '@/lib/chat-draft';
 import { pathWords, taken } from '@/lib/drops';
 import { BOX } from '@/lib/glossary-chat';
 import { hostedTitle } from '@/lib/hosted';
@@ -26,31 +19,7 @@ import { kindOffer } from '@/lib/session-kind';
 import { boxOf, type Dropped, keepForBox } from './spring-store';
 
 const A = BOX.attach;
-const copies = () => parseDrafts(readStored(DRAFTS_KEY), Date.now());
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** Changes the draft of a session whose box is not drawn here. `asks`: only its box can settle it. */
-async function change(
-  id: string,
-  to: (held: HeldDraft) => HeldDraft | null,
-): Promise<'done' | 'nothing' | 'asks'> {
-  const held = heldDraft(copies()[id] ?? null, await readKeptDraft(id), cardPage());
-  if (!held) return 'asks';
-  const next = to(held);
-  if (!next) return 'nothing';
-  const kept: KeptDraft | null | 'refused' = await saveKeptDraft(
-    id,
-    draftInput(next),
-    false,
-    cardPage(),
-  );
-  if (kept === 'refused') throw new Error(A.refused);
-  // A box drawn meanwhile hears of it as of another page's save, and keeps the copy itself.
-  if (!boxOf(id)) {
-    writeStored(DRAFTS_KEY, JSON.stringify(copyKept(copies(), id, kept, Date.now())));
-  }
-  return 'done';
-}
 
 const forget = (id: string, files: readonly DraftFile[]) => {
   for (const file of files) void dropAttachment(id, file.name).catch(() => {});
@@ -115,7 +84,9 @@ export async function attachToCard(
       return;
     }
     // Opened while they were sent: its box has them now, as if let go on it.
-    const step = boxOf(id) ? 'asks' : await change(id, (held) => withDropped(held, kept, words));
+    const step = boxOf(id)
+      ? 'asks'
+      : await changeDraft(id, (held) => withDropped(held, kept, words));
     if (step === 'asks') {
       forget(id, kept);
       const drawn = boxOf(id);
@@ -130,7 +101,7 @@ export async function attachToCard(
     const undo = async () => {
       const now = boxOf(id);
       if (now) return now.takeOut(names, words);
-      const back = await change(id, (held) => withoutDropped(held, names, words));
+      const back = await changeDraft(id, (held) => withoutDropped(held, names, words));
       if (back === 'done') forget(id, kept);
       else if (back === 'asks') openChat();
       else toast(A.goneFrom(title));

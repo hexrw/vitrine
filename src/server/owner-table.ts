@@ -120,6 +120,10 @@ export const NO_SESSION_LINKS = refusal(
   'links computers, ends a link or sees and uses the sessions of a linked one',
   'ask them to, in Settings, Computers',
 );
+export const NO_SESSION_MAP = refusal(
+  'sees the map, which has the sessions of linked computers on it',
+  'vitrine session list shows those of this computer',
+);
 export const NO_SESSION_LOGINS = refusal(
   'opens or changes the vault, and changes logins and connected apps',
   'ask them to, on the Vault page or in Settings, Connections; vitrine access says what a session may use',
@@ -450,6 +454,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     // Whatever is asked of a linked computer, reads too: refused before anything is sent.
     ['all', '/api/at/:computer/*'],
   ),
+  ...owner(NO_SESSION_MAP, ['GET', '/api/map'], ['GET', '/api/map/previews']),
   ...owner(NO_SESSION_LOGINS, ['writes', '/api/vault/*'], ['writes', '/api/connections/*']),
   ...owner(NO_SESSION_SKILLS, ['writes', '/api/skills/*']),
 ];

@@ -15,6 +15,7 @@ describe('the catalogue', () => {
       'board',
       'session',
       'terminals',
+      'map',
       'skills',
       'inbox',
       'todo',

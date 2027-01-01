@@ -495,6 +495,10 @@ export const CARD = {
   allowOnce: 'Allow once',
   /** Under a command longer than its box: brings the next part of it. */
   readOn: 'Read on',
+  /** On a card that comes up over other work (the map's). */
+  readFirst: 'Read it to its end first.',
+  openFirst: 'Allow it in the session.',
+  openSession: 'Open the session',
   moreBelow: 'There is more below.',
   /** The card holds only the start of a very long command, input or plan. */
   cut: 'Too long to show whole here: read the rest in the session before you answer.',

@@ -40,7 +40,7 @@ A write here is refused, in words, to a request made below a Claude Code session
 |---|---|---|
 | `find_sessions` | By words (the Resume search over transcripts, then the board's own search over notes, items, records, titles and summaries), project, ticket, state (running, needs you, sleeping, ended), time ("yesterday", "last week", a date), prompt cache alive or not. Rows to open | read |
 | `get_session` | One session: state, project, folder, branch, what it waits on, summary, last reply, open questions and action items, pull request | read |
-| `open_page` | A page of the app by name (board, a session, Sessions, To do, Inbox, Skills, Plugins, Settings at one setting, Projects, a project, Usage, Days, Search, Trash, Storage, Data): a link, or opened at once for "take me to" | page |
+| `open_page` | A page of the app by name (board, a session, Sessions, To do, Inbox, Skills, Plugins, Settings at one setting, Projects, a project, Usage, Days, the Map (at a session), Search, Trash, Storage, Data): a link, or opened at once for "take me to" | page |
 | `list_settings` | The registry's settings with their values now, defaults and what they take | read |
 | `change_settings`, `reset_settings` | Several at once, checked by the registry, applied in every open page; each change is a line with Undo | change |
 | `undo_last_change` | "Undo that": the latest change in this conversation | change |

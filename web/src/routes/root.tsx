@@ -174,6 +174,7 @@ export function RootLayout(): ReactNode {
     goInbox: () => void navigate({ to: '/inbox' }),
     goCalendar: () => void navigate({ to: '/calendar' }),
     goRoutines: () => void navigate({ to: '/routines' }),
+    goMap: () => void navigate({ to: '/map' }),
     goImprovements: () => void navigate({ to: '/improvements' }),
     goVault: () => void navigate({ to: '/vault' }),
     goMaster: () => {

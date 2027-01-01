@@ -112,6 +112,8 @@ export const MOVE_COLUMNS: Readonly<Record<string, MoveWord>> = {
   'teams.made_by_hosted_id': 'stays',
   'team_messages.to_hosted_id': 'stays',
   'team_messages.from_hosted_id': 'stays',
+  // Each computer has a map of its own.
+  'map_places.hosted_id': 'stays',
   // What was done on this computer.
   'compact_reminders.session_id': 'stays',
   'compact_requests.session_id': 'stays',

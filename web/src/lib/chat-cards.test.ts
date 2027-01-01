@@ -12,6 +12,7 @@ import {
   cardNotes,
   cardReason,
   cardState,
+  carefulStep,
   changesNothing,
   editLine,
   endedAnswered,
@@ -275,6 +276,14 @@ describe('what is read before the key allows', () => {
 
 describe('a shell command’s options', () => {
   const bash = (over: Partial<ChatRequest>): ChatRequest => ({ ...request('r1'), ...over });
+
+  test('a card over other work allows nothing before it was read, and never what it does not hold', () => {
+    expect(carefulStep(bash({}), true)).toBe('read');
+    expect(carefulStep(bash({}), false)).toBe('allow');
+    expect(carefulStep(bash({ cut: true }), false)).toBe('open');
+    expect(carefulStep(bash({ shell: { unsandboxed: true } }), false)).toBe('open');
+    expect(carefulStep(bash({ shell: { background: true } }), false)).toBe('allow');
+  });
 
   test('the key allows a command, reads on first, and never allows one outside the sandbox', () => {
     expect(permissionKey(bash({}), false)).toBe('allow');

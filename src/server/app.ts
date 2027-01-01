@@ -163,6 +163,7 @@ import type { LoadLog } from './load-log.ts';
 import { LoadWatch, loadRoutes } from './load-watch.ts';
 import { longModeOf, longRoutes } from './long-routes.ts';
 import { machineRoutes } from './machine-routes.ts';
+import { mapRoutes } from './map-routes.ts';
 import { neverRunRoutes } from './never-run-routes.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
@@ -1537,6 +1538,7 @@ export function createApp({
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
   machineRoutes(app, db, { reader: machine, awake });
+  mapRoutes(app, db); // where each session stands on the map
   loadRoutes(app, load ?? new LoadWatch({ db }));
   // What a session asks the desktop app to do, and the owner's answer.
   const runs = new SavedRuns();

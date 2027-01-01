@@ -20,3 +20,9 @@ export const loadRemoteAddress = () => import('@/features/settings/remote-addres
 export const loadSavedPrompts = () => import('@/features/conversation/saved-prompts');
 /** What the microphone button's run does now, over the button. */
 export const loadVoicePanel = () => import('@/features/voice/voice-panel');
+/** What a card of the map shows live: the chat's rows come with it. */
+export const loadMapPreview = () => import('@/features/map/map-preview');
+/** The chosen session's message box on the map, and the card of what it asks. */
+export const loadMapFront = () => import('@/features/map/map-front');
+/** One text to the sessions chosen on the map. */
+export const loadMapSeveral = () => import('@/features/map/map-several');

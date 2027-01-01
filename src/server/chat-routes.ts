@@ -169,7 +169,7 @@ export const longRequest = (path: string): boolean =>
   path === `${HOOKS_PREFIX}PermissionRequest` || isChatStream(path);
 
 /** The session's transcript: its folder from Claude's live file, else the board's, else any. */
-const locator = (db: Db, id: string) => () =>
+export const locator = (db: Db, id: string) => () =>
   locateTranscript(id, readLive().get(id)?.cwd ?? store.getSession(db, id)?.cwd ?? null);
 
 /** Why a hook's call from this machine is refused when its secret is missing or wrong. */

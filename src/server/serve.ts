@@ -15,6 +15,7 @@ import { watchTurns } from '../core/agent/driver.ts';
 import { sweepAttachments } from '../core/attachments.ts';
 import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
+import { linkedComputers } from '../core/computers.ts';
 import { tightenDataFolder } from '../core/data-folder.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import {
@@ -108,6 +109,7 @@ import { LinkShared } from './link/shared.ts';
 import { LoadLog } from './load-log.ts';
 import { LoadWatch } from './load-watch.ts';
 import { LongKeeper } from './long/keeper.ts';
+import { MapKeeper } from './map-keeper.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
 import { Far } from './move/far.ts';
@@ -686,6 +688,18 @@ export function serve({
   });
   linkClient.start();
   linkShared.follow();
+  // Everybody's place on the map (docs/map.md), the linked computers' sessions too.
+  const map = new MapKeeper({
+    db,
+    notify: () => hub.notify(undefined, ['map']),
+    linked: () =>
+      linkedComputers(db).map(({ id }) => ({
+        computer: id,
+        sessions: linkClient.view(id).sessions,
+      })),
+  });
+  map.start();
+  const stopMap = hub.onChange(() => map.changed());
   // What nobody answered, told again (unanswered.ts), by the way the first notification came.
   const unanswered = new Unanswered({
     db,
@@ -1129,6 +1143,8 @@ export function serve({
       awayDecline.stop();
       watchTurns(null);
       planLimits.stop();
+      stopMap();
+      map.stop();
       linkShared.stop();
       linkClient.stop();
       load.stop();

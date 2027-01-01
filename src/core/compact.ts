@@ -190,6 +190,8 @@ export function sessionPoint(
 }
 
 const POINT_KEPT_MS = 30_000;
+/** As many sessions as a list may name at once: with fewer kept, each answer would read all again. */
+const KEPT_SESSIONS = 2000;
 const points = new Map<string, { at: number; point: CompactPoint }>();
 
 /** sessionPoint, kept 30 s per model and folder: the Activity panel asks every 1.5 s. */
@@ -202,7 +204,7 @@ export function cachedPoint(
   const kept = points.get(key);
   if (kept && now - kept.at < POINT_KEPT_MS) return kept.point;
   const point = sessionPoint(model, cwd, process.env, now);
-  if (points.size > 200) points.clear();
+  if (points.size >= KEPT_SESSIONS) points.clear();
   points.set(key, { at: now, point });
   return point;
 }
@@ -372,7 +374,7 @@ export function sessionContext(
   }
   let kept = readings.get(path);
   if (!kept || kept.size !== size || kept.mtime !== mtime) {
-    if (readings.size > 500) readings.clear();
+    if (readings.size >= KEPT_SESSIONS) readings.clear();
     kept = { size, mtime, found: readContext(path) };
     readings.set(path, kept);
   }

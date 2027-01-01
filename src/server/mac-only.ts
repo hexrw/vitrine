@@ -229,6 +229,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/worktrees'],
   ['GET', '/api/worktrees/size'],
   ['GET', '/api/worktrees/overlaps'],
+  // Where each session stands on the map: their ids, and who started whom.
+  ['GET', '/api/map'],
+  // What those nearest show: the chats and screens a paired device may open anyway.
+  ['GET', '/api/map/previews'],
   ['GET', '/api/guide'],
   ['GET', '/api/guide/*'],
   ['all', '/api/icons'],
@@ -417,6 +421,7 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
         'sessionLastWords',
         'sessionStoppedEarly',
         'sessionDefaultView',
+        'mapLines',
         'chatHookNotes',
         'usageShowCost',
       ],

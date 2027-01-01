@@ -1,4 +1,5 @@
 // The contract between the server and the UI. Types only: nothing here runs.
+import type { MapPlaces } from './map-layout.ts';
 
 export const ITEM_KINDS = [
   'video',
@@ -2176,6 +2177,8 @@ export interface AppSettings {
   teamMessagesDay?: number;
   /** A teammate's message wakes a session that sleeps, within the caps. Default false. */
   teamWakes?: boolean;
+  /** The lines the Map draws between sessions while none is chosen: `started`, `files`. */
+  mapLines?: ('started' | 'files')[];
   /**
    * Percent of the 5-hour window used on every account from which work that starts by itself waits
    * for the reset (src/core/plan-share.ts); 0: never. Default 85.
@@ -2530,6 +2533,7 @@ export type SidebarItem =
   | 'improvements'
   | 'vault'
   | 'sessions'
+  | 'map'
   | 'skills'
   | 'days'
   | 'projects'
@@ -13458,6 +13462,29 @@ export interface WorktreeOverlap {
   files: string[];
   count: number;
 }
+
+/**
+ * GET /api/map: where each session stands on the map (src/shared/map-layout.ts; docs/map.md), as the
+ * server placed it. Who they are and how they do is in the sessions' list and the linked computers'.
+ */
+export interface MapResponse {
+  places: MapPlaces;
+  /** By hosted session: the hosted session that started it. */
+  starters: Record<string, string>;
+}
+
+/**
+ * GET /api/map/previews?chat=<ids>&screen=<ids>: what the map's nearest sessions show, a line of JSON
+ * for each change (docs/map.md). At most 12 hosted sessions in all; the first line of each comes at once.
+ */
+export type MapPreviewEvent =
+  /** Its newest messages, oldest first, cut to what a card holds; `writing`: what Claude writes now. */
+  | { t: 'chat'; id: string; items: ChatItem[]; writing: { id: string; text: string } | null }
+  /** The last rows of its terminal as plain text; `cols`: how wide the terminal is. */
+  | { t: 'screen'; id: string; text: string; cols: number }
+  /** Nothing to show: no conversation yet and no terminal running, or no such session. */
+  | { t: 'none'; id: string }
+  | { t: 'ping' };
 
 /** GET /api/worktrees/overlaps: by session, who else is changing its files (names, never content). */
 export interface WorktreeOverlapsResponse {

@@ -988,6 +988,15 @@ export const MIGRATIONS: readonly Migration[] = [
   // "What Resume lists"): a nullable column on sessions, added when missing, set for those it has a record of
   // now. Nothing the daemon reads changes.
   ({ sqlite }) => addSdkMark(sqlite),
+  // Where each session and each region stands on the map (src/core/map/places.ts; docs/map.md). A
+  // region's row has its corner and its size in cells, a session's its region and its cell.
+  // `hosted_id` is that of a session of this computer; a linked computer's has none here.
+  `CREATE TABLE IF NOT EXISTS map_places (
+     key TEXT PRIMARY KEY, hosted_id TEXT, region TEXT,
+     x INTEGER NOT NULL DEFAULT 0, y INTEGER NOT NULL DEFAULT 0,
+     cols INTEGER NOT NULL DEFAULT 0, rows INTEGER NOT NULL DEFAULT 0,
+     placed_by TEXT NOT NULL DEFAULT 'auto', updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS map_places_hosted ON map_places (hosted_id);`,
 ];
 
 /** sessions.sdk_at, added when missing, and set for the sessions that run through the Agent SDK. */

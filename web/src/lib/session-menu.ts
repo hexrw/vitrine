@@ -15,7 +15,7 @@ import type {
 import { coldWords } from './context';
 import { isHttpUrl } from './files';
 import { ago } from './format';
-import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
+import { MAP_PAGE, ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
@@ -66,6 +66,7 @@ export type SessionAction =
   | 'full'
   | 'list'
   | 'sessionPage'
+  | 'showOnMap'
   | 'project'
   | 'answer'
   | 'sendAnswers'
@@ -518,6 +519,9 @@ function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
     s.project
       ? { id: 'project', label: ROW_MENU.openIn.project, name: ROW_MENU.openProject, group: 'open' }
       : null,
+    isArchived(s)
+      ? null
+      : { id: 'showOnMap', label: MAP_PAGE, name: ROW_MENU.showOnMap, group: 'open' },
     ctx.teams?.in
       ? { id: 'openTeam', label: TEAM.openInMenu, name: TEAM.open, group: 'open' }
       : null,

@@ -200,7 +200,8 @@ export const FRESH_WINDOW_MS = 2 * ONE_HOUR;
 /** At most this much of a transcript's unread end is read for it. */
 export const TAIL_BYTES = 4 << 20;
 const CHUNK = 1 << 20;
-const KEPT_FILES = 256;
+/** As many sessions as a list may name at once (the same in compact.ts). */
+const KEPT_FILES = 2000;
 
 interface Followed {
   /** The indexer's offset when this began: once it moves on, the stored state is newer. */

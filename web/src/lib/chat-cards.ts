@@ -279,6 +279,19 @@ export function permissionKey(
   return outsideSandbox(r) ? 'click' : 'allow';
 }
 
+/**
+ * What a card that comes up over other work may do (the map's, docs/map.md), where a press meant for
+ * something else could land on it:
+ * - read: Allow and Approve are off until all it asks about was in view;
+ * - open: it does not hold all of it, or the command would run outside the sandbox: only Deny is
+ *   here, and the rest is done in the session;
+ * - allow: as in the chat.
+ */
+export type CarefulStep = 'allow' | 'read' | 'open';
+
+export const carefulStep = (r: Pick<ChatRequest, 'cut' | 'shell'>, unread: boolean): CarefulStep =>
+  r.cut || outsideSandbox(r) ? 'open' : unread ? 'read' : 'allow';
+
 /** The permissions a plan asks for, a line each; none for any other request. */
 export const planAsks = (r: Pick<ChatRequest, 'asksFor'>): string[] =>
   (r.asksFor ?? []).map((a) => CARD.planAsk(a.tool, a.prompt));

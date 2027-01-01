@@ -2557,6 +2557,10 @@ html[data-phone] [data-app-header] > div:has([data-large-name]) {
     inset 0 0 0 1px var(--field-edge),
     0 0 0 3px color-mix(in srgb, var(--ring) 30%, transparent);
 }
+/* On the map it stands in its session's card, which wears the ring already. */
+[data-map-front] .message-field:has(textarea:focus) {
+  box-shadow: inset 0 0 0 1px var(--field-edge);
+}
 /* On a phone a button in it is 44 px to the finger and drawn as 32, 6 px in from the field's edge. */
 html[data-phone] [data-phone-row] > button[data-size] {
   border-radius: 1rem;

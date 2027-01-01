@@ -38,7 +38,7 @@ export const starterOf = (caller: Pick<Sender, 'by' | 'hostedId' | 'sessionId'>)
   caller.by === 'owner' ? 'owner' : `session:${caller.hostedId ?? caller.sessionId ?? ''}`;
 
 /** Who started these hosted sessions; the owner's are left out. */
-function startersOf(db: Db, ids: readonly string[]): Map<string, Starter> {
+export function startersOf(db: Db, ids: readonly string[]): Map<string, Starter> {
   const by = new Map<string, Starter>();
   if (ids.length === 0) return by;
   const sends = db

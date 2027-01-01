@@ -23,6 +23,7 @@ import {
   MessageCircle,
   Monitor,
   Moon,
+  Network,
   Repeat,
   Search,
   Settings,
@@ -77,6 +78,8 @@ import {
   IMPROVEMENTS_PAGE,
   INBOX_ABOUT,
   INBOX_PAGE,
+  MAP_ABOUT,
+  MAP_PAGE,
   MASTER,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
@@ -125,6 +128,7 @@ export const ICON: Record<Page, LucideIcon> = {
   improvements: Lightbulb,
   vault: Vault,
   sessions: SquareTerminal,
+  map: Network,
   skills: Library,
   days: CalendarDays,
   projects: FolderKanban,
@@ -149,6 +153,7 @@ export const NAME: Record<Page, string> = {
   improvements: IMPROVEMENTS_PAGE,
   vault: VAULT_PAGE,
   sessions: SESSIONS_PAGE,
+  map: MAP_PAGE,
   skills: SKILLS_PAGE,
   days: COLUMN.days,
   projects: COLUMN.projects,
@@ -175,6 +180,7 @@ const KEYS: Partial<Record<Page, string>> = {
   improvements: 'G V',
   vault: 'G E',
   sessions: 'G C',
+  map: 'G W',
   skills: 'G K',
   days: 'G D',
   projects: 'G P',
@@ -191,6 +197,7 @@ const ABOUT: Partial<Record<Page, string>> = {
   inbox: INBOX_ABOUT,
   todo: TODO_ABOUT,
   sessions: SESSIONS_ABOUT,
+  map: MAP_ABOUT,
   skills: SKILLS_ABOUT,
 };
 
@@ -246,6 +253,8 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/vault" {...bits} />;
     case 'sessions':
       return <Link to="/sessions/{-$id}" params={{ id: undefined }} {...bits} />;
+    case 'map':
+      return <Link to="/map" {...bits} />;
     case 'skills':
       return <Link to="/skills/{-$id}" params={{ id: undefined }} {...bits} />;
     case 'days':
@@ -492,7 +501,9 @@ export function AppSidebar({
   rail: number;
   onWidth: (px: number | null) => void;
 }) {
-  const location = useLocation();
+  // Only what the column shows of the address: pages keep more in it, as one moves about in them.
+  const path = useLocation({ select: (l) => l.pathname });
+  const unread = useLocation({ select: (l) => !!(l.search as { unread?: unknown }).unread });
   const { setOpenMobile, openMobile, isMobile } = useSidebar();
   const settings = useQuery(settingsQuery).data?.settings;
   const saveSetting = useSaveSetting();
@@ -500,10 +511,8 @@ export function AppSidebar({
   const [roomRef, room, pagesBox] = useHeight();
   const [slotAsked, setSlotAsked] = useState(false);
 
-  const search = location.search as Record<string, unknown>;
-  const path = location.pathname;
   const active: Record<Page, boolean> = {
-    board: path === '/everything' && !search.unread,
+    board: path === '/everything' && !unread,
     unread: false,
     inbox: path === '/inbox',
     todo: path === '/todo',
@@ -513,6 +522,7 @@ export function AppSidebar({
     vault: path === '/vault',
     sessions: path.startsWith('/sessions') || path.startsWith('/team/'),
     skills: path.startsWith('/skills'),
+    map: path === '/map',
     days: path === '/days',
     projects: path === '/projects' || path.startsWith('/p/'),
     usage: path === '/usage' || path === '/usage/limits',

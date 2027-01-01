@@ -1,0 +1,112 @@
+// The map's camera, outside React: what follows it (the canvas, the cards' layer, the zoom's number)
+// subscribes and draws in one frame of the browser, however many events moved it since the last. A
+// person's hand ends a flight at once. The sums are in lib/map/camera.ts.
+import type { Rect } from '@shared/map-layout';
+import { between, type Camera, held } from '@/lib/map/camera';
+import type { Size } from '@/lib/zoom';
+
+const FLIGHT_MS = 350;
+/** So long after the last move the map is at rest: letters are set anew, the address is kept. */
+const REST_MS = 120;
+
+/** Less motion is asked for: what flies goes there at once. */
+export const still = (): boolean => {
+  const { motion } = document.documentElement.dataset;
+  return (
+    motion === 'on' ||
+    (motion !== 'off' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  );
+};
+
+/** `moving` is false on the one call that says it came to rest. */
+type Follower = (cam: Camera, moving: boolean) => void;
+
+export class MapCamera {
+  #cam: Camera = { x: 0, y: 0, zoom: 1 };
+  #size: Size = { width: 0, height: 0 };
+  #bounds: Rect | null = null;
+  readonly #followers = new Set<Follower>();
+  #frame = 0;
+  #flight = 0;
+  #rest: ReturnType<typeof setTimeout> | undefined;
+
+  get now(): Camera {
+    return this.#cam;
+  }
+  get size(): Size {
+    return this.#size;
+  }
+
+  follow(fn: Follower): () => void {
+    this.#followers.add(fn);
+    return () => this.#followers.delete(fn);
+  }
+
+  /** The window's size; the middle of what it showed stays in its middle. */
+  resize(size: Size): void {
+    const { width, height } = this.#size;
+    if (width === size.width && height === size.height) return;
+    const by = width > 0 ? { x: (size.width - width) / 2, y: (size.height - height) / 2 } : null;
+    this.#size = size;
+    if (by) this.#put({ ...this.#cam, x: this.#cam.x + by.x, y: this.#cam.y + by.y });
+  }
+
+  /** What the whole map takes up; a part of it always stays in sight. */
+  bound(bounds: Rect | null): void {
+    this.#bounds = bounds;
+  }
+
+  /** Goes there at once; what the hand does, and where the page opens. */
+  move(cam: Camera): void {
+    this.#land();
+    this.#put(cam);
+  }
+
+  /** Flies there; at once where less motion is asked for. */
+  fly(to: Camera, still: boolean): void {
+    this.#land();
+    if (still) {
+      this.#put(to);
+      return;
+    }
+    const from = this.#cam;
+    const start = performance.now();
+    const step = (at: number) => {
+      const t = Math.min(1, Math.max(0, (at - start) / FLIGHT_MS));
+      this.#flight = t < 1 ? requestAnimationFrame(step) : 0;
+      this.#put(between(from, to, t, this.#size));
+    };
+    this.#flight = requestAnimationFrame(step);
+  }
+
+  /** Draws what follows once more, the camera as it is: the sessions or the theme changed. */
+  redraw(): void {
+    this.#frame ||= requestAnimationFrame(() => {
+      this.#frame = 0;
+      for (const fn of this.#followers) fn(this.#cam, this.#rest !== undefined);
+    });
+  }
+
+  stop(): void {
+    this.#land();
+    if (this.#frame) cancelAnimationFrame(this.#frame);
+    clearTimeout(this.#rest);
+    this.#frame = 0;
+    this.#rest = undefined;
+  }
+
+  #land(): void {
+    if (this.#flight) cancelAnimationFrame(this.#flight);
+    this.#flight = 0;
+  }
+
+  #put(cam: Camera): void {
+    this.#cam = held(cam, this.#bounds, this.#size);
+    clearTimeout(this.#rest);
+    this.#rest = setTimeout(() => {
+      this.#rest = undefined;
+      for (const fn of this.#followers) fn(this.#cam, false);
+    }, REST_MS);
+    this.redraw();
+  }
+}

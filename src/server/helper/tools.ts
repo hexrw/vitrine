@@ -61,6 +61,7 @@ import { listTodo, openOf } from '../../core/todo.ts';
 import { freshSpend } from '../../core/usage-tail.ts';
 import { whereLine } from '../../core/where-running.ts';
 import { inboxKind } from '../../shared/inbox-kinds.ts';
+import { nodeKey } from '../../shared/map-regions.ts';
 import {
   DEFAULT_OPTIONS,
   INSTRUCTIONS_MAX,
@@ -522,6 +523,7 @@ const PAGES = [
   'usage',
   'limits',
   'days',
+  'map',
   'search',
   'trash',
   'storage',
@@ -589,6 +591,13 @@ async function runOpenPage(
     case 'days':
       [path, title] = ['/days', pageName('days')];
       break;
+    case 'map': {
+      // With a session's id the map flies to it; one Vitrine does not run has no place there.
+      const hosted = args.id ? (await resolveSession(ctx, args.id)).hosted : undefined;
+      path = hosted ? `/map?to=${encodeURIComponent(nodeKey(hosted.id))}` : '/map';
+      title = pageName('map');
+      break;
+    }
     case 'search': {
       const q = args.text?.trim();
       path = q ? `/search?q=${encodeURIComponent(q)}` : '/search';
@@ -1711,7 +1720,7 @@ export function helperTools(ctx: HelperContext): HelperTool[] {
       name: 'open_page',
       summary: 'open a page of Vitrine',
       description:
-        'A page of Vitrine for the owner. page: board, session (id), sessions (the sessions Vitrine runs, with terminals), todo, inbox (notifications), skills, plugins, settings (setting: a key, to show that one), projects, project (id or name), usage, limits (how each Claude subscription stands: usable now or not, shares, resets), days, search (text), trash, storage, data. now: true when the owner asked to go there ("take me to", "open", "show me"); otherwise the page is offered as a link.',
+        'A page of Vitrine for the owner. page: board, session (id), sessions (the sessions Vitrine runs, with terminals), todo, inbox (notifications), skills, plugins, settings (setting: a key, to show that one), projects, project (id or name), usage, limits (how each Claude subscription stands: usable now or not, shares, resets), days, map (every session as one picture; id: go to that session), search (text), trash, storage, data. now: true when the owner asked to go there ("take me to", "open", "show me"); otherwise the page is offered as a link.',
       readOnly: true,
       input: {
         page: z.enum(PAGES),

@@ -1986,6 +1986,7 @@ describe('the server', () => {
       '/api/sessions/x/chat/events',
       '/api/helper/stream',
       '/api/master/stream',
+      '/api/map/previews',
     ]) {
       const res = await send('GET', path, { Host: `${REBOUND}:${port}` });
       if (res.status !== 421) await res.body?.cancel();

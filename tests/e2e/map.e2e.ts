@@ -1,0 +1,557 @@
+// The Map (docs/map.md) with 300 invented sessions (map-rows.ts), and what it promises for so many:
+// far out no session is an element of the page, nothing is asked of the server and nothing enters
+// the page as it moves; nearer at most 120 are cards. Then what a person does there: search and go,
+// open and come Back to the same place, the next one that waits, the arrow keys, a right click, which
+// lines show, a session's own menu that leads here; what a screen reader gets, and a phone's width.
+// From near: twelve at most show live and none while the page is hidden, a message goes from a card,
+// nothing is allowed by accident, and one text goes to several.
+import { expect, type Page, test } from '@playwright/test';
+import type {
+  ChatPromptRequest,
+  ChatRequest,
+  MapPreviewEvent,
+  SettingsResponse,
+} from '../../src/shared/types.ts';
+import { mapRows } from './map-rows.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
+
+const MANY = 300;
+const MOST_CARDS = 120;
+
+const stage = (page: Page) => page.locator('[data-map-stage]');
+const cards = (page: Page) => page.locator('[data-map-card]');
+const chosen = (page: Page) => page.locator('[data-map-card][data-map-chosen]');
+const links = (page: Page) =>
+  page.getByRole('navigation', { name: 'Sessions on the map' }).getByRole('link');
+const zoomOf = async (page: Page) =>
+  Number.parseInt((await page.locator('[data-map-zoom]').textContent()) ?? '', 10);
+
+/** The page with so many sessions; the lists are answered here, so nothing runs for them. */
+async function open(page: Page, count: number, at = '') {
+  const rows = mapRows(count);
+  await page.route(/\/api\/hosted-sessions(\?.*)?$/, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: rows.list }) : route.continue(),
+  );
+  await page.route(/\/api\/map$/, (route) => route.fulfill({ json: rows.map }));
+  await page.goto(`/map${at}`);
+  await expect(links(page)).toHaveCount(Object.keys(rows.map.places.nodes).length);
+  return rows;
+}
+
+/** Moves the map by the wheel for a second, as two fingers do; what the browser saw meanwhile. */
+const panned = (page: Page) =>
+  page.evaluate(async () => {
+    const el = document.querySelector('[data-map-stage]');
+    const layer = document.querySelector('[data-map-cards]');
+    if (!el || !layer) throw new Error('no map');
+    const box = el.getBoundingClientRect();
+    let entered = 0;
+    const changes = new MutationObserver((list) => {
+      for (const change of list) entered += change.addedNodes.length;
+    });
+    changes.observe(layer, { childList: true, subtree: true });
+    const start = performance.now();
+    /** Each as when it began, in ms after the map began to move, and how long it took. */
+    const long: [at: number, took: number][] = [];
+    const tasks = new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        long.push([Math.round(e.startTime - start), Math.round(e.duration)]);
+      }
+    });
+    tasks.observe({ type: 'longtask' });
+    let frames = 0;
+    await new Promise<void>((done) => {
+      const step = () => {
+        frames += 1;
+        el.dispatchEvent(
+          new WheelEvent('wheel', {
+            bubbles: true,
+            cancelable: true,
+            clientX: box.left + box.width / 2,
+            clientY: box.top + box.height / 2,
+            deltaX: Math.sin(frames / 12) * 25 + 0.1,
+            deltaY: Math.cos(frames / 12) * 25 + 0.1,
+          }),
+        );
+        if (performance.now() - start < 1000) requestAnimationFrame(step);
+        else done();
+      };
+      requestAnimationFrame(step);
+    });
+    changes.disconnect();
+    tasks.disconnect();
+    return { frames, entered, longest: Math.max(0, ...long.map(([, took]) => took)), long };
+  });
+
+test('300 sessions: far out none is in the page and nothing is asked, nearer 120 at most', async ({
+  page,
+}) => {
+  await open(page, MANY);
+  await expect(stage(page)).toHaveAttribute('data-map-stage', 'far');
+  await expect(cards(page)).toHaveCount(0);
+
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (/^\/api\/(hosted-)?sessions\/[0-9a-f-]{36}/.test(pathname)) asked.push(pathname);
+  });
+  const far = await panned(page);
+  console.log(`far: ${JSON.stringify(far)}`);
+  expect(far.entered, 'elements that entered the page while it moved').toBe(0);
+  expect(asked, 'what was asked of single sessions').toEqual([]);
+  // Loose, for two slow shared cores that draw without a graphics card; docs/map.md has a Mac's.
+  expect(far.longest, 'the longest task of the page, in ms').toBeLessThan(250);
+
+  await page.goto('/map?at=1400,900,40');
+  await expect(stage(page)).toHaveAttribute('data-map-stage', 'mid');
+  await expect(cards(page).first()).toBeVisible();
+  const mid = await panned(page);
+  const now = await cards(page).count();
+  console.log(`mid: ${now} cards, ${JSON.stringify(mid)}`);
+  expect(now).toBeGreaterThan(20);
+  expect(now).toBeLessThanOrEqual(MOST_CARDS);
+  expect(asked).toEqual([]);
+});
+
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`the whole map has its colours, motion: ${motion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await open(page, 60);
+    await expect(stage(page)).toHaveAttribute('data-map-stage', 'far');
+    // The canvas as it is drawn: a region's ground, tiles in several icons' colours, marks, names.
+    const colours = () =>
+      page.evaluate(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>('[data-map-stage] canvas');
+        const { width, height } = canvas ?? { width: 0, height: 0 };
+        const dots = canvas?.getContext('2d')?.getImageData(0, 0, width, height).data ?? [];
+        const often = new Map<string, number>();
+        for (let i = 0; i < dots.length; i += 4) {
+          const colour = `${dots[i]},${dots[i + 1]},${dots[i + 2]},${dots[i + 3]}`;
+          often.set(colour, (often.get(colour) ?? 0) + 1);
+        }
+        // Those that fill a place of their own; the edges of letters have many faint ones.
+        return [...often.values()].filter((n) => n > 5000).length;
+      });
+    await expect.poll(colours).toBeGreaterThan(5);
+  });
+}
+
+test('search goes to a session, Enter opens it, and Back returns to the same place', async ({
+  page,
+}) => {
+  const { list } = await open(page, 60);
+  // A title with a number is one session's alone.
+  const target = list.sessions.find((s) => s.state === 'running' && / \d+$/.test(s.title ?? ''));
+  if (!target) throw new Error('no session to look for');
+
+  await page.keyboard.press('/');
+  const field = page.getByRole('textbox', { name: 'Search the map' });
+  await expect(field).toBeFocused();
+  // It has a row of its own: in the map it would hide the region in the corner.
+  const bottom = await page.getByRole('search').evaluate((el) => el.getBoundingClientRect().bottom);
+  const top = await stage(page).evaluate((el) => el.getBoundingClientRect().top);
+  expect(top).toBeGreaterThanOrEqual(bottom);
+  await field.fill('no session has this name');
+  await expect(page.getByText('Nothing found')).toBeVisible();
+  await field.fill(target.title ?? '');
+  await expect(page.getByRole('search').getByText(/^\d+ sessions?$/)).toBeVisible();
+  await field.press('Enter');
+  await expect(field).toHaveCount(0);
+  await expect(stage(page)).toHaveAttribute('data-map-stage', 'near');
+  await expect(chosen(page)).toContainText(target.title ?? '');
+  await expect.poll(() => zoomOf(page)).toBe(100);
+
+  // The address has the place by now; opening and Back keep it.
+  await expect(page).toHaveURL(/\/map\?at=-?\d+(,|%2C)-?\d+(,|%2C)100$/);
+  const place = page.url();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/sessions/${target.id}`));
+  await page.goBack();
+  await expect(page).toHaveURL(place);
+  await expect(stage(page)).toHaveAttribute('data-map-stage', 'near');
+  await expect(cards(page).filter({ hasText: target.title ?? '' })).toBeInViewport();
+});
+
+test('W goes round those that wait, the arrows go to neighbours, Escape goes back out', async ({
+  page,
+}) => {
+  await open(page, 60);
+  const waiting = page.locator('[data-map-card][data-needs]');
+  await page.keyboard.press('w');
+  await expect(chosen(page)).toHaveAttribute('data-needs', 'true');
+  const first = await chosen(page).getAttribute('data-map-card');
+  await page.keyboard.press('w');
+  await expect(chosen(page)).not.toHaveAttribute('data-map-card', first ?? '');
+  await expect(waiting.and(chosen(page))).toBeInViewport();
+
+  const before = await chosen(page).getAttribute('data-map-card');
+  for (const key of ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']) {
+    await page.keyboard.press(key);
+  }
+  await expect(chosen(page)).toBeInViewport();
+  expect(before).toBeTruthy();
+  // The ring and the reader's place are one.
+  const key = await chosen(page).getAttribute('data-map-card');
+  await expect(page.locator(`[data-map-node="${key}"]`)).toBeFocused();
+
+  await page.keyboard.press('1');
+  await expect.poll(() => zoomOf(page)).toBe(100);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => zoomOf(page)).toBeLessThan(100);
+  // The whole map: its tile says what it is, until the next Escape lets it go.
+  await page.keyboard.press('0');
+  const label = page.locator(`[data-map-label="${key}"]`);
+  await expect(stage(page)).toHaveAttribute('data-map-stage', 'far');
+  await expect(label).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(label).toHaveCount(0);
+});
+
+test('a click chooses, a right click opens the row’s menu, and a session’s menu leads here', async ({
+  page,
+}) => {
+  await open(page, 12);
+  const card = cards(page).first();
+  await card.click();
+  await expect(card).toHaveAttribute('data-map-chosen', 'true');
+  await card.click({ button: 'right' });
+  const menu = page.getByRole('menu').first();
+  await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Open elsewhere' }).hover();
+  await expect(page.getByRole('menuitem', { name: 'Map', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+
+  const id = (await card.getAttribute('data-map-card')) ?? '';
+  await page.goto(`/map?to=${id}`);
+  await expect(chosen(page)).toHaveAttribute('data-map-card', id);
+  await expect.poll(() => zoomOf(page)).toBe(100);
+  await expect(page).not.toHaveURL(/to=/);
+});
+
+test('a region’s name stays at the top of the window while its head is above it', async ({
+  page,
+}) => {
+  const { map } = await open(page, 60);
+  const [lowest] = Object.values(map.places.nodes).sort((a, b) => b.row - a.row);
+  if (!lowest || lowest.row < 2) throw new Error('no region is taller than the window');
+  await page.goto(`/map?to=${encodeURIComponent(lowest.key)}`);
+  await expect(chosen(page)).toHaveAttribute('data-map-card', lowest.key);
+  await expect.poll(() => zoomOf(page)).toBe(100);
+  // Pressed there, over the cards, the whole region shows.
+  const box = await stage(page).boundingBox();
+  if (!box) throw new Error('no map');
+  await page.mouse.click(box.x + box.width / 2, box.y + 10);
+  await expect.poll(() => zoomOf(page)).toBeLessThan(80);
+});
+
+test('which lines show is kept', async ({ page }) => {
+  const kept = async () => {
+    const res = await page.request.get('/api/settings');
+    return ((await res.json()) as SettingsResponse).settings.mapLines;
+  };
+  await open(page, 60);
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  const files = page.getByRole('menuitemcheckbox', { name: 'Same files' });
+  await expect(files).toBeChecked();
+  await files.click();
+  await expect(files).not.toBeChecked();
+  await expect.poll(kept).toEqual(['started']);
+  await files.click();
+  await expect.poll(kept).toEqual(['started', 'files']);
+});
+
+test('a screen reader gets every session as a link under its region, with one Tab stop', async ({
+  page,
+}) => {
+  const { map } = await open(page, MANY);
+  const nav = page.getByRole('navigation', { name: 'Sessions on the map' });
+  await expect(nav.getByRole('heading')).toHaveCount(Object.keys(map.places.regions).length);
+  await expect(nav.getByRole('heading', { name: /^Checkout, team, 5 sessions/ })).toHaveCount(1);
+  expect(await links(page).evaluateAll((all) => all.filter((a) => a.tabIndex === 0).length)).toBe(
+    1,
+  );
+  // What the canvas draws, the list says: who started whom.
+  await expect(links(page).filter({ hasText: 'Started by' }).first()).toBeAttached();
+});
+
+test('on a phone’s width nothing goes sideways and the map shows', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await open(page, 60);
+  await expect(stage(page)).toBeVisible();
+  const { wide, room, high } = await page.evaluate(() => ({
+    wide: document.documentElement.scrollWidth,
+    room: document.documentElement.clientWidth,
+    high: document.querySelector('[data-map-stage]')?.getBoundingClientRect().height ?? 0,
+  }));
+  expect(wide).toBeLessThanOrEqual(room);
+  expect(high).toBeGreaterThan(400);
+  await page.getByRole('button', { name: 'Search the map' }).click();
+  await expect(page.getByRole('textbox', { name: 'Search the map' })).toBeInViewport();
+});
+
+// ------------------------------------------------------------------ from near
+
+const MOST_LIVE = 12;
+const allow = (page: Page) =>
+  page.locator('[data-map-answer]').getByRole('button', { name: /^Allow once/ });
+
+/** Answers what the nearest sessions show, as the server would; the sets of ids asked for. */
+async function live(page: Page): Promise<string[][]> {
+  const asked: string[][] = [];
+  await page.addInitScript(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
+  await page.route(/\/api\/map\/previews/, (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const of = (key: string) => (q.get(key) ?? '').split(',').filter(Boolean);
+    asked.push([...of('chat'), ...of('screen')]);
+    const at = Date.now() - 60_000;
+    const events: MapPreviewEvent[] = [
+      ...of('chat').map(
+        (id): MapPreviewEvent => ({
+          t: 'chat',
+          id,
+          items: [
+            {
+              kind: 'text',
+              id: `${id}-t`,
+              pos: 1,
+              sub: 0,
+              at,
+              text: 'Six tests pass.',
+              messageId: 'm',
+            },
+          ],
+          writing: null,
+        }),
+      ),
+      ...of('screen').map(
+        (id): MapPreviewEvent => ({ t: 'screen', id, text: '● On the screen', cols: 120 }),
+      ),
+    ];
+    return route.fulfill({
+      contentType: 'application/x-ndjson',
+      body: events.map((event) => `${JSON.stringify(event)}\n`).join(''),
+    });
+  });
+  return asked;
+}
+
+test('from near twelve at most show live, either side of them, and none once the page is hidden', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1900, height: 1200 });
+  const asked = await live(page);
+  const { list, map } = await open(page, MANY);
+  expect(asked).toEqual([]);
+  const there = list.sessions.find(
+    (s) => s.state === 'running' && map.places.nodes.some((n) => n.key === `s:${s.id}`),
+  );
+  await page.goto(`/map?to=s:${there?.id}`);
+  const shown = page.locator('[data-map-preview]');
+  await expect(shown.first()).toContainText('Six tests pass.');
+  expect(await shown.count()).toBeLessThanOrEqual(MOST_LIVE);
+  for (const ids of asked) expect(new Set(ids).size).toBeLessThanOrEqual(MOST_LIVE);
+  expect(asked.at(-1)).toContain(there?.id);
+
+  await chosen(page).locator('[data-map-side="terminal"]').click();
+  await expect(chosen(page)).toContainText('On the screen');
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  // It stays for five seconds, for who only looks away.
+  await page.waitForTimeout(5_500);
+  const before = asked.length;
+  await page.waitForTimeout(3_000);
+  expect(asked).toHaveLength(before);
+});
+
+test('a message goes from the card, and Escape gives the keys back to the map', async ({
+  page,
+}) => {
+  await live(page);
+  const { list } = await open(page, 12);
+  const idle = list.sessions.find((s) => s.status === 'idle');
+  const sent: ChatPromptRequest[] = [];
+  let refuses = true;
+  await page.route(/\/chat\/prompt$/, (route) => {
+    sent.push(route.request().postDataJSON() as ChatPromptRequest);
+    if (!refuses) return route.fulfill({ json: { session: idle } });
+    refuses = false;
+    return route.fulfill({ status: 409, json: { error: 'Its folder is gone.' } });
+  });
+  await page.goto(`/map?to=s:${idle?.id}`);
+  const box = page.locator('[data-map-front] textarea');
+  await expect(box).toBeVisible();
+  await page.keyboard.press('i');
+  await expect(box).toBeFocused();
+  await page.keyboard.type('Round it once, at the end');
+  await page.keyboard.press('Enter');
+  // What did not arrive is back in the box, and goes again as the same message.
+  await expect(page.getByText('Its folder is gone.')).toBeVisible();
+  await expect(box).toHaveValue('Round it once, at the end');
+  await box.press('Enter');
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]?.text).toBe('Round it once, at the end');
+  expect(sent[0]?.sendId).toBeTruthy();
+  expect(sent[1]?.sendId).toBe(sent[0]?.sendId as string);
+  await expect(box).toHaveValue('');
+
+  // It begins to ask something while one writes: the box stays, or the next letters were keys of the map.
+  await box.pressSequentially('And then ');
+  if (idle) Object.assign(idle, { state: 'running', status: 'waiting', waitingFor: 'an answer' });
+  // A change that names no session, as the session's own would be: the list is read again.
+  await page.request.patch('/api/settings', { data: { mapLines: [] } });
+  await page.request.post('/api/settings/reset', { data: { keys: ['mapLines'] } });
+  await expect(
+    page.locator('[data-map-chosen]').getByRole('button', { name: 'Answer…', includeHidden: true }),
+  ).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.type('w0x');
+  await expect(box).toHaveValue('And then w0x');
+  await page.keyboard.press('Escape');
+  await expect(page.locator(`[data-map-node="s:${idle?.id}"]`)).toBeFocused();
+  await expect(box).toHaveCount(0);
+});
+
+test('what a session asks stands beside it, and is allowed only once it was read to its end', async ({
+  page,
+}) => {
+  await live(page);
+  const { list, map } = await open(page, 60);
+  const asks = list.sessions.find(
+    (s) => s.status === 'waiting' && map.places.nodes.some((n) => n.key === `s:${s.id}`),
+  );
+  const request: ChatRequest = {
+    id: 'asked',
+    sessionId: asks?.claudeSessionId ?? '',
+    kind: 'permission',
+    tool: 'Bash',
+    target: Array.from({ length: 60 }, (_, i) => `echo ${i} &&`).join('\n'),
+    detail: null,
+    suggestions: [],
+    questions: null,
+    plan: null,
+    mode: null,
+    at: Date.now(),
+    until: Date.now() + 3_600_000,
+  };
+  await page.route(/\/api\/chat\/requests$/, (route) =>
+    route.fulfill({ json: { requests: [request] } }),
+  );
+  await page.goto(`/map?to=s:${asks?.id}`);
+  await chosen(page).getByRole('button', { name: 'Answer…', includeHidden: true }).click();
+  const card = page.locator('[data-map-answer]');
+  await expect(card).toHaveAttribute('data-map-answer', 'ready');
+  await expect(allow(page)).toBeDisabled();
+  const [own, its] = [await chosen(page).boundingBox(), await card.boundingBox()];
+  if (!own || !its) throw new Error('not there');
+  const apart =
+    its.x >= own.x + own.width ||
+    its.x + its.width <= own.x ||
+    its.y >= own.y + own.height ||
+    its.y + its.height <= own.y;
+  expect(apart).toBe(true);
+
+  await card.locator('pre').evaluate((el) => {
+    const box = el.closest('[tabindex="0"]') ?? el;
+    box.scrollTop = box.scrollHeight;
+  });
+  await expect(allow(page)).toBeEnabled();
+
+  // While sessions are chosen for one message the button is there too, and does the same.
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await page.keyboard.press('x');
+  await expect(page.getByRole('toolbar', { name: 'Chosen sessions' })).toContainText('1 chosen');
+  await chosen(page).getByRole('button', { name: 'Answer…', includeHidden: true }).click();
+  await expect(card).toBeVisible();
+});
+
+test('from far the keys say whose tile they are on, while several are chosen too', async ({
+  page,
+}) => {
+  await open(page, MANY);
+  await expect(stage(page)).toHaveAttribute('data-map-stage', 'far');
+  const label = page.locator('[data-map-label]');
+  await page.keyboard.press('ArrowRight');
+  await expect(label).toBeVisible();
+  const first = await label.getAttribute('data-map-label');
+  await page.keyboard.press('x');
+  await page.keyboard.press('ArrowDown');
+  await expect(label).toBeVisible();
+  expect(await label.getAttribute('data-map-label')).not.toBe(first);
+
+  // Also once the dialog for them is closed again.
+  await page.keyboard.press('x');
+  await page.keyboard.press('i');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(label).toBeVisible();
+});
+
+test('one text to several: who cannot take it says why, and a second press reaches only who missed it', async ({
+  page,
+}) => {
+  const { list } = await open(page, 12);
+  const [asks, a, b, c] = list.sessions.filter((s) => s.status === 'idle' || s.status === 'busy');
+  if (!a || !b || !c || !asks) throw new Error('too few');
+  Object.assign(asks, { state: 'running', status: 'waiting', waitingFor: 'an answer' });
+  const sent: { to: string; id: string }[] = [];
+  let fails = true;
+  await page.route(/\/chat\/prompt$/, (route) => {
+    const to = new URL(route.request().url()).pathname.split('/').at(-3) ?? '';
+    sent.push({ to, id: (route.request().postDataJSON() as ChatPromptRequest).sendId ?? '' });
+    if (to === b.id && fails) {
+      fails = false;
+      return route.fulfill({ status: 409, json: { error: 'Its folder is gone.' } });
+    }
+    return route.fulfill({ json: { session: a } });
+  });
+  await page.reload();
+  const bar = page.getByRole('toolbar', { name: 'Chosen sessions' });
+  const on = (id: string) => page.locator(`[data-map-card="s:${id}"]`);
+  for (const s of [a, b, asks]) await on(s.id).click({ modifiers: ['Shift'] });
+  await expect(bar).toContainText('3 chosen');
+  // The keys do the same: C comes in, and goes again.
+  await on(c.id).click();
+  await page.keyboard.press('x');
+  await expect(bar).toContainText('4 chosen');
+  await page.keyboard.press('x');
+  await expect(bar).toContainText('3 chosen');
+
+  // The row's menu is for all of them, and its Choose is the map's, not the list's beside it.
+  await on(c.id).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'More' }).hover();
+  await page.getByRole('menuitem', { name: 'Choose' }).click();
+  await expect(bar).toContainText('4 chosen');
+  await expect(page.locator('[data-session-row][data-chosen="true"]')).toHaveCount(0);
+  await on(c.id).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: /^Done/ })).toContainText('4');
+  await page.getByRole('menuitem', { name: 'Leave out of the choice' }).click();
+  await expect(bar).toContainText('3 chosen');
+
+  await page.keyboard.press('i');
+  const dialog = page.getByRole('dialog', { name: 'Message to 2 of 3 sessions' });
+  const line = (id: string) => dialog.locator(`[data-map-several-to="${id}"]`);
+  await expect(line(asks.id)).toContainText('Waits for you: answer it first');
+  await expect(line(asks.id).getByRole('checkbox')).toBeDisabled();
+  await dialog.getByRole('textbox').fill('Stop and commit what you have');
+  await dialog.getByRole('button', { name: 'Send to 2' }).click();
+  await expect(line(b.id)).toContainText('Not sent: Its folder is gone.');
+  await expect(line(a.id)).toContainText('Sent');
+  await dialog.getByRole('button', { name: 'Send again to 1' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent.map((s) => s.to)).toEqual([a.id, b.id, b.id]);
+  // The same press for the one it missed, so it is typed once however the first one ended.
+  expect(sent[2]?.id).toBe(sent[1]?.id as string);
+  expect(sent[0]?.id).not.toBe(sent[1]?.id);
+  // Who got it is no longer chosen; who could not take it still is, until Escape.
+  await expect(bar).toContainText('1 chosen');
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+});
