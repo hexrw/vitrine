@@ -41,7 +41,7 @@ pub struct Request {
     pub whole: Option<String>,
 }
 
-/// What the owner wants of the app's notifications (Settings, Desktop app).
+/// What the owner wants of the app's notifications (Settings, Notifications).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Notify {
