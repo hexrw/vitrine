@@ -4,7 +4,7 @@ Bring your own Vitrine up to date, or go back to the version before. How to, ste
 
 ## How it works
 
-An install is a checkout of this repository with a built `dist/vitrine` and `web/dist`, two services and a data folder. Releasing means updating the checkout and running `install.sh`, directly or through Ansible. The step-by-step procedure is the `vitrine-release` skill; the short form, with what is live after which step, is [dev/release.md](dev/release.md).
+An install is a checkout of this repository with a built `dist/vitrine` and `web/dist`, or an unpacked release that brings both ([A release](#a-release)), with two services and a data folder. Most of this page is about a checkout. Releasing to one means updating the checkout and running `install.sh`, directly or through Ansible. The step-by-step procedure is the `vitrine-release` skill; the short form, with what is live after which step, is [dev/release.md](dev/release.md).
 
 ## install.sh
 
@@ -31,6 +31,61 @@ The number lives in `package.json`; `vitrine --version`, a backup's record and t
 3. That commit gets the tag `v<number>`, such as `v0.3.0`.
 
 To install a given version: `git checkout v<number> && ./install.sh`. A checkout at a tag is on no branch, so `vitrine update` refuses there; run `git switch main` first.
+
+## A release
+
+A release is a tag with archives on GitHub's releases page, one for each platform. `get.sh` installs one without Bun, git or a build:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hexrw/vitrine/main/get.sh | sh
+```
+
+**None has been published yet, and the whole way has not been tried from a download.** The README and the guide say so; the first release takes those sentences out (step 6).
+
+### Making one
+
+1. Make the version ([above](#a-version)): the number in both `package.json`, the changelog's section, a green run, the commit on `main`.
+2. On that commit, with nothing changed in the checkout and the packages installed, on a Mac:
+   ```sh
+   scripts/release --dry-run          # checks everything, builds nothing
+   vitrine slot acquire               # where the heavy slot is on: this is a build
+   scripts/release
+   vitrine slot release
+   ```
+   In a Claude Code session, `bun run build:release` is the same under the name the slot's hook knows. It builds the page twice ("Mac" and "computer", [web.md](web.md)) and a program for each platform, one after the other, and packs them into `dist/release/<version>/` with `SHA256SUMS` and `notes.md`. Nothing of an install that runs from the same checkout is touched.
+3. Look at what it made: `codesign --verify --strict` on the unpacked macOS program says nothing when all is well, and `VITRINE_RELEASES` points `get.sh` at a folder laid out as the releases page is (`latest/download/SHA256SUMS`, `download/v<version>/<files>`).
+4. Run the line `scripts/release` printed, in your own terminal. It is a `gh release create v<version> ...` that uploads the files and puts the tag on the commit. The script itself runs no `gh`, pushes nothing and makes no tag.
+5. Try it as somebody new: on another macOS account and on a fresh Linux machine, neither with Bun or git, run the line; open the page, start a session, run the line again, `vitrine uninstall`, and look at what is left.
+6. After the first one: take the sentences that say there is none out of `README.md` ("Install", "From a release"), `guide/start/install-update-remove.md`, `guide/start/give-vitrine-to-a-friend.md` and this section, and build the docs site.
+
+Publish no second set of files under a number that was out: `get.sh` downloads a version once, and whoever has it keeps what they have. Immutable releases, a setting of the repository on GitHub, make that so. To take a release back, delete it on GitHub, and the one before is the newest again; an install that has it keeps it until the next one.
+
+### What is in an archive
+
+| Part | What for |
+|---|---|
+| `dist/vitrine`, `web/dist/` | The program and the page. The program for Linux on x64 is Bun's baseline build, which also starts on processors without AVX2 |
+| `install.sh`, `instructions*.md`, `skills/`, `src/hooks/instructions.ts` | The same installer as a checkout's, and what it writes |
+| `guide/`, `capture/` | Read while Vitrine runs |
+| `.release` | `key=value` lines: version, commit, platform, the SDK's version, its address and its checksum. This file makes `install.sh`, `vitrine doctor` and `vitrine update` treat the folder as a release |
+| `LICENSE`, `THIRD-PARTY-NOTICES.md`, `PACKAGE-LICENCES.txt`, `CHANGELOG.md` | Vitrine's licence, the notices of its sources, and the licences of every package inside the program and the page |
+
+**The Claude Agent SDK is not in it.** It is Anthropic's and under its own terms, so the program is built without it (`scripts/build-bin --without-sdk`; `scripts/release` stops when it finds the SDK's code in a program). `install.sh` downloads the version `bun.lock` names from the public npm registry, compares it with the lockfile's checksum, and puts it into the release's own folder (`sdk_steps`), where the program loads it on first use (`src/core/agent/sdk-module.ts`). That takes `curl` or `wget`, `tar` and a network, and no npm or Node. Without it, sessions in a terminal work; chat sessions, the helper, the master and Branch do not, and `vitrine doctor` says so. `--with-sdk` leaves the SDK inside the program, for when Anthropic's terms allow giving it out.
+
+### What can be built where
+
+| On | Builds | Starts what it built |
+|---|---|---|
+| A Mac | All four: Bun fetches its own builds for the other three | Only the one for that Mac. The other three are started by nobody before step 5 |
+| Linux | The two for Linux (`--only linux-arm64,linux-x64`) | The one for that machine |
+
+A program for a Mac has to be signed on a Mac: macOS refuses an unsigned one on Apple silicon. The signature is ad hoc, without an Apple developer's name. A download by `curl` is not marked as one by macOS, so Gatekeeper does not ask; the same archive taken with a browser is marked, and macOS then refuses the program. A workflow that builds on GitHub's machines when a tag is pushed: [dev/release-workflow.md](dev/release-workflow.md), a proposal that does not run.
+
+### On the person's machine
+
+`~/.vitrine/versions/<version>/` is the unpacked archive, `~/.vitrine/current` a link to the version in use, `~/.vitrine/data` the data. The command, the skill links and both services point at `current`, so an update moves that link and leaves their files as they are. The server restarts; the session daemon goes on with the version it started from, whose folder must stay until the daemon restarts, and nothing deletes an old version by itself. A data folder named once with `VITRINE_HOME` is kept for the next version through the link `data` in each version's folder. In a release the program is also the Bun that runs the installer's helpers (`BUN_BE_BUN=1`).
+
+`vitrine update` does not fetch a release: it prints the line above. `setup-browser` and `--desktop` need a checkout.
 
 ## Ansible
 

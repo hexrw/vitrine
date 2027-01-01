@@ -13,7 +13,7 @@ Vitrine is for one person on their own computer. A friend installs their own; no
 1. What they need: a Mac or a Linux machine that they alone use, Bun 1.3 or newer, git, and Claude Code, logged in to their own account.
 2. The address: `https://github.com/hexrw/vitrine`. If GitHub tells them that it is not there, they have no access to it yet: the repository's owner invites their GitHub account.
 3. Ask them to read [Read this before you install](https://github.com/hexrw/vitrine#read-this-before-you-install) first. Vitrine adds to Claude Code's own files, and its page has no password.
-4. The steps: [Install, update or remove Vitrine](install-update-remove.md), then [Your first ten minutes](start-here.md#your-first-ten-minutes).
+4. The steps: [Install, update or remove Vitrine](install-update-remove.md). Once there is a release with a finished program, one line is enough and they need neither Bun nor git ([Install from a release](install-update-remove.md#install-from-a-release)). Then [Your first ten minutes](start-here.md#your-first-ten-minutes).
 
 If something does not work, ask them for the output of `vitrine --version` and `vitrine doctor` ([Ask for help](../troubleshooting/get-going-again.md#ask-for-help)).
 

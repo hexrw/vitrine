@@ -1,6 +1,6 @@
 # Architecture
 
-Vitrine is one Bun program (`src/cli/main.ts`, compiled to `dist/vitrine` by `scripts/build-bin` with the Bun `package.json` pins) that runs in several roles, and a React app that the web server hands out from `web/dist`. `scripts/pinned-bun` runs that Bun from `node_modules`; `src/core/bun-version.ts` works out what `vitrine --version` and `vitrine doctor` say about it.
+Vitrine is one Bun program (`src/cli/main.ts`, compiled to `dist/vitrine` by `scripts/build-bin` with the Bun `package.json` pins) that runs in several roles, and a React app that the web server hands out from `web/dist`. `scripts/pinned-bun` runs that Bun from `node_modules`; `src/core/bun-version.ts` works out what `vitrine --version` and `vitrine doctor` say about it. An install is a checkout that builds both, or a release, which brings them finished ([releasing.md](releasing.md#a-release), `src/core/release.ts`).
 
 ## Parts
 

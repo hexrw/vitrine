@@ -39,6 +39,8 @@ Go back to the version you had:
 
 To update again later: `git switch main`, then `vitrine update`.
 
+An install from a release goes back with the script that installed it, `sh get.sh --version <number>` ([Install from a release](../start/install-update-remove.md#install-from-a-release)).
+
 ## Something was deleted
 
 | What | How it comes back |

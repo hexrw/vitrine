@@ -9,6 +9,8 @@
 
 Packages that an install downloads (`package.json`, `web/package.json`, `desktop/package.json`, `desktop/src-tauri/Cargo.toml`) are not in this repository and come with their own licences. Three to know: the Claude Agent SDK is Anthropic's, under [its own terms](https://code.claude.com/docs/en/legal-and-compliance); elkjs, which lays out diagrams, is under the Eclipse Public License 2.0; the typefaces IBM Plex Sans and IBM Plex Mono are under the SIL Open Font License 1.1. The icon sets a person can choose from, and their licences: [docs/icons.md](docs/icons.md#licences).
 
+An archive of a release does hold such packages, inside the finished program and page: `PACKAGE-LICENCES.txt` in it names each with its licence, and Bun, which the program runs on. The Claude Agent SDK is not among them: the install downloads it from the public npm registry.
+
 ## shadcn/ui
 
 ```text
