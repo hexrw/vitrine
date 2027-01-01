@@ -57,6 +57,8 @@ export interface Bundle {
   from: string;
   to: string;
   count: number;
+  /** One of them joins a session that waits for the person. */
+  waits: boolean;
 }
 
 /**
@@ -75,8 +77,10 @@ export function bundled(
     const [from, to] = l.kind === 'started' || a < b ? [a, b] : [b, a];
     const key = `${l.kind} ${from} ${to}`;
     const bundle = found.get(key);
-    if (bundle) bundle.count += 1;
-    else found.set(key, { kind: l.kind, from, to, count: 1 });
+    if (bundle) {
+      bundle.count += 1;
+      bundle.waits ||= l.waits;
+    } else found.set(key, { kind: l.kind, from, to, count: 1, waits: l.waits });
   }
   return [...found.values()];
 }

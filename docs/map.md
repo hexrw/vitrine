@@ -21,7 +21,7 @@ Each level ends a little lower than it begins, so a zoom at rest on the border d
 | `src/core/map/places.ts`, `db.ts` (entry 68) | The places in the store (`map_places`), what changed, the answer |
 | `src/server/map-keeper.ts`, `map-routes.ts` | Looks after every change; `GET /api/map` |
 | `web/src/lib/map/` | `scene.ts` (the nodes, regions and lines from what the list knows), `camera.ts` (the sums of moving), `levels.ts`, `view.ts` (what is in view, neighbours), `lines.ts` (which lines) |
-| `web/src/features/map/` | `map-page.tsx` (what is chosen, searched, shown; bar and keys), `map-stage.tsx` (canvas, cards' layer, hands), `map-camera.ts`, `use-map-view.ts`, `map-canvas.ts`, `map-paint.ts`, `map-card.tsx`, `map-overlay.tsx` (chips at the edges, labels), `map-list.tsx` (a screen reader's) |
+| `web/src/features/map/` | `map-page.tsx` (what is chosen, searched, shown; bar and keys), `map-stage.tsx` (canvas, cards' layer, hands), `map-camera.ts`, `use-map-view.ts`, `map-canvas.ts`, `map-paint.ts`, `map-card.tsx`, `map-overlay.tsx` (the counts beyond the edges, a tile's words), `map-list.tsx` (a screen reader's) |
 | `web/src/lib/glossary-map.ts` | Its words |
 
 ## Places
@@ -34,7 +34,7 @@ Each level ends a little lower than it begins, so a zoom at rest on the border d
 
 The whole map grows about as wide as it is high (`SHAPE`, 1.15): the page beside the Sessions list is 1.24 on a laptop's screen and about 1 in half of one.
 
-Everything is a multiple of 24: a card 360 by 240, 24 between two, 96 for a region's head, 48 between regions. A region is drawn down to its last session; the rows kept free for more are the map's ground until one comes (`shownRect` in `scene.ts`).
+Everything is a multiple of 24: a card 360 by 240, 24 between two, 96 for a region's head, 48 between regions. A region is drawn down to its last session; the rows kept free for more are the map's ground until one comes (`shownRect` in `scene.ts`). Its name stays in sight while a part of it is: at the window's left edge, and once its head is above the window, in a strip at the top (`stripOf` in `view.ts`), which one can press as the name itself.
 
 `GET /api/map` answers the places and who started whom, and changes nothing. What a session is called, does and asks comes from `GET /api/hosted-sessions`, which the Sessions list holds already; so the map is open with one small request (1.2 ms and 9 kB gzipped with 300 sessions). A paired device may read it, a Claude Code session may not.
 
@@ -46,7 +46,7 @@ Everything is a multiple of 24: a card 360 by 240, 24 between two, 96 for a regi
 | Same files (dashed; never orange, which means that something waits) | for all, as above |
 | Branch, same ticket; same folder while at most 4 sessions share it | for the session one points at or chose |
 
-Far out, lines between the same two regions are one with their number, and those inside a region are left out; they are at half strength, and a region's name has its ground under it, so a line never reads as a part of the words. Between cards only the lines of the session one points at or chose are drawn, on a second canvas over the cards: under them, all of them were stubs in the gaps. None while one searches. The one chosen shows all of its own, with words on them unless the map is far, and everything else fades. The search has a row of its own over the map: lying on it, it hid a region. **Show** in the bar switches the first two; the setting is `mapLines`, and it is the person's, so linked computers share it.
+Far out, lines between the same two regions are one with their number, and those inside a region are left out. They run over the tiles, since one that went under a tile came out again as if that session had it, and under the marks and the names, which have the region's ground under them. They are pale; one that touches a session that waits is stronger. Between cards only the lines of the session one points at or chose are drawn, on a second canvas over the cards: under them, all of them were stubs in the gaps. None while one searches. The one chosen shows all of its own, with words on them unless the map is far (the other session's title, which may be out of sight), and everything else fades. The search has a row of its own over the map: lying on it, it hid a region. **Show** in the bar switches the first two; the setting is `mapLines`, and it is the person's, so linked computers share it.
 
 ## Moving
 

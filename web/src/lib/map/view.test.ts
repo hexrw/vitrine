@@ -8,7 +8,9 @@ import {
   edgeToward,
   neighbour,
   type Spot,
+  STRIP,
   seen,
+  stripOf,
   touches,
   under,
 } from './view';
@@ -155,16 +157,16 @@ describe('lines', () => {
     const region = (key: string) => (key.startsWith('a') ? 'left' : 'right');
     const all = [
       line(1),
-      line(2),
+      line(2, { waits: true }),
       line(3, { from: 'b3', to: 'a3' }),
       line(4, { from: 'a4', to: 'a5' }),
       line(5, { kind: 'files' }),
       line(6, { kind: 'files', from: 'b6', to: 'a6' }),
     ];
     expect(bundled(all, region)).toEqual([
-      { kind: 'started', from: 'left', to: 'right', count: 2 },
-      { kind: 'started', from: 'right', to: 'left', count: 1 },
-      { kind: 'files', from: 'left', to: 'right', count: 2 },
+      { kind: 'started', from: 'left', to: 'right', count: 2, waits: true },
+      { kind: 'started', from: 'right', to: 'left', count: 1, waits: false },
+      { kind: 'files', from: 'left', to: 'right', count: 2, waits: false },
     ]);
   });
 });
@@ -180,4 +182,25 @@ test('a line ends on the edge that faces where it comes from', () => {
   expect(edgeToward(card, { x: 1180, y: 120 })).toEqual({ x: 360, y: 120 });
   expect(edgeToward(card, { x: 180, y: -500 }, 10)).toEqual({ x: 180, y: -10 });
   expect(edgeToward(card, { x: 180, y: 120 })).toEqual({ x: 180, y: 120 });
+});
+
+test('a region keeps its name at the top of the window while its head is above it', () => {
+  // At 100% the head is 96 high, its name in the middle of it.
+  expect(stripOf({ x: 100, y: 0, w: 800, h: 900 }, 1, 1000)).toBeNull();
+  expect(stripOf({ x: 100, y: -48, w: 800, h: 900 }, 1, 1000)).toEqual({
+    x: 100,
+    y: 0,
+    w: 800,
+    h: STRIP,
+  });
+  // Only as wide as what shows of it, and its end pushes the strip out.
+  expect(stripOf({ x: -300, y: -500, w: 800, h: 520 }, 1, 400)).toEqual({
+    x: 0,
+    y: 20 - STRIP,
+    w: 400,
+    h: STRIP,
+  });
+  expect(stripOf({ x: -300, y: -500, w: 800, h: 510 }, 1, 400)).toBeNull();
+  // A hand's breadth of a region beside the one that fills the window has none.
+  expect(stripOf({ x: 950, y: -500, w: 800, h: 900 }, 1, 1000)).toBeNull();
 });

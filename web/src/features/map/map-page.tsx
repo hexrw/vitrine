@@ -41,7 +41,7 @@ import { MAP_PAGE } from '@/lib/glossary';
 import { MAP } from '@/lib/glossary-map';
 import { centred, filled, fit, fromAddress, reveal, toAddress, zoomTo } from '@/lib/map/camera';
 import { MID_FROM } from '@/lib/map/levels';
-import { bundled, linesFor, type Relation, SWITCHED } from '@/lib/map/lines';
+import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/map/lines';
 import { found, linesOf, type MapNode, nextWaiting, regionsMoved, sceneOf } from '@/lib/map/scene';
 import { type Arrow, neighbour } from '@/lib/map/view';
 import { parseMapSearch } from '@/lib/route-search';
@@ -49,7 +49,7 @@ import { nextStop } from '@/lib/zoom';
 import { MapCamera } from './map-camera';
 import { MapCards } from './map-card';
 import { MapList } from './map-list';
-import { EdgeChips, RegionInView, TileLabel, ZoomNumber } from './map-overlay';
+import { EdgeChips, TileLabel, ZoomNumber } from './map-overlay';
 import { type Hit, MapStage } from './map-stage';
 import { useMapView } from './use-map-view';
 import { useSaid } from './use-said';
@@ -246,11 +246,11 @@ export function MapPage(): ReactNode {
   // Far out the words would cover the tiles they are about.
   const words =
     near && view.level !== 'far'
-      ? (line: { kind: Relation; from: string; says?: string }) =>
+      ? (line: MapLine) =>
           line.kind === 'started'
             ? line.from === near
-              ? MAP.started
-              : MAP.lines.started
+              ? MAP.started(scene.node.get(line.to)?.title ?? '')
+              : MAP.startedBy(scene.node.get(line.from)?.title ?? '')
             : [MAP.lines[line.kind], line.says].filter(Boolean).join(': ')
       : null;
   const drawing = {
@@ -531,7 +531,6 @@ export function MapPage(): ReactNode {
           scene={scene}
           onGo={(n) => goTo(n, Math.max(camera.now.zoom, 0.63))}
         />
-        <RegionInView camera={camera} scene={scene} onGo={(r) => fitTo(r.key)} />
         {labelled && <TileLabel camera={camera} node={labelled} said={said(labelled)} />}
       </MapStage>
     </PageFrame>

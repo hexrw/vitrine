@@ -1,6 +1,7 @@
 // What of the map is in the window: which cards are in the page, what lies under the pointer, which
-// session an arrow key goes to, and at which edge those wait that are out of sight. Plain data.
-import type { Rect } from '@shared/map-layout';
+// session an arrow key goes to, at which edge those wait that are out of sight, and where a region's
+// name is held once its head is above the window. Plain data.
+import { REGION_HEAD, type Rect } from '@shared/map-layout';
 import type { Point } from '../zoom';
 import { MOST_CARDS } from './levels';
 
@@ -148,4 +149,23 @@ export function edgeToward(rect: Rect, to: Point, gap = 0): Point {
     dy === 0 ? Number.POSITIVE_INFINITY : (rect.h / 2 + gap) / Math.abs(dy),
   );
   return { x: from.x + dx * share, y: from.y + dy * share };
+}
+
+/** The strip at the window's top that holds a region's name while its head is above the window. */
+export const STRIP = 28;
+/** Less of a region than this beside another's gets none. */
+const STRIP_FROM = 120;
+
+/**
+ * Where that strip is for a region at `at` in the window; null while its head shows, or hardly any
+ * of the region does. The region's end pushes it out.
+ */
+export function stripOf(at: Rect, zoom: number, width: number): Rect | null {
+  const [left, right] = [Math.max(at.x, 0), Math.min(at.x + at.w, width)];
+  const end = at.y + at.h;
+  // The name stands in the middle of the head: once it is cut, the strip has it.
+  if (at.y + (REGION_HEAD / 2) * zoom >= 7 || end < STRIP / 2 || right - left < STRIP_FROM) {
+    return null;
+  }
+  return { x: left, y: Math.min(0, end - STRIP), w: right - left, h: STRIP };
 }

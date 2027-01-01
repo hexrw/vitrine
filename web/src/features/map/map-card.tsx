@@ -137,6 +137,12 @@ export const MapCard = memo(function MapCard({
             near ? 'line-clamp-4' : wide >= 180 ? 'line-clamp-2' : 'line-clamp-1',
             TONE[said.tone],
           )}
+          // As many lines as the card has room for under a title of two.
+          style={
+            near || !roomy
+              ? undefined
+              : { WebkitLineClamp: Math.max(2, Math.floor((high - 58) / 16)) }
+          }
         >
           {said.text}
         </p>

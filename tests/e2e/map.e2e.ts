@@ -222,6 +222,22 @@ test('a click chooses, a right click opens the row’s menu, and a session’s m
   await expect(page).not.toHaveURL(/to=/);
 });
 
+test('a region’s name stays at the top of the window while its head is above it', async ({
+  page,
+}) => {
+  const { map } = await open(page, 60);
+  const [lowest] = Object.values(map.places.nodes).sort((a, b) => b.row - a.row);
+  if (!lowest || lowest.row < 2) throw new Error('no region is taller than the window');
+  await page.goto(`/map?to=${encodeURIComponent(lowest.key)}`);
+  await expect(chosen(page)).toHaveAttribute('data-map-card', lowest.key);
+  await expect.poll(() => zoomOf(page)).toBe(100);
+  // Pressed there, over the cards, the whole region shows.
+  const box = await stage(page).boundingBox();
+  if (!box) throw new Error('no map');
+  await page.mouse.click(box.x + box.width / 2, box.y + 10);
+  await expect.poll(() => zoomOf(page)).toBeLessThan(80);
+});
+
 test('which lines show is kept', async ({ page }) => {
   const kept = async () => {
     const res = await page.request.get('/api/settings');

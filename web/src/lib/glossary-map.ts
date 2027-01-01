@@ -41,8 +41,9 @@ export const MAP = {
     folder: 'Same folder',
     ticket: 'Same ticket',
   } satisfies Record<Relation, string>,
-  /** On the arrow of the one chosen, when that one is who started the other. */
-  started: 'Started',
+  /** On the arrow of the one chosen: the other may be out of sight. */
+  startedBy: (title: string) => `Started by ${title}`,
+  started: (title: string) => `Started ${title}`,
   linesAbout: {
     started: 'An arrow from the session that started it',
     files: 'Both change the same files',

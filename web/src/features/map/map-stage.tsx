@@ -2,6 +2,7 @@
 // that move both. A wheel's notch and a pinch zoom, two fingers on a trackpad and a drag move, as in
 // the screenshot viewer (lib/zoom.ts). A press chooses a session, a second one goes to it, a right
 // click opens its row's menu; the same is done by the keys (map-page.tsx).
+import type { Rect } from '@shared/map-layout';
 import {
   type MouseEvent,
   type PointerEvent,
@@ -16,7 +17,7 @@ import { under } from '@/lib/map/view';
 import { cn } from '@/lib/utils';
 import { type Point, type WheelIntent, wheelIntent, wheelPan, wheelZoomFactor } from '@/lib/zoom';
 import type { MapCamera } from './map-camera';
-import { type Drawing, drawMap, drawOver, headAt } from './map-canvas';
+import { type Drawing, drawMap, drawOver, headAt, strips } from './map-canvas';
 import { onColours, type Paint, readPaint } from './map-paint';
 import type { MapView } from './use-map-view';
 
@@ -102,10 +103,10 @@ export function MapStage({
       if (paint.current) {
         const drawing = { ...now.current, paint: paint.current };
         drawMap(ctx, cam, camera.size, density, drawing);
-        const any = drawing.over && drawing.lines.length > 0;
-        if (any || drawnOver) {
-          drawOver(top, cam, camera.size, density, any ? drawing : { ...drawing, lines: [] });
-        }
+        const any =
+          (drawing.over && drawing.lines.length > 0) ||
+          strips(drawing.scene, cam, camera.size.width).length > 0;
+        if (any || drawnOver) drawOver(top, cam, camera.size, density, drawing);
         drawnOver = any;
       }
     };
@@ -146,6 +147,8 @@ export function MapStage({
   }, [camera]);
 
   const hitAt = (p: Point): Hit => {
+    const held = strips(scene, camera.now, camera.size.width).find(([, s]) => inside(s, p));
+    if (held) return { region: held[0] };
     const node = under(scene.nodes, toMap(camera.now, p));
     if (node) return { node };
     const region = scene.regions.find((r) => headAt(camera.now, r, p));
@@ -257,6 +260,9 @@ export function MapStage({
     </div>
   );
 }
+
+const inside = (r: Rect, p: Point): boolean =>
+  p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
 
 const layerAt = (cam: Camera, step: number): string =>
   `translate(${cam.x}px, ${cam.y}px) scale(${cam.zoom / step})`;

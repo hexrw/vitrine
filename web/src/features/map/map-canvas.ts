@@ -7,7 +7,7 @@ import type { Camera } from '@/lib/map/camera';
 import { rectInWindow, seenOf, toWindow } from '@/lib/map/camera';
 import type { Bundle, MapLine, Relation } from '@/lib/map/lines';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
-import { edgeToward, inflate, seen } from '@/lib/map/view';
+import { edgeToward, inflate, seen, stripOf } from '@/lib/map/view';
 import type { Shape } from '@/lib/state-shape';
 import type { Point, Size } from '@/lib/zoom';
 import type { Paint } from './map-paint';
@@ -36,8 +36,8 @@ const DIM = 0.35;
 const NAME_PX = 13;
 /** At 100%, where the cards' own titles are 14 px. */
 const NAME_NEAR_PX = 17;
-/** At rest the lines between regions stand behind the sessions: pointing at one brings its own out. */
-const PALE = 0.5;
+/** At rest the lines between regions are pale: pointing at a session brings its own out. */
+const PALE = { waits: 0.8, rest: 0.4 };
 /** A region narrower than this on the screen has no name. */
 const NAMED_FROM = 56;
 /** A tile narrower than this is its mark alone. */
@@ -152,21 +152,26 @@ function head(
   at: Rect,
   zoom: number,
   width: number,
+  strip: Rect | null = null,
 ): void {
   // Both stay in sight while a part of the region is, as its edges leave the window.
   const [left, right] = [Math.max(at.x, 0), Math.min(at.x + at.w, width)];
   if (right - left < NAMED_FROM) return;
-  const room = REGION_HEAD * zoom;
-  const size = Math.round(Math.max(10, Math.min(NAME_PX, room * 0.95), NAME_NEAR_PX * zoom));
-  const y = at.y + room / 2;
+  const room = strip ? strip.h : REGION_HEAD * zoom;
+  const top = strip ? strip.y : at.y;
+  const large = strip ? 0 : NAME_NEAR_PX * zoom;
+  const size = Math.round(Math.max(10, Math.min(NAME_PX, room * 0.95), large));
+  const y = top + room / 2;
   const pad = Math.max(3, REGION_PAD * Math.min(1, zoom));
   let [x, end] = [left + pad, right - pad];
-  // A line that passes under the words is not read as a part of them.
+  // A line that passes under the words is not read as a part of them. Never over the region's edge
+  // or the tiles under its head.
+  const tall = Math.min(size * 1.4, room - 2);
   const clear = (from: number, to: number) => {
     const before = ctx.globalAlpha;
     ctx.globalAlpha = 1;
     ctx.fillStyle = paint.region;
-    ctx.fillRect(from - 2, y - size * 0.7, to - from + 4, size * 1.4);
+    ctx.fillRect(from - 2, y - tall / 2, to - from + 4, tall);
     ctx.globalAlpha = before;
   };
   ctx.textBaseline = 'middle';
@@ -211,19 +216,16 @@ function head(
 }
 
 function tile(ctx: Ctx, { paint }: Drawing, n: MapNode, at: Rect): void {
+  if (at.w < TILE_FROM) return;
   const before = ctx.globalAlpha;
-  if (at.w >= TILE_FROM) {
-    if (n.faint) ctx.globalAlpha = before * 0.5;
-    box(ctx, at, Math.max(2, at.w * 0.08));
-    ctx.fillStyle = paint.tile[n.color] ?? paint.card;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = n.blocked ? paint.ink : paint.cardEdge;
-    ctx.stroke();
-    ctx.globalAlpha = before;
-  }
-  // What waits is drawn last, over everything (waiting()).
-  if (!n.waits) mark(ctx, paint, n.shape, middle(at), Math.max(4, Math.min(12, at.w * 0.2)));
+  if (n.faint) ctx.globalAlpha = before * 0.5;
+  box(ctx, at, Math.max(2, at.w * 0.08));
+  ctx.fillStyle = paint.tile[n.color] ?? paint.card;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = n.blocked ? paint.ink : paint.cardEdge;
+  ctx.stroke();
+  ctx.globalAlpha = before;
 }
 
 /** The point halfway along a curve, and where it bends: a little aside, so two lines part. */
@@ -275,7 +277,7 @@ function curve(
 /** Words on a small ground of their own: on a line, or a number on several. */
 function label(ctx: Ctx, paint: Paint, words: string, at: Point): void {
   ctx.font = `500 12px ${paint.font}`;
-  const text = cut(ctx, words, 220);
+  const text = cut(ctx, words, 240);
   const wide = ctx.measureText(text).width + 12;
   box(ctx, { x: at.x - wide / 2, y: at.y - 10, w: wide, h: 20 }, 6);
   ctx.fillStyle = paint.card;
@@ -304,7 +306,7 @@ function lines(ctx: Ctx, cam: Camera, d: Drawing): Said[] {
     const [from, to] = [scene.region.get(b.from), scene.region.get(b.to)];
     if (!from || !to) continue;
     const wide = Math.min(3, 1 + b.count * 0.5);
-    ctx.globalAlpha = PALE;
+    ctx.globalAlpha = b.waits ? PALE.waits : PALE.rest;
     const { half } = curve(ctx, paint, b.kind, at(from.rect), at(to.rect), wide, -10);
     ctx.globalAlpha = 1;
     if (b.count > 1) said.push({ words: String(b.count), half });
@@ -312,11 +314,29 @@ function lines(ctx: Ctx, cam: Camera, d: Drawing): Said[] {
   return said;
 }
 
-/** On a canvas of its own over the cards: the lines of the session one points at or chose. */
+/** The regions whose head is above the window, each with the strip that holds its name. */
+export const strips = (scene: Scene, cam: Camera, width: number): [MapRegion, Rect][] =>
+  scene.regions.flatMap((r) => {
+    const strip = stripOf(rectInWindow(cam, r.rect), cam.zoom, width);
+    return strip ? [[r, strip] as [MapRegion, Rect]] : [];
+  });
+
+/**
+ * On a canvas of its own over the cards: the lines of the session one points at or chose, and at
+ * the window's top the names of the regions whose head is above it.
+ */
 export function drawOver(ctx: Ctx, cam: Camera, size: Size, density: number, d: Drawing): void {
   ctx.setTransform(density, 0, 0, density, 0, 0);
   ctx.clearRect(0, 0, size.width, size.height);
-  for (const s of lines(ctx, cam, d)) label(ctx, d.paint, s.words, s.half);
+  const said = d.over ? lines(ctx, cam, d) : [];
+  for (const [r, strip] of strips(d.scene, cam, size.width)) {
+    ctx.fillStyle = d.paint.region;
+    ctx.fillRect(strip.x, strip.y, strip.w, strip.h);
+    ctx.fillStyle = d.paint.edge;
+    ctx.fillRect(strip.x, strip.y + strip.h - 1, strip.w, 1);
+    head(ctx, d, r, rectInWindow(cam, r.rect), cam.zoom, size.width, strip);
+  }
+  for (const s of said) label(ctx, d.paint, s.words, s.half);
 }
 
 export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: Drawing): void {
@@ -334,18 +354,28 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   };
 
   for (const r of regions) ground(ctx, d, r, at(r.rect), zoom, !lit || litIn.has(r.key));
-  const said = d.over ? [] : lines(ctx, cam, d);
-  for (const n of nodes) {
-    if (cards.has(n.key)) continue;
+  const tiles = nodes.filter((n) => !cards.has(n.key));
+  for (const n of tiles) {
     fade(!lit || lit.has(n.key));
     tile(ctx, d, n, at(n.rect));
+  }
+  ctx.globalAlpha = 1;
+  // Over the tiles: one that went under a tile came out again as if that session had it. Under the
+  // marks and the names.
+  const said = d.over ? [] : lines(ctx, cam, d);
+  for (const n of tiles) {
+    if (n.waits) continue;
+    fade(!lit || lit.has(n.key));
+    const r = at(n.rect);
+    mark(ctx, paint, n.shape, middle(r), Math.max(4, Math.min(12, r.w * 0.2)));
   }
   for (const r of regions) {
     fade(!lit || litIn.has(r.key));
     head(ctx, d, r, at(r.rect), zoom, size.width);
   }
-  for (const n of nodes) {
-    if (!n.waits || cards.has(n.key)) continue;
+  // What waits is last, over everything.
+  for (const n of tiles) {
+    if (!n.waits) continue;
     fade(!lit || lit.has(n.key));
     const r = at(n.rect);
     mark(ctx, paint, 'waiting', middle(r), Math.max(10, Math.min(16, r.w * 0.24)));
@@ -363,7 +393,7 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   for (const s of said) label(ctx, paint, s.words, s.half);
 }
 
-/** Where a region's name is pressed: its head, and the gap over it. */
+/** Where a region's name is pressed: its head. */
 export const headAt = (cam: Camera, r: MapRegion, p: Point): boolean => {
   const top = toWindow(cam, r.rect);
   const wide = r.rect.w * cam.zoom;

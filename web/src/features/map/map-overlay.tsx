@@ -1,14 +1,12 @@
-// What lies over the map and keeps its size: in a corner how many wait beyond each edge, at the
-// top the region one is in once its name is out of sight, and under a tile, which has no words,
-// what it is. Each follows the camera by itself, so the map's cards make no pass for it.
-import { REGION_HEAD } from '@shared/map-layout';
+// What lies over the map and keeps its size: in a corner how many wait beyond each edge, and under
+// a tile, which has no words, what it is. Each follows the camera by itself, so the map's cards make no pass for it.
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { StateShape } from '@/components/state-shape';
 import { MAP } from '@/lib/glossary-map';
 import { rectInWindow, seenOf } from '@/lib/map/camera';
 import { percentOf } from '@/lib/map/levels';
-import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
+import type { MapNode, Scene } from '@/lib/map/scene';
 import { beyond } from '@/lib/map/view';
 import { cn } from '@/lib/utils';
 import type { MapCamera } from './map-camera';
@@ -90,54 +88,6 @@ export function EdgeChips({
         );
       })}
     </div>
-  );
-}
-
-/** The region in the middle of the window, while its own name is above it. */
-export function RegionInView({
-  camera,
-  scene,
-  onGo,
-}: {
-  camera: MapCamera;
-  scene: Scene;
-  onGo: (region: MapRegion) => void;
-}): ReactNode {
-  const key = useFollowed(
-    camera,
-    () => {
-      const { now: cam, size } = camera;
-      const here = scene.regions.find((r) => {
-        const at = rectInWindow(cam, r.rect);
-        return (
-          at.x <= size.width / 2 &&
-          at.x + at.w > size.width / 2 &&
-          at.y + (REGION_HEAD / 2) * cam.zoom < 7 &&
-          at.y + at.h > size.height / 3
-        );
-      });
-      return here?.key ?? null;
-    },
-    (a, b) => a === b,
-  );
-  const region = key ? scene.region.get(key) : undefined;
-  if (!region) return null;
-  return (
-    <button
-      type="button"
-      data-map-over=""
-      data-map-here=""
-      onClick={() => onGo(region)}
-      className={cn(CHIP, 'absolute top-2 left-2 z-10 max-w-64 font-medium')}
-    >
-      <span
-        aria-hidden="true"
-        className="size-2 shrink-0 rounded-[3px]"
-        style={{ background: `var(--icon-${region.color})` }}
-      />
-      <span className="truncate">{region.name}</span>
-      <span className="text-muted-foreground">{region.count}</span>
-    </button>
   );
 }
 
