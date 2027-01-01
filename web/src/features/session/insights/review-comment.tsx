@@ -161,23 +161,34 @@ export function CommentCard({
       )}
     >
       <div
-        className={cn('flex min-h-6 min-w-0 items-center gap-x-2 gap-y-0.5', draft && 'flex-wrap')}
+        className={cn(
+          'flex min-h-6 min-w-0 gap-x-2 gap-y-0.5',
+          // The mark stays beside the first line of words that go on under themselves.
+          draft ? 'flex-wrap items-center' : 'items-start',
+        )}
       >
-        {!draft && <StateShape shape={shapeOf(comment)} />}
+        {!draft && (
+          <span className="flex h-6 shrink-0 items-center">
+            <StateShape shape={shapeOf(comment)} />
+          </span>
+        )}
         <div className="flex min-w-0 flex-wrap items-center gap-x-2">
           {place === 'list' ? (
             <button
               type="button"
               title={REVIEW.goTo}
               onClick={() => reveal(comment)}
-              className="min-w-0 truncate rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+              data-touch=""
+              className="min-w-0 rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span className="text-muted-foreground">{dir}</span>
-              {name}
-              <span className="text-muted-foreground">, {where.toLowerCase()}</span>
+              <span className="block truncate leading-6">
+                <span className="text-muted-foreground">{dir}</span>
+                {name}
+                <span className="text-muted-foreground">, {where.toLowerCase()}</span>
+              </span>
             </button>
           ) : (
-            <span className="font-semibold">{where}</span>
+            <span className="font-semibold leading-6">{where}</span>
           )}
           {(!draft || changed) && comment.since !== 'unknown' && (
             <span

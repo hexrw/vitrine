@@ -65,7 +65,7 @@ export function ReviewBar(): ReactNode {
         className="grid overflow-clip rounded-(--card-radius) border bg-popover shadow-md"
       >
         {open && (
-          <div className="max-h-[45dvh] overflow-y-auto overscroll-contain border-b">
+          <div className="max-h-[45dvh] overflow-y-auto overscroll-contain border-fill-strong border-b">
             <Comments review={draft} />
           </div>
         )}

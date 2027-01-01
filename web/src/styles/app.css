@@ -1732,9 +1732,12 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   word-break: normal !important;
   overflow-wrap: anywhere;
 }
-/* Side by side: where the version before ends, whose long lines are cut there. */
-.diff-host .new-diff-table-wrapper {
-  border-left: 1px solid var(--border);
+/* Side by side: where the version before ends, whose long lines are cut there. Beside the empty
+ * ground of a line that one side lacks, the viewer's own line would be lost. */
+.diff-host .diff-tailwindcss-wrapper .diff-split-line {
+  --diff-border--: var(--fill-strong);
+  width: 1px;
+  flex-shrink: 0;
 }
 .diff-host [data-takes] :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num) {
   cursor: pointer;
