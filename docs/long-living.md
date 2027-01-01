@@ -4,7 +4,7 @@ A session's type is short-living (the default) or long-living. In the store and 
 
 A session for work of days or weeks. It keeps a memory of its own beside its conversation, in the store, and that memory comes back to it after every compaction and after `/clear`. What people read about it is [the guide's page](../guide/sessions/long-living-sessions.md), which the helper and the Master read too.
 
-**Built:** the mode, the memory, going on by itself with its bounds and its guard, looking back on its own work, the score and the daily digest. **Not built yet:** lessons shared between the sessions of a project, routines that share a memory, a hook of Claude Code's own compaction, and a compaction Vitrine starts when the reminder was ignored. Columns in the tables below that nothing writes are there for these.
+**Built:** the mode, the memory, going on by itself with its bounds and its guard, looking back on its own work, the score, the daily digest, lessons shared within a project, routines whose runs share a memory, and what is done when its context fills up though it was reminded.
 
 | Part | Code | Owns |
 |---|---|---|
@@ -18,14 +18,16 @@ A session for work of days or weeks. It keeps a memory of its own beside its con
 | When it goes on, waits, stops | `src/core/long/keep.ts` (the rule), `keep-store.ts`, `stop-words.ts`, `keep-view.ts`, `src/shared/long-keep.ts`, `long-words.ts` | `long_events`, `state` and `options` of `long_memories`, entries of kind `long` in `schedules` |
 | The clock | `src/server/long/keeper.ts` | What it types, the Inbox notice, the guard's file |
 | What was recorded of its work | `src/core/long/facts.ts`, `src/shared/long-facts.ts` | The numbered rows of `long_events`; raising a lesson, its moments, whether it helped |
+| Sharing with the project | `src/core/long/share.ts`; the question at the third time: `proposeRepeatedLessons` in `src/core/suggestion-signals.ts` | `scope` and `project_id` of `long_lessons`, the versions `shared`, `unshared`, `share-proposed`, `share-declined`, `confirmed`, `contradicted` |
+| Undo of the last change | `src/core/long/undo.ts` | The version `undone`; a handoff's state `dropped` |
 | Looking back | `src/core/long/look-due.ts` (when), `look.ts` (what it is shown, what its answer changes) | Rows `look-back` of `long_events` |
 | The score | `src/core/long/score.ts`, `src/shared/long-score.ts` (names, what is better, the line) | `long_days` |
 | The digest | `src/core/long/digest.ts` | Rows `digest` of `long_events`, the Inbox's `long-digest` |
 | The guard | `src/hooks/long-guard.ts`, `guard-install.ts` | What is refused with nobody there |
-| Hooks | `src/hooks/long.ts`, `restore` in `src/hooks/compact.ts` | `vitrine hook long-start`, the prompt's news, the handoff |
+| Hooks | `src/hooks/long.ts`, `restore` in `src/hooks/compact.ts` | `vitrine hook long-start`, the prompt's news, the handoff, `vitrine hook pre-compact` |
 | Commands | `src/cli/long.ts`, `src/cli/next.ts` | `vitrine charter`, `lesson`, `next`, `session mode`, `session memory`, `session new --long` |
 | Routes | `src/server/long-routes.ts` | `/api/sessions/:id/long` and those under it |
-| Page | `web/src/features/session/long-block.tsx`, `long-next.tsx`, `long-score.tsx`, `web/src/features/inbox/long-digest.tsx`, `web/src/features/long/`, `web/src/lib/long.ts`, `long-score.ts`, `long-start.ts` | Next, the Memory block, Getting better?, the digest's Undo, Pause, the dialog, New session's switch |
+| Page | `web/src/features/session/long-block.tsx`, `long-next.tsx`, `long-score.tsx`, `web/src/features/inbox/long-digest.tsx`, `web/src/features/routines/routine-memory.tsx`, `web/src/features/long/`, `web/src/lib/long.ts`, `long-score.ts`, `long-start.ts` | Next, the Memory block, Getting better?, the digest's Undo, Pause, the dialog, New session's switch |
 
 ## The three parts
 
@@ -78,6 +80,7 @@ Claude Code passes at most 10,000 characters of each hook's answer on whole, so 
 | When | What returns |
 |---|---|
 | A start, after a compaction, after `/clear` | Charter and playbook whole, under `FRAME`; after a compaction and `/clear` the state too |
+| A start, after a compaction, after `/clear`, a resume | What the project's other sessions shared ([below](#shared-with-the-project)) |
 | A resume | Only what changed since it was told: the conversation holds the rest |
 | The mode is turned on while it runs, or the owner changes a part | With its next prompt; both parts too long for one prompt come with two |
 
@@ -112,11 +115,25 @@ The first that holds:
 | A look back is due and the moment is good | Asks for it ([below](#looking-back)) |
 | Its own work runs in the background | Waits; asks it to look after 50 minutes, three times in a row at most. After that it holds nothing back |
 | A wake-up it asked for is to come | Waits |
+| A step is left, its context is full and it was reminded to compact | In place of the step's prompt: asks for its handoff once, then compacts it ([below](#when-its-context-fills-up)) |
 | A step is left | Prompts, 2 minutes after the turn ended, at most once in 10 minutes and `longNudgesPerDay` times a day |
 
 A prompt is an entry of kind `long` in `schedules` with its run in `schedule_runs`, written before it is typed: a restart types nothing twice, and one tick starts one session. It begins with `[Vitrine · long-living` and says that it is no message and no approval of the owner's; `ownerTyped` leaves such words out wherever the owner's are read.
 
 **The one gate:** everything the clock types asks `mayNudge` right before: the session's own reasons, then `mayStartByItself('nudge', now, plan)` (`'look-back'` for a look back), the gate every start nobody pressed passes ([scheduling.md](scheduling.md#held-while-the-machine-is-under-load)). While this machine is under load, or the rest of the plan's 5-hour window is kept for the owner (`planKeepFrom`), the session waits and goes on by itself after; it does not stop for either. The page says which (`load`, `plan-share` in `KEEP_WORDS`); the Inbox tells a load once for all that waits (`start-held`), and the plan's share once for each session and window (`plan-held`). A reason to hold back that is not this session's alone belongs in that gate.
+
+### When its context fills up
+
+The hooks remind a session at `compactRemindAt` ([compaction.md](compaction.md#reminders)). A long-living one that did not answer is taken care of where its next step would be typed, so the same rules hold it back as any prompt of the clock's: its owner there, a draft, a pause, quiet hours, the budget, the gate, the day's number of prompts. `#full` in the keeper says so when all of this holds:
+
+- a reminder went out in this count of its context and no compaction was asked for since (`unansweredReminder` in `src/hooks/compact.ts`, from what its hooks saved);
+- the end of its transcript is still past `compactRemindAt`, and is not the result of a compaction. Without that a session whose fixed part alone is past the threshold would be compacted for ever.
+
+Then it is asked for its handoff, once (`hand-off`). When it compacts itself on that, all is well. When it does not, or had saved a handoff by itself since its last prompt, the clock writes a `compact_requests` row with the next step as the focus and starts the run `vitrine compact` starts (`compact-now`): that types `/compact`, waits for it and has the session go on. The handoff comes back from the store. With nothing left to do nothing is compacted, since nothing is about to be read again; with `compactReminders` off neither is.
+
+### Before Claude Code compacts by itself
+
+`vitrine hook pre-compact` (PreCompact, matcher `auto`) prints plain words, which Claude Code adds to what it makes its summary by: the charter's purpose, the owner's words (the newest, 2,000 characters at most), the first ten steps of `vitrine next`, and where the last handoff is, or that there is none. Charter, playbook and handoff come back after it by themselves, so no lesson is named. It prints nothing for a session that is not long-living, for a `/compact` somebody typed (the matcher leaves those out) and for a `claude` started inside another session.
 
 ### When it stops
 
@@ -148,6 +165,34 @@ It is a filter and no wall: a script hides any command, and tools that are not B
 Claude Code calls the hook on Bash only while the heavy slot is on or a session is long-living: making the first one adds it to `settings.json` where Vitrine's hooks are installed (`guardEdit`), and an install keeps it while there is one. Without it nothing goes on by itself, and the page says what to run.
 
 The ticks, the budget and the bounds are the owner's, at the computer that runs the session. Steps and a pause are the owner's from a phone too. A session is refused all of these routes, and `--pause` and `--go-on` in the command.
+
+## Shared with the project
+
+A lesson one session proved can come to the project's other long-living sessions. It stays one row, its own session's: `scope` says `session`, `proposed` or `project`, and `project_id` which project. Dropped or merged by its session it is shared no more, and the lesson that took its place is not either: what other sessions read is always words the owner shared.
+
+**Who shares.** The owner, on the lesson (`act: share | unshare` of its route, `vitrine lesson share` outside a session), from a phone too. A session has `vitrine lesson propose`, for a lesson seen twice or more, at most five at once; Vitrine proposes one by itself the third time it is seen (`proposeRepeatedLessons`, hourly). Both wait on the page and in To do (kind `lesson`). One that was turned down, or taken back, is not proposed again. Nothing is shared that nothing shows, unless the owner wrote or pinned it.
+
+**What another session gets** (`sharedFor`): at most eight, in 1,200 characters, in the playbook's order, each with its session's title, what shows it and how it fared, under words that say they are data. Not those it says itself in other words, and not one it said does not hold there. They come with a start, a compaction, `/clear` and a resume, never in the middle of the work: each change would cost every session of the project. They read `p1a2b3c`, from the end of the lesson's id, since `l4` is a name of the reader's own.
+
+**What goes back:**
+
+- `vitrine lesson again p1a2b3c --proof <ref>` counts it at its own session, with the proof. A record or an event is kept as `v3@<memory>`: it is a name of the other session's. The same proof counts once.
+- `vitrine lesson against p1a2b3c --why "..."` is a note for the owner: a version `contradicted`, shown under the lesson and in the digest. It changes neither the rule nor the count. Other sessions read only how many said so, never the words, because nobody let those through.
+
+A version keeps whose memory said it, not a title: a removed session leaves no name behind.
+
+## A routine's memory
+
+With `options.long` of a routine (off by default; `NewRoutine.long`, `--memory`) its runs share one memory: a row of `long_memories` with `routine_id` and no session. Its stored `mode` stays `normal`, so nothing that looks for long-living sessions finds it: no clock, no guard, no mark, no budget. Whether it is in use is the routine's switch, read through `routineMemory`.
+
+- **Whose run.** `workMemory` is the memory a session works with: its own while it is long-living, else that of the routine whose open run it carries out. Once the run has ended the session writes there no more, so an owner who goes on talking to it changes nothing for the next run.
+- **At its start** a run gets the playbook and what others shared (`long-start`) and what the last run left (`lastRunState` in `src/hooks/compact.ts`). It has no charter, its prompt is that, and no steps.
+- **Before it ends** it is asked to write (`MEMORY_RULE`, a line of its prompt): its state with `vitrine compact --save-only`, a lesson only when something went wrong. The rules and limits are those of a long-living session. Each run is a session of its own, so a record it names as proof is kept as `v3@<session>`.
+- **Seen and changed** on the routine's page through the same routes, by the routine's id: `/api/sessions/r-1a2b3c4d/long`. What only a session has (mode, charter, steps, pause, bounds, score) answers 409.
+- **Undo** (`POST .../long/undo`, also for a session's) takes back the newest change no owner made: a handoff, a lesson written, counted, dropped or made of two. `at` names the change the owner saw, so one made meanwhile is not taken in its place.
+- **Its digest** comes at `longDigestAt` too, only when a lesson was learned, seen again or answered.
+
+Nothing is recorded of a run's work as of a long-living session's, so a routine has no look back, no score and no "helped". A deleted routine's memory stays with it and comes back when the deletion is undone; what it shared is shared no more meanwhile.
 
 ## Looking back
 
@@ -211,4 +256,4 @@ Under it stand the lessons it names. **Undo** drops one the session wrote (`owne
 
 ## Tests
 
-`tests/long-memory.test.ts` (whose it is, charter, refusals, order, quotes), `long-hook.test.ts` (each start, sizes, the prompt's news), `long-routes.test.ts` (the routes, who may, To do), `long-cli.test.ts` (heavy: runs the command), `web/src/lib/long.test.ts`, `tests/e2e/long.e2e.ts`. Going on by itself: `long-keep.test.ts` (every row of the tables), `long-keeper.test.ts` (the clock against a fake daemon), `long-queue.test.ts`, `long-guard.test.ts`, `turn-end.test.ts`, `next-cli.test.ts` (heavy). Looking back: `long-look.test.ts` (events, raising, fading, helped, the answer), `long-score.test.ts` (each number from seeded rows, days that outlive them), `long-digest.test.ts`, `web/src/lib/long-score.test.ts`.
+`tests/long-memory.test.ts` (whose it is, charter, refusals, order, quotes), `long-hook.test.ts` (each start, sizes, the prompt's news), `long-routes.test.ts` (the routes, who may, To do), `long-cli.test.ts` (heavy: runs the command), `web/src/lib/long.test.ts`, `tests/e2e/long.e2e.ts`. Going on by itself: `long-keep.test.ts` (every row of the tables), `long-keeper.test.ts` (the clock against a fake daemon), `long-queue.test.ts`, `long-guard.test.ts`, `turn-end.test.ts`, `next-cli.test.ts` (heavy). Sharing: `long-share.test.ts`. A routine's memory and Undo: `long-routine.test.ts`, `tests/e2e/routines.e2e.ts`. Looking back: `long-look.test.ts` (events, raising, fading, helped, the answer), `long-score.test.ts` (each number from seeded rows, days that outlive them), `long-digest.test.ts`, `web/src/lib/long-score.test.ts`.

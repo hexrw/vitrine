@@ -3,7 +3,7 @@ title: Routines
 summary: Saved tasks Vitrine runs by itself at their times: a Claude Code session started with a prompt, or a command.
 section: Reminders, routines and wake-ups
 order: 720
-keywords: [routine, scheduled task, cron, recurring, every day, nightly, automation, run now, schedule a session, check, condition, only if, nothing to do, last day, end date, how many times]
+keywords: [routine, scheduled task, cron, recurring, every day, nightly, automation, run now, schedule a session, check, condition, only if, nothing to do, last day, end date, how many times, memory, remember, remembers, learn, last run, between runs, undo]
 ---
 
 A routine starts a Claude Code session with a prompt, or runs a command, at its times or when you press **Run now**. The **Routines** page (an icon in the sidebar, or under **More pages**, the three dots, G R, or the palette; Advanced mode) lists them, the ones that need you first: a line each with how the last run ended, what it found and when the next one comes. The chosen one's details stand beside the list, on a phone on a page of their own.
@@ -16,9 +16,10 @@ A routine starts a Claude Code session with a prompt, or runs a command, at its 
 4. Pick the **Project** or type the **Folder** it runs in.
 5. **When**, in words: "every weekday 9:00", "tomorrow 14:00", or empty for **On demand**. It shows how it read them (**Understood:**) and the first times that gives before you save.
 6. For a session, optionally a command that decides whether it starts at all: [Start only if there is something to do](#start-only-if-there-is-something-to-do).
-7. For a session, optionally: **Permissions**, **Model** and **Effort**. Left as they are, a run starts as any new session does. A run that asks for permission waits for you on **To do**, so a run at night does more with **Accept edits** or **Auto**. **Bypass permissions** is not offered here.
-8. Optionally: **When a time is missed** (**Run late once**, **Skip** or **Ask me**; a new routine runs late once), **Notify me** (**Always**, **When there is something to say**, **Only on failure**, **Never**), **Keep the last runs’ sessions**, its end (**Last day**, such as "15 jan", and **At most, runs**) and its **Limits**.
-9. Press **Make routine**. Nothing is saved or run before that.
+7. For a session, optionally **Keep a memory between runs**: [Let the runs remember](#let-the-runs-remember).
+8. For a session, optionally: **Permissions**, **Model** and **Effort**. Left as they are, a run starts as any new session does. A run that asks for permission waits for you on **To do**, so a run at night does more with **Accept edits** or **Auto**. **Bypass permissions** is not offered here.
+9. Optionally: **When a time is missed** (**Run late once**, **Skip** or **Ask me**; a new routine runs late once), **Notify me** (**Always**, **When there is something to say**, **Only on failure**, **Never**), **Keep the last runs’ sessions**, its end (**Last day**, such as "15 jan", and **At most, runs**) and its **Limits**.
+10. Press **Make routine**. Nothing is saved or run before that.
 
 **Make a routine from this…** in a session's menu (under **More** in the Sessions list) fills the form in with the session's title, first prompt, folder and model. **Duplicate…** in a routine's menu fills it in from that routine.
 
@@ -33,6 +34,20 @@ A routine that looks for new things (pull requests, tickets, files) mostly finds
 **Try it now** runs the command alone and shows its exit, how long it took and what it printed. Later it runs by itself, in the routine's folder, with your rights and with nobody there, without your shell's profile. Commands on your list of [commands never run](../chat/commands-never-run.md) are refused when you save, and so is what Vitrine never does by itself, such as deleting a whole folder.
 
 Only you set such a command. A session may propose one with a routine: you see all of it before **Accept**, and nothing runs before that.
+
+## Let the runs remember
+
+Each run is a session of its own and knows nothing of the one before. Switch on **Keep a memory between runs** and every run starts with what the earlier ones learned and where the last one left off. Before it ends it writes down what it did and what the next one has to know, and a lesson when something went wrong. It is off unless you switch it on.
+
+The routine's page shows all of it under **Memory**:
+
+- **Playbook:** the lessons its runs wrote. They allow a run nothing: the routine's prompt and the project's rules win. You edit, pin, drop and share them as those of a [long-living session](../sessions/long-living-sessions.md#tidy-the-playbook).
+- **State:** what the last run left, and what earlier ones did.
+- **Undo** beside **Last change** takes back the last thing a run wrote, then the one before it. A lesson you took back is not written again.
+
+When its runs learned something, the Inbox says so once a day, with **Undo** beside each lesson. Switched off, the memory is kept and no run gets it.
+
+In a terminal: `vitrine routine add … --memory`, and `vitrine routine edit "Daily review" --no-memory`.
 
 ## Manage them
 

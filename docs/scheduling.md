@@ -390,6 +390,10 @@ A session routine may have a **check** (`options.check`: `{ command, seconds?, n
 
 `options.until` (a moment; a date is the end of that day) and `options.maxRuns`. `nextTime` gives no time past `until`, `nextTimes` and the Calendar none past the runs left. `runsCounted` counts the runs that started since `options.runsFrom` (when the number was first set), a retry with the run it is of. At a tick, `finishRoutines` turns an active routine past its end into state `finished` (`options.finished` `{ at, why }`) once no run of it, retry or Run now is under way, and tells it once (`routine-finished`, key `routine-over:<id>:<time>`, unless notify is `never`). Nothing that came due while the clock had stopped starts after `until`. `finished` is not `paused`: Resume answers 409, and an edit that moves the end (later, more, or none) makes it active again. A build from before this state reads it as paused and starts nothing.
 
+### A memory between its runs
+
+`options.long` (`--memory`; off by default): each run starts with what the earlier ones learned and left, and writes down its own before it ends. What it is, who writes it and Undo: [long-living.md](long-living.md#a-routines-memory).
+
 ### How its session starts
 
 `routines.permission_mode` holds `default` or one of New session's modes (Ask first, Plan only, Accept edits, Auto, Don't ask) and `routines.options.effort` an effort. Bypass permissions is refused everywhere (`routineProblem`), since nobody watches a run. When the routine names one, the runner sends `create` the whole record, the defaults with the routine's over them; when it names none it sends no start options and the daemon applies the defaults. A daemon too old to apply them makes the run `failed` in those words (`startOptionsRefusal`), and so does a stored mode this build does not know (`ownStart`): a run never starts with more freedom than was chosen. A continued routine's session gets them when it is first started. An edit that does not name them leaves them as they are.
