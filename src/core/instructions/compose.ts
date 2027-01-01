@@ -108,10 +108,9 @@ export function textFor(
   { hosted = kind === 'hosted' }: { hosted?: boolean } = {},
 ): TextName | null {
   const rules = settings.instructions ?? 'full';
-  const outside = settings.instructionsOutside ?? 'pointer';
-  if (rules === 'off' || (!hosted && outside === 'off')) return null;
-  if (kind === 'subagent') return 'subagent';
-  return hosted ? rules : outside;
+  const told = hosted ? rules : (settings.instructionsOutside ?? 'pointer');
+  if (rules === 'off' || told === 'off') return null;
+  return kind === 'subagent' ? 'subagent' : told;
 }
 
 const MARKED = /<!-- if (\w+) -->([\s\S]*?)<!-- end \1 -->/g;
