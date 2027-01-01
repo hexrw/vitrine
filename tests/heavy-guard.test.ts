@@ -54,7 +54,13 @@ function hold(session: string | null): void {
 beforeAll(() => {
   mkdirSync(join(REPO, 'tests'), { recursive: true });
   mkdirSync(SLOT, { recursive: true });
-  for (const file of ['bunfig.toml', 'tests/heavy.ts', 'tests/heavy-preload.ts']) {
+  const copied = [
+    'bunfig.toml',
+    'tests/heavy.ts',
+    'tests/heavy-preload.ts',
+    'tests/own-environment.ts',
+  ];
+  for (const file of copied) {
     copyFileSync(join(ROOT, file), join(REPO, file));
   }
   writeFileSync(join(REPO, 'tests/a-light.test.ts'), LIGHT);
