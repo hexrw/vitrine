@@ -303,16 +303,22 @@ function lines(ctx: Ctx, cam: Camera, d: Drawing): Said[] {
     if (d.words && said.length < 12) said.push({ words: d.words(line), half });
   }
   for (const b of d.bundles) {
-    const [from, to] = [scene.region.get(b.from), scene.region.get(b.to)];
+    const ends = b.only ?? b;
+    const place = b.only ? scene.node : scene.region;
+    const [from, to] = [place.get(ends.from), place.get(ends.to)];
     if (!from || !to) continue;
     const wide = Math.min(3, 1 + b.count * 0.5);
     ctx.globalAlpha = b.waits ? PALE.waits : PALE.rest;
-    const { half } = curve(ctx, paint, b.kind, at(from.rect), at(to.rect), wide, -10);
+    const { half } = curve(ctx, paint, b.kind, at(from.rect), at(to.rect), wide, b.only ? 1 : -2);
     ctx.globalAlpha = 1;
     if (b.count > 1) said.push({ words: String(b.count), half });
   }
   return said;
 }
+
+/** The regions of those not dimmed; null: none is. */
+const litRegions = ({ lit, scene }: Drawing): ReadonlySet<string | undefined> | null =>
+  lit && new Set([...lit].map((key) => scene.node.get(key)?.region));
 
 /** The regions whose head is above the window, each with the strip that holds its name. */
 export const strips = (scene: Scene, cam: Camera, width: number): [MapRegion, Rect][] =>
@@ -329,12 +335,15 @@ export function drawOver(ctx: Ctx, cam: Camera, size: Size, density: number, d: 
   ctx.setTransform(density, 0, 0, density, 0, 0);
   ctx.clearRect(0, 0, size.width, size.height);
   const said = d.over ? lines(ctx, cam, d) : [];
+  const lit = litRegions(d);
   for (const [r, strip] of strips(d.scene, cam, size.width)) {
     ctx.fillStyle = d.paint.region;
     ctx.fillRect(strip.x, strip.y, strip.w, strip.h);
     ctx.fillStyle = d.paint.edge;
     ctx.fillRect(strip.x, strip.y + strip.h - 1, strip.w, 1);
+    ctx.globalAlpha = !lit || lit.has(r.key) ? 1 : DIM;
     head(ctx, d, r, rectInWindow(cam, r.rect), cam.zoom, size.width, strip);
+    ctx.globalAlpha = 1;
   }
   for (const s of said) label(ctx, d.paint, s.words, s.half);
 }
@@ -348,12 +357,12 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   const at = (r: Rect) => rectInWindow(cam, r);
   const regions = seen(scene.regions, inflate(part, 48));
   const nodes = seen(scene.nodes, part);
-  const litIn = new Set(lit ? [...lit].map((key) => scene.node.get(key)?.region) : []);
+  const litIn = litRegions(d);
   const fade = (on: boolean) => {
     ctx.globalAlpha = on ? 1 : DIM;
   };
 
-  for (const r of regions) ground(ctx, d, r, at(r.rect), zoom, !lit || litIn.has(r.key));
+  for (const r of regions) ground(ctx, d, r, at(r.rect), zoom, !litIn || litIn.has(r.key));
   const tiles = nodes.filter((n) => !cards.has(n.key));
   for (const n of tiles) {
     fade(!lit || lit.has(n.key));
@@ -370,7 +379,7 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
     mark(ctx, paint, n.shape, middle(r), Math.max(4, Math.min(12, r.w * 0.2)));
   }
   for (const r of regions) {
-    fade(!lit || litIn.has(r.key));
+    fade(!litIn || litIn.has(r.key));
     head(ctx, d, r, at(r.rect), zoom, size.width);
   }
   // What waits is last, over everything.

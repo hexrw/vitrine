@@ -158,14 +158,14 @@ const STRIP_FROM = 120;
 
 /**
  * Where that strip is for a region at `at` in the window; null while its head shows, or hardly any
- * of the region does. The region's end pushes it out.
+ * of the region does.
  */
 export function stripOf(at: Rect, zoom: number, width: number): Rect | null {
   const [left, right] = [Math.max(at.x, 0), Math.min(at.x + at.w, width)];
-  const end = at.y + at.h;
+  const under = at.y + at.h - STRIP;
   // The name stands in the middle of the head: once it is cut, the strip has it.
-  if (at.y + (REGION_HEAD / 2) * zoom >= 7 || end < STRIP / 2 || right - left < STRIP_FROM) {
+  if (at.y + (REGION_HEAD / 2) * zoom >= 7 || under < 16 || right - left < STRIP_FROM) {
     return null;
   }
-  return { x: left, y: Math.min(0, end - STRIP), w: right - left, h: STRIP };
+  return { x: left, y: 0, w: right - left, h: STRIP };
 }

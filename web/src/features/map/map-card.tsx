@@ -73,6 +73,8 @@ export const MapCard = memo(function MapCard({
   // Narrow, the title has the card's whole width under its mark and its state, and the lines that
   // fit; with room it stands between them, as in the Sessions list.
   const roomy = wide >= 200;
+  // From here on there is a second line for every card, and the title leaves it room.
+  const two = wide >= 180;
   // What waits says what it asks as soon as there is a line for it.
   const asks = waits && said && wide >= 140;
   const asked = near ? node.session?.firstPrompt?.trim() : null;
@@ -85,7 +87,7 @@ export const MapCard = memo(function MapCard({
           : 'line-clamp-2 break-words text-xs leading-4',
       )}
       style={
-        roomy
+        two
           ? undefined
           : { WebkitLineClamp: Math.max(2, Math.floor((high - 40) / 16) - (asks ? 1 : 0)) }
       }
@@ -130,18 +132,18 @@ export const MapCard = memo(function MapCard({
         </span>
       </div>
       {!roomy && name}
-      {said && (wide >= 180 || asks) && (
+      {said && (two || asks) && (
         <p
           className={cn(
             'text-xs leading-4',
-            near ? 'line-clamp-4' : wide >= 180 ? 'line-clamp-2' : 'line-clamp-1',
+            near ? 'line-clamp-4' : two ? 'line-clamp-2' : 'line-clamp-1',
             TONE[said.tone],
           )}
           // As many lines as the card has room for under a title of two.
           style={
-            near || !roomy
+            near || !two
               ? undefined
-              : { WebkitLineClamp: Math.max(2, Math.floor((high - 58) / 16)) }
+              : { WebkitLineClamp: Math.max(2, Math.floor((high - (roomy ? 58 : 76)) / 16)) }
           }
         >
           {said.text}

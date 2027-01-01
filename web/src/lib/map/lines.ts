@@ -59,6 +59,8 @@ export interface Bundle {
   count: number;
   /** One of them joins a session that waits for the person. */
   waits: boolean;
+  /** Of a single line its two sessions: it ends at them, and not at whichever is nearest. */
+  only: { from: string; to: string } | null;
 }
 
 /**
@@ -80,7 +82,11 @@ export function bundled(
     if (bundle) {
       bundle.count += 1;
       bundle.waits ||= l.waits;
-    } else found.set(key, { kind: l.kind, from, to, count: 1, waits: l.waits });
+      bundle.only = null;
+    } else {
+      const only = from === a ? { from: l.from, to: l.to } : { from: l.to, to: l.from };
+      found.set(key, { kind: l.kind, from, to, count: 1, waits: l.waits, only });
+    }
   }
   return [...found.values()];
 }

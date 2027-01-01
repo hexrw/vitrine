@@ -164,9 +164,21 @@ describe('lines', () => {
       line(6, { kind: 'files', from: 'b6', to: 'a6' }),
     ];
     expect(bundled(all, region)).toEqual([
-      { kind: 'started', from: 'left', to: 'right', count: 2, waits: true },
-      { kind: 'started', from: 'right', to: 'left', count: 1, waits: false },
-      { kind: 'files', from: 'left', to: 'right', count: 2, waits: false },
+      { kind: 'started', from: 'left', to: 'right', count: 2, waits: true, only: null },
+      {
+        kind: 'started',
+        from: 'right',
+        to: 'left',
+        count: 1,
+        waits: false,
+        only: { from: 'b3', to: 'a3' },
+      },
+      { kind: 'files', from: 'left', to: 'right', count: 2, waits: false, only: null },
+    ]);
+    // Either way round, a single one ends at its own two sessions.
+    const back = line(7, { kind: 'files', from: 'b7', to: 'a7' });
+    expect(bundled([back], region)).toMatchObject([
+      { from: 'left', to: 'right', only: { from: 'a7', to: 'b7' } },
     ]);
   });
 });
@@ -193,14 +205,14 @@ test('a region keeps its name at the top of the window while its head is above i
     w: 800,
     h: STRIP,
   });
-  // Only as wide as what shows of it, and its end pushes the strip out.
-  expect(stripOf({ x: -300, y: -500, w: 800, h: 520 }, 1, 400)).toEqual({
+  // Only as wide as what shows of it, and none once hardly more than the strip would be left.
+  expect(stripOf({ x: -300, y: -500, w: 800, h: 560 }, 1, 400)).toEqual({
     x: 0,
-    y: 20 - STRIP,
+    y: 0,
     w: 400,
     h: STRIP,
   });
-  expect(stripOf({ x: -300, y: -500, w: 800, h: 510 }, 1, 400)).toBeNull();
+  expect(stripOf({ x: -300, y: -500, w: 800, h: 540 }, 1, 400)).toBeNull();
   // A hand's breadth of a region beside the one that fills the window has none.
   expect(stripOf({ x: 950, y: -500, w: 800, h: 900 }, 1, 1000)).toBeNull();
 });
