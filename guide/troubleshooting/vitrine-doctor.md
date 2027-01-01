@@ -40,7 +40,7 @@ A line with `NOT` in it is something to fix.
 | A warning that the store is from a newer Vitrine | An older version runs on a newer one's data. It works, and what the newer version added is not shown. Update again (`vitrine update`) to see it |
 | Claude Code is too old | `claude update` |
 | A hook is missing | `vitrine hooks install` |
-| The daemon runs older code than the installed binary | Nothing is broken: it picks up the new code when it next restarts. `./install.sh --restart-sessions` restarts it now, which puts every running session to sleep |
+| The daemon runs older code than the installed binary | Nothing is broken: it picks up the new code when it next restarts. `vitrine daemon restart --when-idle` restarts it once nothing works ([how](../sessions/restart-the-session-daemon.md)); `./install.sh --restart-sessions` restarts it now, which puts every running session to sleep |
 | ffmpeg or Playwright is missing | Recordings and screenshots need them; `vitrine setup-browser` sets up the browser |
 | The page has no password and listens beyond this computer | Others on the network can read your sessions. Set `VITRINE_HOST` back to `127.0.0.1`, or remove the line `"host"` from `config.json` in the data folder, and restart Vitrine |
 | The data dir is open to other accounts of this computer | Run the `chmod 700` it names |

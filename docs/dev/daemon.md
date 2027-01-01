@@ -4,7 +4,7 @@ Two services run on an install. The web server restarts on every deploy. The ses
 
 **What is the daemon's:** `src/daemon/`, and whatever of `src/core/` and `src/shared/` it imports: `grep -rhoE "from '\.\./(core|shared)/[^']+'" src/daemon | sort -u` names the direct ones. The store (`db.ts`, `schema.ts`, `hosted.ts`), the settings and the transcript readers are among them. A change there reaches the server and the commands with the deploy, and the daemon only after a restart.
 
-`src/daemon/` also has parts that run elsewhere: `client.ts` is how the server, the command and the hooks talk to the daemon, and `protocol.ts` is what both sides agree on.
+`src/daemon/` also has parts that run elsewhere: `client.ts` is how the server, the command and the hooks talk to the daemon, `service.ts` stops and restarts it from outside, and `protocol.ts` is what both sides agree on.
 
 ## The two builds must work together
 
@@ -31,6 +31,6 @@ scripts/pinned-bun test tests/sdk-sessions.test.ts       # Agent SDK sessions, w
 
 ## In the pull request
 
-Say that the daemon changes, what works before its restart and what only after. On an install, `vitrine session daemon --check` prints the pid, the protocol and the Bun of the daemon that runs. An install's owner restarts it with `./install.sh --restart-sessions`; [release.md](release.md) has the steps.
+Say that the daemon changes, what works before its restart and what only after. On an install, `vitrine session daemon --check` prints the pid, the protocol and the Bun of the daemon that runs. An install's owner restarts it with `./install.sh --restart-sessions`, or once nothing works with `vitrine daemon restart --when-idle` ([sessions.md](../sessions.md#restarting-the-daemon-when-nothing-works)); [release.md](release.md) has the steps.
 
 Example: "Start options for new sessions: permission mode, effort and extra folders": a feature name in the hello, new optional fields, and a refusal while the running daemon is older. Everything else about the daemon: [sessions.md](../sessions.md#the-socket-protocol).
