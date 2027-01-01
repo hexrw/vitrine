@@ -521,13 +521,20 @@ test('Branch from here: a message’s button opens its menu as a sheet, a long p
     // line, which has the whole width.
     const more = reply.getByRole('button', { name: 'Laid out.: more' });
     await expect(more).toHaveCSS('opacity', '1');
-    const button = await more.boundingBox();
-    const row = await reply.boundingBox();
-    if (!button || !row) throw new Error('no button');
+    // Together: a row above is drawn at a guessed height for a frame, and the rest then moves up.
+    const placeOf = (el: Element) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    const [button, row, words] = await Promise.all([
+      more.evaluate(placeOf),
+      reply.evaluate(placeOf),
+      text.evaluate(placeOf),
+    ]);
     expect(Math.round(button.height)).toBeGreaterThanOrEqual(44);
     expect(Math.round(button.width)).toBeGreaterThanOrEqual(44);
     expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width + 1);
-    expect(button.y + button.height / 2).toBeGreaterThanOrEqual(at.y + at.height);
+    expect(button.y + button.height / 2).toBeGreaterThanOrEqual(words.y + words.height);
     expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height + 1);
     await more.tap();
     await sheet.locator('[data-sheet-entry="branchHere"]').tap();
