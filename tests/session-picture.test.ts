@@ -86,11 +86,39 @@ test('is drawn once for each icon, colour and size, and again while its icon is 
   expect(await pictureFile(db, icons(BUG), 'nobody', 64, { dir: into, draw })).toBeNull();
 });
 
-test('is a PNG of its size, with the ink in it', async () => {
+/** The colour at a point of the picture, as red, green, blue and how opaque it is. */
+async function pixelOf(svg: string, x: number, y: number): Promise<number[]> {
+  // Loads the renderer, which this then asks for the picture before it is a PNG.
+  await drawPng(svg);
+  const { Resvg } = await import('@resvg/resvg-wasm');
+  const image = new Resvg(svg).render();
+  const at = (y * image.width + x) * 4;
+  return [...image.pixels.slice(at, at + 4)];
+}
+
+test('is a PNG of its size', async () => {
   for (const drawing of [BUG, null]) {
     const png = Buffer.from(await drawPng(pictureSvg('teal', drawing, 128)));
     expect(png.subarray(1, 4).toString()).toBe('PNG');
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([128, 128]);
-    expect(png.length).toBeGreaterThan(300);
   }
+});
+
+test('has the drawing in its colour on a light tile with round corners', async () => {
+  const teal = [0x0f, 0x76, 0x6e, 255];
+  // The bug's two lines cross in the middle; Vitrine's sign is whole at its foot.
+  expect(await pixelOf(pictureSvg('teal', BUG, 256), 128, 128)).toEqual(teal);
+  expect(await pixelOf(pictureSvg('teal', null, 256), 128, 176)).toEqual(teal);
+  // White with 14 % of the colour over it, as the page mixes it.
+  const tile = teal.slice(0, 3).map((c) => 255 - (255 - c) * TILE);
+  const [red = 0, green = 0, blue = 0, opaque] = await pixelOf(
+    pictureSvg('teal', BUG, 256),
+    128,
+    12,
+  );
+  for (const [i, c] of [red, green, blue].entries()) {
+    expect(Math.abs(c - (tile[i] ?? 0))).toBeLessThanOrEqual(1);
+  }
+  expect(opaque).toBe(255);
+  expect((await pixelOf(pictureSvg('teal', BUG, 256), 0, 0))[3]).toBe(0);
 });

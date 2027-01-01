@@ -4,6 +4,8 @@
 // here, without a browser, and kept in <data>/icons/drawn by what it shows, so each is made once.
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+// Its path alone: the file is read at the first picture. In the compiled binary it is inside it.
+import resvgWasm from '@resvg/resvg-wasm/index_bg.wasm' with { type: 'file' };
 import { eq } from 'drizzle-orm';
 import { defaultColor, type IconColor } from '../shared/icons.ts';
 import type { Db } from './db.ts';
@@ -121,10 +123,7 @@ let ready: Promise<typeof import('@resvg/resvg-wasm')> | null = null;
 function renderer(): Promise<typeof import('@resvg/resvg-wasm')> {
   ready ??= (async () => {
     const resvg = await import('@resvg/resvg-wasm');
-    const { default: wasm } = await import('@resvg/resvg-wasm/index_bg.wasm', {
-      with: { type: 'file' },
-    });
-    await resvg.initWasm(await Bun.file(wasm).arrayBuffer());
+    await resvg.initWasm(await Bun.file(resvgWasm).arrayBuffer());
     return resvg;
   })();
   // One that failed is tried again with the next picture.
