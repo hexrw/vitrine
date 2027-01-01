@@ -8,7 +8,7 @@
 //                   (readPlanLimitsAlone) every REFRESH_EVERY_MS; nothing while no page listens
 //   long-living     while a session goes on by itself (src/server/long/keeper.ts): a Query of its
 //                   own every LONG_EVERY_MS, since its bounds count what is known of the plan
-//   the owner       the Usage page's Refresh: a Query of its own, at most once per READ_EVERY_MS
+//   the owner       the Plan limits page's Read now: a Query of its own, at most once per READ_EVERY_MS
 //   an event        every turn's rate_limit_event updates its window at once
 //
 // A window at planLimitsWarnAt or past it, or one Claude Code warned or refused on, raises one
@@ -619,7 +619,7 @@ export class PlanLimitsService {
     return true;
   }
 
-  /** The owner's Refresh: a Query of its own, when a read is due. Returns whether it ran. */
+  /** The owner's Read now: a Query of its own, when a read is due. Returns whether it ran. */
   async refresh(): Promise<boolean> {
     const readAlone = this.o.readAlone;
     if (!readAlone || !this.#settings().on || !this.#due(READ_EVERY_MS)) return false;
@@ -736,7 +736,7 @@ export class PlanLimitsService {
   }
 
   /**
-   * Forgets an account's reading (the owner's Forget on the Usage page): `active` for the account
+   * Forgets an account's reading (the owner's Forget on the Plan limits page): `active` for the account
    * Claude Code is logged in as, which cannot be, `unknown` for none known by that key.
    */
   forget(key: string): 'forgotten' | 'active' | 'unknown' {

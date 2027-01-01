@@ -1282,7 +1282,7 @@ export interface PlanLimitsResponse {
   reason: PlanLimitsReason | 'not-read' | 'off' | null;
   /** When the last read was tried, ms; null before the first. */
   checkedAt: number | null;
-  /** The earliest the next read may run (the owner's Refresh included). */
+  /** The earliest the next read may run (the owner's Read now included). */
   nextReadAt: number | null;
   /** planLimitsWarnAt: the percent from which a window counts as near its limit. */
   warnAt: number;

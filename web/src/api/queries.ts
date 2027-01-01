@@ -63,7 +63,7 @@ export const planLimitsQuery = queryOptions({
   staleTime: 30_000,
 });
 
-/** The owner's Refresh: the server reads again when 5 minutes have passed since the last read. */
+/** The owner's Read now: the server reads again when 5 minutes have passed since the last read. */
 export const refreshPlanLimits = () => api<PlanLimitsResponse>('/api/usage/limits?refresh=1');
 
 /** The owner's Forget on an account that is not the active one: its reading goes. */
