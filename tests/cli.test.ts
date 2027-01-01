@@ -132,6 +132,8 @@ describe('help', () => {
         'reindex',
         'setup-browser',
         'doctor',
+        'daemon status',
+        'daemon restart',
         'limits',
         'usage',
         'update',
