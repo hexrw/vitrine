@@ -1200,7 +1200,6 @@ function ElicitationCard({ request }: { request: ChatRequest }) {
 /** The model refused: another one answers, the prompt is changed, or the turn ends. */
 function RefusalCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
-  const byKey = useContext(CardKeyed) !== null;
   const { refusal } = request;
   const another = CARD.refusal.fallback(fallbackName(refusal));
   const choose = (choice: Extract<ChatAnswer, { kind: 'refusal' }>['choice']) =>
@@ -1237,7 +1236,7 @@ function RefusalCard({ request }: { request: ChatRequest }) {
         >
           {pending && <Spinner className="size-3" aria-hidden="true" />}
           {another}
-          {byKey && <CardKeyHint />}
+          <CardKeyHint />
         </Button>
         <Button
           size="sm"
