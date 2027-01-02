@@ -53,7 +53,8 @@ export function GitHubProjectChoice({
             <SelectTrigger
               id={ids.project}
               size="sm"
-              className="w-full"
+              // A long title ends in an ellipsis: as a flex box the value would be cut mid-letter.
+              className="w-full *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
               aria-describedby={ids.about}
             >
               <SelectValue />

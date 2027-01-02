@@ -45,7 +45,7 @@ Some cards say where the ticket and the work do not agree. The ticket stays in i
 
 A GitHub Project is GitHub's own board, with a Status for each of its items. When one is linked to the repository, the board takes its columns from it by itself. The line under the buttons names it and leads to it, and says how many items of other repositories are not shown and how many open issues are not in the Project.
 
-The login of gh may not read Projects until you allow it. The board then shows the issues as before, and says what to run:
+The login of gh cannot read Projects until you allow it. The board then shows the issues as before, and says what to run:
 
 1. Press the button beside the command, paste it in a terminal and press Enter:
 
@@ -87,7 +87,7 @@ Press the title for the ticket's page in Vitrine, with every session that worked
 
 - "The last reading failed" and a reason: the tickets you see are the last ones that were read, and the line says from when. A login that ran out is renewed in Settings, **Connections**.
 - "The newest 300": the project has more open tickets than are read. Narrow it in **Ticket sources**, with a **JQL filter** for Jira. Of a GitHub Project the first 1,000 items are read: archive there what is over.
-- "The GitHub login may not read Projects yet": [allow it once](#a-github-projects-columns), or choose **Issues only**.
+- "The GitHub login cannot read Projects yet": [allow it once](#a-github-projects-columns), or choose **Issues only**.
 - "The GitHub Project … has no Status to go by": its Status field was renamed or removed. Choose another Project, or **Issues only**.
 - A ticket that is missing may belong to another repository or Jira project than the one in **Ticket sources**.
 - A paired device does not have the board yet: open it on the Mac.

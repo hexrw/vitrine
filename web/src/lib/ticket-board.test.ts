@@ -360,13 +360,13 @@ describe('the lines', () => {
     expect(
       needLine({ ...github, need: { kind: 'right', command: 'gh auth refresh -s read:project' } }),
     ).toEqual({
-      before: 'The GitHub login may not read Projects yet. For their columns here, run',
+      before: 'The GitHub login cannot read Projects yet. For their columns here, run',
       command: 'gh auth refresh -s read:project',
-      after: 'in a terminal, then Refresh. Or set GitHub Project to Issues only in',
+      after: 'in a terminal, then Refresh. Or set GitHub Project to “Issues only” in',
     });
     expect(needLine({ ...github, need: { kind: 'token' } })).toEqual({
       before:
-        'The GitHub token may not read Projects. For their columns here, give it that right (read:project), then Refresh. Or set GitHub Project to Issues only in',
+        'The GitHub token cannot read Projects. For their columns here, give it that right (read:project), then Refresh. Or set GitHub Project to “Issues only” in',
       command: null,
       after: '',
     });

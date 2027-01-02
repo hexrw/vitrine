@@ -21,7 +21,7 @@ export const TICKET_BOARD = {
   /** The first column of a GitHub Project, for the tickets without one. */
   noStatus: 'No status',
   /** Under the controls, where the tracker has only open and closed. */
-  workedOut: 'Worked out from sessions and pull requests',
+  workedOut: 'Columns worked out from sessions and pull requests',
   /** Under the controls, before the name of the GitHub Project whose Status the columns are. */
   fromProject: 'Columns from the GitHub Project',
   /** What that Project holds and the board does not, and the other way round. */
@@ -35,11 +35,11 @@ export const TICKET_BOARD = {
       : `${count(n)} open issues are not in the Project`,
   /** What is missing for a GitHub Project's columns; the link to Ticket sources ends each. */
   needRight: {
-    before: 'The GitHub login may not read Projects yet. For their columns here, run',
-    after: 'in a terminal, then Refresh. Or set GitHub Project to Issues only in',
+    before: 'The GitHub login cannot read Projects yet. For their columns here, run',
+    after: 'in a terminal, then Refresh. Or set GitHub Project to “Issues only” in',
   },
   needToken:
-    'The GitHub token may not read Projects. For their columns here, give it that right (read:project), then Refresh. Or set GitHub Project to Issues only in',
+    'The GitHub token cannot read Projects. For their columns here, give it that right (read:project), then Refresh. Or set GitHub Project to “Issues only” in',
   needChoice: (n: number) =>
     `${count(n)} GitHub Projects are linked to the repository. To see the columns of one, set it as GitHub Project in`,
   /** What the button beside that command copies. */

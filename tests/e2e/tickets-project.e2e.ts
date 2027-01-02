@@ -84,10 +84,10 @@ test('a login that may not read Projects: one line with the command, and the iss
   await setGitHubProjects({ right: false });
   const id = await boardWith(page, need(page));
   await expect(need(page)).toHaveText(
-    `The GitHub login may not read Projects yet. For their columns here, run ${COMMAND} in a terminal, then Refresh. Or set GitHub Project to Issues only in Ticket sources.`,
+    `The GitHub login cannot read Projects yet. For their columns here, run ${COMMAND} in a terminal, then Refresh. Or set GitHub Project to “Issues only” in Ticket sources.`,
   );
   // It is no failure: the columns are worked out, and nothing says that the reading failed.
-  await expect(page.getByText('Worked out from sessions and pull requests')).toBeVisible();
+  await expect(page.getByText('Columns worked out from sessions and pull requests')).toBeVisible();
   await expect(ticket(page, RECEIPTS)).toBeVisible();
   await expect(page.getByText(/^The last reading failed/)).toHaveCount(0);
   await need(page).getByRole('button', { name: 'Copy the command' }).click();
@@ -99,7 +99,7 @@ test('a login that may not read Projects: one line with the command, and the iss
   await chooseProject(page, 'Issues only');
   await page.goto(`/p/${id}/tickets`);
   await expect(ticket(page, RECEIPTS)).toBeVisible();
-  await expect(page.getByText('Worked out from sessions and pull requests')).toBeVisible();
+  await expect(page.getByText('Columns worked out from sessions and pull requests')).toBeVisible();
   await expect(need(page)).toHaveCount(0);
   await page.goto(`/p/${id}#ticket-sources`);
   await chooseProject(page, 'Automatic');
@@ -137,7 +137,7 @@ test('the one GitHub Project linked gives the columns, in its own order', async 
   ).toEqual(['own:', 'own:Backlog', 'own:Building', 'own:In review', 'own:Shipped']);
 
   // Which Project, and what is not here of it and of the repository.
-  await expect(page.getByText('Worked out from sessions and pull requests')).toHaveCount(0);
+  await expect(page.getByText('Columns worked out from sessions and pull requests')).toHaveCount(0);
   const link = page.getByRole('link', { name: /^Delivery \(opens GitHub in a new tab\)$/ });
   await expect(link).toHaveAttribute('href', 'https://github.com/orgs/example/projects/4');
   await expect(link).toHaveAttribute('target', '_blank');

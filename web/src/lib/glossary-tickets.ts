@@ -33,7 +33,7 @@ export const TICKET_SOURCES = {
   projectOption: (title: string, name: string) => `${title} (${name})`,
   byAddress: 'Another, by its address',
   projectAddress: 'Address of the GitHub Project',
-  projectAddressHint: 'https://github.com/orgs/example/projects/4',
+  projectAddressHint: 'example/4, or its address',
   projectKey: 'Project key',
   projectKeyHint: (suggested: string | null) =>
     suggested ? `${suggested}, from the keys its sessions named` : 'PRJ',
