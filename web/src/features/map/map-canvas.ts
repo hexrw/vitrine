@@ -2,15 +2,25 @@
 // names, the lines, a tile for every session that is no card in the page, and last what waits for
 // the person. Names and marks keep their size at every zoom. Nothing here measures the page. What a
 // line joins and which are drawn is lib/map/lines.ts; the colours are map-paint.ts.
-import { NODE_W, REGION_HEAD, type Rect, regionRect } from '@shared/map-layout';
+import { NODE_W, type Rect, regionRect } from '@shared/map-layout';
 import type { Held, Landing } from '@/lib/map/arrange';
 import type { Camera } from '@/lib/map/camera';
 import { rectInWindow, seenOf, toWindow } from '@/lib/map/camera';
-import { HEAD_DOT, HEAD_WAITS, headOf } from '@/lib/map/head';
+import { HEAD_SIGN, HEAD_WAITS, headOf } from '@/lib/map/head';
 import { textStep } from '@/lib/map/levels';
 import type { Bundle, MapLine, Relation } from '@/lib/map/lines';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
-import { edgeToward, inflate, STRIP, seen, stripOf, touches } from '@/lib/map/view';
+import {
+  edgeToward,
+  headHeight,
+  inflate,
+  nameMiddle,
+  STRIP,
+  seen,
+  stripOf,
+  touches,
+  underHead,
+} from '@/lib/map/view';
 import type { Shape } from '@/lib/state-shape';
 import { shortAgo } from '@/lib/terminal-list';
 import type { Point, Size } from '@/lib/zoom';
@@ -37,6 +47,8 @@ export interface Drawing {
   lit: ReadonlySet<string> | null;
   /** The word for a team that is held. */
   paused: string;
+  /** And for who leads a team. */
+  lead: string;
   /** A card says how long ago something was done in it. */
   now: number;
   /** Cards have the margin and the room they have from near. */
@@ -173,6 +185,30 @@ function ground(
   ctx.globalAlpha = 1;
 }
 
+/** A tile's place in the window, under its region's head; `by`: with its region in a hand. */
+function tileAt(cam: Camera, scene: Scene, n: MapNode, by: Point = { x: 0, y: 0 }): Rect {
+  const at = rectInWindow(cam, moved(n.rect, by));
+  const region = scene.region.get(n.region);
+  return region ? underHead(at, rectInWindow(cam, moved(region.rect, by)), cam.zoom) : at;
+}
+
+/** Two people, the sign of a team, as its heading in the list has it; from `x`, HEAD_SIGN wide. */
+function people(ctx: Ctx, x: number, y: number): void {
+  const top = y - HEAD_SIGN / 2;
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(x + 5, top + 4, 2.4, 0, Math.PI * 2);
+  ctx.moveTo(x + 0.9, top + 12.6);
+  ctx.arc(x + 5, top + 12.6, 4.1, Math.PI, 0);
+  ctx.moveTo(x + 9.6, top + 1.7);
+  ctx.arc(x + 9.2, top + 4, 2.4, -1.4, 1.4);
+  ctx.moveTo(x + 10.8, top + 9);
+  ctx.arc(x + 9, top + 12.6, 4.1, -1.1, 0);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
 /** A region's name over its cells, and how many of its sessions wait. */
 function head(
   ctx: Ctx,
@@ -186,11 +222,11 @@ function head(
   // Both stay in sight while a part of the region is, as its edges leave the window.
   const [left, right] = [Math.max(at.x, 0), Math.min(at.x + at.w, width)];
   if (right - left < NAMED_FROM) return;
-  const room = strip ? strip.h : REGION_HEAD * zoom;
+  const room = strip ? strip.h : headHeight(at, zoom);
   const top = strip ? strip.y : at.y;
   const large = strip ? 0 : NAME_NEAR_PX * zoom;
   const size = Math.round(Math.max(10, Math.min(NAME_PX, room * 0.95), large));
-  const y = top + room / 2;
+  const y = top + nameMiddle(room);
   const fonts = {
     name: `${r.kind === 'team' ? 600 : 500} ${size}px ${paint.font}`,
     facts: `400 12px ${paint.font}`,
@@ -229,8 +265,8 @@ function head(
     ctx.fillText(waits.text, waits.x, y);
     mark(ctx, paint, 'waiting', { x: waits.mark, y }, HEAD_WAITS);
   }
-  const start = dot ?? name.x;
-  if (dot !== null || name.text) {
+  const start = dot?.x ?? name.x;
+  if (dot || name.text) {
     clear(start, facts ? facts.end : name.end);
     // By the strip it is not taken: most of the region is out of sight then.
     if (!strip) {
@@ -241,17 +277,25 @@ function head(
   ctx.font = fonts.name;
   ctx.fillStyle = paint.ink;
   ctx.fillText(name.text, name.x, y);
-  if (dot !== null) {
+  if (dot) {
     // Its colour, as the list's heading has its icon.
-    ctx.beginPath();
-    ctx.roundRect(dot, y - HEAD_DOT / 2, HEAD_DOT, HEAD_DOT, r.kind === 'computer' ? 1 : 3);
-    ctx.fillStyle = paint.icon[r.color] ?? paint.soft;
-    ctx.fill();
+    const wide = dot.end - dot.x;
+    const colour = paint.icon[r.color] ?? paint.soft;
+    if (wide === HEAD_SIGN) {
+      ctx.strokeStyle = colour;
+      people(ctx, dot.x, y);
+    } else {
+      ctx.beginPath();
+      ctx.roundRect(dot.x, y - wide / 2, wide, wide, r.kind === 'computer' ? 1 : 3);
+      ctx.fillStyle = colour;
+      ctx.fill();
+    }
   }
   if (!facts) return;
   ctx.font = fonts.facts;
   ctx.fillStyle = paint.soft;
-  ctx.fillText(facts.text, facts.x, y);
+  // On the name's own line: the middles of two sizes of letters are not level.
+  ctx.fillText(facts.text, facts.x, y + (size - 12) * 0.35);
 }
 
 /** In a tile's upper corner; of one that is its mark alone, round that mark. */
@@ -296,7 +340,7 @@ function tile(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, at: Rect): void 
   ctx.fillStyle = among ? paint.picked : (paint.tile[n.color] ?? paint.card);
   ctx.fill();
   ctx.lineWidth = 1;
-  ctx.strokeStyle = n.blocked ? paint.ink : paint.cardEdge;
+  ctx.strokeStyle = n.waits ? paint.waitingEdge : n.blocked ? paint.ink : paint.cardEdge;
   ctx.stroke();
   if (n.long) {
     // Inside the edge, as on its card: what says that it is blocked stays in sight.
@@ -388,7 +432,9 @@ function lines(ctx: Ctx, cam: Camera, d: Drawing): Said[] {
   /** Those of a region that is carried go where it is. */
   const at = (n: MapNode | MapRegion) => {
     const goes = along && ('region' in n ? n.region : n.key) === along.key;
-    return rectInWindow(cam, goes ? moved(n.rect, along.by) : n.rect);
+    const by = goes ? along.by : undefined;
+    if ('region' in n) return tileAt(cam, scene, n, by);
+    return rectInWindow(cam, by ? moved(n.rect, by) : n.rect);
   };
   const said: Said[] = [];
   for (const line of d.lines) {
@@ -523,7 +569,7 @@ function badge(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, c: Point, k: nu
  * each where the card has it, so that a region does not turn into another thing as a hand lifts it.
  */
 function cardPicture(ctx: Ctx, d: Drawing, n: MapNode, at: Rect, zoom: number): void {
-  const { paint } = d;
+  const { paint, lead } = d;
   // The card is laid out at a text step, and drawn so much larger than that.
   const step = textStep(zoom);
   const k = zoom / step;
@@ -545,8 +591,12 @@ function cardPicture(ctx: Ctx, d: Drawing, n: MapNode, at: Rect, zoom: number): 
   ctx.textAlign = 'right';
   ctx.fillStyle = paint.soft;
   ctx.fillText(age, right, top);
-  const end = right - (age ? ctx.measureText(age).width + 4 * k : 0);
+  let end = right - (age ? ctx.measureText(age).width + 4 * k : 0);
   mark(ctx, paint, n.shape, { x: end - 5 * k, y: top }, 8 * k);
+  if (roomy && n.lead) {
+    ctx.fillText(lead, end - 14 * k, top);
+    end -= ctx.measureText(lead).width + 4 * k;
+  }
   // With room the title stands beside its mark, else under it.
   const [x, y, line] = roomy ? [left + 24 * k, top, 18 * k] : [left, top + 21 * k, 16 * k];
   const room = (roomy ? end - 16 * k : right) - x;
@@ -584,7 +634,7 @@ function picture(
   ground(ctx, d, region, frame, cam.zoom, true);
   for (const n of scene.nodes) {
     if (n.region !== key) continue;
-    const r = rectInWindow(cam, moved(n.rect, by));
+    const r = tileAt(cam, scene, n, by);
     if (r.x > size.width || r.y > size.height || r.x + r.w < 0 || r.y + r.h < 0) continue;
     if (d.over) cardPicture(ctx, d, n, r, cam.zoom);
     else {
@@ -705,6 +755,7 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   ctx.clearRect(0, 0, size.width, size.height);
   const part = seenOf(cam, size);
   const at = (r: Rect) => rectInWindow(cam, r);
+  const on = (n: MapNode) => tileAt(cam, scene, n);
   const regions = seen(regionsNow(d), inflate(part, 48));
   const nodes = seen(scene.nodes, part);
   const litIn = litRegions(d);
@@ -719,7 +770,7 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   const tiles = nodes.filter((n) => !cards.has(n.key) && n.key !== inHand);
   for (const n of tiles) {
     fade(bright(n));
-    tile(ctx, d, n, at(n.rect));
+    tile(ctx, d, n, on(n));
   }
   ctx.globalAlpha = 1;
   // Over the tiles: one that went under a tile came out again as if that session had it. Under the
@@ -728,7 +779,7 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   for (const n of tiles) {
     if (n.waits) continue;
     fade(bright(n));
-    const r = at(n.rect);
+    const r = on(n);
     mark(ctx, paint, n.shape, middle(r), Math.max(4, Math.min(12, r.w * 0.2)));
   }
   for (const r of regions) {
@@ -739,14 +790,14 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   for (const n of tiles) {
     if (!n.waits) continue;
     fade(bright(n));
-    const r = at(n.rect);
+    const r = on(n);
     mark(ctx, paint, 'waiting', middle(r), Math.max(10, Math.min(16, r.w * 0.24)));
   }
   ctx.globalAlpha = 1;
   // A card wears its own ring.
   const chosen = focus && focus !== inHand && !cards.has(focus) ? scene.node.get(focus) : undefined;
   if (chosen) {
-    const r = inflate(at(chosen.rect), 3);
+    const r = inflate(on(chosen), 3);
     box(ctx, r, Math.max(4, 14 * Math.min(1, zoom * 1.4)));
     ctx.lineWidth = 2;
     // Blue says chosen while several are: the one in focus is ringed in ink then.
@@ -760,6 +811,6 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
 export const headAt = (cam: Camera, r: MapRegion, p: Point): boolean => {
   const top = toWindow(cam, r.rect);
   const wide = r.rect.w * cam.zoom;
-  const tall = Math.max(14, REGION_HEAD * cam.zoom);
+  const tall = Math.max(14, headHeight(rectInWindow(cam, r.rect), cam.zoom));
   return p.x >= top.x && p.x < top.x + wide && p.y >= top.y && p.y < top.y + tall;
 };

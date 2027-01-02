@@ -329,7 +329,9 @@ describe('several accounts', () => {
     });
     expect(lin).toMatchObject({ word: 'Never read', rows: [], forgettable: false });
     expect(lin?.source).toContain('Log in to Claude Code as it once');
-    expect(overviewLine(r, 'en-GB')).toBe(
+    // Within a part no line breaks.
+    expect(overviewLine(r, 'en-GB')).toContain('next\u00a0reset\u00a014:00');
+    expect(overviewLine(r, 'en-GB')?.replaceAll('\u00a0', ' ')).toBe(
       '3 subscriptions · 1 usable now · 1 not known now · next reset 14:00',
     );
     const off = { ...r, reason: 'off' as const };
@@ -347,6 +349,22 @@ describe('several accounts', () => {
       shape: 'asleep',
     });
     expect(at(AT_TWO + MINUTE)).toMatchObject({ word: 'Reset', shape: 'idle' });
+  });
+
+  test('near its limit is no wait for the owner: its own mark, its share for the order', () => {
+    const r = response({
+      accounts: [
+        account({
+          windows: [win({ usedPercent: 92 }), win({ kind: 'weekly-model', usedPercent: 99 })],
+        }),
+      ],
+    });
+    expect(subscriptionsOf(r)[0]).toMatchObject({
+      word: 'Nearly spent',
+      shape: 'elsewhere',
+      tone: 'warning',
+      used: 92,
+    });
   });
 
   test('what is missing: the last read failed, or nobody said which one is active', () => {

@@ -93,7 +93,7 @@ test('new session from GitHub: a repository cloned into the folder confirmed, th
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText(
       'mira-okafor/pantry',
     );
-    await expect(dialog.locator('[data-where-fact]')).toHaveAccessibleName('Where: Folder');
+    await expect(dialog.locator('[data-where-fact]')).toHaveAccessibleName(/^Where: Folder /);
     expect(readFileSync(join(pantry, 'README.md'), 'utf8')).toBe('# pantry\n');
     expect(hidden()).toEqual([]);
     // Cloned, the focus goes to what Claude starts on.

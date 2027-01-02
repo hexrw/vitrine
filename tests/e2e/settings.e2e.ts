@@ -557,6 +557,16 @@ test('the desktop app’s notifications: Turn on has the system ask, once; a bro
   await page.goto('/settings?group=notifications');
   const group = page.getByRole('region', { name: 'Notifications', exact: true });
   const switchOf = (name: string) => group.getByRole('switch', { name, exact: true });
+  await expect(group.getByRole('heading', { level: 3 })).toHaveText([
+    'Where they show',
+    'Notify me about',
+    'How they come',
+  ]);
+  // Each kind is a row of its own, with its own way back.
+  await switchOf('Routines').click();
+  await expect(switchOf('Routines')).toBeChecked();
+  await group.getByRole('button', { name: 'Reset Routines to Off' }).click();
+  await expect(switchOf('Routines')).not.toBeChecked();
   await expect(switchOf('Notifications from the desktop app')).toBeChecked();
   await expect(switchOf('Answer in a notification')).toBeEnabled();
   await expect(group.locator('[data-desktop-notices]')).toHaveCount(0);
@@ -1103,9 +1113,14 @@ test('keep this Mac awake: its explanation, its conditions, when it ends and the
   const chooser = main.getByRole('combobox', { name: 'Keep this Mac awake', exact: true });
   await chooser.scrollIntoViewIfNeeded();
   await expect(chooser).toHaveText('Off');
-  await expect(
-    main.getByRole('switch', { name: 'Keep this Mac awake on battery too', exact: true }),
-  ).not.toBeChecked();
+  // Its conditions show once one counts.
+  const battery = main.getByRole('switch', {
+    name: 'Keep this Mac awake on battery too',
+    exact: true,
+  });
+  const until = main.getByRole('combobox', { name: 'Keep it awake until', exact: true });
+  await expect(battery).toHaveCount(0);
+  await expect(until).toHaveCount(0);
   const line = main.locator('[data-keep-awake-state]');
   await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   await chooser.click();
@@ -1125,7 +1140,7 @@ test('keep this Mac awake: its explanation, its conditions, when it ends and the
   await page.getByRole('option', { name: 'Always', exact: true }).click();
   await saved;
   // The e2e server's fake hold (VITRINE_AWAKE_BIN) on its fake mains power (VITRINE_PMSET_BIN).
-  await expect(line).toHaveText('Awake: always.');
+  await expect(line).toHaveText('Awake now.');
   const read = async () =>
     ((await (await page.request.get('/api/settings/keep-awake')).json()) as KeepAwakeResponse)
       .keepAwake;
@@ -1138,26 +1153,26 @@ test('keep this Mac awake: its explanation, its conditions, when it ends and the
   await about.click();
   await expect(tip).toContainText('the Mac does not go to sleep by itself');
   await expect(tip).toContainText('closed lid');
-  await expect(tip).toContainText('Awake: always.');
+  await expect(tip).toContainText('Awake now.');
   await page.keyboard.press('Escape');
   await expect(tip).toHaveCount(0);
 
   // The floor counts only on battery.
   const floor = main.getByRole('spinbutton', { name: 'Let it sleep under' });
-  await expect(floor).toBeDisabled();
-  await main.getByRole('switch', { name: 'Keep this Mac awake on battery too' }).click();
+  await expect(floor).toHaveCount(0);
+  await expect(battery).not.toBeChecked();
+  await battery.click();
   await expect(floor).toBeEnabled();
   await expect(floor).toHaveValue('20');
 
   // For two hours: the line says when it ends, and No end takes that back.
-  const until = main.getByRole('combobox', { name: 'Keep it awake until', exact: true });
   await until.click();
   await page.getByRole('option', { name: 'For 2 hours', exact: true }).click();
-  await expect(line).toContainText('Awake: always; ends ');
+  await expect(line).toContainText('Awake now; ends ');
   await expect(until).toContainText('Until ');
   await until.click();
   await page.getByRole('option', { name: 'No end', exact: true }).click();
-  await expect(line).toHaveText('Awake: always.');
+  await expect(line).toHaveText('Awake now.');
   await resetAll(page.request);
   await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   expect(await read()).toMatchObject({ holding: false, why: 'off', pid: null });

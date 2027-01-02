@@ -40,8 +40,9 @@ describe('the line beside it', () => {
       'Awake: 3 sessions working; lets go 5 min after they rest.',
     );
     expect(line({ choice: 'always', holding: true, why: 'always', until: NOW + HOUR })).toBe(
-      'Awake: always; ends at 15:00.',
+      'Awake now; ends at 15:00.',
     );
+    expect(line({ choice: 'always', holding: true, why: 'always' })).toBe('Awake now.');
     expect(line({ choice: 'always', why: 'battery', power: 'battery' })).toBe(
       'Not holding: on battery.',
     );

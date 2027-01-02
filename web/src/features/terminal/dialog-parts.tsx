@@ -29,7 +29,8 @@ export const TEXT_FIELD = `${FIELD} pointer-coarse:text-base`;
  * set and an arrow at its right, and the whole row to press.
  */
 export const ROW =
-  'h-(--group-row-h) w-full min-w-0 justify-start gap-2 rounded-none px-(--group-pad) has-[>svg]:px-(--group-pad) py-0 font-normal text-foreground text-sm shadow-none focus-visible:ring-2 focus-visible:ring-inset';
+  // A button's spacing is smaller than a select's at a desk: in a row their icons and edges agree.
+  '[--spacing:0.25rem]! h-(--group-row-h) w-full min-w-0 justify-start gap-2 rounded-none px-(--group-pad) has-[>svg]:px-(--group-pad) py-0 font-normal text-foreground text-sm shadow-none focus-visible:ring-2 focus-visible:ring-inset';
 /** What is set, in a ROW: the second ink, cut before it reaches the name. */
 export const ROW_VALUE =
   'ml-auto flex min-w-0 items-center justify-end gap-1.5 text-right text-muted-foreground';
@@ -76,13 +77,26 @@ export function Field({
   );
 }
 
+/** A path in one line: where it is too long its beginning is cut, never the folder it names. */
+export function PathText({ path }: { path: string }) {
+  // The stroke goes with the folder: beside a beginning that is cut the two read as one name.
+  const at = Math.max(0, path.lastIndexOf('/'));
+  return (
+    <span className="flex min-w-0">
+      <span className="min-w-0 truncate">{path.slice(0, at)}</span>
+      <span className="max-w-full shrink-0 truncate">{path.slice(at)}</span>
+    </span>
+  );
+}
+
 export function PathLine({ icon: Icon, path }: { icon: LucideIcon; path: string }) {
   return (
-    <p className="flex min-w-0 items-center gap-2 rounded-md bg-fill px-3 py-2 text-sm">
+    <p
+      title={path}
+      className="flex min-w-0 items-center gap-2 rounded-md bg-fill px-3 py-2 text-sm"
+    >
       <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 truncate" title={path}>
-        {shortPath(path)}
-      </span>
+      <PathText path={shortPath(path)} />
     </p>
   );
 }

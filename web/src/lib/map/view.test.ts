@@ -8,6 +8,7 @@ import {
   beyond,
   cardsFor,
   edgeToward,
+  headHeight,
   neighbour,
   readyAround,
   roomBeside,
@@ -17,6 +18,7 @@ import {
   stripOf,
   touches,
   under,
+  underHead,
 } from './view';
 
 /** A grid of sessions `cols` wide, as cells of one region. */
@@ -216,9 +218,10 @@ test('a line ends on the edge that faces where it comes from', () => {
 });
 
 test('a region keeps its name at the top of the window while its head is above it', () => {
-  // At 100% the head is 96 high, its name in the middle of it.
+  // At 100% the head is 96 high, its name a little under the middle of it.
   expect(stripOf({ x: 100, y: 0, w: 800, h: 900 }, 1, 1000)).toBeNull();
-  expect(stripOf({ x: 100, y: -48, w: 800, h: 900 }, 1, 1000)).toEqual({
+  expect(stripOf({ x: 100, y: -48, w: 800, h: 900 }, 1, 1000)).toBeNull();
+  expect(stripOf({ x: 100, y: -56, w: 800, h: 900 }, 1, 1000)).toEqual({
     x: 100,
     y: 0,
     w: 800,
@@ -234,6 +237,32 @@ test('a region keeps its name at the top of the window while its head is above i
   expect(stripOf({ x: -300, y: -500, w: 800, h: 540 }, 1, 400)).toBeNull();
   // A hand's breadth of a region beside the one that fills the window has none.
   expect(stripOf({ x: 950, y: -500, w: 800, h: 900 }, 1, 1000)).toBeNull();
+  // On a phone a quarter of the window is enough for the beginning of its name.
+  expect(stripOf({ x: 290, y: -500, w: 800, h: 900 }, 1, 393)?.w).toBe(103);
+});
+
+test('from far a region has room for its name, and its tiles stay under it and inside', () => {
+  const region = { x: 0, y: 100, w: 100, h: 0 };
+  for (const rows of [1, 2, 5]) {
+    for (const zoom of [0.05, 0.08, 0.12, 0.16, 0.3, 1]) {
+      const r = { ...region, h: (96 + rows * 264) * zoom };
+      const head = headHeight(r, zoom);
+      expect(head).toBeGreaterThanOrEqual(96 * zoom);
+      // So many rows as most regions have leave it what a line of text needs.
+      if (zoom >= 0.12) expect(head).toBeGreaterThanOrEqual(16);
+      const tiles = Array.from({ length: rows }, (_, row) =>
+        underHead({ x: 3, y: r.y + (96 + row * 264) * zoom, w: 43, h: 240 * zoom }, r, zoom),
+      );
+      expect(tiles[0]?.y).toBeCloseTo(r.y + head);
+      for (const [row, t] of tiles.entries()) {
+        const next = tiles[row + 1];
+        expect(t.h).toBeGreaterThan(0.75 * 240 * zoom);
+        expect(t.y + t.h).toBeLessThanOrEqual((next?.y ?? r.y + r.h) + 1e-6);
+      }
+    }
+  }
+  const tile = { x: 3, y: 148, w: 180, h: 120 };
+  expect(underHead(tile, { ...region, h: 180 }, 0.5)).toBe(tile);
 });
 
 describe('what stands beside a session', () => {

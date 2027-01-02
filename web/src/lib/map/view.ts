@@ -1,7 +1,7 @@
 // What of the map is in the window: which cards are in the page, what lies under the pointer, which
 // session an arrow key goes to, at which edge those wait that are out of sight, and where a region's
 // name is held once its head is above the window. Plain data.
-import { REGION_HEAD, type Rect } from '@shared/map-layout';
+import { REGION_HEAD, REGION_PAD, type Rect } from '@shared/map-layout';
 import type { Point } from '../zoom';
 import { MOST_CARDS } from './levels';
 
@@ -217,10 +217,38 @@ export function edgeToward(rect: Rect, to: Point, gap = 0): Point {
   return { x: from.x + dx * share, y: from.y + dy * share };
 }
 
+/** From far a region's head is at least so high on the screen, in px: its name needs that. */
+const HEAD_LEAST = 16;
+
+/** How high a region's head is in the window: its own height, from far a little of its rows' too. */
+export function headHeight(region: Rect, zoom: number): number {
+  const own = REGION_HEAD * zoom;
+  const rows = region.h - own - REGION_PAD * zoom;
+  return own >= HEAD_LEAST ? own : Math.min(HEAD_LEAST, own + Math.max(0, rows) * 0.2);
+}
+
+/**
+ * Where a tile is drawn, under its region's head: from far a few px lower and flatter than its place,
+ * where the head takes some of the rows' height. All three in px of the window.
+ */
+export function underHead(tile: Rect, region: Rect, zoom: number): Rect {
+  const own = REGION_HEAD * zoom;
+  const high = headHeight(region, zoom);
+  if (high <= own) return tile;
+  const k = 1 - (high - own) / (region.h - own - REGION_PAD * zoom);
+  return { ...tile, y: region.y + high + (tile.y - region.y - own) * k, h: tile.h * k };
+}
+
+/**
+ * The middle of a region's name, so far under its upper edge. In a high head it stands nearer to the
+ * cards than to that edge: it is their heading.
+ */
+export const nameMiddle = (height: number): number => height / 2 + Math.max(0, height - 32) * 0.15;
+
 /** The strip at the window's top that holds a region's name while its head is above the window. */
 export const STRIP = 28;
 /** Less of a region than this beside another's gets none. */
-const STRIP_FROM = 120;
+const STRIP_FROM = 72;
 
 /**
  * Where that strip is for a region at `at` in the window; null while its head shows, or hardly any
@@ -229,8 +257,8 @@ const STRIP_FROM = 120;
 export function stripOf(at: Rect, zoom: number, width: number): Rect | null {
   const [left, right] = [Math.max(at.x, 0), Math.min(at.x + at.w, width)];
   const under = at.y + at.h - STRIP;
-  // The name stands in the middle of the head: once it is cut, the strip has it.
-  if (at.y + (REGION_HEAD / 2) * zoom >= 7 || under < 16 || right - left < STRIP_FROM) {
+  // Once the name in the head is cut, the strip has it.
+  if (at.y + nameMiddle(REGION_HEAD * zoom) >= 7 || under < 16 || right - left < STRIP_FROM) {
     return null;
   }
   return { x: left, y: 0, w: right - left, h: STRIP };

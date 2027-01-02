@@ -163,6 +163,8 @@ export const SETTINGS = {
  */
 export const KEEP_MAC_AWAKE = {
   off: 'Off: Vitrine does not keep the Mac awake.',
+  /** Kept awake always, which the chooser over it says already; `ends`: "at 15:00". */
+  always: (ends: string | null) => (ends ? `Awake now; ends ${ends}.` : 'Awake now.'),
   /** The line while its state is not read yet. */
   reading: 'Reading what it does now…',
   explain: {

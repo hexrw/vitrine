@@ -4,6 +4,7 @@
 
 import {
   activeWord,
+  fullestNow,
   HOW_TO_READ,
   limitStateOf,
   limitsOverviewOf,
@@ -276,17 +277,19 @@ export interface Subscription {
   shape: Shape;
   tone: PlanLimitSeverity;
   rows: LimitRow[];
+  /** How much of its fullest window is used, percent: the one with the most room is named first. */
+  used: number;
   /** Where the figures come from and how old they are; how to get some where there are none. */
   source: string;
   /** Whether its reading can be forgotten: not the active account's, nor one without a reading. */
   forgettable: boolean;
 }
 
-/** A state's mark: empty for reset, filling for ahead of pace, then the two that ask for a look. */
+/** A state's mark: empty for reset, filling for ahead of pace and nearly spent, a cross for spent. */
 const SHAPES: Record<LimitStateName, Shape> = {
   fine: 'done',
   ahead: 'elsewhere',
-  nearly: 'waiting',
+  nearly: 'elsewhere',
   spent: 'failed',
   reset: 'idle',
   old: 'asleep',
@@ -297,7 +300,9 @@ const TONES: Partial<Record<LimitStateName, PlanLimitSeverity>> = {
   spent: 'critical',
 };
 
-const timeAt = (now: number, locale?: string) => (at: number) => resetTime(at, now, locale);
+/** A time in a line that wraps: "Fri 12:35 AM" stays in one piece. */
+const timeAt = (now: number, locale?: string) => (at: number) =>
+  resetTime(at, now, locale).replaceAll(' ', '\u00a0');
 
 /** What a state shows as, whoever it is of. */
 function stateShown(state: LimitState, now: number, locale?: string) {
@@ -332,6 +337,7 @@ export function subscriptionsOf(r: PlanLimitsResponse, locale?: string): Subscri
       // An older server does not say when; its reading's age is the nearest to it.
       active: a.active ? activeWord(r.activeReadAt ?? a.readAt, r.now) : null,
       rows: accountRows(a, r.warnAt, r.now, locale),
+      used: fullestNow(a.windows, r.now),
       source:
         a.source === 'file'
           ? words.fromFile(ago(a.readAt, r.now))
@@ -345,6 +351,7 @@ export function subscriptionsOf(r: PlanLimitsResponse, locale?: string): Subscri
       plan: null,
       active: null,
       rows: [],
+      used: 0,
       source: HOW_TO_READ,
       forgettable: false,
     })),
@@ -353,20 +360,27 @@ export function subscriptionsOf(r: PlanLimitsResponse, locale?: string): Subscri
 
 /**
  * All of them in one line: "2 subscriptions · 1 usable now · week 43% together · next reset 15:00".
- * Null when none is known.
+ * Null when none is known. `named`: under `usableLines`, without what those say.
  */
-export function overviewLine(r: PlanLimitsResponse, locale?: string): string | null {
+export function overviewLine(r: PlanLimitsResponse, locale?: string, named = false): string | null {
   if (r.reason === 'off') return null;
   const overview = limitsOverviewOf(accountsOf(r), r.unread?.length ?? 0, {
     warnAt: r.warnAt,
     now: r.now,
   });
-  return overview.subscriptions > 0 ? overviewWords(overview, timeAt(r.now, locale)) : null;
+  if (overview.subscriptions === 0) return null;
+  // On a phone a line ends between two of its parts, never within one.
+  const words = overviewWords(overview, timeAt(r.now, locale), named).split(' · ');
+  return words.map((part) => part.replaceAll(' ', '\u00a0')).join(' · ') || null;
 }
 
 /** Which of them can be used now and which comes back first, by name; none when overviewLine says it all. */
 export const usableLines = (r: PlanLimitsResponse, locale?: string): string[] =>
-  usableWords(subscriptionsOf(r, locale), timeAt(r.now, locale));
+  usableWords(
+    // A shortened address is one word: a line may break after its ellipsis else.
+    subscriptionsOf(r, locale).map((s) => ({ ...s, name: s.name.replace('…@', '…\u2060@') })),
+    timeAt(r.now, locale),
+  );
 
 /**
  * What stands over the cards when something is missing: the last read failed, or why the account

@@ -11,6 +11,7 @@ import { StateShape } from '@/components/state-shape';
 import { cardTint } from '@/features/terminal/session-card';
 import { loadMapPreview } from '@/lazy';
 import { MAP } from '@/lib/glossary-map';
+import { withoutState } from '@/lib/map/phone';
 import { type MapNode, relationsInWords, type Scene } from '@/lib/map/scene';
 import { kindOffer } from '@/lib/session-kind';
 import { shortAgo } from '@/lib/terminal-list';
@@ -137,7 +138,12 @@ export const MapCard = memo(function MapCard({
   const prompt = node.session?.firstPrompt?.trim();
   const first = prompt && (
     // Whole lines only: what stands over and under it may leave room for half a one.
-    <p className="mt-1 line-clamp-5 max-h-[round(down,100%-0.25rem,1rem)] border-border border-l-2 pl-2 text-muted-foreground text-xs leading-4">
+    <p
+      className={cn(
+        'mt-1 line-clamp-5 max-h-[round(down,100%-0.25rem,1rem)] text-muted-foreground text-xs leading-4',
+        roomy && 'pl-[calc(var(--session-icon)+0.375rem)]',
+      )}
+    >
       {prompt}
     </p>
   );
@@ -171,7 +177,7 @@ export const MapCard = memo(function MapCard({
       className={cn(
         'text-xs leading-4',
         live ? 'line-clamp-2 min-w-0 flex-1' : '',
-        !live && (near ? 'line-clamp-4' : two ? 'line-clamp-2' : 'line-clamp-1'),
+        !live && (near ? 'line-clamp-4' : two ? 'line-clamp-2' : 'line-clamp-1 break-all'),
         // Under the title, not under the icon.
         roomy && !live && 'pl-[calc(var(--session-icon)+0.375rem)]',
         TONE[said.tone],
@@ -183,7 +189,8 @@ export const MapCard = memo(function MapCard({
           : { WebkitLineClamp: Math.max(2, Math.floor((high - (roomy ? 58 : 76)) / 16)) }
       }
     >
-      {said.text}
+      {/* Its mark says that it waits or works: these are for what it asks or does. */}
+      {withoutState(said.text, node.word) || said.text}
     </p>
   );
   return (
@@ -240,6 +247,7 @@ export const MapCard = memo(function MapCard({
           <CardButtons node={node} shows={preview.t} chosen={chosen} acts={acts} />
         )}
         <span className="flex h-[1.125rem] shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
+          {roomy && node.lead && <span>{MAP.lead}</span>}
           <LongMark long={node.long} />
           <StateShape shape={node.shape} />
           {wide >= 140 && <span>{shortAgo(node.at, now)}</span>}
@@ -289,8 +297,10 @@ export const MapCard = memo(function MapCard({
             '-mx-2 shrink-0 cursor-text rounded-md px-2 text-left text-muted-foreground text-xs hover:bg-fill',
             // Its words on the card's last line, where the others have them.
             chosen && !picking ? 'flex h-(--map-box,2rem) items-end' : '-my-1 h-6',
-            (chosen || picking) && 'invisible',
-            // In a hand the box is away, and the card as the others are.
+            // While the pointer is on the card, as its buttons: on each of them it was noise. In a
+            // hand the box is away, and the line is back.
+            'invisible',
+            !picking && !chosen && 'group-hover/map:visible',
             !picking && 'group-data-[map-held=node]/map:visible',
           )}
         >
@@ -397,7 +407,6 @@ const Placed = memo(function Placed({
   const preview = usePreview(previews, near ? (node.session?.id ?? null) : null);
   const facts = near
     ? [
-        node.lead ? MAP.lead : null,
         node.project,
         ...(node.session?.tickets ?? []).slice(1, 3),
         ...relationsInWords(scene, node.key),

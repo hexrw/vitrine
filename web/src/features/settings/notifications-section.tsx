@@ -1,6 +1,6 @@
 import { NOTICE_GROUPS } from '@shared/notice-kinds';
 import { useMutation } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { readPhoneTest, sendTestNotice } from '@/api/notice-news';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -10,9 +10,10 @@ import {
   useShellPermission,
   useWayHere,
 } from '@/features/terminal/notify-store';
-import { PHONE_NOTICES, TEST_NOTICE } from '@/lib/glossary-settings';
+import { PHONE_NOTICES, SETTINGS, TEST_NOTICE } from '@/lib/glossary-settings';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { shellNotice, tellShell } from '@/lib/phone-shell';
+import { matchesText } from '@/lib/settings-page';
 import { Row } from './settings-group';
 
 const supported = () => typeof Notification !== 'undefined';
@@ -30,6 +31,13 @@ export function BrowserNotificationsRow({ match, query }: { match?: boolean; que
   const allowed = useWayHere() === 'browser';
   const inShell = useShellPermission() !== undefined;
   const [blocked, setBlocked] = useState(supported() && Notification.permission === 'denied');
+  // Allowed again in the browser's own settings, and back here.
+  useEffect(() => {
+    if (!blocked) return;
+    const look = () => setBlocked(Notification.permission === 'denied');
+    window.addEventListener('focus', look);
+    return () => window.removeEventListener('focus', look);
+  }, [blocked]);
   const onDevice = isPairedDevice();
   // The iPhone app's web view has none of a browser's: the app's own row stands for them.
   if (inShell) return null;
@@ -62,7 +70,7 @@ export function BrowserNotificationsRow({ match, query }: { match?: boolean; que
             <span className="block">{TERMINAL.browserUnsupported}</span>
           )}
           {!onDevice && supported() && blocked && (
-            <span className="block text-waiting-ink">{TERMINAL.browserBlocked}</span>
+            <span className="block text-foreground">{TERMINAL.browserBlocked}</span>
           )}
         </>
       }
@@ -70,7 +78,8 @@ export function BrowserNotificationsRow({ match, query }: { match?: boolean; que
       <Switch
         id={id}
         checked={allowed}
-        disabled={onDevice || !supported()}
+        // Blocked, the browser asks no more: pressed, it would only spring back.
+        disabled={onDevice || !supported() || blocked}
         onCheckedChange={(next) => void toggle(next)}
       />
     </Row>
@@ -110,7 +119,7 @@ export function PhoneNotificationsRow({
       description={
         <>
           {PHONE_NOTICES.hint}
-          <span className={state === 'denied' ? 'block text-waiting-ink' : 'block'} role="status">
+          <span className={state === 'denied' ? 'block text-foreground' : 'block'} role="status">
             {state && (state !== 'allowed' || shows) && PHONE_NOTICES[state]}
           </span>
         </>
@@ -121,47 +130,71 @@ export function PhoneNotificationsRow({
   );
 }
 
-/** What is told, kind by kind (the setting notifyKinds). */
-export function NoticeKindsEditor({
+/**
+ * What is told, kind by kind (the setting notifyKinds): a row each, like any setting, with its own way
+ * back to its default, and under them what all of them have in common.
+ */
+export function NoticeKindRows({
   chosen,
+  about,
   disabled,
+  match,
+  query,
   onChange,
 }: {
   chosen: readonly string[];
+  /** The setting's own words. */
+  about: string;
   disabled?: boolean;
-  /** The kinds as they are to be, and the one that changed. */
-  onChange: (next: string[], label: string, on: boolean) => void;
+  /** The search found the setting itself, so all its kinds. */
+  match: boolean;
+  query: string;
+  /** The kinds as they are to be. */
+  onChange: (next: string[]) => void;
 }) {
   const id = useId();
+  const set = (kind: string, on: boolean) =>
+    onChange(
+      NOTICE_GROUPS.map((g) => g.id).filter((one) => (one === kind ? on : chosen.includes(one))),
+    );
   return (
-    <ul className="grid w-full divide-y">
-      {NOTICE_GROUPS.map((group) => (
-        <li
-          key={group.id}
-          data-notice-kind={group.id}
-          className="flex items-center justify-between gap-x-4 py-2"
-        >
-          <label htmlFor={`${id}-${group.id}`} className="min-w-0 flex-1">
-            <span className="block">{group.label}</span>
-            <span className="block text-muted-foreground text-xs">{group.description}</span>
-          </label>
-          <Switch
-            id={`${id}-${group.id}`}
-            checked={chosen.includes(group.id)}
-            disabled={disabled}
-            onCheckedChange={(on) =>
-              onChange(
-                NOTICE_GROUPS.map((g) => g.id).filter((one) =>
-                  one === group.id ? on : chosen.includes(one),
-                ),
-                group.label,
-                on,
-              )
+    <>
+      {NOTICE_GROUPS.map((kind) => {
+        const on = chosen.includes(kind.id);
+        return (
+          <Row
+            key={kind.id}
+            title={kind.label}
+            description={kind.description}
+            htmlFor={`${id}-${kind.id}`}
+            match={
+              match || (query !== '' && matchesText(`${kind.label} ${kind.description}`, query))
             }
-          />
-        </li>
-      ))}
-    </ul>
+            query={query}
+            reset={
+              on === kind.on
+                ? null
+                : {
+                    setting: kind.label,
+                    to: kind.on ? SETTINGS.on : SETTINGS.off,
+                    onReset: () => set(kind.id, kind.on),
+                  }
+            }
+          >
+            <Switch
+              id={`${id}-${kind.id}`}
+              data-notice-kind={kind.id}
+              checked={on}
+              disabled={disabled}
+              onCheckedChange={(next) => set(kind.id, next)}
+            />
+          </Row>
+        );
+      })}
+      <p data-setting="notifyKinds" className="grouped-row px-3 py-2 text-muted-foreground text-xs">
+        {about}
+      </p>
+    </>
   );
 }
 

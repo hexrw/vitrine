@@ -85,8 +85,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   {
     id: 'notifications',
     label: 'Notifications',
-    description:
-      'What the system tells you while you do something else: which kinds, whether with a sound, and how much one says. Shown by the desktop app while it runs, else by an open page whose browser may, else by Vitrine’s server.',
+    description: 'What the system tells you while you do something else.',
   },
   {
     id: 'inbox',
@@ -723,13 +722,25 @@ const DEFINITIONS: {
       'A notification on this computer when a session Vitrine runs needs you, or finishes a turn after working a while, with the session’s own icon and colour. A click opens the session.',
     default: true,
   },
+  desktopNotifications: {
+    group: 'notifications',
+    of: 'computer',
+    section: 'Where they show',
+    type: 'boolean',
+    label: 'Notifications from the desktop app',
+    description:
+      'While the desktop app runs, it shows them, with buttons to answer. Counts once the system lets the app send any, and only with System notifications on.',
+    default: true,
+    helper: 'never',
+  },
   notifyKinds: {
     group: 'notifications',
     of: 'computer',
+    section: 'Notify me about',
     type: 'list',
-    label: 'What is told',
+    label: 'Notify me about',
     description:
-      'Each kind on or off. What is off here still waits in To do or comes into the Inbox. A kind you muted or made quiet there is not told here either.',
+      'What is off here still waits in To do or comes into the Inbox. A kind you muted or made quiet there is not told here either.',
     default: [...NOTICES_ON],
     ordered: false,
     options: NOTICE_GROUPS.map((g) => ({ value: g.id, label: g.label })),
@@ -739,6 +750,7 @@ const DEFINITIONS: {
   notificationSound: {
     group: 'notifications',
     of: 'computer',
+    section: 'How they come',
     type: 'boolean',
     label: 'Sound',
     description:
@@ -858,7 +870,7 @@ const DEFINITIONS: {
     type: 'boolean',
     label: 'Keep this Mac awake on battery too',
     description:
-      'Off: this Mac is kept awake only while it is plugged in. On: on battery too, which costs charge, down to the floor below.',
+      'Without this, it is kept awake only while it is plugged in. On battery it costs charge.',
     default: false,
     helper: 'never',
   },
@@ -2867,20 +2879,11 @@ const DEFINITIONS: {
     ],
     helper: 'never',
   },
-  // Who notifies, and what a notification may answer and show (docs/notifications.md).
-  desktopNotifications: {
-    group: 'notifications',
-    of: 'computer',
-    type: 'boolean',
-    label: 'Notifications from the desktop app',
-    description:
-      'While the desktop app runs, it shows them, with buttons to answer. Counts once the system lets the app send any, and only with System notifications on.',
-    default: true,
-    helper: 'never',
-  },
+  // What a notification may answer and show (docs/notifications.md).
   notificationAnswers: {
     group: 'notifications',
     of: 'computer',
+    section: 'How they come',
     type: 'boolean',
     label: 'Answer in a notification',
     description:
@@ -2891,6 +2894,7 @@ const DEFINITIONS: {
   notificationsHide: {
     group: 'notifications',
     of: 'computer',
+    section: 'How they come',
     type: 'boolean',
     label: 'What the session said',
     description:

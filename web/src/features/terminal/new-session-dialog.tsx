@@ -194,6 +194,7 @@ import {
   matches,
   Note,
   PathLine,
+  PathText,
   ROW,
   ROW_VALUE,
   RowName,
@@ -302,8 +303,9 @@ export function NewSessionDialog({
           if (target?.isConnected) target.focus();
         }}
         // Everything between the title and the actions scrolls; the actions stay at the foot.
-        // Held by its top at a desk, so New and Resume, and what opens in them, do not move it.
-        className="grouped-float flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-(--group-ground) p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
+        // Held by its top at a desk, so New and Resume, and what opens in them, do not move it. On a
+        // phone it is the whole screen; its Close stands level with the title on each.
+        className="grouped-float flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-(--group-ground) p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 max-sm:top-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:left-0 max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] [&>[data-slot=dialog-close]]:top-[1.3125rem] pointer-coarse:[&>[data-slot=dialog-close]]:top-[0.4375rem] max-sm:pointer-coarse:[&>[data-slot=dialog-close]]:top-[calc(env(safe-area-inset-top)+0.1875rem)] pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
       >
         {/* Its title stays over what scrolls, so nothing passes under the Close beside it. */}
         <DialogHeader className="shrink-0 px-5 pt-5 pb-3 max-sm:px-4 max-sm:pt-4">
@@ -1044,7 +1046,7 @@ function NewTab({
                   enter();
                 }
               }}
-              className="max-h-[40dvh] min-h-26 rounded-(--card-radius) bg-(--group-card) py-2.5 pr-11 text-base md:text-base phone:min-h-28 dark:bg-(--group-card)"
+              className="max-h-[40dvh] min-h-26 resize-none rounded-(--card-radius) bg-(--group-card) py-2.5 pr-11 text-base md:text-base phone:min-h-28 dark:bg-(--group-card)"
             />
             <VoiceButton
               field={promptBox}
@@ -1203,6 +1205,28 @@ function NewTab({
       )}
       {mode !== 'github' && !opening && (
         <div className="grid min-w-0 gap-3">
+          {/* The title leads the rest of how it starts. */}
+          <StartOptionsPart
+            state={startOptions}
+            refusal={refusal ?? folderWhy}
+            startOpen={!!seed.title}
+            filled={titleTyped?.trim() || null}
+          >
+            <Field id={ids.title} label={TERMINAL.title}>
+              <Input
+                id={ids.title}
+                autoComplete="off"
+                value={titleTyped ?? ''}
+                placeholder={placeholder}
+                onChange={(event) => setTitle(event.target.value)}
+                className={TEXT_FIELD}
+              />
+            </Field>
+            {!asksTrust && cwd && (
+              <Trust id={ids.trust} checked={trust} asks={false} onChange={setTrust} />
+            )}
+          </StartOptionsPart>
+          {/* Last: what a press fills in, not what there is to decide. */}
           {recent.length > 0 && (
             <div className="grid min-w-0 gap-1">
               <p
@@ -1248,27 +1272,6 @@ function NewTab({
               </ul>
             </div>
           )}
-          {/* The title leads the rest of how it starts. */}
-          <StartOptionsPart
-            state={startOptions}
-            refusal={refusal ?? folderWhy}
-            startOpen={!!seed.title}
-            filled={titleTyped?.trim() || null}
-          >
-            <Field id={ids.title} label={TERMINAL.title}>
-              <Input
-                id={ids.title}
-                autoComplete="off"
-                value={titleTyped ?? ''}
-                placeholder={placeholder}
-                onChange={(event) => setTitle(event.target.value)}
-                className={TEXT_FIELD}
-              />
-            </Field>
-            {!asksTrust && cwd && (
-              <Trust id={ids.trust} checked={trust} asks={false} onChange={setTrust} />
-            )}
-          </StartOptionsPart>
         </div>
       )}
 
@@ -1366,7 +1369,7 @@ function NewTab({
                 : create.isPending
                   ? TERMINAL.starting2
                   : TERMINAL.start}
-              {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60" />}
+              {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60 phone:hidden" />}
             </Button>
           </>
         )}
@@ -1394,6 +1397,7 @@ function WhereFact({
   onToggle: () => void;
 }) {
   const kind = where?.kind ?? 'folder';
+  const path = kind === 'folder' && where?.folder ? shortPath(where.folder) : null;
   const words =
     kind === 'worktree' && tree
       ? tree.name
@@ -1403,7 +1407,8 @@ function WhereFact({
     <Button
       type="button"
       variant="ghost"
-      aria-label={TERMINAL.whereIs(words)}
+      aria-label={TERMINAL.whereIs(path ? `${words} ${path}` : words)}
+      title={path ?? undefined}
       aria-expanded={open}
       aria-controls={open ? controls : undefined}
       data-where-fact=""
@@ -1413,7 +1418,12 @@ function WhereFact({
       <RowName>{TERMINAL.where}</RowName>
       <span className={ROW_VALUE}>
         <Icon aria-hidden="true" className="size-3.5" />
-        <span className="min-w-0 truncate">{words}</span>
+        {/* Open, its choices say the path under it. */}
+        {path && !open ? (
+          <PathText path={path} />
+        ) : (
+          <span className="min-w-0 truncate">{words}</span>
+        )}
       </span>
       <ChevronRight
         aria-hidden="true"
@@ -1505,7 +1515,8 @@ function WherePicker({
             const kind = kinds.find((k) => k === next);
             if (kind) choose(kind);
           }}
-          className="segmented grid w-full auto-cols-fr grid-flow-col"
+          // Each as wide as its words ask: of three equal ones the longest filled its own on a phone.
+          className="segmented grid w-full auto-cols-auto grid-flow-col"
         >
           {kinds.map((kind) => (
             <ToggleGroupItem

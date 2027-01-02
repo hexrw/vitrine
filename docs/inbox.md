@@ -226,7 +226,7 @@ The title is "<session> finished, 34 min", the time worked. The body is the line
 
 ### On the system too
 
-The setting `notifyKinds` (Settings, Notifications, **What is told**) tells groups of these kinds as system notifications too, all off by default: `src/shared/notice-kinds.ts` has which, [notifications.md](notifications.md) how. One that arrives read, as a quiet kind's does, is not.
+The setting `notifyKinds` (Settings, Notifications, **Notify me about**) tells groups of these kinds as system notifications too, all off by default: `src/shared/notice-kinds.ts` has which, [notifications.md](notifications.md) how. One that arrives read, as a quiet kind's does, is not.
 
 ### Adding a kind
 

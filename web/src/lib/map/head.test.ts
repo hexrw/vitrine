@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { regionSize } from '@shared/map-layout';
-import { HEAD_DOT, HEAD_WAITS, type Head, type HeadWords, headOf } from './head';
+import { HEAD_DOT, HEAD_SIGN, HEAD_WAITS, type Head, type HeadWords, headOf } from './head';
 
 /** Letters all as wide as each other, a little narrower in the facts. */
 const words: HeadWords = {
@@ -24,7 +24,7 @@ const at = (width: number, zoom: number) => ({ left: 0, right: width, zoom, paus
 
 /** What is drawn, each with its left and right edge. */
 const drawn = (h: Head): [string, number, number][] => [
-  ...(h.dot === null ? [] : [['dot', h.dot, h.dot + HEAD_DOT] as [string, number, number]]),
+  ...(h.dot ? [['dot', h.dot.x, h.dot.end] as [string, number, number]] : []),
   ...(h.name.text ? [['name', h.name.x, h.name.end] as [string, number, number]] : []),
   ...(h.facts ? [['facts', h.facts.x, h.facts.end] as [string, number, number]] : []),
   ...(h.waits
@@ -69,6 +69,24 @@ test('a region with one session and a long name: the name is cut, its number sta
   expect(head.name.text).toStartWith('The workstation');
   expect(head.name.text).toEndWith('…');
   expect(head.facts?.text).toBe('1');
+});
+
+test('a name cut to a few letters gets the room of its number', () => {
+  const head = headOf(region({ kind: 'project', name: 'docs-site-new' }), at(103, 0.4), words);
+  expect(head.facts).toBeNull();
+  const wide = headOf(region({ kind: 'project', name: 'docs-site-new' }), at(220, 0.4), words);
+  expect([wide.name.text, wide.facts?.text]).toEqual(['docs-site-new', '1']);
+});
+
+test('a team has its sign where there is room, and its dot from far', () => {
+  const wide = (zoom: number, kind: 'team' | 'project') => {
+    const { dot } = headOf(region({ kind }), at(300, zoom), words);
+    return dot && dot.end - dot.x;
+  };
+  expect([wide(0.5, 'team'), wide(0.5, 'project')]).toEqual([HEAD_SIGN, HEAD_DOT]);
+  // All of a map of fifty shows at about 20 %.
+  expect([wide(0.2, 'team'), wide(0.2, 'project')]).toEqual([HEAD_SIGN, null]);
+  expect([wide(0.12, 'team'), wide(0.12, 'project')]).toEqual([HEAD_DOT, null]);
 });
 
 test('a region nobody is in says so', () => {

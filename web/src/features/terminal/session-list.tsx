@@ -124,6 +124,7 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { pullRequestSentence } from '@/lib/work-status';
+import { LeadWord } from '../team/lead-word';
 import { TeamIcon } from '../team/team-icon';
 import { ComputerGroup } from './computer-group';
 import { useRemindAt } from './context-meter';
@@ -1446,9 +1447,8 @@ function Row({
   const title = hostedTitle(session);
   const { ticket, name } = rowTitle(session);
   const mark = sessionMark(session, name);
-  const lead = isLead(session);
   // Something stands after the title, which then gives way to it.
-  const marked = lead || (session.long ?? null) !== null;
+  const marked = (session.long ?? null) !== null;
   const activeAt = activeAtOf(session);
   const style = {
     transform: CSS.Translate.toString(sortable.transform),
@@ -1592,6 +1592,7 @@ function Row({
                 </>
               }
               about={details.join('\n')}
+              part={isLead(session) && <LeadWord />}
               warning={warning && <Warning kind={warning} session={session} />}
               age={
                 <time
@@ -1619,16 +1620,6 @@ function Row({
                   {name}
                 </span>
                 <LongMark long={session.long} />
-                {lead && (
-                  <span
-                    data-team-lead=""
-                    title={TEAM.leadAbout}
-                    className="shrink-0 font-normal text-muted-foreground text-xs"
-                  >
-                    <span className="sr-only">, </span>
-                    {TEAM.lead}
-                  </span>
-                )}
                 {chosen && <span className="sr-only">, {LIFECYCLE.chosen}</span>}
                 {unseen && <span className="sr-only">, {TERMINAL.unseen}</span>}
               </span>

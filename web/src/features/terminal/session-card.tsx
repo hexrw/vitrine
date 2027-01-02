@@ -46,6 +46,7 @@ export function CardFace({
   state,
   children,
   about,
+  part,
   warning,
   age,
   second,
@@ -63,6 +64,8 @@ export function CardFace({
   children: ReactNode;
   /** Everything known, on hover over the facts. */
   about?: string;
+  /** The session's part in its team, first at the right: beside the title it reads as its last word. */
+  part?: ReactNode;
   /** One warning at most, before the state. */
   warning?: ReactNode;
   /** How long since it last did something: a `time`, or what stands in its place. */
@@ -103,6 +106,7 @@ export function CardFace({
         title={about}
         className="flex min-h-5 items-center gap-1.5 text-muted-foreground text-xs tabular-nums"
       >
+        {part}
         {warning && (
           <span data-row-warning="" className={UNDER_MENU}>
             {warning}

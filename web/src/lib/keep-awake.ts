@@ -10,8 +10,10 @@ import { KEEP_MAC_AWAKE as W } from './glossary-settings';
 
 /** What it does now, in one line: "Awake: 3 sessions working; lets go 5 min after they rest." */
 export function keepAwakeLine(s: KeepAwakeState, now = Date.now(), locale = language()): string {
-  const { word, why } = awakeSays(s, (at) => momentText(at, now, timePrefsNow(), locale));
+  const when = (at: number) => momentText(at, now, timePrefsNow(), locale);
+  const { word, why } = awakeSays(s, when);
   if (word === 'off') return W.off;
+  if (word === 'awake' && s.why === 'always') return W.always(s.until ? when(s.until) : null);
   return `${word.charAt(0).toUpperCase()}${word.slice(1)}: ${why}.`;
 }
 

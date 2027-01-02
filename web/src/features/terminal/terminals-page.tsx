@@ -1645,7 +1645,8 @@ export function TerminalsPage({
         !id && !home && 'max-md:hidden',
         // On a phone the Sessions page is the list, full width: no home pane over it.
         !id && 'phone:hidden',
-        home && 'max-md:order-first max-md:max-h-[60%] max-md:flex-none',
+        // Over the list, which goes on under this line: a heading of it was cut through with none.
+        home && 'max-md:order-first max-md:max-h-[60%] max-md:flex-none max-md:border-b',
         full &&
           'fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
       )}

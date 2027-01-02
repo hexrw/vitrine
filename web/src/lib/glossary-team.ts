@@ -8,7 +8,7 @@ const sessions = (n: number): string => (n === 1 ? '1 session' : `${n} sessions`
 export const TEAM = {
   /** The New session field, the Filters menu's part. */
   team: 'Team',
-  /** After a lead's title, on its row and in the bar's chip. */
+  /** At the right of a lead's card, and in the bar's chip. */
   lead: 'lead',
   leadAbout: 'Leads the team',
 
@@ -143,6 +143,12 @@ export const TEAM_PAGE = {
   madeByOwner: 'Made by you',
   madeByMaster: 'Made by the master',
   madeBySession: (title: string | null) => (title ? `Made by ${title}` : 'Made by a session'),
+  /** Beside it, how it goes: on the page a bare count would leave open whether any works. */
+  working: (n: number, of: number) => {
+    if (of === 0) return 'No sessions';
+    if (n === 0) return of === 1 ? 'Not working now' : `None of ${of} working`;
+    return `${n} of ${of} working`;
+  },
   /** The sections, what wants a look first. */
   waits: 'Needs you',
   blocked: 'Blocked',
@@ -226,13 +232,13 @@ export const TEAM_COST = {
   memberCost: (today: string, since: string) => `${today} today, ${since} in all`,
   budget: 'Budget for a day',
   budgetAbout:
-    'Once its sessions spent it by themselves, the team pauses until tomorrow. A prompt of yours is never held.',
+    'Once its sessions spend it by themselves, they pause until tomorrow. Your prompts still go.',
   budgetUnit: 'US dollars',
   budgetNone: 'No budget',
   budgetValue: (usd: string) => `${usd} a day`,
-  running: 'Sessions they start, at once',
+  running: 'Running at once',
   runningAbout: (each: number) =>
-    `How many sessions that its sessions started run at the same time. Settings allows ${each} for each session.`,
+    `Of the sessions its members start. Settings allows ${each} for each member.`,
   runningUnit: 'sessions',
   runningNone: 'As in Settings',
   runningValue: (n: number) => (n === 1 ? '1 at once' : `${n} at once`),

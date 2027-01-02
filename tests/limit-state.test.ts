@@ -2,6 +2,7 @@
 // state, the edges, which of two windows wins, and the words the page and the command share.
 import { describe, expect, test } from 'bun:test';
 import {
+  fullestNow,
   limitStateOf,
   limitsOverviewOf,
   overviewWords,
@@ -208,13 +209,15 @@ describe('all of them', () => {
   test('which of several can be used now and which comes back first, by name', () => {
     const named = (name: string, windows: PlanLimitWindow[] | null, age?: number) => ({
       name,
+      used: fullestNow(windows ?? [], NOW),
       state: limitStateOf(windows && account(`${name}@example.com`, windows, age), o),
     });
     const fine = [five(20), week(20)];
     const spent = (hours: number) => [five(100, { resetsAt: NOW + hours * HOUR }), week(40)];
-    const words = (...all: ReturnType<typeof named>[]) => usableWords(all, time).join(' / ');
+    const words = (...all: ReturnType<typeof named>[]) =>
+      usableWords(all, time).join(' / ').replaceAll('\u00a0', ' ');
     expect(words(named('ada', spent(3)), named('ben', fine))).toBe(
-      'Usable now: ben / ada again from 15:00',
+      'Usable now: ben (20% used) / ada again from 15:00',
     );
     // The first to come back is named, whatever its place.
     expect(words(named('ada', spent(3)), named('ben', spent(1)))).toBe(
@@ -223,13 +226,25 @@ describe('all of them', () => {
     expect(words(named('ada', spent(3)), named('ben', null))).toBe(
       'None known to be usable now / ada again from 15:00',
     );
-    expect(words(named('ada', fine), named('ben', fine, 2 * DAY))).toBe('Usable now: ada');
+    expect(words(named('ada', fine), named('ben', fine, 2 * DAY))).toBe(
+      'Usable now: ada (20% used)',
+    );
     expect(words(named('ada', [five(100, { resetsAt: null })]), named('ben', fine))).toBe(
-      'Usable now: ben',
+      'Usable now: ben (20% used)',
     );
     const many = ['ben', 'cleo', 'dan', 'eve'].map((name) => named(name, fine));
-    expect(words(named('ada', spent(3)), ...many.slice(0, 3))).toContain('ben, cleo, dan /');
-    expect(words(named('ada', spent(3)), ...many)).toContain('ben, cleo, 2 more /');
+    expect(words(named('ada', spent(3)), ...many.slice(0, 3))).toContain(
+      'ben (20% used), cleo (20% used), dan (20% used) /',
+    );
+    expect(words(named('ada', spent(3)), ...many)).toContain(
+      'ben (20% used), cleo (20% used), 2 more /',
+    );
+    // The one with the most room stands first; a model's own week says nothing of the others.
+    const near = [five(20), week(91)];
+    const model = [five(5), week(5), { ...week(95), kind: 'weekly-model' as const }];
+    expect(words(named('ada', spent(3)), named('ben', near), named('cleo', model))).toBe(
+      'Usable now: cleo (5% used), ben (91% used) / ada again from 15:00',
+    );
     // Nothing to add to the overview: one, all of them, or none known.
     expect(words(named('ada', spent(3)))).toBe('');
     expect(words(named('ada', fine), named('ben', fine))).toBe('');

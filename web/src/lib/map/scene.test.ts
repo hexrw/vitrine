@@ -109,7 +109,16 @@ describe('who is on the map', () => {
     ]);
     expect(s.nodes.map((n) => n.title).sort()).toEqual(['rests', 'runs']);
     expect(s.node.get(nodeKey('rests'))?.faint).toBe(true);
-    expect([s.running, s.waiting]).toEqual([1, 0]);
+  });
+
+  test('the bar counts those that work: one that rests or waits for the person does not', () => {
+    const s = scene([
+      hosted('works', { status: 'busy' }),
+      hosted('rests', { status: 'idle' }),
+      hosted('asks', { status: 'waiting', waitingFor: 'an answer' }),
+      hosted('sleeps', { state: 'sleeping', sleptAt: NOW - HOUR, status: null }),
+    ]);
+    expect([s.working, s.waiting]).toEqual([1, 1]);
   });
 
   test('a long-living session says so, and how it goes on by itself', () => {

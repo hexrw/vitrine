@@ -92,7 +92,8 @@ function Help({ setting, text, query }: { setting: string; text: string; query?:
           aria-label={open ? SETTINGS.lessAbout(setting) : SETTINGS.moreAbout(setting)}
           onClick={() => setOpen(!open)}
           className={cn(
-            'shrink-0 rounded-sm text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:relative pointer-coarse:before:absolute pointer-coarse:before:-inset-3',
+            // In the words' own ink: it unfolds them, and ten in a column would outshine the names.
+            'shrink-0 rounded-sm font-medium outline-none hover:text-link hover:underline focus-visible:text-link focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:relative pointer-coarse:before:absolute pointer-coarse:before:-inset-3',
             open && 'ml-1.5',
           )}
         >
@@ -184,7 +185,8 @@ export function Row({
       </div>
       <div
         className={cn(
-          'flex items-center gap-1',
+          // At the right on a phone, also on a line of its own: the way back must not push it along.
+          'flex items-center gap-1 phone:ml-auto',
           wide ? 'min-w-0 basis-full' : 'max-w-full shrink-0',
         )}
       >

@@ -22,7 +22,7 @@ The line under it says by which way it came. If nothing shows, see "When none co
 - Something you did not answer is still waiting ([When nobody answers](../chat/when-nobody-answers.md)).
 - Something begins to wait on a linked computer while you are at this one.
 
-**What is told** in Settings, **Notifications** has a switch for each, and more that are off until you want them: limits, routines, reminders, sessions that stopped, teams, and what a session tells you with `vitrine notify`. Those come into the Inbox either way.
+**Notify me about** in Settings, **Notifications** has a switch for each, and more that are off until you want them: limits, routines, reminders, sessions that stopped, teams, and what a session tells you with `vitrine notify`. Those come into the Inbox either way.
 
 A session has at most one in 30 seconds, and all together at most six a minute. A newer one of the same kind takes the older one's place, so they do not pile up.
 

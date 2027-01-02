@@ -266,15 +266,19 @@ test('a task given on the page, its report to the lead, the team paused and let 
       const dialog = page.getByRole('dialog', { name: `Give a task in ${TEAM}` });
       await expect(dialog.getByRole('combobox', { name: 'To' })).toContainText(BRAVO);
       await expect(dialog.getByRole('switch', { name: 'Give it as a task' })).toBeChecked();
-      await expect(dialog.getByRole('region', { name: 'What happens' })).toContainText('Typed now');
+      await expect(dialog.getByRole('region', { name: 'What happens' })).toContainText(
+        'Delivered now',
+      );
       const text = dialog.getByRole('textbox', { name: 'Task' });
       await expect(text).toBeFocused();
       await text.fill('Take coupons in the payment');
       await text.press('ControlOrMeta+Enter');
       await expect(dialog).toHaveCount(0);
       const given = messages.locator('[data-team-message="task"]');
-      await expect(given).toContainText(`You gave ${BRAVO} a task`);
-      await expect(given.locator('[data-team-outcome]')).toHaveText('Typed', { timeout: 30_000 });
+      await expect(given).toContainText(`You gave a task to ${BRAVO}`);
+      await expect(given.locator('[data-team-outcome]')).toHaveText('Delivered', {
+        timeout: 30_000,
+      });
       await expect(
         page
           .locator('#main [data-member]', { hasText: BRAVO })
@@ -291,7 +295,9 @@ test('a task given on the page, its report to the lead, the team paused and let 
       );
       const report = messages.locator('[data-team-message="report"]');
       await expect(report).toContainText(`${BRAVO} reported to ${ALPHA}`);
-      await expect(report.locator('[data-team-outcome]')).toHaveText('Typed', { timeout: 30_000 });
+      await expect(report.locator('[data-team-outcome]')).toHaveText('Delivered', {
+        timeout: 30_000,
+      });
       // The newest stands first.
       await expect(messages.locator('[data-team-message]').first()).toContainText('reported to');
     });

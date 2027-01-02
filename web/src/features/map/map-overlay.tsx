@@ -1,11 +1,12 @@
-// What lies over the map and keeps its size: in a corner how many wait beyond each edge, and under
-// a tile, which has no words, what it is. Each follows the camera by itself, so the map's cards make no pass for it.
+// What lies over the map and keeps its size: in a narrow window how many wait beyond each edge, and
+// under a tile, which has no words, what it is. Each follows the camera by itself, so the map's cards make no pass for it.
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { StateShape } from '@/components/state-shape';
 import { MAP } from '@/lib/glossary-map';
 import { rectInWindow, seenOf } from '@/lib/map/camera';
 import { percentOf } from '@/lib/map/levels';
+import { SMALL_FROM } from '@/lib/map/minimap';
 import type { MapNode, Scene } from '@/lib/map/scene';
 import { beyond } from '@/lib/map/view';
 import { cn } from '@/lib/utils';
@@ -48,7 +49,10 @@ export function useFollowed<T>(
 const ARROW = { left: ArrowLeft, right: ArrowRight, top: ArrowUp, bottom: ArrowDown } as const;
 const EDGES = ['left', 'right', 'top', 'bottom'] as const;
 
-/** How many wait for the person beyond each edge; a press goes to the nearest of them. */
+/**
+ * How many wait for the person beyond each edge; a press goes to the nearest of them. Where there is
+ * room for the small map its dots say it, and these would say it once more, over the cards.
+ */
 export function EdgeChips({
   camera,
   scene,
@@ -62,7 +66,7 @@ export function EdgeChips({
     camera,
     () =>
       beyond(
-        scene.nodes.filter((n) => n.waits),
+        camera.size.width < SMALL_FROM ? scene.nodes.filter((n) => n.waits) : [],
         seenOf(camera.now, camera.size),
       ),
     (a, b) => EDGES.every((e) => a[e].length === b[e].length && a[e][0]?.key === b[e][0]?.key),

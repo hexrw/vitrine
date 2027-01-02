@@ -430,6 +430,7 @@ export function MapPage(): ReactNode {
     picked,
     lit,
     paused: MAP.paused,
+    lead: MAP.lead,
     now,
     near,
   };

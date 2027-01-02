@@ -13,20 +13,17 @@ import {
   useState,
 } from 'react';
 import { centred, rectInWindow, seenOf } from '@/lib/map/camera';
-import { coversIt, frameIn, SMALL_MAP, smallMap } from '@/lib/map/minimap';
+import { coversIt, frameIn, SMALL_FROM, SMALL_MAP, smallMap } from '@/lib/map/minimap';
 import type { Scene } from '@/lib/map/scene';
 import type { Point } from '@/lib/zoom';
 import type { MapCamera } from './map-camera';
 import { useFollowed } from './map-overlay';
 import { onColours, readPaint } from './map-paint';
 
-/** In a window narrower than this it would hide too much of the map itself. */
-const FROM_WIDTH = 640;
-
 /** Whether the window shows less than the whole map. */
 function partly(camera: MapCamera, bounds: Rect | null): boolean {
   const { width, height } = camera.size;
-  if (!bounds || width < FROM_WIDTH) return false;
+  if (!bounds || width < SMALL_FROM) return false;
   const at = rectInWindow(camera.now, bounds);
   return at.x < -1 || at.y < -1 || at.x + at.w > width + 1 || at.y + at.h > height + 1;
 }

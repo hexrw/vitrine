@@ -82,15 +82,15 @@ describe('what became of one', () => {
   test('every state in words, and why', () => {
     const words = (state: TeamMessage['state'], why: string | null = null) =>
       outcomeWords({ state, why });
-    expect(words('typed')).toBe('Typed');
-    expect(words('typing')).toBe('Being typed now');
+    expect(words('typed')).toBe('Delivered');
+    expect(words('typing')).toBe('Being delivered');
     expect(words('with-next')).toBe('Given with its next prompt');
     expect(words('waits', 'asleep')).toBe('Waits: it is asleep');
     expect(words('refused', 'the terminal is closed')).toBe(
-      'Could not be typed: the terminal is closed',
+      'Not delivered: the terminal is closed',
     );
     expect(words('refused', 'unsure')).toBe(
-      'It may not have arrived: Vitrine stopped while it typed it',
+      'It may not have arrived: Vitrine stopped while it was on its way',
     );
     expect(words('dropped', 'newer')).toBe('Not given any more: a newer report took its place');
   });
@@ -108,7 +108,7 @@ describe('what became of one', () => {
     for (const why of ['a-later-word', 'toString', null]) {
       expect(outcomeWords({ state: 'waits', why })).toBe('Waits');
       expect(outcomeWords({ state: 'dropped', why })).toBe('Not given any more');
-      expect(outcomeWords({ state: 'refused', why })).toBe('Could not be typed');
+      expect(outcomeWords({ state: 'refused', why })).toBe('Not delivered');
     }
   });
 });
@@ -128,8 +128,8 @@ describe('the rows', () => {
       [report.batch, 'report', 'Totals', 'Cart'],
       ['all', 'message', 'You', 'all 3'],
     ]);
-    expect(rows[1]?.outcomes).toEqual(['Typed']);
-    expect(rows[1]?.shape).toBe('done');
+    expect(rows[1]?.outcomes).toEqual(['Delivered']);
+    expect(rows[1]?.shape).toBeNull();
   });
 
   test('what differs between those it went to is said by name, and leads its mark', () => {
@@ -138,7 +138,7 @@ describe('the rows', () => {
       message({ batch: 'all', to: to('Totals'), state: 'waits', why: 'working' }),
       message({ batch: 'all', to: to('Rates') }),
     ]);
-    expect(row?.outcomes).toEqual(['Typed (Cart, Rates)', 'Waits: it is working (Totals)']);
+    expect(row?.outcomes).toEqual(['Delivered (Cart, Rates)', 'Waits: it is working (Totals)']);
     expect(row?.shape).toBe('idle');
     const [refused] = messageRows([
       message({ batch: 'b', state: 'waits', why: 'turn' }),
@@ -152,7 +152,7 @@ describe('the rows', () => {
       ...['A', 'B', 'C', 'D', 'E'].map((t) => message({ batch: 'x', to: to(t) })),
       message({ batch: 'x', to: { hostedId: 'f', title: null }, state: 'dropped', why: 'gone' }),
     ]);
-    expect(row?.outcomes[0]).toBe('Typed (A, B and 3 more)');
+    expect(row?.outcomes[0]).toBe('Delivered (A, B and 3 more)');
     expect(row?.outcomes[1]).toContain('A session');
   });
 
@@ -249,7 +249,7 @@ describe('writing one', () => {
     const plan = sendPlan([one(hosted('Totals', { status: 'busy' }))], how);
     expect(sentWords(plan, false)).toEqual({
       title: 'Sent to Totals',
-      description: 'Works: typed once its turn ends',
+      description: 'Works: delivered once its turn ends',
     });
     expect(sentWords(plan, true).title).toBe('Task for Totals');
     const many = sendPlan(
@@ -262,11 +262,11 @@ describe('writing one', () => {
     );
     expect(sentWords(many, false)).toEqual({
       title: 'Sent to 3 sessions',
-      description: '1 typed now, 2 get it later',
+      description: '1 delivered now, 2 get it later',
     });
     const woken = many.map((p) => (p.will === 'asleep' ? { ...p, will: 'woken' as const } : p));
     expect(sentWords(woken, false).description).toBe(
-      '1 typed now, 1 woken for it, 1 gets it later',
+      '1 delivered now, 1 woken for it, 1 gets it later',
     );
   });
 });
