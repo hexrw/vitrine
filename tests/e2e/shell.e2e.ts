@@ -8,7 +8,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { undoneAfterEachTest } from './after-test.ts';
-import { choosePage, column, openListView } from './column.ts';
+import { choosePage, column, modeSwitch, openListView, paletteButton } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 
@@ -248,14 +248,20 @@ test('every page icon goes to its page, by a click and by its key', async ({ pag
     await page.keyboard.press(key);
     await expect.poll(() => path(page), { message: name }).toBe(at);
   }
-  // Search, last: its field takes the keys.
-  await column(page).getByRole('link', { name: 'Search everything', exact: true }).click();
-  await expect.poll(() => path(page)).toBe('/search');
-  // From a page without a list of its own to filter.
+  // Search, last, says the palette's key under its word and opens it over the page in view.
   await page.goto('/usage');
+  await expect(paletteButton(page)).toHaveText(/^Search(⌘K|Ctrl K)$/);
+  await paletteButton(page).click();
+  const palette = page.getByRole('dialog');
+  await expect(palette.getByRole('combobox')).toBeFocused();
+  expect(path(page)).toBe('/usage');
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+  // The Search page has its key, from a page without a list of its own to filter.
   await blur(page);
   await page.keyboard.press('/');
   await expect.poll(() => path(page)).toBe('/search');
+  await expect(paletteButton(page)).not.toHaveAttribute('data-active', 'true');
 });
 
 test('the rail: the main pages with their word, the others as icons, More for what has no room', async ({
@@ -269,7 +275,7 @@ test('the rail: the main pages with their word, the others as icons, More for wh
     'Map',
     'To do',
     'Inbox',
-    'Search',
+    /^Search(⌘K|Ctrl K)$/,
   ]);
   const names = () =>
     icons.evaluateAll((all) => all.map((el) => el.getAttribute('data-column-icon') ?? ''));
@@ -293,11 +299,12 @@ test('the rail: the main pages with their word, the others as icons, More for wh
   await page.keyboard.press(`${mod}+b`);
   await expect(list(page)).toBeHidden();
   expect(await places()).toEqual(before);
-  // A low window: the last ones go in More, none is lost.
-  await page.setViewportSize({ width: 1440, height: 560 });
+  // A low window: the last ones go in More, none is lost, and the mode's switch stays.
+  await page.setViewportSize({ width: 1440, height: 600 });
   await expect.poll(async () => (await names()).length).toBeLessThan(all.length);
   const kept = await names();
   expect(all.slice(0, kept.length)).toEqual(kept);
+  await expect(modeSwitch(page)).toBeInViewport({ ratio: 1 });
   await column(page).getByRole('button', { name: 'More pages', exact: true }).click();
   const more = page.getByRole('list', { name: 'More pages' });
   await expect(more.getByRole('link')).toHaveCount(all.length - kept.length + 5);

@@ -544,6 +544,9 @@ describe('vitrine presence', () => {
       const word = await cli.run(['presence', '--word'], { env });
       expect(word.code).toBe(0);
       expect(['here', 'near', 'away', 'nobody', 'unknown']).toContain(word.out.trim());
+      const from = await cli.run(['presence', '--from'], { env });
+      expect([from.code, from.out]).toEqual([0, 'unknown\n']);
+      expect((await cli.run(['presence', '--from', '--json'], { env })).code).toBe(2);
       const set = await cli.run(['settings', 'set', 'thisComputer', 'server'], {
         env: { CLAUDE_CODE_SESSION_ID: '' },
       });

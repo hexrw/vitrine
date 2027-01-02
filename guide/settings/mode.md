@@ -1,6 +1,6 @@
 ---
 title: "Settings: Mode"
-summary: How much of Vitrine shows: Sessions, To do, the Inbox and the basics, or every page with Advanced mode.
+summary: The simple view shows Sessions, the Map, To do, the Inbox, Search and Usage; Advanced mode shows every page and every setting.
 section: Settings
 order: 1701
 keywords: [mode, settings, preferences, options, advanced mode, settings page, find a setting, missing setting, reset a setting, groups of settings]
@@ -10,7 +10,7 @@ Open **Settings** (at the foot of the sidebar), choose **Mode**, or type a setti
 
 - **Advanced mode** (`advancedMode`): Every page: Everything, Day by day, Projects, Skills, Routines, Improvements and the rest. Off, Vitrine shows Sessions, the Map, To do, the Inbox, Search, Usage and the Settings a newcomer needs. A phone always shows those only. Default: off.
 
-Under **Only in this browser**, choose **Simple view here**, **Advanced mode here** or **As the install says** for this browser alone.
+Under **Only in this browser**, choose **Simple view here**, **Advanced mode here** or **As the install says** for this browser alone. **Advanced**, the switch in the sidebar under the pages' icons, sets the same.
 
 ## The Settings page
 

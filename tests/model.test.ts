@@ -2270,6 +2270,7 @@ describe('upgrading to the sends by command', () => {
     expect(db.sqlite.query("SELECT * FROM session_sends WHERE id = 'sent-bare'").get()).toEqual({
       id: 'sent-bare',
       hosted_id: '',
+      sent_from: null,
       session_id: null,
       via: 'prompt',
       sender: 'session',
@@ -2948,6 +2949,52 @@ describe('upgrading to what sessions were refused', () => {
     const twice =
       "INSERT INTO blocked_events (id, session_id, call_id) VALUES ('e-4', 's-1', 'call-1')";
     expect(() => again.sqlite.exec(twice)).toThrow(/UNIQUE/);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to where the owner wrote from', () => {
+  // Two nullable columns (src/core/sent-from.ts), added when missing.
+  const SCHEMA = 74;
+  const STEP = MIGRATIONS.findIndex(
+    (m) => typeof m === 'function' && /addSentFrom/.test(String(m)),
+  );
+  const TABLES = [
+    ['session_sends', 'sent_from', schema.sessionSends],
+    ['blockers', 'answer_from', schema.blockers],
+  ] as const;
+
+  test('the step has its place', () => {
+    expect(STEP).toBe(SCHEMA - 1);
+  });
+
+  test('a store from before it gains them, null on what is there, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-sent-from.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name, column]) => `ALTER TABLE ${name} DROP COLUMN ${column};`).join(' ')}
+       INSERT INTO session_sends (id, hosted_id) VALUES ('old', 'h-1');
+       INSERT INTO blockers (id, session_id, answer) VALUES ('b-1', 's-1', 'go on');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, , table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO session_sends (id, hosted_id, sent_from) VALUES ('new', 'h-1', '{}');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, sent_from FROM session_sends ORDER BY id').all()).toEqual(
+      [
+        { id: 'new', sent_from: '{}' },
+        { id: 'old', sent_from: null },
+      ],
+    );
+    expect(again.sqlite.query('SELECT answer_from FROM blockers').all()).toEqual([
+      { answer_from: null },
+    ]);
     again.sqlite.close();
   });
 });

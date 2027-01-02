@@ -220,9 +220,12 @@ export function edgeToward(rect: Rect, to: Point, gap = 0): Point {
 /** From far a region's head is at least so high on the screen, in px: its name needs that. */
 const HEAD_LEAST = 16;
 
-/** How high a region's head is in the window: its own height, from far a little of its rows' too. */
-export function headHeight(region: Rect, zoom: number): number {
-  const own = REGION_HEAD * zoom;
+/**
+ * How high a region's head is in the window: its own height, from far a little of its rows' too.
+ * `head`: that height on the map, where all screens show and it is another.
+ */
+export function headHeight(region: Rect, zoom: number, head: number = REGION_HEAD): number {
+  const own = head * zoom;
   const rows = region.h - own - REGION_PAD * zoom;
   return own >= HEAD_LEAST ? own : Math.min(HEAD_LEAST, own + Math.max(0, rows) * 0.2);
 }
@@ -231,9 +234,14 @@ export function headHeight(region: Rect, zoom: number): number {
  * Where a tile is drawn, under its region's head: from far a few px lower and flatter than its place,
  * where the head takes some of the rows' height. All three in px of the window.
  */
-export function underHead(tile: Rect, region: Rect, zoom: number): Rect {
-  const own = REGION_HEAD * zoom;
-  const high = headHeight(region, zoom);
+export function underHead(
+  tile: Rect,
+  region: Rect,
+  zoom: number,
+  head: number = REGION_HEAD,
+): Rect {
+  const own = head * zoom;
+  const high = headHeight(region, zoom, head);
   if (high <= own) return tile;
   const k = 1 - (high - own) / (region.h - own - REGION_PAD * zoom);
   return { ...tile, y: region.y + high + (tile.y - region.y - own) * k, h: tile.h * k };
@@ -254,11 +262,16 @@ const STRIP_FROM = 72;
  * Where that strip is for a region at `at` in the window; null while its head shows, or hardly any
  * of the region does.
  */
-export function stripOf(at: Rect, zoom: number, width: number): Rect | null {
+export function stripOf(
+  at: Rect,
+  zoom: number,
+  width: number,
+  head: number = REGION_HEAD,
+): Rect | null {
   const [left, right] = [Math.max(at.x, 0), Math.min(at.x + at.w, width)];
   const under = at.y + at.h - STRIP;
   // Once the name in the head is cut, the strip has it.
-  if (at.y + nameMiddle(REGION_HEAD * zoom) >= 7 || under < 16 || right - left < STRIP_FROM) {
+  if (at.y + nameMiddle(head * zoom) >= 7 || under < 16 || right - left < STRIP_FROM) {
     return null;
   }
   return { x: left, y: 0, w: right - left, h: STRIP };

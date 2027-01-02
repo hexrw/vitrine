@@ -33,11 +33,13 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - answer after it went on without me: [Late answers](../todo/to-do-and-questions.md#answer-after-a-long-time)
 - see what waits on me in every session: [To do](../todo/to-do-and-questions.md)
 - answer everything in one go: [One by one](../todo/answer-one-by-one.md)
+- see every session's screen at once: [All screens](../sessions/the-map.md#see-every-sessions-screen-at-once)
 - see all of them at once, as one picture: [The Map](../sessions/the-map.md)
 - put those that work on one goal together: [Teams](../sessions/teams.md)
 - write one message to several: [From the Map](../sessions/the-map.md#send-one-message-to-several)
 - know what happened while I was gone: [The Inbox](../todo/the-inbox.md)
 - see why one is stuck, and let it go on: [A blocked session](../sessions/blocked-sessions.md)
+- see where I wrote a message, and have sessions answer shorter on my phone: [Where you write from](../chat/where-you-write-from.md)
 - read what sessions were refused, and by whom: [Everything refused](../sessions/blocked-sessions.md#read-everything-that-was-refused)
 - see what one did, with pictures: [What it made](../sessions/see-what-a-session-made.md)
 - comment on the lines it changed: [Comment on changes](../sessions/comment-on-changes.md)
@@ -72,6 +74,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - find out why nothing went on after it slept: [After a sleep](../troubleshooting/nothing-happened-after-the-mac-slept.md)
 - be reminded of something: [Reminders](../scheduling/reminders.md)
 - have one chat that manages all sessions: [The master](../agents/the-master.md)
+- find an earlier conversation with the master: [The master](../agents/the-master.md)
 
 ## Use it from elsewhere
 

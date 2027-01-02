@@ -23,6 +23,7 @@ import type {
   AnswerGone,
   AnswerVia,
   QuestionRecord,
+  SentFrom,
 } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import type { HostedRow } from './hosted.ts';
@@ -119,6 +120,7 @@ export function giveAnswer(
   via: AnswerVia,
   now = Date.now(),
   from: AnswerFrom | null = null,
+  sentFrom: SentFrom | null = null,
 ): QuestionRecord {
   return atomic(db, () => {
     const q = question(db, id);
@@ -132,6 +134,7 @@ export function giveAnswer(
               ? delivery(via, 'waiting', now, null, 'held')
               : delivery(via, via === 'now' ? 'sending' : 'waiting', now),
             answerFrom: from,
+            sentFrom,
           },
         }),
       ),
@@ -186,6 +189,7 @@ export function withdrawAnswer(db: Db, id: string, now = Date.now()): QuestionRe
             internal: {
               delivery: before.delivery,
               answerFrom: before.from,
+              sentFrom: null,
               change: before.change,
               earlier: earlier.length > 1 ? earlier.slice(0, -1) : null,
             },

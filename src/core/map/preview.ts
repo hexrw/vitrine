@@ -5,6 +5,7 @@ import { statSync } from 'node:fs';
 import type { ChatItem } from '../../shared/types.ts';
 import { tailOf } from '../conversation.ts';
 import { conversationText } from '../hosted.ts';
+import { redact } from '../redact.ts';
 
 /** Sessions shown live at once, in one page. */
 export const MOST_PREVIEWS = 12;
@@ -46,14 +47,21 @@ export function endOfText(text: string, max = TEXT_CHARS): string {
 const startOf = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max).trimEnd()}\u2026`;
 
+/**
+ * What a text says last, without what is plainly a secret: a dozen sessions are in sight here at
+ * once, and nobody chose to look at this one. A little more than is kept is looked through.
+ */
+export const saidLast = (text: string): string =>
+  endOfText(redact(endOfText(text, 2 * TEXT_CHARS)));
+
 /** What an item says on a card: no result, diff or picture, which only an opened one shows. */
 export function previewItem(item: ChatItem): ChatItem {
   switch (item.kind) {
     case 'prompt':
-      return { ...item, text: startOf(item.text, PROMPT_CHARS) };
+      return { ...item, text: startOf(redact(item.text.slice(0, 2 * PROMPT_CHARS)), PROMPT_CHARS) };
     case 'text': {
       const { cut: _, ...rest } = item;
-      return { ...rest, text: endOfText(item.text) };
+      return { ...rest, text: saidLast(item.text) };
     }
     case 'call':
       return {
@@ -75,6 +83,10 @@ export function previewItem(item: ChatItem): ChatItem {
 const counts = (item: ChatItem): boolean =>
   item.kind !== 'result' &&
   !(item.kind === 'note' && (item.note === 'context' || item.note === 'mode'));
+
+/** The newest items of a transcript; null when it cannot be read. */
+export const newestOf = (path: string): ChatItem[] | null =>
+  tailOf(path, { items: PREVIEW_ITEMS, least: LEAST, most: MOST, counts });
 
 interface Kept {
   size: number;
@@ -101,7 +113,7 @@ export class Tails {
     const was = this.#kept.get(path);
     if (was && was.size === now.size && was.mtimeMs === now.mtimeMs) return was.items;
     this.reads++;
-    const items = tailOf(path, { items: PREVIEW_ITEMS, least: LEAST, most: MOST, counts });
+    const items = newestOf(path);
     if (!items) return null;
     this.#kept.set(path, { size: now.size, mtimeMs: now.mtimeMs, items });
     return items;
@@ -115,12 +127,17 @@ export class Tails {
 
 /**
  * A screen's last rows, without Claude Code's own input box and what it writes under it: a card has
- * a box of its own. Where that leaves nothing, the screen as it is.
+ * a box of its own, and without what is plainly a secret. Where that leaves nothing, the screen as
+ * it is.
  */
 export const screenPart = (text: string): string =>
-  (conversationText(text).trim() ? conversationText(text) : text)
-    .trimEnd()
+  redact(
+    (conversationText(text).trim() ? conversationText(text) : text)
+      .trimEnd()
+      .split('\n')
+      .slice(-ROWS)
+      .join('\n'),
+  )
     .split('\n')
-    .slice(-ROWS)
     .map((row) => row.slice(0, COLS).trimEnd())
     .join('\n');

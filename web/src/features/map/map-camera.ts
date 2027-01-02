@@ -32,6 +32,8 @@ export class MapCamera {
   #rest: ReturnType<typeof setTimeout> | undefined;
   /** It may stand where a hand could not put it: see `fly`. */
   #loose = false;
+  /** Where it may stand, when that is not a part of the map in sight: see `keepTo`. */
+  #keep: ((cam: Camera, size: Size) => Camera) | null = null;
   /** While a sheet covers the rest of it, a window of another size moves nothing by itself. */
   stays = false;
 
@@ -69,6 +71,11 @@ export class MapCamera {
   /** What the whole map takes up; a part of it always stays in sight. */
   bound(bounds: Rect | null): void {
     this.#bounds = bounds;
+  }
+
+  /** Holds it in another way than by the map's bounds: all screens have an edge of their own. */
+  keepTo(keep: ((cam: Camera, size: Size) => Camera) | null): void {
+    this.#keep = keep;
   }
 
   /** Goes there at once; what the hand does, and where the page opens. */
@@ -125,7 +132,9 @@ export class MapCamera {
   }
 
   #put(cam: Camera): void {
-    this.#cam = this.#loose ? cam : held(cam, this.#bounds, this.#size);
+    this.#cam = this.#loose
+      ? cam
+      : (this.#keep?.(cam, this.#size) ?? held(cam, this.#bounds, this.#size));
     clearTimeout(this.#rest);
     this.#rest = setTimeout(() => {
       this.#rest = undefined;

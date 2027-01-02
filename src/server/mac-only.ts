@@ -251,6 +251,7 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['POST', '/api/map/tidy'],
   // What those nearest show: the chats and screens a paired device may open anyway.
   ['GET', '/api/map/previews'],
+  ['GET', '/api/map/stills'],
   ['GET', '/api/guide'],
   ['GET', '/api/guide/*'],
   ['all', '/api/icons'],
@@ -326,6 +327,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'longWakesPerDay',
   // What every session is told of this machine: whether a person sits at it (docs/machine.md).
   'thisComputer',
+  // What every session hears of where the owner writes from (docs/sent-from.md).
+  'tellSentFrom',
   // A restart of the session daemon that ends what works.
   'daemonRestartAnyway',
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
@@ -446,6 +449,7 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
         'sessionStoppedEarly',
         'sessionDefaultView',
         'mapLines',
+        'mapAllScreens',
         'chatHookNotes',
         'usageShowCost',
       ],

@@ -7,6 +7,7 @@ import type { Camera } from '@/lib/map/camera';
 import { seenOf } from '@/lib/map/camera';
 import { type Level, levelAt, MOST_CARDS, textStep } from '@/lib/map/levels';
 import type { Scene } from '@/lib/map/scene';
+import { atGrid, gridLevel, type Screens } from '@/lib/map/screens';
 import { aFewNew, cardsFor, readyAround, seen } from '@/lib/map/view';
 import type { MapCamera } from './map-camera';
 
@@ -26,17 +27,35 @@ function viewAt(
   camera: MapCamera,
   scene: Scene,
   most: 'mid' | 'near',
+  grid: Screens | null,
   was: MapView,
   moving: boolean,
 ): MapView {
-  const cam = camera.now;
-  const part = seenOf(cam, camera.size);
-  const inView = seen(scene.nodes, part).length;
-  const level = levelAt(was === START ? null : was.level, cam.zoom, inView, most);
-  // While the fingers move, cards are only scaled; at rest their letters are set anew.
-  const step = moving && was.cards.length > 0 ? was.step : textStep(cam.zoom);
+  const { now: cam, goal } = camera;
+  // Among all screens a flight to a tile is laid out at its start as it is where it ends, and only
+  // scaled on the way: laid out as it goes, the tile's words swell to three times their size and jump
+  // back as it lands.
+  const into = grid !== null && goal.zoom > cam.zoom;
+  const part = seenOf(into ? goal : cam, camera.size);
+  const level = grid
+    ? gridLevel(into ? goal.zoom : cam.zoom, grid, most === 'mid')
+    : levelAt(was === START ? null : was.level, cam.zoom, seen(scene.nodes, part).length, most);
+  // While the fingers move, cards are only scaled; at rest their letters are set anew. In the grid as
+  // a whole they are laid out at its own size, whatever that is.
+  const whole = grid !== null && atGrid(cam, grid);
+  const step = into
+    ? textStep(goal.zoom)
+    : moving && was.cards.length > 0
+      ? was.step
+      : whole
+        ? cam.zoom
+        : textStep(cam.zoom);
   let cards: readonly string[] = [];
-  if (level !== 'far') {
+  if (into && level !== 'far') {
+    // Those round the one it goes to; the others stay what they are until it has landed.
+    const next = cardsFor(scene.nodes, part, 0, FRESH).map((n) => n.key);
+    cards = [...new Set([...was.cards, ...next])];
+  } else if (level !== 'far') {
     const margin = readyAround(camera.size.width) / cam.zoom;
     const next = cardsFor(scene.nodes, part, margin, MOST_CARDS).map((n) => n.key);
     cards = moving ? aFewNew(new Set(was.cards), next, FRESH) : next;
@@ -49,22 +68,31 @@ function viewAt(
   return same ? was : { level, step, cards };
 }
 
-/** `most`: how near the map goes here (lib/map/levels.ts). */
-export function useMapView(camera: MapCamera, scene: Scene, most: 'mid' | 'near'): MapView {
+/**
+ * `most`: how near the map goes here (lib/map/levels.ts). `grid`: all screens show, and what a tile
+ * has goes by its size there.
+ */
+export function useMapView(
+  camera: MapCamera,
+  scene: Scene,
+  most: 'mid' | 'near',
+  grid: Screens | null,
+): MapView {
   const [view, setView] = useState<MapView>(START);
-  const now = useRef({ scene, most });
+  const now = useRef({ scene, most, grid });
   const last = useRef(0);
   useLayoutEffect(() => {
-    now.current = { scene, most };
-    setView((was) => viewAt(camera, scene, most, was, false));
-  }, [camera, scene, most]);
+    now.current = { scene, most, grid };
+    setView((was) => viewAt(camera, scene, most, grid, was, false));
+  }, [camera, scene, most, grid]);
   useEffect(
     () =>
       camera.follow((_cam: Camera, moving) => {
         const at = performance.now();
         if (moving && at - last.current < PASS_MS) return;
         last.current = at;
-        setView((was) => viewAt(camera, now.current.scene, now.current.most, was, moving));
+        const { scene, most, grid } = now.current;
+        setView((was) => viewAt(camera, scene, most, grid, was, moving));
       }),
     [camera],
   );

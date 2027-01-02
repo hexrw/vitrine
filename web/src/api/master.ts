@@ -2,6 +2,8 @@
 // checks, so every call carries the terminal token, asked for once per page.
 import type {
   MasterDirect,
+  MasterEarlierConversation,
+  MasterEarlierList,
   MasterEvent,
   MasterMemoryEdit,
   MasterMemoryState,
@@ -54,6 +56,18 @@ export const undoAct = (id: string) =>
 export const undoChanges = (message: string) =>
   masterApi<MasterState>(`/messages/${encodeURIComponent(message)}/undo`, post());
 export const sendAsMine = (body: MasterDirect) => masterApi<MasterState>('/direct', post(body));
+
+// The earlier conversations: the list, one to read, and what can be done with it.
+const earlier = (id: string, act = '') => `/conversations/${encodeURIComponent(id)}${act}`;
+export const masterEarlier = () => masterApi<MasterEarlierList>('/conversations');
+export const readEarlier = (id: string) => masterApi<MasterEarlierConversation>(earlier(id));
+export const continueEarlier = (id: string) =>
+  masterApi<MasterState>(earlier(id, '/continue'), post());
+/** Delete now: gone from the list at once; `keepEarlier` brings it back for a few seconds. */
+export const deleteEarlier = (id: string) =>
+  masterApi<MasterEarlierList>(earlier(id), { method: 'DELETE' });
+export const keepEarlier = (id: string) =>
+  masterApi<MasterEarlierList>(earlier(id, '/keep'), post());
 
 // The Memory page.
 export const masterMemory = () => masterApi<MasterMemoryState>('/memory');

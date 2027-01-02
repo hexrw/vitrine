@@ -21,15 +21,15 @@ New to Vitrine? Begin with these steps, in this order.
 
 ## The pages
 
-On the left edge (the sidebar), on every page: **Sessions**, **Map**, **To do**, **Inbox** and **Search** with their names, the others as icons while there is room, and the rest in **More pages** (the three dots). On a phone they are in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
+On the left edge (the sidebar), on every page: **Sessions**, **Map**, **To do**, **Inbox** and **Search** with their names, the others as icons while there is room, and the rest in **More pages** (the three dots). Under them stands **Advanced**, the switch that shows [every page](#advanced-mode). On a phone they are in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
 
 | Page | For |
 |---|---|
 | **Sessions** | The sessions Vitrine runs: start one, read and write in its chat or terminal ([The Sessions page](../sessions/the-sessions-page.md)) |
-| **Map** | Every session at once, as one picture you can zoom ([The Map](../sessions/the-map.md)) |
+| **Map** | Every session at once: all their screens, or one picture you can zoom ([The Map](../sessions/the-map.md)) |
 | **To do** | What sessions wait on you for: questions, action items, permission prompts ([To do and questions](../todo/to-do-and-questions.md)) |
 | **Inbox** | What happened and is worth knowing ([The Inbox](../todo/the-inbox.md)) |
-| **Search** | Every session's words, titles and tickets ([Search](../search-and-data/search.md)) |
+| **Search** | Opens the palette (⌘K): every session's words, titles and tickets, and every page and action ([Search](../search-and-data/search.md)) |
 | **Usage** | What your sessions used and cost, and your plan's limits ([Usage and cost](../usage/usage-and-cost.md)) |
 | **Guide** | Under **More pages** at the foot of the sidebar. How to do something in Vitrine: every page of this guide, with a search |
 | **Settings** | At the foot of the sidebar ([Settings](../settings/mode.md)) |
@@ -50,17 +50,17 @@ Advanced mode also shows more groups in Settings and more in a session's menu, s
 
 To turn it on, do one of these:
 
-1. Open **More pages** at the foot of the sidebar and choose **Advanced mode**.
+1. Press **Advanced**, the switch in the sidebar under the pages' icons. Its knob stands at the right and is filled while the mode is on. In a very low window it is in **More pages** (the three dots).
 2. Or open the palette (⌘K) and choose **Turn on Advanced mode**.
 3. Or open **Settings**, group **Mode**, and turn on **Advanced mode** for every browser. Under **Only in this browser**, **Advanced mode here** or **Simple view here** keeps a choice for this browser alone.
 
-**Back to the simple view** turns it off again. A phone always shows the simple view, and so does a paired tablet; both have the **Map** too.
+The same switch turns it off again, and so does **Back to the simple view** in the palette. In a narrow window, where the sidebar is hidden, the switch stands at the top right of the Sessions page while no session is open; on any page, open the sidebar with the button at the top left, or the list of sessions beside that button: the switch is its last line. A phone always shows the simple view, and so does a paired tablet; both have the **Map** too.
 
 Hidden pages keep working: opened by their address, such a page says "This page is part of Advanced mode." and offers the switch.
 
 ## Finding your way
 
-- The palette (⌘K) lists what needs you, the sessions you used last, and every page and action; type a few letters. It also finds words in everything Vitrine keeps; **Search everything**, under what it found, opens the Search page with them. Enter opens the line highlighted, ⌘Enter opens a session in a new tab.
+- The palette (⌘K, or **Search** in the sidebar) lists what needs you, the sessions you used last, and every page and action; type a few letters. It also finds words in everything Vitrine keeps; **Search everything**, under what it found, opens the Search page with them. Enter opens the line highlighted, ⌘Enter opens a session in a new tab.
 - ? shows the **Keyboard shortcuts** ([all of them](keyboard-shortcuts.md)). In a chat's message box a key is text: press Esc first, with nothing written, and the keys work on the page. I goes back to the box.
 - G then a letter goes to a page: G C Sessions, G I To do, G N the Inbox, G Y Usage, G S Settings. **More pages** shows each page's keys beside its name.
 - ⌘B hides and shows the list of sessions; the pages beside it stay. While it is hidden, **Switch session** in the header (⌘O) lists the sessions.

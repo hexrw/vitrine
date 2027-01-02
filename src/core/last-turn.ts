@@ -5,9 +5,9 @@
 // itself wrote in the session's own conversation counts: no subagent's words, no tool's output, no
 // error Claude Code put in a reply's place.
 import { statSync } from 'node:fs';
+import { plainLine } from '../shared/plain-line.ts';
 import { tail } from './compact.ts';
 import { redact } from './redact.ts';
-import { plainLine } from './replies.ts';
 import { promisesWork } from './stopped-early.ts';
 import { parseLine, type TranscriptRecord } from './transcript.ts';
 

@@ -14,7 +14,6 @@ import {
   HardDrive,
   Inbox,
   Keyboard,
-  Layers,
   LayoutGrid,
   Library,
   Lightbulb,
@@ -30,6 +29,8 @@ import {
   Settings,
   SquareTerminal,
   Sun,
+  ToggleLeft,
+  ToggleRight,
   Trash2,
   Vault,
   Weight,
@@ -59,6 +60,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { helperOnMac, setHelperOpen } from '@/features/helper/helper-store';
+import { setPaletteOpen } from '@/features/palette/palette-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useMode } from '@/hooks/use-mode';
 import { useRootScale } from '@/hooks/use-root-scale';
@@ -68,6 +70,7 @@ import {
   COLUMN_MIN,
   type ColumnIcon,
   clampColumn,
+  modePlaces,
   nextTheme,
   railFit,
   railPages,
@@ -95,6 +98,7 @@ import {
   TODO_PAGE,
   VAULT_PAGE,
 } from '@/lib/glossary-shell';
+import { chordLabel, PALETTE_CHORD } from '@/lib/key-label';
 import { columnShows, partShows } from '@/lib/modes-shell';
 import { ownOrder, sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
@@ -169,12 +173,9 @@ export const NAME: Record<Page, string> = {
   trash: COLUMN.trash,
   guide: COLUMN.guide,
   settings: COLUMN.settings,
-  search: COLUMN.search,
+  search: COLUMN.palette,
   master: MASTER,
 };
-
-/** The word under a main page's icon: its name, Search's shortened. */
-const word = (page: Page): string => (page === 'search' ? COLUMN.searchWord : NAME[page]);
 
 /** Each page's key, as the ? overlay lists it (lib/keymap.ts). */
 const KEYS: Partial<Record<Page, string>> = {
@@ -195,7 +196,6 @@ const KEYS: Partial<Record<Page, string>> = {
   storage: 'G O',
   trash: 'G X',
   settings: 'G S',
-  search: '/',
   master: 'G M',
 };
 
@@ -217,8 +217,19 @@ const RAIL_ITEM =
 /** A main page: its word under the icon, 48 by 44 px. */
 const RAIL_MAIN =
   'h-[2.75rem] w-[3rem] flex-col gap-0.5 text-[0.6875rem] leading-[0.875rem] tracking-[-0.01em]';
-/** Their heights, the gap between two and the one over the first, in px at the usual text size. */
-const SIZE = { main: 44, other: 32, coarse: 44, gap: 4, top: 8 };
+/** Search: a main page's place, as much taller (`SIZE.key`) as the line of its key needs. */
+const RAIL_SEARCH = 'h-[3.25rem] font-normal has-[>svg]:px-0 pointer-coarse:h-[3.25rem]';
+/**
+ * The switch between the modes: a main page's height and its word under it, a little wider for the
+ * word. On: its knob at the other side and filled, on a light fill (the page in view's is stronger).
+ */
+const RAIL_MODE =
+  'w-[3.25rem] font-normal has-[>svg]:px-0 pointer-coarse:w-[3.25rem] aria-pressed:bg-fill aria-pressed:text-glass-ink [&_svg]:size-5 aria-pressed:[&_circle]:fill-current';
+/**
+ * Their heights, the line of Search's key, the gap between two and the one over the first, in px at
+ * the usual text size.
+ */
+const SIZE = { main: 44, other: 32, coarse: 44, key: 8, gap: 4, top: 8 };
 /** A count on an icon's corner: a fact, on the frame's own ground. */
 const COUNT =
   'top-0.5 right-0 h-4 min-w-4 rounded-sm px-0.5 font-mono font-normal text-[0.6875rem] leading-none group-data-[collapsible=icon]:flex';
@@ -232,7 +243,7 @@ interface LinkBits {
   children: ReactNode;
 }
 
-/** The link to a page. */
+/** The link to a page; Search is none (`RailSearch`). */
 function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
   switch (page) {
     case 'board':
@@ -281,8 +292,6 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/guide" {...bits} />;
     case 'settings':
       return <Link to="/settings" {...bits} />;
-    case 'search':
-      return <Link to="/search" {...bits} />;
     case 'master':
       return <Link to="/master" {...bits} />;
     default:
@@ -291,12 +300,12 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
 }
 
 /**
- * How tall the rail's room for pages is, taken again as the window or the rail's foot changes; and
- * its element, once it is on the page.
+ * How tall the rail's room for pages is (null: not measured yet), taken again as the window or the
+ * rail's foot changes; and its element, once it is on the page.
  */
-function useHeight(): [(el: HTMLElement | null) => void, number, HTMLElement | null] {
+function useHeight(): [(el: HTMLElement | null) => void, number | null, HTMLElement | null] {
   const [el, setEl] = useState<HTMLElement | null>(null);
-  const [height, setHeight] = useState(0);
+  const [height, setHeight] = useState<number | null>(null);
   useLayoutEffect(() => {
     if (!el) return;
     const update = () => setHeight(el.clientHeight);
@@ -386,6 +395,61 @@ function ColumnResizer({
       onKeyDown={keys}
       className="absolute inset-y-0 -right-1 z-20 w-3 cursor-col-resize outline-none before:absolute before:top-1/2 before:left-1/2 before:h-10 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-foreground/20 before:opacity-0 before:transition-opacity hover:before:opacity-100 focus-visible:before:bg-ring focus-visible:before:opacity-100 group-data-[collapsible=icon]:hidden"
     />
+  );
+}
+
+/**
+ * Search, the last of the main places: no page but the way to the palette, as its key, which stands
+ * small under the word.
+ */
+function RailSearch({ keys, mac, onOpen }: { keys: string; mac: boolean; onOpen: () => void }) {
+  const name = `${COLUMN.palette} (${keys})`;
+  return (
+    <li className="flex">
+      <Tip text={name}>
+        <Button
+          variant="ghost"
+          aria-label={name}
+          aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
+          aria-haspopup="dialog"
+          data-column-icon="search"
+          className={cn(RAIL_ITEM, RAIL_MAIN, RAIL_SEARCH)}
+          onClick={onOpen}
+        >
+          <Search aria-hidden="true" />
+          <span>{COLUMN.searchWord}</span>
+          <kbd className="font-sans text-[0.625rem] text-glass-ink-soft leading-[0.75rem]">
+            {keys}
+          </kbd>
+        </Button>
+      </Tip>
+    </li>
+  );
+}
+
+/**
+ * The switch between the simple view and Advanced mode, for this browser: under the rail's pages and
+ * over its foot, the last of the pages' Tab stop. Its knob and its fill say which is on, its tip
+ * what each shows.
+ */
+function RailMode({ on, onTurn }: { on: boolean; onTurn: (on: boolean) => void }) {
+  const Icon = on ? ToggleRight : ToggleLeft;
+  return (
+    <div className="mt-auto flex shrink-0 justify-center pt-[0.25rem]">
+      <Tip text={on ? MODE.footOn : MODE.footOff}>
+        <Button
+          variant="ghost"
+          aria-label={ADVANCED_MODE}
+          aria-pressed={on}
+          data-mode-switch=""
+          className={cn(RAIL_ITEM, RAIL_MAIN, RAIL_MODE)}
+          onClick={() => onTurn(!on)}
+        >
+          <Icon aria-hidden="true" />
+          <span>{MODE.word}</span>
+        </Button>
+      </Tip>
+    </div>
   );
 }
 
@@ -497,11 +561,12 @@ function More({
 
 /**
  * The app's column. The rail, on every page and never folded: the main pages at its top with their
- * word under the icon, the other pages as icons as far as the height has room, and at its foot the
- * heavy slot and the plan's limit while there is something to say, More, the Master agent, the
- * helper, the theme and Settings. Beside it the Sessions list, which ⌘B folds (drawn into its box
- * by the Sessions page, or on any other page by the shell's host: components/column-slot.ts). In a
- * narrow window both are a drawer; a phone has its bar instead (phone-bar.tsx).
+ * word under the icon, the other pages as icons as far as the height has room, the switch between
+ * the simple view and Advanced mode, and at its foot the heavy slot and the plan's limit while there
+ * is something to say, More, the Master agent, the helper, the theme and Settings. Beside it the
+ * Sessions list, which ⌘B folds (drawn into its box by the Sessions page, or on any other page by
+ * the shell's host: components/column-slot.ts). In a narrow window both are a drawer; a phone has
+ * its bar instead (phone-bar.tsx).
  */
 export function AppSidebar({
   width,
@@ -545,7 +610,8 @@ export function AppSidebar({
     trash: path === '/trash',
     guide: path === '/guide',
     settings: path === '/settings',
-    search: path === '/search',
+    // The rail's Search opens the palette; its page is no place on the rail.
+    search: false,
     master: path.startsWith('/master'),
   };
   // In the drawer a destination chosen closes it.
@@ -577,13 +643,40 @@ export function AppSidebar({
   const master = settings?.master !== false && columnShows('master', modes.ctx);
   const slot = partShows('slot', modes.ctx);
   const coarse = window.matchMedia?.('(pointer: coarse)').matches;
-  const fit = railFit(pages.others, pages.main.length, room - SIZE.top * scale, {
-    main: SIZE.main * scale,
-    other: (coarse ? SIZE.coarse : SIZE.other) * scale,
-    gap: SIZE.gap * scale,
-  });
+  const fit = railFit(
+    pages.others,
+    pages.main.length,
+    room === null ? null : room - (SIZE.top + SIZE.key) * scale,
+    {
+      main: SIZE.main * scale,
+      other: (coarse ? SIZE.coarse : SIZE.other) * scale,
+      gap: SIZE.gap * scale,
+    },
+    !modes.phone,
+  );
+  const places = modePlaces({ phone: modes.phone, narrow: isMobile, fits: fit.mode });
   const advanced = modes.mode === 'advanced';
+  // The main places the rail has no room for go in More.
+  const mains = pages.main.slice(0, fit.mains);
+  const cut = pages.main.slice(fit.mains);
+  const mac = helperOnMac();
+  const paletteKey = chordLabel(PALETTE_CHORD, mac);
+  const openPalette = () => {
+    close();
+    setPaletteOpen(true);
+  };
   const more: MoreAction[] = [
+    ...(cut.includes('search')
+      ? [
+          {
+            id: 'palette',
+            icon: Search,
+            label: COLUMN.palette,
+            hint: paletteKey,
+            run: openPalette,
+          },
+        ]
+      : []),
     {
       id: 'shortcuts',
       icon: Keyboard,
@@ -594,19 +687,19 @@ export function AppSidebar({
     ...(slot
       ? [{ id: 'slot', icon: Weight, label: COLUMN.slot, run: () => setSlotAsked(true) }]
       : []),
-    // The switch between the modes; a phone is always simple and has none.
-    ...(modes.phone
-      ? []
-      : [
+    // The switch between the modes, only while the rail is too short for it.
+    ...(places.more
+      ? [
           {
             id: 'mode',
-            icon: Layers,
+            icon: advanced ? ToggleRight : ToggleLeft,
             label: ADVANCED_MODE,
             title: advanced ? MODE.footOn : MODE.footOff,
             pressed: advanced,
             run: () => modes.turn(!advanced),
           },
-        ]),
+        ]
+      : []),
   ];
 
   const tip = (page: Page) => {
@@ -629,7 +722,7 @@ export function AppSidebar({
             className={cn(RAIL_ITEM, main && RAIL_MAIN)}
           >
             <Icon aria-hidden="true" />
-            {main && <span>{word(page)}</span>}
+            {main && <span>{NAME[page]}</span>}
           </PageLink>
         </Tip>
         {/* What waits on the owner in the orange pair, what is unread in plain ink; no other page
@@ -674,7 +767,7 @@ export function AppSidebar({
 
   const ThemeIcon = THEMES[theme].icon;
   const themeWords = COLUMN.theme(THEMES[theme].label, THEMES[nextTheme(theme)].label);
-  const helperKey = helperOnMac() ? '⌘J' : 'Ctrl+J';
+  const helperKey = mac ? '⌘J' : 'Ctrl+J';
 
   return (
     <Sidebar collapsible="icon">
@@ -684,11 +777,22 @@ export function AppSidebar({
           data-rail=""
           className="flex w-(--rail-w) shrink-0 flex-col border-sidebar-border border-r group-data-[collapsible=icon]:border-transparent"
         >
-          <SidebarHeader ref={roomRef} className="min-h-0 flex-1 overflow-hidden p-0">
-            <ul aria-label={COLUMN.pages} className={cn(PART, 'pt-[0.5rem]')} {...keys}>
-              {pages.main.map(icon)}
+          <SidebarHeader
+            ref={roomRef}
+            className="min-h-0 flex-1 gap-0 overflow-hidden p-0"
+            {...keys}
+          >
+            <ul aria-label={COLUMN.pages} className={cn(PART, 'pt-[0.5rem]')}>
+              {mains.map((page) =>
+                page === 'search' ? (
+                  <RailSearch key={page} keys={paletteKey} mac={mac} onOpen={openPalette} />
+                ) : (
+                  icon(page)
+                ),
+              )}
               {fit.shown.map(icon)}
             </ul>
+            {places.rail && <RailMode on={advanced} onTurn={modes.turn} />}
           </SidebarHeader>
           <SidebarFooter className="shrink-0 p-0">
             <ul aria-label={COLUMN.foot} className={cn(PART, 'pt-1 pb-2')} {...keys}>
@@ -700,7 +804,7 @@ export function AppSidebar({
                 <LimitsBadge className={RAIL_ITEM} />
               </Suspense>
               <More
-                pages={[...fit.more, ...system]}
+                pages={[...cut.filter((page) => page !== 'search'), ...fit.more, ...system]}
                 actions={more}
                 active={active}
                 onChoose={close}
@@ -712,7 +816,7 @@ export function AppSidebar({
                     <Button
                       variant="ghost"
                       aria-label={ASK_HELPER}
-                      aria-keyshortcuts={helperOnMac() ? 'Meta+J' : 'Control+J'}
+                      aria-keyshortcuts={mac ? 'Meta+J' : 'Control+J'}
                       aria-haspopup="true"
                       className={RAIL_ITEM}
                       onClick={() => {

@@ -34,6 +34,11 @@ export function parseFindSearch(raw: Record<string, unknown>): FindSearch {
   return search;
 }
 
+/** The master's earlier conversations: the one that is read, or the list. */
+export function parseMasterEarlierSearch(raw: Record<string, unknown>): { id?: string } {
+  return typeof raw.id === 'string' && raw.id ? { id: raw.id } : {};
+}
+
 /**
  * The Inbox's address (lib/inbox.ts filters by it): only unread or those dismissed, what holds some
  * words, one kind, at least a severity.
@@ -102,11 +107,14 @@ export interface MapSearch {
   at?: string;
   /** A session's key on the map: `s:<hosted session>`. */
   to?: string;
+  /** All screens show; `at` is then where the map is behind them. */
+  all?: true;
 }
 
 export function parseMapSearch(raw: Record<string, unknown>): MapSearch {
-  const { at, to } = raw;
+  const { at, to, all } = raw;
   return {
+    ...(all === true || all === 'true' || all === 1 || all === '1' ? { all: true as const } : {}),
     ...(typeof at === 'string' && /^-?\d{1,7},-?\d{1,7},\d{1,3}(\.\d)?$/.test(at) ? { at } : {}),
     ...(typeof to === 'string' && /^[sc]:[\w:/-]{1,160}$/.test(to) ? { to } : {}),
   };

@@ -3,7 +3,7 @@ title: The master
 summary: One chat that knows every session and manages them for you: starts, wakes, stops, compacts, archives and renames, by cards you press or right away.
 section: The master and the helper
 order: 610
-keywords: [all my sessions, talk to every session, manage all sessions, master, master agent, manage sessions, orchestrator, act right away, cards, @ mention, pick a session, send as mine, events, check-ins, stop the master, sessions ask the master, message from a session]
+keywords: [all my sessions, talk to every session, manage all sessions, master, master agent, manage sessions, orchestrator, act right away, cards, @ mention, pick a session, send as mine, events, check-ins, stop the master, sessions ask the master, message from a session, earlier conversations, old conversation, conversation history, continue a conversation, new conversation, deleted conversation]
 ---
 
 The master is one long-lived chat on its own page: **Master** at the foot of the sidebar, G then M, or the palette. It is part of Advanced mode, so a phone does not list it, and a paired computer does once you turn on **Advanced mode** there. It knows every session and manages the ones Vitrine runs.
@@ -53,6 +53,20 @@ Your sessions can write to the master too. Each message is an entry in its chat,
 The master does nothing because a session asked. When a session's message comes with your own next message, whatever the master would do right away in that answer is a card instead.
 
 An answer costs a model call: at most 3 an hour for a session, 20 a day in all, and a third of **Master daily limit**. To turn it off, open **Settings**, group **Master**, and switch off **Sessions may write to the master**.
+
+## Earlier conversations
+
+**New conversation**, in the page's menu (its **More** button), starts an empty one. The one before is kept.
+
+1. Open the page's menu and choose **Earlier conversations**, or search for **Earlier master conversations** in the palette (⌘K). The list has the one you left last at the top, each with your first words in it, when it was last used and when it is deleted.
+2. Press one to read it. Nothing in it can be pressed while you only read.
+3. **Continue this conversation** makes it the current one, and the master goes on where it ended. The one that was current is kept with the earlier ones.
+
+An earlier conversation is kept for 7 days without use, then deleted for good. Leaving it for a new one or continuing it counts as use; the current one is never deleted. To keep them longer, open **Settings**, group **Master**, and set **Keep earlier master conversations for**.
+
+To delete one sooner, choose **Delete now** in its line's menu, or at the top while you read it. **Undo** brings it back for ten seconds, five on a phone. What the master noted from it stays in [its memory](the-masters-memory.md), where you can delete it too.
+
+When the master no longer has its own side of a conversation, for example after a restored backup, the page says so: you still read everything, but continued, it starts fresh.
 
 ## Stop it
 

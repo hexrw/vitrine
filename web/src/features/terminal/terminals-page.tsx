@@ -111,6 +111,7 @@ import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { IconPickerHost } from '@/features/icons/picker-host';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
+import { BarMode } from '@/features/mode/bar-mode';
 import { isPairedDevice } from '@/features/remote/caller';
 import { press } from '@/features/shortcuts/line-menu';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
@@ -2298,7 +2299,7 @@ export function TerminalsPage({
           is out of sight) and its actions. On a phone with none open the list's bar is. New session
           is in the list's bar, and on a phone in the switcher's foot too. */}
       {!barOpen && !headInList && (
-        <AppHeader>
+        <AppHeader actions={<BarMode />}>
           <h1
             data-page-name=""
             tabIndex={-1}

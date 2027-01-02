@@ -79,14 +79,13 @@ describe("More's sheet", () => {
       'guide',
       'newSession',
       'helper',
-      'palette',
       'theme',
       'refresh',
     ]);
   });
-  test('nothing the column offered at a phone’s width is lost: the palette and the theme are in More in every mode', () => {
+  test('nothing the column offered at a phone’s width is lost: the palette, which Search opens, and the theme are in More in every mode', () => {
     for (const ctx of [SIMPLE, SIMPLE_VAULT, ADVANCED]) {
-      expect(ids(ctx)).toContain('palette');
+      expect(ids(ctx).filter((id) => id === 'search')).toHaveLength(1);
       expect(ids(ctx)).toContain('theme');
     }
   });

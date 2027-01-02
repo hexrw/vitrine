@@ -37,7 +37,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'mode',
     label: 'Mode',
     description:
-      'How much of Vitrine shows: Sessions, To do, the Inbox and the basics, or every page with Advanced mode.',
+      'The simple view shows Sessions, the Map, To do, the Inbox, Search and Usage; Advanced mode shows every page and every setting.',
   },
   {
     id: 'appearance',
@@ -843,6 +843,20 @@ const DEFINITIONS: {
     ],
     helper: 'never',
   },
+  // One line with a prompt, only when the place changed (docs/sent-from.md; src/hooks/sent-from.ts).
+  // What is kept with the owner's messages and shown to them does not follow it.
+  tellSentFrom: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Where Vitrine runs',
+    type: 'boolean',
+    label: 'Tell sessions where I write from',
+    description:
+      'A session hears in one line when you go on from another place: your phone, the desktop app, a browser, a terminal. From a phone it keeps answers short and asks nothing that needs the computer. Said only when it changes.',
+    default: true,
+    helper: 'never',
+    session: 'never',
+  },
   // Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the machine's idle sleep, held
   // off by the web server (src/server/awake/). Not a session's Keep awake. Mac-only, never the
   // helper's or the master's.
@@ -1067,6 +1081,16 @@ const DEFINITIONS: {
       { value: 'files', label: 'Same files' },
     ],
     maxItems: 2,
+  },
+  mapAllScreens: {
+    group: 'sessions',
+    of: 'person',
+    section: 'Map',
+    type: 'boolean',
+    label: 'The map opens with all screens',
+    description:
+      'Every session’s screen at once, side by side, while the window has room to read them. With more sessions the Map opens as the map. Key A turns from one to the other.',
+    default: true,
   },
   longDefault: {
     group: 'sessions',
@@ -1543,8 +1567,8 @@ const DEFINITIONS: {
     type: 'number',
     label: 'Keep earlier master conversations for',
     description:
-      'An earlier conversation of the master, and its transcript, goes for good after this many days without use. The current one stays.',
-    default: 30,
+      'An earlier conversation of the master, and its transcript, is kept for this many days without use, then deleted. The current one stays.',
+    default: 7,
     min: 1,
     max: 365,
     step: 1,

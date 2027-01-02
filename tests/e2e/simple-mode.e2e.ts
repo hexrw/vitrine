@@ -3,11 +3,12 @@
 // the setting back to its default, off, which is what a new install's store holds, and the seed's
 // settings are put back after. A new install opens simple: the column shows Sessions, To do, the
 // Inbox, Usage, Search and Settings, and Everything is offered nowhere; a hidden page opened by its
-// address still works, with one line and the switch; the switch shows every page; a phone is
-// simple whatever the setting, while a narrow desktop window follows it.
+// address still works, with one line and the switch; the switch stands on the rail under its pages,
+// in More only where the rail is too short for it, and in a narrow window's Sessions dropdown; a
+// phone is simple whatever the setting, while a narrow desktop window follows it.
 import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test';
 import type { SettingsResponse } from '../../src/shared/types.ts';
-import { column, moreEntry } from './column.ts';
+import { column, modeSwitch, moreEntry } from './column.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
@@ -74,8 +75,12 @@ test('a new install opens simple: the column’s pages, and Everything offered n
   for (const name of SIMPLE_PAGES) await expect(icon(page, name)).toHaveCount(1);
   for (const name of HIDDEN_PAGES) await expect(icon(page, name)).toHaveCount(0);
   expect(await offered(page, 'guide')).toBe(true);
-  // The switch in More says the mode: off.
-  await expect(await moreEntry(page, 'mode')).toHaveAttribute('aria-pressed', 'false');
+  // The switch stands on the rail with its word, and says the mode: off. More does not repeat it.
+  await expect(modeSwitch(page)).toBeInViewport({ ratio: 1 });
+  await expect(modeSwitch(page)).toHaveText('Advanced');
+  await expect(modeSwitch(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(await moreEntry(page, 'shortcuts')).toBeVisible();
+  await expect(page.locator('[data-more="mode"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   // The first screen names no page this mode hides.
@@ -102,6 +107,7 @@ test('a new install opens simple: the column’s pages, and Everything offered n
   const main = page.getByRole('main');
   const group = (name: string) => main.getByRole('heading', { level: 2, name, exact: true });
   await expect(group('Mode')).toBeVisible();
+  await expect(main.getByText('The simple view shows Sessions, the Map, To do')).toBeVisible();
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
   for (const name of ['Mode', 'Appearance', 'Sessions', 'Inbox']) {
     await expect(index.getByRole('link', { name, exact: true })).toBeVisible();
@@ -220,15 +226,20 @@ test('Settings’ search names the group only Advanced mode has, and shows it on
   await expect(search).toBeFocused();
 });
 
-test('the switch: the rail’s More for this browser, Settings for the install', async ({ page }) => {
+test('the switch: the rail’s for this browser, Settings’ for the install', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/sessions');
-  await (await moreEntry(page, 'mode')).click();
-  await expect(icon(page, 'board')).toBeVisible();
-  // Back again: the browser's choice matches the install's and is dropped.
-  const toggle = await moreEntry(page, 'mode');
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  const toggle = modeSwitch(page);
   await toggle.click();
+  await expect(icon(page, 'board')).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+  // Back again, by the keyboard: the browser's choice matches the install's and is dropped.
+  await icon(page, 'sessions').focus();
+  await page.keyboard.press('End');
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(icon(page, 'board')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('vitrine.mode'))).toBeNull();
 
@@ -247,6 +258,68 @@ test('the switch: the rail’s More for this browser, Settings for the install',
       .getByRole('navigation', { name: 'Groups of settings' })
       .getByRole('link', { name: 'Terminal', exact: true }),
   ).toBeVisible();
+});
+
+test('the switch on a short rail, and in a window so narrow that the rail is a drawer', async ({
+  page,
+}) => {
+  // Low: the other pages go in More first, and the switch keeps its place.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/todo');
+  await modeSwitch(page).click();
+  await expect(icon(page, 'board')).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await expect(icon(page, 'projects')).toHaveCount(0);
+  await expect(modeSwitch(page)).toBeInViewport({ ratio: 1 });
+  // Lower still it goes in More too, and comes back with the room.
+  await page.setViewportSize({ width: 1440, height: 400 });
+  await expect(modeSwitch(page)).toHaveCount(0);
+  const inMore = await moreEntry(page, 'mode');
+  await expect(inMore).toHaveAttribute('aria-pressed', 'true');
+  // So does Search, the last of the main places, and opens the palette from there.
+  await expect(icon(page, 'search')).toHaveCount(0);
+  await page.locator('[data-more="palette"]').click();
+  await expect(page.getByRole('dialog').getByRole('combobox')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(modeSwitch(page)).toBeInViewport({ ratio: 1 });
+  await modeSwitch(page).click();
+
+  // Narrow: the Sessions dropdown has the switch at its foot, as the drawer has it on its rail.
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto('/sessions');
+  // In sight where such a window starts, with its word.
+  const bar = page.locator('header [data-mode-bar]');
+  await expect(bar).toHaveText('Advanced');
+  await bar.click();
+  await expect(bar).toHaveAttribute('aria-pressed', 'true');
+  await bar.click();
+  await expect(bar).toHaveAttribute('aria-pressed', 'false');
+  await page.goto('/todo');
+  const dropdown = page.locator('header [data-session-switcher]');
+  const entry = page.locator('[data-switcher-mode]');
+  await dropdown.click();
+  await expect(entry).toHaveText('Turn on Advanced mode');
+  await entry.click();
+  await expect(entry).toHaveCount(0);
+  await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
+  const drawer = page.locator('[data-sidebar="sidebar"][data-mobile="true"]');
+  const toggle = drawer.getByRole('button', { name: 'Advanced mode', exact: true });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  // The pages come and go beside it: the drawer stays open.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(drawer.locator('[data-column-icon="board"]')).toHaveCount(0);
+
+  // With the list folded in a wide window the rail has it, so the dropdown does not.
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
+  await expect(modeSwitch(page)).toBeInViewport({ ratio: 1 });
+  await dropdown.click();
+  await expect(page.locator('[data-switcher-all]')).toBeVisible();
+  await expect(entry).toHaveCount(0);
 });
 
 test('a phone at 390 px is simple whatever the setting; a narrow desktop window follows it', async ({
@@ -300,7 +373,11 @@ test('a phone at 390 px is simple whatever the setting; a narrow desktop window 
     const more = tab.locator('[data-phone-more]');
     await expect(more.locator('[data-more-entry="usage"]')).toBeVisible();
     await expect(more.locator('[data-more-entry="board"]')).toHaveCount(0);
-    await expect(tab.locator('[data-more="mode"]')).toHaveCount(0);
+    await expect(tab.locator('[data-more="mode"], [data-mode-switch]')).toHaveCount(0);
+    // It says where the others are.
+    await expect(more.locator('[data-more-modes]')).toHaveText(
+      'Every page shows on a computer in Advanced mode.',
+    );
   } finally {
     await phone.close();
   }

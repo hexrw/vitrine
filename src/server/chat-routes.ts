@@ -14,7 +14,6 @@
 // Writes (a prompt typed, Esc, the input box's draft read, a held request answered) are on the
 // terminal bridge (chatBridgeRoutes): its checks, the terminal token; they take only ids the
 // server looks up and the answer itself.
-
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { Context, Hono } from 'hono';
@@ -57,6 +56,7 @@ import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
 import { claudeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readScreenDialog, screenRefusal } from '../core/screen-dialog.ts';
+import { noteWord, sendAsOwner } from '../core/sent-from.ts';
 import { withSenders } from '../core/session-sends.ts';
 import { isVitrineFolder, readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
@@ -94,6 +94,7 @@ import { callerOf } from './gate.ts';
 import { savedPromptRoutes } from './saved-prompt-routes.ts';
 import { sdkCall } from './sdk-sessions.ts';
 import { SEND_ID_MAX, SendOnce } from './send-once.ts';
+import { sentFrom } from './sent-from.ts';
 import { refused } from './skill-routes.ts';
 
 export const HOOKS_PREFIX = '/api/hooks/';
@@ -520,10 +521,16 @@ export function chatBridgeRoutes(
     }
     const row = findHosted(db, c.req.param('id'));
     const sent = await once.run(row.id, sendId, async () => {
-      const typed: ChatPromptResponse =
-        input.now === true
-          ? await sendNow(db, row.id, text, opts)
-          : { session: await promptSession(db, row.id, text, opts) };
+      // With where the owner wrote it, kept before it is typed (src/core/sent-from.ts).
+      const typed: ChatPromptResponse = await sendAsOwner(
+        db,
+        row,
+        { via: 'prompt', text, from: sentFrom(c, db) },
+        async () =>
+          input.now === true
+            ? await sendNow(db, row.id, text, opts)
+            : { session: await promptSession(db, row.id, text, opts) },
+      );
       notify(typed.session.claudeSessionId ? [typed.session.claudeSessionId] : []);
       return typed;
     });
@@ -697,14 +704,15 @@ export function chatBridgeRoutes(
     if (!REQUEST_ID.test(id) || !answer || typeof answer !== 'object') {
       return c.json({ error: 'expected { answer }' }, 400);
     }
+    const asked = live.requests().find((r) => r.id === id);
     // A mode that asks less is the owner's to choose at the Mac, by a card too (sdk/control's rule).
     if (callerOf(c).kind !== 'local') {
-      const asked = live.requests().find((r) => r.id === id);
       const refused = remoteAnswerRefusal(answer as ChatAnswer, asked?.suggestions);
       if (refused) return c.json({ error: refused }, 403);
     }
     try {
       const result = await live.respond(id, answer as ChatAnswer);
+      if (asked && result.outcome === 'answered') noteWord(db, asked.sessionId, sentFrom(c, db));
       return c.json(result satisfies ChatAnswerResponse);
     } catch (error) {
       if (error instanceof ChatAnswerError) return c.json({ error: error.message }, error.status);

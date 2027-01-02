@@ -30,7 +30,7 @@ import {
   undoHelper,
 } from '@/api/helper';
 import { hostedSessionsQuery, useHostedAction } from '@/api/hosted';
-import { boardQuery } from '@/api/queries';
+import { boardQuery, settingsQuery } from '@/api/queries';
 import { Line, lineClass } from '@/components/line';
 import { FLOATING_GROUP } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
@@ -510,6 +510,7 @@ function EarlierMenu({
   onContinue: (id: string) => void;
 }) {
   const busy = Boolean(state?.answering);
+  const keepDays = useQuery(settingsQuery).data?.settings.helperKeepDays;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -535,6 +536,11 @@ function EarlierMenu({
           ))
         ) : (
           <p className="px-2 py-1.5 text-muted-foreground text-xs">{HELPER_TEXT.noEarlier}</p>
+        )}
+        {keepDays !== undefined && (
+          <p className="px-2 py-1.5 text-muted-foreground text-xs">
+            {HELPER_TEXT.earlierKept(keepDays)}
+          </p>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

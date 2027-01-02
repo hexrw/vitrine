@@ -1,5 +1,6 @@
 // The app's column for the specs that go through it: its landmark, a page chosen from the rail or
-// from its More menu, which takes the pages the rail has no room for, More's other entries, and the
+// from its More menu, which takes the pages the rail has no room for, More's other entries, the
+// switch between the simple view and Advanced mode, Search, which opens the palette, and the
 // Sessions list's View menu.
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -14,9 +15,22 @@ async function openMore(page: Page): Promise<Locator> {
   return list;
 }
 
-/** An entry of More that is no page: the shortcuts, the heavy slot, the Advanced mode switch. */
-export const moreEntry = async (page: Page, id: 'shortcuts' | 'slot' | 'mode'): Promise<Locator> =>
-  (await openMore(page)).locator(`[data-more="${id}"]`);
+/** Search, last of the rail's main places: it opens the palette, and its name says the key. */
+export const paletteButton = (page: Page): Locator =>
+  column(page).getByRole('button', { name: /^Search and commands \((⌘K|Ctrl K)\)$/ });
+
+/** The switch between the simple view and Advanced mode, on the rail under its pages. */
+export const modeSwitch = (page: Page): Locator =>
+  column(page).getByRole('button', { name: 'Advanced mode', exact: true });
+
+/**
+ * An entry of More that is no page: the shortcuts, the heavy slot and, only while the rail is too
+ * short for them, the Advanced mode switch and Search.
+ */
+export const moreEntry = async (
+  page: Page,
+  id: 'shortcuts' | 'slot' | 'mode' | 'palette',
+): Promise<Locator> => (await openMore(page)).locator(`[data-more="${id}"]`);
 
 /**
  * Clicks a page's link in the column: on the rail, or in the More menu that takes the system pages
@@ -25,9 +39,7 @@ export const moreEntry = async (page: Page, id: 'shortcuts' | 'slot' | 'mode'): 
  */
 export async function choosePage(page: Page, name: string): Promise<Locator> {
   // The rail is drawn once Search, which always stays on it, shows.
-  await expect(
-    column(page).getByRole('link', { name: 'Search everything', exact: true }),
-  ).toBeVisible();
+  await expect(paletteButton(page)).toBeVisible();
   // Its icon there, not a link of the same name in the words of the list beside it.
   const onRail = column(page)
     .getByRole('link', { name, exact: true })

@@ -56,8 +56,14 @@ function subscribe(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-/** The drawing as it is known now, for what is no component: the map's canvas. */
-export const glyphNow = (name: string): Glyph | null | undefined => known.get(name);
+/** The drawing as it is known now, for what is no component: the map's canvas. Asked for by that. */
+export function glyphNow(name: string): Glyph | null | undefined {
+  want(name);
+  return known.get(name);
+}
+
+/** Calls `fn` when drawings came; returns how to stop that. */
+export const onGlyphs = subscribe;
 
 /** The drawing of an icon: undefined while it is being fetched, null when it cannot be had. */
 export function useGlyph(name: string | null): Glyph | null | undefined {

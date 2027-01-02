@@ -5,11 +5,12 @@
 // features/terminal/session-card.tsx, use-row-facts.ts): the session's mark and colour, ticket and
 // title, bold while unread, the state's mark beside how long ago it was active, and a second line
 // only where it has something to say. Typing narrows it by the column's words, the arrow keys move,
-// Enter opens; New session and All sessions are at its foot.
+// Enter opens; New session and All sessions are at its foot, and in a narrow window, where the rail
+// is a drawer, the switch between the simple view and Advanced mode.
 import type { HostedSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import { Plus, SquareTerminal } from 'lucide-react';
+import { Plus, SquareTerminal, ToggleLeft, ToggleRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { doingFrom, useNowData } from '@/api/now';
@@ -23,13 +24,17 @@ import {
   CommandList,
   CommandSeparator,
 } from '@/components/ui/command';
+import { useSidebar } from '@/components/ui/sidebar';
 import { CardFace, cardTint } from '@/features/terminal/session-card';
 import { StateMark } from '@/features/terminal/state-mark';
 import { useRowFacts } from '@/features/terminal/use-row-facts';
 import { useReadMarks } from '@/features/terminal/use-seen';
+import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { useStored } from '@/hooks/use-stored';
+import { modePlaces } from '@/lib/column';
 import { NEW_SESSION, SWITCHER } from '@/lib/glossary';
+import { MODE } from '@/lib/glossary-mode';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { blockerNow, hostedLook, rowTitle } from '@/lib/hosted';
 import { rowFailed } from '@/lib/session-row';
@@ -82,6 +87,11 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
     now,
   });
   const sections = switcherSections(groups);
+  const { isMobile } = useSidebar();
+  const modes = useMode();
+  const advanced = modes.mode === 'advanced';
+  const ModeIcon = advanced ? ToggleRight : ToggleLeft;
+  const { switcher: modeHere } = modePlaces({ phone: modes.phone, narrow: isMobile, fits: true });
   const shows = sessionOfPath(pathname);
   const isCurrent = (s: HostedSession) =>
     shows !== null &&
@@ -159,6 +169,23 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
           </PickIcon>
           {SWITCHER.all}
         </CommandItem>
+        {modeHere && (
+          <CommandItem
+            value="switcher:mode"
+            data-switcher-mode=""
+            title={advanced ? MODE.footOn : MODE.footOff}
+            onSelect={() => {
+              onDone();
+              modes.turn(!advanced);
+            }}
+            className={PICK_ROW}
+          >
+            <PickIcon>
+              <ModeIcon aria-hidden="true" />
+            </PickIcon>
+            {advanced ? MODE.turnOff : MODE.turnOn}
+          </CommandItem>
+        )}
       </CommandGroup>
     </Command>
   );

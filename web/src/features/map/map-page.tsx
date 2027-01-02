@@ -1,7 +1,8 @@
 // The Map (docs/map.md): every session at its own place, those of a team, a project or a linked
 // computer together, with the lines between them. Far out each is a tile with its state; nearer, a
-// card. This file holds what is chosen, searched and shown, the bar and the keys; the drawing and
-// the hands are map-stage.tsx, where each session stands is the server's (src/core/map/places.ts).
+// card. Or all screens show at once, in a grid (use-screens.ts). This file holds what is chosen,
+// searched and shown, the bar and the keys; the drawing and the hands are map-stage.tsx, where each
+// session stands is the server's (src/core/map/places.ts).
 import { boundsOf, regionRect } from '@shared/map-layout';
 import { nodeKey, teamRegion } from '@shared/map-regions';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -56,6 +57,7 @@ import { MID_FROM, NEAR_UNTIL } from '@/lib/map/levels';
 import { bundled, linesFor, type MapLine, type Relation, SWITCHED } from '@/lib/map/lines';
 import { chatSheet, firstLook, lookAt, overSheet, tooSmall } from '@/lib/map/phone';
 import { found, linesOf, type MapNode, nextWaiting, regionMoved, sceneOf } from '@/lib/map/scene';
+import { atGrid, closeTo, heldIn } from '@/lib/map/screens';
 import { canPick, MOST_PICKED, NONE, type Picked, pick, wholeTeam } from '@/lib/map/several';
 import { DOUBLE_TAP_MS } from '@/lib/map/taps';
 import { type Arrow, neighbour, seen, under } from '@/lib/map/view';
@@ -63,18 +65,20 @@ import { partShows } from '@/lib/modes';
 import { parseMapSearch } from '@/lib/route-search';
 import { paneOf } from '@/lib/session-kind';
 import { nextStop, type Point, type Size } from '@/lib/zoom';
+import { offerScreens, offerTidy } from './map-ask';
 import { MapActions, MapCount } from './map-bar';
 import { MapCamera, still } from './map-camera';
 import { type CardActs, MapCards } from './map-card';
 import { MapList } from './map-list';
 import { Minimap } from './map-minimap';
-import { EdgeChips, TileLabel } from './map-overlay';
+import { EdgeChips, ShownLine, TileLabel } from './map-overlay';
 import { type Hit, MapStage } from './map-stage';
-import { offerTidy } from './tidy-ask';
 import { ownChanges, tidyUp, useArrange } from './use-arrange';
 import { useMapView } from './use-map-view';
 import { usePreviews } from './use-previews';
 import { useSaid } from './use-said';
+import { useScreens } from './use-screens';
+import { useStills } from './use-stills';
 
 const MapFront = lazy(loadMapFront);
 const MapSheet = lazy(loadMapSheet);
@@ -96,13 +100,14 @@ export function MapPage(): ReactNode {
   const navigate = useNavigate();
   // Where the address looks counts once, when the page opens; after that the address follows.
   const router = useRouter();
-  const [at] = useState(() => parseMapSearch(router.state.location.search).at);
+  const [opened] = useState(() => parseMapSearch(router.state.location.search));
   const to = useSearch({ from: '/map', select: (search) => search.to });
   const save = useSaveSetting();
   const list = useQuery(hostedSessionsQuery);
   const places = useQuery(mapQuery);
   const computers = useQuery({ ...computersQuery, enabled: list.data !== undefined }).data;
-  const settings = useQuery(settingsQuery).data?.settings;
+  const settingsNow = useQuery(settingsQuery);
+  const settings = settingsNow.data?.settings;
   // Without the places every session would stand elsewhere for a moment.
   const ready = list.data !== undefined && !places.isPending;
   const { mine, put } = useArrange();
@@ -110,22 +115,30 @@ export function MapPage(): ReactNode {
     () => (mine && places.data ? { ...places.data, places: mine } : places.data),
     [mine, places.data],
   );
-  const scene = useMemo(
+  /** The sessions at their places; `scene` is what shows: these, or all screens. */
+  const atPlaces = useMemo(
     () => sceneOf({ list: ready ? list.data : undefined, computers, map, now }),
     [ready, list.data, computers, map, now],
   );
-  const said = useSaid(scene.waiting > 0, now);
+  const said = useSaid(atPlaces.waiting > 0, now);
 
   const [camera] = useState(() => new MapCamera());
   useEffect(() => () => camera.stop(), [camera]);
   const phone = usePhoneLayout();
-  const view = useMapView(camera, scene, phone ? 'mid' : 'near');
   const [focus, setFocus] = useState<string | null>(null);
   /** The keys brought the focus there: nothing else says then which session it is on. */
   const [byKeys, setByKeys] = useState(false);
   const [pointed, setPointed] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
+  const hits = useMemo(() => found(atPlaces.nodes, typed ?? ''), [atPlaces.nodes, typed]);
+  /** Where the map opens. */
+  const opensAt = () =>
+    (phone ? firstLook(atPlaces, camera.size) : null) ?? fit(atPlaces.bounds, camera.size);
+  const all = useScreens({ camera, map: atPlaces, phone, hits, focus, home: opensAt });
+  const grid = all.grid?.screens ?? null;
+  const scene = all.grid?.scene ?? atPlaces;
+  const view = useMapView(camera, scene, phone ? 'mid' : 'near', grid);
 
   // ------------------------------------------------------------ what shows live
 
@@ -144,10 +157,17 @@ export function MapPage(): ReactNode {
   const up = sheet?.open ? sheeted?.key : undefined;
   /** The sheet gives way to its session's menu, which has the focus then. */
   const toMenu = useRef(false);
+  const stills = useStills(camera, scene, grid !== null, paneFor);
+  const around = useMemo(
+    // A phone's tiles are small and under no pointer: the one that is tapped is followed, in its sheet.
+    () => (grid && !phone ? { on: pointed ?? focus, stills } : null),
+    [grid, phone, pointed, focus, stills],
+  );
   const previews = usePreviews(camera, scene, {
     near,
     chosen: focus,
     only: sheeted?.key ?? null,
+    around,
     paneOf: paneFor,
   });
   const daemon = list.data?.daemon ?? true;
@@ -192,6 +212,8 @@ export function MapPage(): ReactNode {
   // ------------------------------------------------------------ where one looks
 
   const placed = useRef(false);
+  /** As `placed`, for what may follow only once it was drawn so. */
+  const [settled, setSettled] = useState(false);
   /** While a phone's sheet is up: where the map was before it, in a window of which size. */
   const home = useRef<{ cam: Camera; size: Size } | null>(null);
   /** Where one looks: where the map comes to rest; over a sheet where it is again after it. */
@@ -201,11 +223,25 @@ export function MapPage(): ReactNode {
   }, [camera]);
   useLayoutEffect(() => {
     camera.bound(scene.bounds);
-    if (placed.current || !ready || camera.size.width === 0) return;
+    // Whether it opens with all screens is the person's setting: without it one would see both.
+    if (placed.current || !ready || settingsNow.isPending || camera.size.width === 0) return;
     placed.current = true;
-    const first = phone ? firstLook(scene, camera.size) : null;
-    camera.move(fromAddress(at, camera.size) ?? first ?? fit(scene.bounds, camera.size));
-  }, [camera, scene, ready, at, phone]);
+    setSettled(true);
+    camera.move(fromAddress(opened.at, camera.size) ?? opensAt());
+    if (opened.all) all.show(true);
+    else if (!opened.at && !to && (settings?.mapAllScreens ?? true) && all.opens()) all.show();
+  });
+  // The address says that they show: Back from a session finds them again.
+  const allThere = useSearch({ from: '/map', select: (search) => search.all === true });
+  useEffect(() => {
+    if (!settled || all.on === allThere) return;
+    void navigate({
+      to: '/map',
+      search: (was) => ({ ...was, all: all.on ? true : undefined }),
+      replace: true,
+      resetScroll: false,
+    });
+  }, [settled, all.on, allThere, navigate]);
 
   const without = useSearch({ from: '/map', select: (search) => search.at === undefined });
   const viewless = useRef(without);
@@ -213,12 +249,18 @@ export function MapPage(): ReactNode {
     viewless.current = without;
     if (without) camera.redraw();
   }, [camera, without]);
-  // The address keeps the view, so Back from a session returns to it.
+  const gridded = useRef(all.on);
+  useLayoutEffect(() => {
+    gridded.current = all.on;
+  });
+  // The address keeps the view, so Back from a session returns to it. While all screens show it keeps
+  // where the map is behind them.
   useEffect(() => {
     let timer: number | undefined;
     let last = 0;
     let kept = '';
     const keep = () => {
+      if (gridded.current) return;
       const here = toAddress(look(), camera.size);
       if (here === kept) return;
       kept = here;
@@ -265,15 +307,31 @@ export function MapPage(): ReactNode {
   const { bounds } = scene;
   const goTo = useCallback(
     (node: MapNode, zoom = 1) => {
-      camera.fly(filled(centred(node.rect, zoom, camera.size), bounds, camera.size), still());
+      const there = grid
+        ? closeTo(grid, node.rect, camera.size)
+        : filled(centred(node.rect, zoom, camera.size), bounds, camera.size);
+      camera.fly(there, still());
       choose(node.key, true);
     },
-    [camera, choose, bounds],
+    [camera, choose, bounds, grid],
   );
+  /** To one that is only to be seen: among all screens no nearer than one is. */
+  const showIt = (node: MapNode) => {
+    if (!grid || near) return goTo(node, Math.max(camera.now.zoom, 0.63));
+    camera.fly(reveal(camera.now, node.rect, camera.size), still());
+    choose(node.key, true);
+  };
   const fitTo = (key?: string) => {
     const rect = key ? scene.region.get(key)?.rect : scene.bounds;
-    camera.fly(fit(rect ?? null, camera.size), still());
+    if (!grid) camera.fly(fit(rect ?? null, camera.size), still());
+    else if (!key || !rect) all.back();
+    else camera.fly(heldIn(grid, fit(rect, camera.size, grid.close), camera.size), still());
   };
+  /** Near enough for a chat and its box: the map from a card's size on, a tile as it is looked at. */
+  const closeBy = useCallback(
+    () => camera.now.zoom >= (grid ? grid.near * 0.995 : OPENS_FROM),
+    [camera, grid],
+  );
   /** From one session to its region; where that is too large for cards, as far as they still are. */
   const outOf = (key: string) => {
     const node = scene.node.get(key);
@@ -320,10 +378,10 @@ export function MapPage(): ReactNode {
       if (phone) {
         choose(node.key, true);
         setSheet({ key: node.key, open: true });
-      } else if (camera.now.zoom >= OPENS_FROM) open(node);
+      } else if (grid ? camera.now.zoom >= grid.close * 0.995 : closeBy()) open(node);
       else goTo(node);
     },
-    [camera, open, goTo, choose, phone],
+    [camera, open, goTo, choose, phone, grid, closeBy],
   );
 
   // The head of the card whose sheet is up stands over it: the one that did was another session's.
@@ -364,11 +422,13 @@ export function MapPage(): ReactNode {
   // Show on the map: from a session's menu or the palette (`?to=`), once it is known.
   useEffect(() => {
     if (!to || !ready || camera.size.width === 0) return;
+    // Its place is asked for, which the grid does not have.
+    if (all.on) return all.hide();
     const node = scene.node.get(to);
     if (node) goTo(node);
     else toast(MAP.notOnMap);
     void navigate({ to: '/map', search: (was) => ({ ...was, to: undefined }), replace: true });
-  }, [to, ready, scene.node, camera, goTo, navigate]);
+  }, [to, ready, scene.node, camera, goTo, navigate, all.on, all.hide]);
 
   // A region that had to go elsewhere says so: nothing on the map moves unseen.
   const before = useRef(places.data?.places);
@@ -379,7 +439,7 @@ export function MapPage(): ReactNode {
     const key = byUs ? null : regionMoved(before.current, places.data?.places);
     before.current = places.data?.places;
     const region = key ? scene.region.get(key) : undefined;
-    if (!region) return;
+    if (!region || gridded.current) return;
     toast(MAP.moved(region.name), {
       action: {
         label: MAP.goThere,
@@ -392,24 +452,26 @@ export function MapPage(): ReactNode {
 
   const chosenLines = settings?.mapLines ?? SWITCHED;
   const kinds = useMemo(() => new Set<Relation>(chosenLines), [chosenLines]);
-  const hits = useMemo(() => found(scene.nodes, typed ?? ''), [scene.nodes, typed]);
   // While several are chosen the map is about them: lines and names of the one in focus lay on them.
   const picking = picked.size > 0;
   // On a phone one goes on looking once the sheet is closed: the ring alone says where one was.
   const over = phone && up === undefined;
-  const subject = pointed ?? (picking || over ? null : focus);
+  // Between tiles that stand side by side no line says anything.
+  const subject = grid ? null : (pointed ?? (picking || over ? null : focus));
   const drawn = useMemo(
     () => linesFor(subject ? linesOf(scene, subject) : scene.lines, kinds, subject),
     [scene, kinds, subject],
   );
-  const far = camera.now.zoom < MID_FROM && subject === null;
+  const far = !grid && camera.now.zoom < MID_FROM && subject === null;
   const lit = useMemo(() => {
+    // All screens are narrowed to what was found; where nothing was, all of them are pale.
+    if (grid) return hits?.length === 0 ? NONE : null;
     if (hits) return new Set(hits.map((n) => n.key));
     // While several are chosen each counts the same.
     if (!focus || picked.size > 0 || over) return null;
     const own = linesOf(scene, focus);
     return own.length > 0 ? new Set([focus, ...own.flatMap((l) => [l.from, l.to])]) : null;
-  }, [hits, focus, scene, picked.size, over]);
+  }, [hits, focus, scene, picked.size, over, grid]);
   // Far out the words would cover the tiles they are about.
   const words =
     subject && view.level !== 'far'
@@ -420,6 +482,16 @@ export function MapPage(): ReactNode {
               : MAP.startedBy(scene.node.get(line.from)?.title ?? '')
             : [MAP.lines[line.kind], line.says].filter(Boolean).join(': ')
       : null;
+  const screens = useMemo(
+    () => (grid ? (node: MapNode) => (node.session ? stills.get(node.session.id) : null) : null),
+    [grid, stills],
+  );
+  // The small tiles are drawn on the canvas, which knows nothing of what changed in one.
+  const drawnTiles = grid !== null && view.level === 'far';
+  useEffect(
+    () => (drawnTiles ? stills.followAll(() => camera.redraw()) : undefined),
+    [drawnTiles, stills, camera],
+  );
   const drawing = {
     over: view.level !== 'far',
     // Between cards only those of one session: under so many cards the others were but stubs.
@@ -433,6 +505,7 @@ export function MapPage(): ReactNode {
     lead: MAP.lead,
     now,
     near,
+    screens,
   };
 
   // --------------------------------------------------------------------- acting
@@ -497,6 +570,16 @@ export function MapPage(): ReactNode {
     wentNearer.current = performance.now();
     camera.fly(there, still());
   };
+  /** A tile is looked at from near with one press; beside all of them one goes back to them. */
+  const pressTile = (hit: Hit, when: number) => {
+    if (hit && 'node' in hit) {
+      if (near && focus === hit.node.key) return choose(hit.node.key, true);
+      wentNearer.current = when;
+      goTo(hit.node);
+    } else if (hit) fitTo(hit.region.key);
+    else if (near && !(grid && atGrid(camera.now, grid))) all.back();
+    else setFocus(null);
+  };
   const onPress = (hit: Hit, more: boolean, at: Point, when: number) => {
     if (more) {
       if (hit && 'node' in hit) {
@@ -513,7 +596,8 @@ export function MapPage(): ReactNode {
       return;
     }
     if (sameTap(when)) return;
-    if (phone && tooSmall(camera.now.zoom)) goNearer(hit, at);
+    if (grid && !phone) pressTile(hit, when);
+    else if (phone && tooSmall(camera.now.zoom)) goNearer(hit, at);
     else if (!hit) setFocus(null);
     else if ('node' in hit && phone) {
       // A finger has no Shift: once several are being chosen each tap is one more or one less.
@@ -529,11 +613,11 @@ export function MapPage(): ReactNode {
   const write = useCallback(
     (node: MapNode) => {
       if (phone) return enter(node);
-      if (camera.now.zoom < OPENS_FROM) goTo(node);
+      if (!closeBy()) goTo(node);
       else choose(node.key, true);
       setBoxWanted(node.key);
     },
-    [camera, choose, goTo, enter, phone],
+    [closeBy, choose, goTo, enter, phone],
   );
   const acts = useMemo<CardActs>(
     () => ({
@@ -574,7 +658,11 @@ export function MapPage(): ReactNode {
     if (answering) closeAnswer();
     else if (typed !== null) closeSearch();
     else if (picked.size > 0) setPicks(NONE);
-    else if (focus && camera.now.zoom >= OPENS_FROM) outOf(focus);
+    else if (grid) {
+      // Where it flies to counts: a second press on the way back to the tiles leaves them.
+      if (atGrid(camera.goal, grid)) all.hide();
+      else all.back();
+    } else if (focus && camera.now.zoom >= OPENS_FROM) outOf(focus);
     else if (focus) setFocus(null);
     else fitTo();
   };
@@ -592,11 +680,13 @@ export function MapPage(): ReactNode {
     };
     const next = from
       ? neighbour(scene.nodes, from, arrow)
-      : [...scene.nodes].sort(
-          (a, b) =>
-            Math.hypot(a.rect.x - here.rect.x, a.rect.y - here.rect.y) -
-            Math.hypot(b.rect.x - here.rect.x, b.rect.y - here.rect.y),
-        )[0];
+      : grid
+        ? scene.nodes[0]
+        : [...scene.nodes].sort(
+            (a, b) =>
+              Math.hypot(a.rect.x - here.rect.x, a.rect.y - here.rect.y) -
+              Math.hypot(b.rect.x - here.rect.x, b.rect.y - here.rect.y),
+          )[0];
     if (next) choose(next.key);
   };
 
@@ -616,6 +706,8 @@ export function MapPage(): ReactNode {
   };
   /** The session in focus a cell that way, or with Shift its whole region. */
   const putBy = (arrow: Arrow, region: boolean): boolean => {
+    // All screens stand where there is room for them.
+    if (grid) return false;
     const node = focus ? scene.node.get(focus) : undefined;
     if (!node) return false;
     const made = region
@@ -651,10 +743,12 @@ export function MapPage(): ReactNode {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const tidy = () => {
-    const was = camera.now;
+    // What is laid out anew is the map: one sees it then.
+    const was = all.on ? opensAt() : camera.now;
+    if (all.on) all.hide(was);
     void tidyUp(queryClient, (places) => {
-      const all = places && boundsOf(places.regions.map(regionRect));
-      camera.fly(all ? fit(all, camera.size) : was, still());
+      const whole = places && boundsOf(places.regions.map(regionRect));
+      camera.fly(whole ? fit(whole, camera.size) : was, still());
     });
   };
   const tidyNow = useRef(tidy);
@@ -662,9 +756,21 @@ export function MapPage(): ReactNode {
     tidyNow.current = tidy;
   });
   useEffect(() => (ready ? offerTidy(() => tidyNow.current()) : undefined), [ready]);
+  const turnScreens = () => {
+    setSheet(null);
+    if (all.on) all.hide();
+    else if (scene.nodes.length > 0) all.show();
+  };
+  useEffect(() => {
+    if (!ready || settingsNow.isPending) return;
+    return offerScreens(() => {
+      // Asked for by name they come, and do not go.
+      if (!all.on) all.show();
+    });
+  }, [ready, settingsNow.isPending, all.on, all.show]);
   const nextWaits = () => {
     const next = nextWaiting(scene.nodes, focus);
-    if (next) goTo(next, Math.max(camera.now.zoom, 0.63));
+    if (next) showIt(next);
   };
 
   useShortcuts('map', {
@@ -680,6 +786,7 @@ export function MapPage(): ReactNode {
       if (!node) return false;
       pickAlso([node], 'turn');
     },
+    'map.screens': turnScreens,
     'map.search': openSearch,
     'map.in': () => zoomBy(1),
     'map.out': () => zoomBy(-1),
@@ -699,7 +806,9 @@ export function MapPage(): ReactNode {
   const named = subject ?? (byKeys ? focus : null);
   // A phone's sheet has the title itself.
   const labelled =
-    view.level === 'far' && up === undefined ? scene.node.get(named ?? '') : undefined;
+    view.level === 'far' && up === undefined
+      ? scene.node.get((grid ? pointed : named) ?? '')
+      : undefined;
   return (
     <PageFrame
       crumb={MAP_PAGE}
@@ -722,6 +831,8 @@ export function MapPage(): ReactNode {
             phone={phone}
             camera={camera}
             empty={scene.nodes.length === 0}
+            screens={all.on}
+            onScreens={turnScreens}
             kinds={kinds}
             more={drawn.more}
             onKinds={(mapLines) => save({ mapLines })}
@@ -762,7 +873,8 @@ export function MapPage(): ReactNode {
                 event.preventDefault();
                 closeSearch();
               }
-              const [first] = hits ?? [];
+              // Where it stands now: what was found knows its place on the map alone.
+              const first = scene.node.get(hits?.[0]?.key ?? '');
               if (event.key === 'Enter' && first) {
                 event.preventDefault();
                 setTyped(null);
@@ -782,6 +894,7 @@ export function MapPage(): ReactNode {
         camera={camera}
         lowered={typed !== null}
         scene={scene}
+        grid={grid}
         view={view}
         drawing={drawing}
         cards={
@@ -791,6 +904,7 @@ export function MapPage(): ReactNode {
             step={view.step}
             near={near}
             previews={previews}
+            stills={grid && stills}
             takes={boxOn}
             said={said}
             now={now}
@@ -809,7 +923,7 @@ export function MapPage(): ReactNode {
         onLand={onLand}
         joins={joins}
       >
-        {!phone && answering === null && (
+        {!phone && !grid && answering === null && (
           <Minimap
             camera={camera}
             scene={scene}
@@ -824,12 +938,9 @@ export function MapPage(): ReactNode {
           </div>
         )}
         {/* Never on the buttons of what a session asks. */}
-        {answering === null && (
-          <EdgeChips
-            camera={camera}
-            scene={scene}
-            onGo={(n) => goTo(n, Math.max(camera.now.zoom, 0.63))}
-          />
+        {answering === null && <EdgeChips camera={camera} scene={scene} onGo={showIt} />}
+        {grid && answering === null && (
+          <ShownLine camera={camera} scene={scene} screens={grid} phone={phone} />
         )}
         {front?.session && (writes || answering === front.key) && (
           <Suspense>

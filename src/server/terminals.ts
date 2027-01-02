@@ -43,6 +43,7 @@ import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
 import { searchResumable } from '../core/resume-search.ts';
 import { secret } from '../core/secrets.ts';
+import { noteElsewhere, noteTyped, pressesEnter } from '../core/sent-from.ts';
 import { capRefusal, runningNow, sessionCaps } from '../core/session-cap.ts';
 import {
   createGroup,
@@ -54,6 +55,7 @@ import {
   reorderGroups,
   setMembers,
 } from '../core/session-groups.ts';
+import { OWNER, recordSend } from '../core/session-sends.ts';
 import { liveSignature } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import {
@@ -134,6 +136,7 @@ import type {
   HostedTicketsResponse,
   HostedTokenResponse,
   HostedWorktreeResponse,
+  SentFrom,
   SessionAskResponse,
   SessionAsksResponse,
   SessionGroupRemoved,
@@ -186,6 +189,7 @@ import { AT_PREFIX, atTarget } from './link/paths.ts';
 import { LONG_AT_COMPUTER } from './long-routes.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MAP_PREVIEWS, MapPreviews, mapPreviewRoutes } from './map-previews.ts';
+import { MAP_STILLS, MapStills, mapStillRoutes } from './map-stills.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
 import { masterTalkRoutes, TALK_PREFIX } from './master/talk-routes.ts';
@@ -210,6 +214,7 @@ import { sdkControlRoutes } from './sdk-control-routes.ts';
 import { sdkCall } from './sdk-sessions.ts';
 import type { SelfControl } from './self-control.ts';
 import { selfControlRoutes } from './self-control-routes.ts';
+import { sentFrom, sentFromRequest } from './sent-from.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 import { folderRefusal, sdkRefusal, startKind, switchRefusal } from './start-kind.ts';
 import type { TeamPost } from './team-post.ts';
@@ -235,6 +240,8 @@ export interface BridgeSocket {
   asked: boolean;
   /** The paired device that opened it (the gate's verdict); none from this machine. */
   device?: string;
+  /** Where its owner types from (src/server/sent-from.ts); null when nothing says. */
+  from?: SentFrom | null;
   /** The linked computer that opened it, by its key (link/relay.ts). */
   computer?: { id: string; direct: boolean };
   /** Its viewer never sizes the terminal: a paired device, here or with the linked computer. */
@@ -473,6 +480,7 @@ export class TerminalBridge {
     if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
     if (path === ACCESS_PREFIX) return true;
     if (path === MAP_PREVIEWS) return this.#options.chat !== undefined;
+    if (path === MAP_STILLS) return true;
     if (path === TEAMS_PREFIX || path.startsWith(`${TEAMS_PREFIX}/`)) return true;
     if (path === DAEMON_PREFIX || path.startsWith(`${DAEMON_PREFIX}/`)) {
       return this.#options.daemonRestart !== undefined;
@@ -652,6 +660,7 @@ export class TerminalBridge {
       behind: false,
       asked: false,
     };
+    data.from = sentFromRequest(req, this.#options.db, caller);
     if (caller.kind === 'device') data.device = caller.device;
     if (caller.kind === 'computer') data.computer = { id: caller.computer, direct: caller.direct };
     if (caller.kind === 'device' || (caller.kind === 'computer' && caller.device)) {
@@ -888,6 +897,7 @@ export class TerminalBridge {
         ticket: body.ticket,
         start: typeof body.startWork === 'boolean' ? body.startWork : null,
       });
+      const askedAt = Date.now();
       const session = await call(
         'create',
         {
@@ -903,6 +913,11 @@ export class TerminalBridge {
         },
         opts,
       );
+      // The owner's own first words, with where they wrote them: its chat and its hook find them.
+      if (text('prompt')?.trim() && prompt) {
+        const words = { via: 'new' as const, text: prompt, from: sentFrom(c, db) };
+        recordSend(db, session, OWNER, words, askedAt);
+      }
       // The ticket named is the session's own from here on, whatever its name or folder read as.
       keepStartTicket(db, session.id, ticketOf(db, body.ticket));
       if (team) addStarted(db, team, session.id, prompt, settings);
@@ -1095,6 +1110,15 @@ export class TerminalBridge {
         }),
       );
     }
+    // And what all the others showed last, when all screens show.
+    mapStillRoutes(
+      app,
+      new MapStills({
+        db,
+        read: (id) => call('read', { id }, { ...opts, timeoutMs: 10_000 }),
+        locate: (session) => locator(db, session)(),
+      }),
+    );
     sdkControlRoutes(
       app,
       db,
@@ -1113,10 +1137,12 @@ export class TerminalBridge {
       );
     }
     // The helper: its conversation, answers streamed, its changes undone (src/server/helper/).
-    if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody);
+    // Where the owner wrote last, though it went to no session.
+    const wrote = (c: Context) => noteElsewhere(db, sentFrom(c, db));
+    if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody, wrote);
     // The master agent: its chat, cards pressed, Send as mine (src/server/master/).
     if (this.#options.master) {
-      masterRoutes(app, this.#options.master, jsonBody);
+      masterRoutes(app, this.#options.master, jsonBody, wrote);
       // `vitrine master tell` and `ask`: what a session writes to it; a command only.
       masterTalkRoutes(app, this.#options.master.talks, jsonBody, {
         findSession: this.#options.vaultFindSession,
@@ -1363,6 +1389,7 @@ export class TerminalBridge {
         if (typeof value !== 'string') throw new HostedError(`${key}: text`, 400);
         return value;
       };
+      const askedAt = Date.now();
       const done = await branchSession(
         {
           db,
@@ -1377,6 +1404,11 @@ export class TerminalBridge {
           prompt: text('prompt'),
         },
       );
+      const words = text('prompt')?.trim() ? text('prompt') : null;
+      if (words) {
+        const first = { via: 'new' as const, text: words, from: sentFrom(c, db) };
+        recordSend(db, done.session, OWNER, first, askedAt);
+      }
       // The original's page and row say it has a branch now.
       this.#options.hub?.notify([done.parentId]);
       return c.json({ ...done, session: facts(done.session) } satisfies HostedBranchResponse, 201);
@@ -1521,7 +1553,11 @@ export class TerminalBridge {
     data: string | Uint8Array,
   ): void {
     if (typeof data !== 'string') {
-      if (data[0] === 2) conn.input(data.subarray(1));
+      if (data[0] !== 2) return;
+      const keys = data.subarray(1);
+      // Kept before the keys go: the session's prompt hook asks who pressed Enter last.
+      if (pressesEnter(keys)) this.#typed(ws.data);
+      conn.input(keys);
       return;
     }
     let msg: unknown;
@@ -1554,6 +1590,15 @@ export class TerminalBridge {
     } else if (m.t === 'detach') {
       conn.close();
       ws.close(1000, 'detached');
+    }
+  }
+
+  /** Enter was pressed in this view: where its owner types from (src/core/sent-from.ts). */
+  #typed({ session, from = null }: BridgeSocket): void {
+    try {
+      noteTyped(this.#options.db, session, from);
+    } catch (error) {
+      console.error(error);
     }
   }
 

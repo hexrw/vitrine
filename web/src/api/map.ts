@@ -1,9 +1,17 @@
-// Where each session stands on the map, and who started whom (GET /api/map; docs/map.md), and what
-// the nearest ones show (GET /api/map/previews); and putting them elsewhere (PUT /api/map/places). Who the sessions are and how they do is in the
+// Where each session stands on the map, and who started whom (GET /api/map; docs/map.md); what the
+// nearest ones show (GET /api/map/previews) and what all others showed last (GET /api/map/stills); and
+// putting them elsewhere (PUT /api/map/places). Who the sessions are and how they do is in the
 // Sessions list's answer, which every page shares.
-import type { MapChange, MapPreviewEvent, MapResponse, MapTidied } from '@shared/types';
+import type {
+  MapChange,
+  MapPreviewEvent,
+  MapResponse,
+  MapStillsResponse,
+  MapTidied,
+} from '@shared/types';
 import { queryOptions } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
+import { bridgeApi } from './hosted-api';
 import { followLines } from './line-stream';
 
 export const mapQuery = queryOptions({
@@ -40,3 +48,7 @@ export const followPreviews = (
     },
     signal,
   );
+
+/** What the sessions named in `path` (lib/map/still.ts) showed last. */
+export const mapStills = (path: string, signal: AbortSignal) =>
+  bridgeApi<MapStillsResponse>(path, { signal });

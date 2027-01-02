@@ -1964,6 +1964,11 @@ export interface AppSettings {
    */
   thisComputer?: ThisComputer;
   /**
+   * Tell a session, with a prompt, where the owner writes from when that changed (docs/sent-from.md);
+   * default true. What is kept and shown to the owner does not follow it.
+   */
+  tellSentFrom?: boolean;
+  /**
    * Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the web server holds the
    * system's idle sleep off while the condition holds: never (`off`, the default), while a
    * session works, while remote access is on, either, or always. Mac-only, never the helper's.
@@ -2152,7 +2157,7 @@ export interface AppSettings {
   masterDailyBudgetUsd?: number;
   /** Messages the master may type into one session in an hour, 1 to 20. Default 3. */
   masterSendsPerSessionHour?: number;
-  /** Days the master's earlier conversations and their transcripts are kept, 1 to 365. Default 30. */
+  /** Days the master's earlier conversations and their transcripts are kept without use, 1 to 365. Default 7. */
   masterKeepDays?: number;
   /** The master's memory: off, nothing is written to it or loaded from it. Default true. */
   masterMemory?: boolean;
@@ -2298,6 +2303,8 @@ export interface AppSettings {
   teamWakes?: boolean;
   /** The lines the Map draws between sessions while none is chosen: `started`, `files`. */
   mapLines?: ('started' | 'files')[];
+  /** The Map opens with every session's screen while each tile can be read. Default true. */
+  mapAllScreens?: boolean;
   /**
    * Percent of the 5-hour window used on every account from which work that starts by itself waits
    * for the reset (src/core/plan-share.ts); 0: never. Default 85.
@@ -3628,6 +3635,8 @@ interface RecordBase {
   closedAt: number | null;
   /** Who moved it to its closing state; null while open. Always sent; optional for old fixtures. */
   closedBy?: RecordAuthor | null;
+  /** Where the owner gave their word on it in Vitrine: an answer, Mark done, Looks right. */
+  sentFrom?: SentFrom;
 }
 
 export interface GoalRecord extends RecordBase {
@@ -8736,6 +8745,14 @@ export interface HelperUndo {
 //                                      limit or the owner's usage limit, 503 without a usable claude
 //   POST   /api/master/stop            stops the answer -> MasterState
 //   POST   /api/master/new             a new, empty conversation -> MasterState
+//   GET    /api/master/conversations   -> MasterEarlierList: the earlier conversations, the one left
+//                                      last first
+//   GET    /api/master/conversations/:id  -> MasterEarlierConversation: one of them, to read
+//   POST   /api/master/conversations/:id/continue  it becomes the current one, the current one an
+//                                      earlier one -> MasterState; 409 while it answers
+//   DELETE /api/master/conversations/:id  Delete now -> MasterEarlierList: gone from the list at
+//                                      once, for good after a few seconds
+//   POST   /api/master/conversations/:id/keep  Undo of Delete now -> MasterEarlierList; 404 once gone
 //   POST   /api/master/cards/:id       MasterPress: the server runs the card's act, no model ->
 //                                      MasterState; 409 with why when done, dismissed or stale
 //   POST   /api/master/actions/:id/undo  puts a reversible act back -> MasterState; 409 with why
@@ -9019,6 +9036,35 @@ export interface MasterConversation {
   startedAt: number;
   lastAt: number;
   messages: MasterMessage[];
+}
+
+/** One earlier conversation of the master, as its list shows it. */
+export interface MasterEarlier {
+  id: string;
+  /** The owner's first words in it, cut; empty when they wrote nothing (check-ins, notes). */
+  title: string;
+  startedAt: number;
+  /** When something was last written in it. */
+  lastAt: number;
+  messages: number;
+  /**
+   * When it is deleted unless it is continued: masterKeepDays after its last use, after it was left,
+   * or after a server first had this list, whichever is latest.
+   */
+  deleteAt: number;
+}
+
+export interface MasterEarlierList {
+  /** masterKeepDays. */
+  keepDays: number;
+  conversations: MasterEarlier[];
+}
+
+/** One earlier conversation to read. */
+export interface MasterEarlierConversation extends Omit<MasterEarlier, 'messages'> {
+  messages: MasterMessage[];
+  /** False when Claude's side of it is gone: continued, the master starts fresh in it. */
+  resumes: boolean;
 }
 
 export interface MasterState {
@@ -9469,6 +9515,41 @@ export interface ChatPromptItem extends ChatItemBase {
    * owner's own, the page's, a wake-up's and the master's, and from an older server.
    */
   sentBy?: SessionSender;
+  /**
+   * Where the owner wrote it from (docs/sent-from.md); absent when nothing says: an older message,
+   * one that is not the owner's, and from an older server.
+   */
+  sentFrom?: SentFrom;
+}
+
+/**
+ * Where the owner wrote a message from, by what the server can be sure of (src/server/sent-from.ts).
+ * desktop: the desktop app; browser: a browser on this computer; here: this computer, no more is
+ * known; phone-app: the iPhone app; device: a paired device's browser; computer: a linked computer;
+ * terminal: typed in a terminal outside Vitrine, or sent by a command there.
+ */
+export type SentKind =
+  | 'desktop'
+  | 'browser'
+  | 'here'
+  | 'phone-app'
+  | 'device'
+  | 'computer'
+  | 'terminal';
+export type SentForm = 'phone' | 'tablet' | 'computer';
+export interface SentFrom {
+  kind: SentKind;
+  /** The paired device's or the linked computer's name then, as the owner named it; never its address. */
+  name?: string;
+  /** What a paired device is, when its browser says. */
+  form?: SentForm;
+  /** The page said that its screen was as narrow as a phone's: a hint, apart from the kind. */
+  narrow?: boolean;
+}
+
+/** The owner's last message, and when (`vitrine presence --json`). */
+export interface SentLast extends SentFrom {
+  at: number;
 }
 
 /** The session that sent a prompt or keys to a hosted session by command. */
@@ -14004,6 +14085,33 @@ export type MapPreviewEvent =
   | { t: 'none'; id: string }
   | { t: 'ping' };
 
+/** A line of what a session showed last: what the person wrote, what Claude said, what it did. */
+export interface MapStillLine {
+  by: 'you' | 'claude' | 'did';
+  text: string;
+}
+
+/** What a session showed when the server last looked; `v` stands for exactly this. */
+export type MapStill =
+  /** Its newest messages as plain text, oldest first. */
+  | { t: 'chat'; id: string; v: string; lines: MapStillLine[] }
+  /** The last rows of its terminal as plain text; `cols`: how wide the terminal is. */
+  | { t: 'screen'; id: string; v: string; text: string; cols: number }
+  /** Nothing to show: no conversation yet and no terminal running, or no such session. */
+  | { t: 'none'; id: string }
+  /** What the page has of it, by the `v` it sent. */
+  | { t: 'same'; id: string };
+
+/**
+ * GET /api/map/stills?chat=<ids>&screen=<ids>: what many sessions showed last, each as its chat or as
+ * its terminal, for the tiles of the map that are not followed live (docs/map.md, "All screens"). At
+ * most 100 hosted sessions in all; an id may carry the `v` the page has of it: `<id>~<v>`.
+ */
+export interface MapStillsResponse {
+  /** In the order asked. */
+  stills: MapStill[];
+}
+
 /** GET /api/worktrees/overlaps: by session, who else is changing its files (names, never content). */
 export interface WorktreeOverlapsResponse {
   sessions: Record<string, WorktreeOverlap[]>;
@@ -14079,6 +14187,8 @@ export interface Blocker {
   clearedBy: 'session' | 'owner' | 'vitrine' | null;
   /** What the owner told the session. */
   answer: string | null;
+  /** Where they answered from; absent when nothing says. */
+  answerFrom?: SentFrom;
 }
 
 /** What a row and a card say of it. */

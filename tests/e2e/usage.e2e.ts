@@ -8,7 +8,7 @@
 // phone's width too; Read now; Forget on another account asks first.
 import { expect, type Page, test } from '@playwright/test';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../../src/shared/types.ts';
-import { choosePage } from './column.ts';
+import { choosePage, paletteButton } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { changeAnswer, wholeAnswer } from './whole-answer.ts';
@@ -609,7 +609,7 @@ test('every subscription on a phone: the active one first, its word and its rese
 test('the palette finds the plan limits by the words people type', async ({ page }) => {
   await page.goto('/usage');
   // The page listens for the key once it is drawn.
-  await expect(page.getByRole('link', { name: 'Search everything', exact: true })).toBeVisible();
+  await expect(paletteButton(page)).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog');
   await palette.getByRole('combobox').fill('subscriptions');

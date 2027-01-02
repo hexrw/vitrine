@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type { ImproveBatchesResponse, ProjectsResponse } from '../../src/shared/types.ts';
-import { choosePage } from './column.ts';
+import { choosePage, paletteButton } from './column.ts';
 import {
   AUDIT_FINDING,
   BATCH,
@@ -339,7 +339,7 @@ test('Improvements: Audit now from the palette, the last audit’s line, and its
   // The palette's entry opens the same confirm, which names the most it may spend.
   await page.goto('/everything');
   // The page listens for the key once it is drawn.
-  await expect(page.getByRole('link', { name: 'Search everything', exact: true })).toBeVisible();
+  await expect(paletteButton(page)).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog');
   await palette.getByRole('combobox').fill('audit now');

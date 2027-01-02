@@ -161,7 +161,7 @@ vitrine master tell "Import done; the old table can go once PR 12 is in."   # no
 
 ## Heavy commands
 
-Before work that loads the machine for long, or that opens a window or an app, run `vitrine presence`: when it says `here` or `near`, the person is at this computer, so keep it small, wait, or tell them first.
+Before work that loads the machine for long, or that opens a window or an app, run `vitrine presence`: when it says `here` or `near`, the person is at this computer, so keep it small, wait, or tell them first. It also says where the owner wrote from last (`--from`: one word): from a phone, answer short, open no window for them and ask nothing that needs the computer.
 
 To put a page, this session's folder or a file of it on the person's screen, never run `open`, `osascript` or `xdg-open`: `vitrine system open-url <address> --why "<one line>"` (or `open-folder`, `show-file`) asks them, and `vitrine help system` says the rest. For something in another program, `vitrine system list` names the actions the person saved for sessions, and `vitrine system run "<name>" --arg <input>=<value> --why "<one line>"` asks for one; when none fits and they will want it again, write one for them to read and save: `vitrine system propose "<name>" --kind <kind> --file <file> --why "<one line>"`.
 

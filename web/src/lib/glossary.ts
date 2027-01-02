@@ -304,6 +304,8 @@ export const IMPROVE_ACTIONS = {
 } as const;
 /** In the palette; on the Map itself it is under Show. */
 export const MAP_TIDY = 'Tidy up the map';
+/** In the palette; on the Map itself it is a button of its bar. */
+export const MAP_SCREENS = 'Show all screens';
 
 /**
  * What a running session is doing now, in two or three words, from its newest tool call (its row
@@ -335,6 +337,8 @@ export const USING_BROWSER = DOING.browser;
 export const HELPER = 'Helper';
 /** The master's Memory page, as the palette names it; its own words are in glossary-master.ts. */
 export const MASTER_MEMORY = 'Master memory';
+/** The master's earlier conversations, as the palette names them. */
+export const MASTER_EARLIER = 'Earlier master conversations';
 /** The master's one-off check-in, as the Master page's button and the palette name it. */
 export const CHECK_IN_NOW = 'Check in now';
 /** What a failed Check in now says before why. */

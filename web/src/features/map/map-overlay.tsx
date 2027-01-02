@@ -8,6 +8,7 @@ import { rectInWindow, seenOf } from '@/lib/map/camera';
 import { percentOf } from '@/lib/map/levels';
 import { SMALL_FROM } from '@/lib/map/minimap';
 import type { MapNode, Scene } from '@/lib/map/scene';
+import { atGrid, type Screens, shownIn } from '@/lib/map/screens';
 import { beyond } from '@/lib/map/view';
 import { cn } from '@/lib/utils';
 import type { MapCamera } from './map-camera';
@@ -97,6 +98,35 @@ export function EdgeChips({
         );
       })}
     </div>
+  );
+}
+
+/** Where not all screens fit: how many of them stand in the window, and which come first. */
+export function ShownLine({
+  camera,
+  scene,
+  screens,
+  phone,
+}: {
+  camera: MapCamera;
+  scene: Scene;
+  screens: Screens;
+  phone: boolean;
+}): ReactNode {
+  const shown = useFollowed(
+    camera,
+    () =>
+      atGrid(camera.now, screens) ? shownIn(scene.nodes, seenOf(camera.now, camera.size)) : null,
+    Object.is,
+  );
+  if (shown === null || screens.fits) return null;
+  return (
+    <p
+      data-map-shown=""
+      className="pointer-events-none absolute right-2 bottom-2 z-10 rounded-lg border border-border bg-card px-2 py-1 text-muted-foreground text-xs tabular-nums shadow-(--lift-shadow)"
+    >
+      {phone ? MAP.shown(shown, scene.nodes.length) : MAP.shownFirst(shown, scene.nodes.length)}
+    </p>
   );
 }
 

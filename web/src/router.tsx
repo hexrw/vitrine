@@ -48,6 +48,7 @@ import {
   parseImprovementsSearch,
   parseInboxSearch,
   parseMapSearch,
+  parseMasterEarlierSearch,
   parseRoutinesSearch,
   parseSettingsSearch,
   parseTerminalsSearch,
@@ -351,6 +352,17 @@ const masterMemoryRoute = createRoute({
   ),
 });
 
+/** The master's earlier conversations, and one of them (`?id=`): `/master/earlier`. */
+const masterEarlierRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/master/earlier',
+  validateSearch: parseMasterEarlierSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/master-earlier-route')),
+    'MasterEarlierRoute',
+  ),
+});
+
 /** What sessions used: `/usage?range=30&split=model&session=<id>` (docs/usage.md). */
 const usageRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -574,6 +586,7 @@ const routeTree = rootRoute.addChildren([
   limitsRoute,
   masterRoute,
   masterMemoryRoute,
+  masterEarlierRoute,
   projectsRoute,
   projectRoute,
   ticketsRoute,

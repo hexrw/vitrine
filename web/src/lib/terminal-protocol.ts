@@ -1,6 +1,7 @@
 // The browser's side of a hosted session's terminal WebSocket (the contract is in
 // src/shared/types.ts, hosted sessions): reading the server's frames, writing the browser's, and
 // how long to wait before connecting again. No DOM here, so it runs (and is tested) anywhere.
+import { FROM_QUERY } from '@shared/sent-hint';
 import type {
   HostedSession,
   HostedTerminalClientMessage,
@@ -121,9 +122,12 @@ export function terminalUrl(
   id: string,
   token: string,
   size: TerminalSize | null,
+  /** What the page says of where it is shown (lib/sent-from.ts). */
+  hints = '',
 ): string {
   const scheme = page.protocol === 'https:' ? 'wss:' : 'ws:';
   const query = new URLSearchParams({ token });
+  if (hints) query.set(FROM_QUERY, hints);
   if (size) {
     query.set('cols', String(size.cols));
     query.set('rows', String(size.rows));

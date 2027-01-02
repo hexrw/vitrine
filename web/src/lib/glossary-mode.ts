@@ -1,5 +1,6 @@
-// The modes' words (docs/web.md, "Simple mode and Advanced mode"): the switch in Settings, at the
-// column's foot and in the palette, and the line on a page the simple mode hides. The setting's own
+// The modes' words (docs/web.md, "Simple mode and Advanced mode"): the switch in Settings, on
+// the rail under its pages, in the palette and in a narrow window's Sessions dropdown, and the line
+// on a page the simple mode hides. The setting's own
 // name and description come from src/shared/settings-registry.ts.
 
 /** The full app: every page. The setting's label. */
@@ -9,12 +10,14 @@ export const ADVANCED_MODE = 'Advanced mode';
 export const SIMPLE_VIEW = 'Simple view';
 
 export const MODE = {
-  /** The switch's two actions, in the column's foot and the palette. */
+  /** The word under the switch on the rail, which has no room for the whole name. */
+  word: 'Advanced',
+  /** The switch's two actions, in the palette and the Sessions dropdown. */
   turnOn: 'Turn on Advanced mode',
   turnOff: 'Back to the simple view',
   /** Extra words the palette finds the switch by. */
   words: 'mode simple advanced everything all pages full app hide show',
-  /** The column's foot: what the button does now. */
+  /** The tip of the rail's switch: what shows now, and what the other mode shows. */
   footOn: 'Advanced mode is on: every page shows. Turn it off for the simple view',
   footOff: 'Simple view: Sessions, To do and the Inbox. Turn on Advanced mode for every page',
   /** The one line on a page the simple mode hides, opened by its address. */
@@ -31,6 +34,8 @@ export const MODE = {
   phone: 'A phone always shows the simple view.',
   /** The same on a paired device that is no computer (lib/device.ts, alwaysSimple). */
   device: 'A paired phone or tablet always shows the simple view.',
+  /** On a phone, the last line of its More sheet: where the pages it leaves out are. */
+  onComputer: 'Every page shows on a computer in Advanced mode.',
   /** Said once the switch has flipped. */
   nowAdvanced: 'Advanced mode is on',
   nowSimple: 'Simple view',

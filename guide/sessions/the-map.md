@@ -1,9 +1,9 @@
 ---
 title: The Map
-summary: See every session at once as one large picture you can zoom and arrange, watch and write to the nearest ones, and send one message to several.
+summary: See every session's screen at once, or all of them as one large picture you can zoom and arrange, watch and write to the nearest ones, and send one message to several.
 section: Sessions
 order: 239
-keywords: [map, map levels, near and far, diagram, canvas, graph, overview of all sessions, zoom, zoom out, pan, all sessions at once, relations, who started whom, same files, lines between sessions, big picture, many sessions, live preview, message several sessions, send to all, select several, broadcast, write from the map, arrange, rearrange, move a session on the map, drag, tidy up, lay out, small map, minimap, map on my phone]
+keywords: [map, all screens, every screen, screens side by side, grid of sessions, tiles, windows at a glance, wall of sessions, previews of all sessions, map levels, near and far, diagram, canvas, graph, overview of all sessions, zoom, zoom out, pan, all sessions at once, relations, who started whom, same files, lines between sessions, big picture, many sessions, live preview, message several sessions, send to all, select several, broadcast, write from the map, arrange, rearrange, move a session on the map, drag, tidy up, lay out, small map, minimap, map on my phone]
 ---
 
 The Map shows every session that runs, and those that rested for less than a day, each at a place of its own that it keeps. Sessions of one team stand together, then those of one project; each linked computer has a part of its own.
@@ -13,6 +13,19 @@ The Map shows every session that runs, and those that rested for less than a day
 Press **Map** in the sidebar, under **Sessions**, or G then W. On a phone it is under **More** ([On a phone](#on-a-phone)).
 
 To find one session on it, open its menu in the Sessions list and choose **Open elsewhere**, then **Map**. The palette (⌘K) has **Show on the map** too.
+
+## See every session's screen at once
+
+**All screens** in the bar, or A, puts every session side by side, as large as the window allows: each tile shows the end of its chat or its terminal, with its icon, its title and its state. A team's and a project's sessions stand together under their name. Those that need you come first, with an orange edge.
+
+- Click a tile, or go to it with the arrow keys and press Enter: you come close to that session, which goes on live, with its message box. Enter once more opens it.
+- Esc goes back to all of them, and once more to the map where you left it. So does A.
+- The tiles round the pointer, at most 12, keep up at once. The others are looked at again every few seconds; one that could not be says from when it is, such as "As of 3m ago".
+- With very many, the tiles are small and show a picture of their lines, and a line says how many of them you see. Scroll for the rest, or press / and type what you look for: only those that match stay, and grow.
+
+The Map opens with all screens while the tiles are large enough to read. **The map opens with all screens** in Settings, **Sessions**, turns that off. The palette has **Show all screens**.
+
+Nothing changes places while you look. Press A twice to have them in order again, those that need you first. What is plainly a secret, such as an API key in a command, is left out of a tile.
 
 ## Look around and zoom
 
@@ -80,6 +93,7 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 | I | Write to the session, or to all you chose |
 | X | Choose it too, or leave it out |
 | W | The next one that waits for you |
+| A | **All screens**, and back to the map |
 | / | **Search the map** |
 | + and - | **Zoom in**, **Zoom out** |
 | 0 | The whole map |
@@ -92,6 +106,7 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 Tap **More**, then **Map**. It opens on the team or project that needs you, or else on the one that did something last. Move it with one finger, zoom with two; **Fit** shows everything.
 
 - Tap a session: a sheet shows its chat or its terminal as it goes on, with the message box, **Open session** and, when it asks you something, **Answer…**. Swipe the sheet down to close it, or press the three dots at its top for the session's menu.
+- The button with the small squares shows all screens, two side by side; a tap on one opens its sheet.
 - While everything shows, the tiles are too small for a finger: a tap goes to that team or project first.
 - Hold a session for a moment to open its menu.
 

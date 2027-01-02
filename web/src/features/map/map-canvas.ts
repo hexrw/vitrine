@@ -10,6 +10,7 @@ import { HEAD_SIGN, HEAD_WAITS, headOf } from '@/lib/map/head';
 import { textStep } from '@/lib/map/levels';
 import type { Bundle, MapLine, Relation } from '@/lib/map/lines';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
+import { barsOf, type Shown } from '@/lib/map/still';
 import {
   edgeToward,
   headHeight,
@@ -57,6 +58,8 @@ export interface Drawing {
   names: Map<string, Rect>;
   /** What a hand puts elsewhere at the moment. */
   carried: Carried | null;
+  /** All screens show: what a session's tile shows of its own. Null: the map as it is. */
+  screens: ((node: MapNode) => Shown | null) | null;
 }
 
 export interface Carried {
@@ -214,7 +217,9 @@ function ground(
 function tileAt(cam: Camera, scene: Scene, n: MapNode, by: Point = { x: 0, y: 0 }): Rect {
   const at = rectInWindow(cam, moved(n.rect, by));
   const region = scene.region.get(n.region);
-  return region ? underHead(at, rectInWindow(cam, moved(region.rect, by)), cam.zoom) : at;
+  return region
+    ? underHead(at, rectInWindow(cam, moved(region.rect, by)), cam.zoom, region.head)
+    : at;
 }
 
 /** Two people, the sign of a team, as its heading in the list has it; from `x`, HEAD_SIGN wide. */
@@ -247,9 +252,10 @@ function head(
   // Both stay in sight while a part of the region is, as its edges leave the window.
   const [left, right] = [Math.max(at.x, 0), Math.min(at.x + at.w, width)];
   if (right - left < NAMED_FROM) return;
-  const room = strip ? strip.h : headHeight(at, zoom);
+  const room = strip ? strip.h : headHeight(at, zoom, r.head);
   const top = strip ? strip.y : at.y;
-  const large = strip ? 0 : NAME_NEAR_PX * zoom;
+  // Over a grid of tiles as large as they can be it keeps its size.
+  const large = strip || r.head !== undefined ? 0 : NAME_NEAR_PX * zoom;
   const size = Math.round(Math.max(10, Math.min(NAME_PX, room * 0.95), large));
   const y = top + nameMiddle(room);
   const fonts = {
@@ -376,6 +382,59 @@ function tile(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, at: Rect): void 
   }
   ctx.globalAlpha = before;
   if (among) tick(ctx, paint, at);
+}
+
+/** So strong are the lines of a tile's picture, by who wrote them. */
+const SAID = { you: 0.65, claude: 0.42, did: 0.2 } as const;
+/** From one line of the picture to the next, and how high each is. */
+const BAR_STEP = 5;
+const BAR = 2.5;
+
+/**
+ * A tile where all screens show and none is large enough to be read: its mark, title and state, and
+ * its screen as lines, where the words of a larger one stand.
+ */
+function screenTile(ctx: Ctx, d: Drawing, n: MapNode, at: Rect, still: Shown | null): void {
+  const { paint } = d;
+  const among = d.picked.has(n.key);
+  const strong = ctx.globalAlpha;
+  const k = Math.max(0.7, Math.min(1.2, at.w / 180));
+  box(ctx, at, 8 * k);
+  ctx.fillStyle = among ? paint.picked : (paint.tint[n.color] ?? paint.card);
+  ctx.fill();
+  ctx.lineWidth = n.waits ? 2 : 1;
+  ctx.strokeStyle = n.waits ? paint.waiting : n.blocked ? paint.ink : paint.cardEdge;
+  ctx.stroke();
+  if (n.long) {
+    box(ctx, inflate(at, -2), 7 * k);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = paint.gold;
+    ctx.stroke();
+  }
+  const pad = 7 * k;
+  const [left, right, line] = [at.x + pad, at.x + at.w - pad, at.y + pad + 7 * k];
+  badge(ctx, d, n, { x: left + 7 * k, y: line }, 0.8 * k);
+  ctx.globalAlpha = strong;
+  const size = (n.waits ? 10 : 8) * k;
+  mark(ctx, paint, n.shape, { x: right - size / 2, y: line }, size);
+  ctx.font = `500 ${Math.round(11 * k * 2) / 2}px ${paint.font}`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = n.faint && !among ? paint.soft : paint.ink;
+  const from = left + 18 * k;
+  ctx.fillText(cut(ctx, n.title, right - size - 5 * k - from), from, line + 0.5);
+  if (!still) return;
+  const top = line + 13 * k;
+  const wide = right - left;
+  const [step, high] = [BAR_STEP * k, BAR * k];
+  const fade = strong * (n.faint ? 0.6 : 1);
+  for (const bar of barsOf(still, Math.floor((at.y + at.h - pad - top) / step))) {
+    ctx.globalAlpha = fade * SAID[bar.by];
+    ctx.fillStyle = bar.by === 'you' ? (paint.icon[n.color] ?? paint.ink) : paint.ink;
+    const x = left + bar.from * wide;
+    ctx.fillRect(x, top + bar.row * step, Math.max(2, (bar.to - bar.from) * wide), high);
+  }
+  ctx.globalAlpha = strong;
 }
 
 /** The point halfway along a curve, and where it bends: a little aside, so two lines part. */
@@ -510,7 +569,7 @@ function regionsNow({ scene, carried: c }: Drawing): readonly MapRegion[] {
 /** The regions whose head is above the window, each with the strip that holds its name. */
 export const strips = (scene: Scene, cam: Camera, width: number): [MapRegion, Rect][] =>
   scene.regions.flatMap((r) => {
-    const strip = stripOf(rectInWindow(cam, r.rect), cam.zoom, width);
+    const strip = stripOf(rectInWindow(cam, r.rect), cam.zoom, width, r.head);
     return strip ? [[r, strip] as [MapRegion, Rect]] : [];
   });
 
@@ -795,13 +854,16 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
   const tiles = nodes.filter((n) => !cards.has(n.key) && n.key !== inHand);
   for (const n of tiles) {
     fade(bright(n));
-    tile(ctx, d, n, on(n));
+    if (d.screens) screenTile(ctx, d, n, on(n), d.screens(n));
+    else tile(ctx, d, n, on(n));
   }
   ctx.globalAlpha = 1;
   // Over the tiles: one that went under a tile came out again as if that session had it. Under the
   // marks and the names. Those of a session in the hand would still end where it stood.
   const said = d.over || inHand ? [] : lines(ctx, cam, d);
-  for (const n of tiles) {
+  // A tile that shows its screen has its mark beside its title.
+  const marked = d.screens ? [] : tiles;
+  for (const n of marked) {
     if (n.waits) continue;
     fade(bright(n));
     const r = on(n);
@@ -812,7 +874,7 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
     head(ctx, d, r, at(r.rect), zoom, size.width);
   }
   // What waits is last, over everything.
-  for (const n of tiles) {
+  for (const n of marked) {
     if (!n.waits) continue;
     fade(bright(n));
     const r = on(n);
@@ -836,6 +898,6 @@ export function drawMap(ctx: Ctx, cam: Camera, size: Size, density: number, d: D
 export const headAt = (cam: Camera, r: MapRegion, p: Point): boolean => {
   const top = toWindow(cam, r.rect);
   const wide = r.rect.w * cam.zoom;
-  const tall = Math.max(14, headHeight(rectInWindow(cam, r.rect), cam.zoom));
+  const tall = Math.max(14, headHeight(rectInWindow(cam, r.rect), cam.zoom, r.head));
   return p.x >= top.x && p.x < top.x + wide && p.y >= top.y && p.y < top.y + tall;
 };

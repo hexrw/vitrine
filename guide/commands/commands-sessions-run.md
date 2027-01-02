@@ -62,7 +62,7 @@ A session cannot answer for you: `vitrine answer` is yours alone, as are changin
 | `vitrine team` | Reads who is in its [team](../sessions/teams.md) and what each does; `team on`, `team blocked` and `team done` say how its own part goes; `team new` makes a team of itself and of sessions it started, and your Inbox says so; `team tell lead` and `team tell all` write to teammates, and a lead gives a task with `team assign` |
 | `vitrine daemon restart --when-idle` | Asks for a restart of the session daemon once nothing works, after an update say; your Inbox says so, with **Cancel restart** ([Restart the session daemon when nothing works](../sessions/restart-the-session-daemon.md)) |
 | `vitrine limits`, `vitrine usage` | Reads how much of your plan is left ([Plan limits](../usage/plan-limits.md)) |
-| `vitrine presence` | Asks whether you are at the computer |
+| `vitrine presence` | Asks whether you are at the computer, and where you wrote from last |
 
 A session cannot stop the session daemon at once, which would end the turns of all the others: `vitrine session daemon --stop` is refused inside one.
 

@@ -4,6 +4,7 @@
 // written its line. The Claude session is the one the terminal runs now: Claude's live file for the
 // terminal's process names it at once after /clear, resume or fork; the record's id otherwise.
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { plainLine } from '../shared/plain-line.ts';
 import type { HostedRepliesResponse, HostedReply } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import { findHosted, getHosted, liveRecordOf } from './hosted.ts';
@@ -104,27 +105,6 @@ export function readReplies(path: string, tailBytes = TAIL_BYTES): RepliesRead {
 
 /** The line that sums a reply up is at most this many characters. */
 export const RESULT_CHARS = 200;
-
-/** One line of Markdown as plain text: no quote, heading, list or emphasis marks; a link as its text. */
-export function plainLine(line: string): string {
-  // Code keeps the marks inside it: set aside, and put back once the rest is plain.
-  const code: string[] = [];
-  return line
-    .replace(/^\s*(?:>\s*)*(?:#{1,6}\s+)?(?:(?:[-*+]|\d{1,3}[.)])\s+)?(?:\[[ xX]\]\s+)?/, '')
-    .replace(
-      /(`+)(.+?)\1(?!`)/g,
-      (_m, _ticks, inner: string) => `\uE000${code.push(inner) - 1}\uE001`,
-    )
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|~~)(?=\S)(.*?\S)\1/g, '$2')
-    .replace(/(^|[^\w])__(?=\S)(.*?\S)__(?!\w)/g, '$1$2')
-    .replace(/(^|[^\w*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\w*])/g, '$1$2')
-    .replace(/(^|[^\w])_(?=[^\s_])([^_]*?[^\s_])_(?!\w)/g, '$1$2')
-    .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, '$1')
-    .replace(/\uE000(\d+)\uE001/g, (_m, at: string) => code[Number(at)] ?? '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 /**
  * The line that sums a reply up: the last one that starts "Result:", without that word, else the

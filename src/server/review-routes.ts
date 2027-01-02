@@ -18,10 +18,12 @@ import {
   reviewNotSent,
   reviewSent,
 } from '../core/reviews.ts';
+import { sendAsOwner } from '../core/sent-from.ts';
 import { getSession } from '../core/store.ts';
 import { DaemonError } from '../daemon/client.ts';
 import type { ReviewCommentRequest, ReviewPlace, ReviewResponse } from '../shared/types.ts';
 import { promptSession } from './chat-routes.ts';
+import { sentFrom } from './sent-from.ts';
 
 type Body = Record<string, unknown>;
 
@@ -136,7 +138,9 @@ export function reviewSendRoute(
       const text = claimReview(db, sessionId, review);
       if (text !== null) {
         try {
-          await promptSession(db, row.id, text, { socket });
+          await sendAsOwner(db, row, { via: 'prompt', text, from: sentFrom(c, db) }, () =>
+            promptSession(db, row.id, text, { socket }),
+          );
           reviewSent(db, review);
         } catch (error) {
           // No answer in time: it may stand in the session all the same.

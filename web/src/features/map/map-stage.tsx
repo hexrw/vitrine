@@ -20,12 +20,14 @@ import { MAP } from '@/lib/glossary-map';
 import { creep, type Held, type Landing, landingOf } from '@/lib/map/arrange';
 import { type Camera, pan, pinch, toMap, zoomTo } from '@/lib/map/camera';
 import type { MapNode, MapRegion, Scene } from '@/lib/map/scene';
+import { atGrid, type Screens } from '@/lib/map/screens';
 import { fingerDown, fingerUp, NO_TAPS } from '@/lib/map/taps';
 import { under } from '@/lib/map/view';
 import { cn } from '@/lib/utils';
 import { type Point, type WheelIntent, wheelIntent, wheelPan, wheelZoomFactor } from '@/lib/zoom';
 import type { MapCamera } from './map-camera';
 import { type Carried, type Drawing, drawMap, drawOver, headAt, strips } from './map-canvas';
+import { onMarks } from './map-icon';
 import { onColours, type Paint, readPaint } from './map-paint';
 import type { MapView } from './use-map-view';
 
@@ -42,6 +44,7 @@ export type Hit = { node: MapNode } | { region: MapRegion } | null;
 export function MapStage({
   camera,
   scene,
+  grid,
   view,
   drawing,
   cards,
@@ -57,6 +60,8 @@ export function MapStage({
 }: {
   camera: MapCamera;
   scene: Scene;
+  /** All screens show: nothing is put elsewhere there, and a wheel scrolls. */
+  grid: Screens | null;
   view: MapView;
   drawing: Omit<Drawing, 'paint' | 'cards' | 'scene' | 'names' | 'carried'>;
   cards: ReactNode;
@@ -84,13 +89,14 @@ export function MapStage({
   const layer = useRef<HTMLDivElement>(null);
   const paint = useRef<Paint | null>(null);
   const names = useRef(new Map<string, Rect>());
-  const now = useRef<Omit<Drawing, 'paint'> & { joins: boolean }>({
+  const now = useRef<Omit<Drawing, 'paint'> & { joins: boolean; grid: Screens | null }>({
     ...drawing,
     scene,
     cards: new Set(),
     names: names.current,
     carried: null,
     joins,
+    grid,
   });
   const step = useRef(view.step);
   /** What the hand has hold of, and where the pointer is: everything else follows at each frame. */
@@ -105,11 +111,14 @@ export function MapStage({
       names: names.current,
       carried: now.current.carried,
       joins,
+      grid,
     };
     step.current = view.step;
     if (layer.current) layer.current.style.transform = layerAt(camera.now, view.step);
     camera.redraw();
   });
+  // A session's icon or letter that was still on its way as its tile was drawn.
+  useEffect(() => onMarks(() => camera.redraw()), [camera]);
 
   useLayoutEffect(() => {
     const el = stage.current;
@@ -186,8 +195,11 @@ export function MapStage({
       const intent = wheelIntent(event, last, at);
       last = { intent, at };
       const cam = camera.now;
+      // A wheel's notch goes down the grid as down a page; a pinch goes nearer there too.
+      const { grid } = now.current;
+      const scrolls = grid !== null && !event.ctrlKey && atGrid(cam, grid);
       camera.move(
-        intent === 'zoom'
+        intent === 'zoom' && !scrolls
           ? zoomTo(cam, cam.zoom * wheelZoomFactor(event), pointIn(el, event))
           : pan(cam, wheelPan(event)),
       );
@@ -207,6 +219,7 @@ export function MapStage({
 
   /** What a press here would take along. */
   const holdAt = (p: Point): Held | null => {
+    if (grid) return null;
     const at = toMap(camera.now, p);
     for (const [key, name] of names.current) {
       const r = inside(name, p) && scene.places.regions.find((r) => r.key === key);
@@ -328,6 +341,7 @@ export function MapStage({
     <div
       ref={stage}
       data-map-stage={view.level}
+      data-map-screens={grid ? '' : undefined}
       className={cn(
         'absolute inset-x-0 bottom-0 touch-none select-none overflow-hidden bg-background data-[dragging]:cursor-grabbing',
         lowered ? 'top-11' : 'top-0',

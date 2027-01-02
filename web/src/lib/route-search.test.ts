@@ -164,6 +164,8 @@ describe('the Map’s address', () => {
       to: 's:0a1b-2c',
     });
     expect(parseMapSearch({ to: 'c:mac-1/0a1b' })).toEqual({ to: 'c:mac-1/0a1b' });
+    expect(parseMapSearch({ all: true, at: '0,0,50' })).toEqual({ all: true, at: '0,0,50' });
+    expect(parseMapSearch({ all: false })).toEqual({});
     for (const at of ['', '1,2', '1,2,x', '99999999,0,50', 3]) {
       expect(parseMapSearch({ at })).toEqual({});
     }

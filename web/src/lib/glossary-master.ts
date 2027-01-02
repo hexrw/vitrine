@@ -74,6 +74,39 @@ export const MASTER_TEXT = {
   openRow: (title: string) => `Open ${title}`,
 } as const;
 
+/** The master's earlier conversations: the list, one of them read, and what can be done with it. */
+export const EARLIER_TEXT = {
+  /** The page's title and the Master page's menu entry; the palette says MASTER_EARLIER (glossary.ts). */
+  title: 'Earlier conversations',
+  empty: (days: number) =>
+    `No earlier conversations. Start a new one and this one is kept here for ${days === 1 ? '1 day' : `${days} days`}.`,
+  kept: (days: number) =>
+    `Kept for ${days === 1 ? '1 day' : `${days} days`} without use, then deleted.`,
+  /** After it, a link to the setting. */
+  change: 'Change it in Settings',
+  /** What Settings is opened on: the setting's label, as its search finds it. */
+  setting: 'Keep earlier master conversations',
+  messages: (n: number) => (n === 1 ? '1 message' : `${n} messages`),
+  deletedIn: (days: number) =>
+    days === 0 ? 'Deleted today' : `Deleted in ${days === 1 ? '1 day' : `${days} days`}`,
+  /** One with no words of the owner's: check-ins, and what sessions reported. */
+  untitled: 'Notes and check-ins',
+  open: 'Open',
+  /** The one action of an earlier conversation: it becomes the current one. */
+  continue: 'Continue this conversation',
+  continues:
+    'Continued, it is the current conversation again, and the one you have now is kept with the earlier ones.',
+  startsFresh:
+    'The master no longer has its side of this conversation: continued, it starts fresh and does not know what was said here.',
+  continueFailed: 'It was not continued',
+  delete: 'Delete now',
+  deleted: 'Conversation deleted',
+  deletedNote: 'What the master noted from it stays in its memory.',
+  deleteFailed: 'It was not deleted',
+  keepFailed: 'It was not brought back',
+  gone: 'This conversation is not here any more: it was deleted, or it is the current one.',
+};
+
 /** The Memory page, and the remember card in the chat. */
 export const MEMORY_TEXT = {
   /** The page's title and the Master page's menu entry; the palette says MASTER_MEMORY (glossary.ts). */
