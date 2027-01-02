@@ -5,6 +5,8 @@
 | Part | From | Licence |
 |---|---|---|
 | `web/src/components/ui/` | [shadcn/ui](https://github.com/shadcn-ui/ui) | MIT, below |
+| `site/fonts/schibsted-grotesk-latin.woff2` | [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), the docs site's typeface | SIL Open Font License 1.1, in [`site/fonts/OFL.txt`](site/fonts/OFL.txt) |
+| `site/pictures/vitrine.webp` | [A photograph](https://commons.wikimedia.org/?curid=98640410) by Hendrik Jonker, Museum De Lakenhal, Leiden, 1939, cropped | Public domain |
 | `web/patches/` (the lines of the packages they change) | [xterm.js](https://github.com/xtermjs/xterm.js), `@xterm/xterm` and `@xterm/addon-webgl` | MIT, below |
 
 Packages that an install downloads (`package.json`, `web/package.json`, `desktop/package.json`, `desktop/src-tauri/Cargo.toml`) are not in this repository and come with their own licences. Four to know: the Claude Agent SDK is Anthropic's, under [its own terms](https://code.claude.com/docs/en/legal-and-compliance); elkjs, which lays out diagrams, is under the Eclipse Public License 2.0; [resvg](https://github.com/linebender/resvg), which draws a session's picture, is in `@resvg/resvg-wasm`, built by [resvg-js](https://github.com/yisibl/resvg-js), and is under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/), its sources at those two addresses; the typefaces IBM Plex Sans and IBM Plex Mono are under the SIL Open Font License 1.1. The icon sets a person can choose from, and their licences: [docs/icons.md](docs/icons.md#licences).

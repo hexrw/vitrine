@@ -1,5 +1,5 @@
-// Takes the first page's screenshots from the end-to-end tests' server, whose sessions are invented.
-// They are written beside this file as WebP (cwebp has to be installed), the PNGs to OUT_FOLDER. Run
+// Takes the first page's screenshots, and the clip of its phone, from the end-to-end tests' server, whose sessions are invented.
+// They are written beside this file as WebP and MP4 (cwebp and ffmpeg have to be installed), the PNGs to OUT_FOLDER. Run
 // it with Node beside a server started by hand (docs/releasing.md, "The docs site"):
 //
 //   VITRINE_HOST=127.0.0.1 VITRINE_PORT=47811 VITRINE_E2E_CONTROL_PORT=47812 \
@@ -54,6 +54,48 @@ await context.route('**/api/icons?*', (route) => {
   });
 });
 const page = context.pages()[0] ?? (await context.newPage());
+
+// The seeded session the Overview shows (tests/e2e/fixture.ts): its evidence is plain test shapes,
+// and its total falls when a coupon is removed. On the pictures the evidence is a shop's cart, drawn
+// here, and the total rises.
+const SHOWN = 'e2e00000-0000-4000-8000-00000000ca47';
+const cartPage = (coupon, total) => `<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}body{width:960px;height:600px;padding:44px 56px;background:#f4f7f2;color:#1c2b22;font:20px/1.4 -apple-system,Helvetica,Arial,sans-serif}
+h1{font-size:40px;letter-spacing:-.02em;margin-bottom:28px}.w{display:grid;grid-template-columns:1fr 340px;gap:36px;align-items:start}
+.l{display:grid;grid-template-columns:92px 1fr auto;gap:20px;align-items:center;margin-bottom:18px;background:#fff;padding:16px;border-radius:12px}.p{width:92px;height:92px;border-radius:8px}
+.s{background:#fff;border-radius:12px;padding:24px}.r{display:flex;justify-content:space-between;margin-bottom:12px}.t{font-size:32px;font-weight:700;margin:18px 0 20px}.b{background:#1f6b45;color:#fff;text-align:center;padding:14px;border-radius:8px;font-weight:600}small{color:#55655b;font-size:16px}
+</style><h1>Your cart</h1><div class="w"><div><div class="l"><i class="p" style="background:#c9d8c5"></i><div><b>Linen napkins</b><br><small>Set of four</small></div>18.00</div><div class="l"><i class="p" style="background:#b98d5f"></i><div><b>Olive wood board</b><br><small>30 cm</small></div>24.00</div></div>
+<div class="s"><div class="r"><span>Subtotal</span><span>42.00</span></div>${coupon ? '<div class="r"><span>SAVE15 <small>Remove</small></span><span>-6.30</span></div>' : '<div class="r"><small>Coupon removed</small></div>'}<div class="r t"><span>Total</span><span>${total}</span></div><div class="b">Check out</div></div></div>`;
+const drawn = {};
+{
+  const shop = await context.newPage();
+  await shop.setViewportSize({ width: 960, height: 600 });
+  for (const [name, html] of [
+    ['before', cartPage(false, '35.70')],
+    ['after', cartPage(false, '42.00')],
+    ['poster', cartPage(true, '35.70')],
+  ]) {
+    await shop.setContent(html);
+    drawn[name] = await shop.screenshot({ type: 'jpeg', quality: 92 });
+  }
+  await shop.close();
+}
+/** The two answers of the server that are changed on the way to the page. */
+const dress = async (to) => {
+  await to.route(new RegExp(`/files/${SHOWN}/.*(thumb|poster)\\.jpg`), (route) => {
+    const url = route.request().url();
+    const body = drawn[/poster/.test(url) ? 'poster' : /before/.test(url) ? 'before' : 'after'];
+    return route.fulfill({ body, contentType: 'image/jpeg' });
+  });
+  await to.route(new RegExp(`/api/sessions/${SHOWN}(/activity)?$`), async (route) => {
+    const res = await route.fetch();
+    const text = (await res.text())
+      .replace(/42\.00|35\.70/g, (n) => (n === '42.00' ? '35.70' : '42.00'))
+      .replaceAll('total drops', 'total rises');
+    return route.fulfill({ response: res, body: text });
+  });
+};
+await dress(context);
 const api = context.request;
 const json = async (res) => (await res).json();
 const { token } = await json(api.get('/api/hosted-sessions/token'));
@@ -154,7 +196,7 @@ const ask = (sid, tool_name, tool_input) =>
     })
     .catch(() => {});
 
-await start('Send the receipt by e-mail', 'tabler:database', 'violet', [1.2, 3.1, 0, 2.2, 0, 0.8], [
+await start('Send the receipt by e-mail', 'tabler:database', 'olive', [1.2, 3.1, 0, 2.2, 0, 0.8], [
   [9000, 'me', 'Customers ask for their receipt by e-mail. Add it to the order page.'],
   [8800, 'said', 'The order page has a **Send receipt** button now. It sends the same PDF the page shows.'],
 ]);
@@ -162,7 +204,7 @@ await start('Shorter addresses for products', 'lucide:house', 'teal', [2.4, 0, 1
   [7000, 'me', 'Product addresses carry an id nobody can read. Use the name.'],
   [6800, 'said', 'Every product opens at its name, and the old addresses lead to the new ones.'],
 ]);
-await start('Delivery days on the order page', 'lucide:bug-off', 'cyan', [3.3, 2.7, 1.4], [
+await start('Delivery days on the order page', 'lucide:bug-off', 'gold', [3.3, 2.7, 1.4], [
   [5400, 'me', 'Show the delivery day on the order page, for the address chosen.'],
   [5200, 'said', 'The order page shows the day, and says when there is no delivery on a holiday.'],
 ]);
@@ -210,9 +252,7 @@ for (const one of routines.filter((r) => r.name === 'Weekly dependency check')) 
   await api.delete(`/api/routines/${one.id}`, { headers: { ...headers, origin: base } });
 }
 await api.post('/api/hosted-sessions/chat/hooks/install', { headers: { ...headers, origin: base } });
-ask(gift.sid, 'Bash', { command: 'bun run migrate --name gift-message', description: 'Add the column for the gift message' });
-await wait(300);
-ask(cart.sid, 'AskUserQuestion', {
+const askCart = () => ask(cart.sid, 'AskUserQuestion', {
   questions: [
     {
       question: 'Should the coupon come off before tax or after it?',
@@ -220,24 +260,33 @@ ask(cart.sid, 'AskUserQuestion', {
       multiSelect: false,
       options: [
         { label: 'Before tax', description: 'As the receipts do it now.' },
-        { label: 'After tax', description: 'The customer pays a little less.' },
+        { label: 'After tax', description: 'The customer pays a little more.' },
       ],
     },
   ],
 });
+askCart();
+await wait(300);
+ask(gift.sid, 'Bash', { command: 'bun run migrate --name gift-message', description: 'Add the column for the gift message' });
 await wait(1500);
 
 const look = process.argv[5]?.split(',');
 const wanted = (name) => !look || look.includes(name);
+/** A page at a desk's size, and in a window as narrow as a tablet, whose words stay readable there. */
+const SIZES = { '': { width: 1440, height: 900 }, '-mid': { width: 1024, height: 720 } };
 async function both(name, prepare) {
   if (!wanted(name)) return;
-  for (const theme of ['light', 'dark']) {
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-    await prepare();
-    await wait(1200);
-    const png = join(out, `${name}-${theme}.png`);
-    await page.screenshot({ path: png });
-    execFileSync('cwebp', ['-quiet', '-q', '80', '-m', '6', png, '-o', join(import.meta.dirname, `${name}-${theme}.webp`)]);
+  for (const [size, viewport] of Object.entries(SIZES)) {
+    for (const theme of ['light', 'dark']) {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+      await prepare();
+      await wait(1200);
+      const file = `${name}${size}-${theme}`;
+      const png = join(out, `${file}.png`);
+      await page.screenshot({ path: png });
+      execFileSync('cwebp', ['-quiet', '-q', '80', '-m', '6', png, '-o', join(import.meta.dirname, `${file}.webp`)]);
+    }
   }
 }
 /** Whether the list of sessions stands beside the page. */
@@ -247,25 +296,153 @@ async function foldList(folded = true) {
   if (listed === folded) await page.keyboard.press('Meta+b');
 }
 await both('sessions', async () => {
-  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/sessions/${cart.id}`);
   const chat = page.getByRole('radiogroup', { name: 'Chat or terminal' }).getByRole('radio', { name: 'Chat' });
   await chat.click({ timeout: 5000 }).catch(() => {});
   await foldList(false);
 });
 await both('todo', async () => {
-  await page.setViewportSize({ width: 1000, height: 540 });
   await page.goto('/todo');
   await foldList();
 });
 await both('usage', async () => {
-  await page.setViewportSize({ width: 1000, height: 640 });
   await page.goto('/usage');
   await foldList();
 });
-await both('phone', async () => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/sessions/${cart.id}`);
+await both('start', async () => {
+  await page.goto(`/sessions/${speed.id}`);
+  await foldList(false);
+  await page.getByRole('button', { name: 'New session' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').first().fill('Show the price without tax beside the total in the cart.');
 });
+await both('overview', async () => {
+  await page.goto(`/s/${SHOWN}`);
+  await foldList();
+});
+// The phone: a still for each theme, and a silent clip of a question answered there, made of
+// screenshots so that it is as sharp as they are.
+/** Claude Code after the answer: it works again, and says what it did. Returns what puts it back. */
+const goOn = () => {
+  const lives = join(root, 'claude', 'sessions');
+  const live = readdirSync(lives)
+    .map((name) => join(lives, name))
+    .find((file) => JSON.parse(readFileSync(file, 'utf8')).sessionId === cart.sid);
+  const talk = join(folder, `${cart.sid}.jsonl`);
+  const was = [readFileSync(live, 'utf8'), readFileSync(talk, 'utf8')];
+  const { waitingFor: _, ...rest } = JSON.parse(was[0]);
+  writeFileSync(live, JSON.stringify({ ...rest, status: 'busy', updatedAt: Date.now(), statusUpdatedAt: Date.now() }));
+  const say = (n, content, stop) => ({
+    sessionId: cart.sid, cwd: shop, isSidechain: false, parentUuid: null, uuid: `${cart.sid}-on-${n}`,
+    timestamp: new Date().toISOString(), type: 'assistant', requestId: `on${n}`,
+    message: { role: 'assistant', type: 'message', id: `on${n}-${cart.sid}`, model: 'claude-opus-5-5', stop_reason: stop, content: [content], usage: { input_tokens: 900, output_tokens: 300, cache_read_input_tokens: 21_000 } },
+  });
+  const add = (...lines) => writeFileSync(talk, lines.map((l) => `${JSON.stringify(l)}\n`).join(''), { flag: 'a' });
+  const run = { type: 'tool_use', id: `on-${cart.sid}`, name: 'Bash', input: { command: 'bun test cart', description: 'Run the cart tests' } };
+  setTimeout(() => add(
+    say(1, run, 'tool_use'),
+    { sessionId: cart.sid, cwd: shop, isSidechain: false, parentUuid: null, uuid: `${cart.sid}-on-2`, timestamp: new Date().toISOString(), type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: run.id, content: '14 pass\n0 fail', is_error: false }] }, toolUseResult: { stdout: '14 pass\n0 fail', stderr: '', interrupted: false, isImage: false } },
+  ), 700);
+  setTimeout(() => add(say(3, { type: 'text', text: 'Before tax it is. The coupon comes off once, and the cart and the receipt agree.' }, 'end_turn')), 1500);
+  return () => {
+    writeFileSync(live, was[0]);
+    writeFileSync(talk, was[1]);
+  };
+};
+/**
+ * The frames that show the page at rest: one unlike both its neighbours was caught while the page was
+ * being drawn.
+ */
+const settled = (frames) => {
+  const bytes = frames.map((f) => readFileSync(f.file));
+  const same = (a, b) => bytes[a] !== undefined && bytes[b] !== undefined && bytes[a].equals(bytes[b]);
+  return frames.filter((_, i) => same(i, i - 1) || same(i, i + 1));
+};
+const touch = await chromium.launch({ headless: true, args: ['--disable-webgl', '--disable-webgl2'] });
+for (const theme of wanted('phone') ? ['light', 'dark'] : []) {
+  const hand = await touch.newContext({
+    baseURL: base,
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    locale: 'en-US',
+    colorScheme: theme,
+    reducedMotion: 'reduce',
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  });
+  await hand.route('**/api/icons?*', (route) => {
+    const names = new URL(route.request().url()).searchParams.get('names')?.split(',') ?? [];
+    return route.fulfill({
+      json: { icons: Object.fromEntries(names.map((n) => [n, icons[n] ?? null])), pending: [] },
+    });
+  });
+  await dress(hand);
+  const p = await hand.newPage();
+  // The same pages as the desk's pictures, as the app shows them on a phone.
+  await p.setViewportSize({ width: 390, height: 600 });
+  for (const [name, at] of [['sessions', '/sessions'], ['start', '/sessions'], ['todo', '/todo'], ['usage', '/usage'], ['overview', `/s/${SHOWN}`]]) {
+    await p.goto(at);
+    await wait(1200);
+    if (name === 'start') {
+      await p.getByRole('button', { name: 'New session' }).first().tap();
+      await p.getByRole('dialog').getByRole('textbox').first().fill('Show the price without tax beside the total in the cart.');
+      await wait(700);
+    }
+    const png = join(out, `${name}-hand-${theme}.png`);
+    await p.screenshot({ path: png });
+    execFileSync('cwebp', ['-quiet', '-q', '80', '-m', '6', png, '-o', join(import.meta.dirname, `${name}-hand-${theme}.webp`)]);
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('/sessions');
+  const row = p.getByText('Cart total with a coupon').first();
+  await row.waitFor();
+  await wait(1500);
+  const frames = [];
+  let on = true;
+  const film = (async () => {
+    while (on) {
+      const file = join(out, `phone-${theme}-${String(frames.length).padStart(4, '0')}.jpg`);
+      const at = Date.now();
+      await p.screenshot({ path: file, type: 'jpeg', quality: 95 });
+      frames.push({ file, at });
+    }
+  })();
+  await wait(1200);
+  await row.tap();
+  const choice = p.getByRole('radio', { name: /Before tax/ }).first();
+  await choice.waitFor({ timeout: 15_000 });
+  await wait(1800);
+  const still = join(out, `phone-${theme}.png`);
+  const stood = Date.now();
+  await choice.tap();
+  await wait(900);
+  await p.getByRole('button', { name: 'Send answers' }).first().tap();
+  const waiting = goOn();
+  await wait(4200);
+  on = false;
+  await film;
+  const shown = settled(frames);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', shown.findLast((f) => f.at < stood).file, still]);
+  execFileSync('cwebp', ['-quiet', '-q', '80', '-m', '6', still, '-o', join(import.meta.dirname, `phone-${theme}.webp`)]);
+  const list = join(out, `phone-${theme}.txt`);
+  writeFileSync(
+    list,
+    shown.map((f, i) => `file '${f.file}'\nduration ${(((shown[i + 1]?.at ?? f.at + 900) - f.at) / 1000).toFixed(3)}\n`).join(''),
+  );
+  execFileSync('ffmpeg', [
+    ...['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-an'],
+    ...['-vf', 'fps=30,scale=780:-2:in_range=full:out_range=tv,format=yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '26'],
+    ...['-movflags', '+faststart', join(import.meta.dirname, `phone-${theme}.mp4`)],
+  ]);
+  console.log(`phone-${theme}: ${shown.length} of ${frames.length} frames`);
+  await hand.close();
+  waiting();
+  // The question was answered: Claude Code asks it again for the next theme.
+  askCart();
+  await wait(800);
+}
+await touch.close();
 await context.close();
 process.exit(0);
