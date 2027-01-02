@@ -596,7 +596,7 @@ describe('what Vitrine does by itself and waits for the owner', () => {
         key: `proposed:${offered.id}`,
         kind: 'proposed',
         title: 'Morning triage',
-        why: 'A session proposed it. On demand, in /srv/shop.',
+        why: 'On demand, in /srv/shop. A session proposed it.',
         at: NOW - 5 * HOUR,
         routineId: offered.id,
         sessionId: 'one',

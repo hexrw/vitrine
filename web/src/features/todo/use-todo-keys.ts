@@ -30,6 +30,16 @@ export function openMenuOf(selector: string): boolean {
   );
 }
 
+/**
+ * Later: its times, over the selected lines or under the detail's button; on a phone, where the
+ * button is in the menu, that menu.
+ */
+function openLater(menu: () => unknown): unknown {
+  if (openMenuOf('[data-act="later-many"]')) return true;
+  const button = detailShown()?.querySelector<HTMLElement>('[data-act="later"]');
+  return button && !button.checkVisibility() ? menu() : openMenuOf('[data-act="later"]');
+}
+
 /** Where a question is answered: its field, else its first option. Never a permission's buttons. */
 const ANSWERS = [
   '[data-answer-box] textarea',
@@ -104,7 +114,7 @@ export function useTodoKeys(keys: TodoKeys): void {
     'todo.open': () => (onControl() ? false : openMain()),
     'todo.close': () => keys.many('done') || pressAct('close'),
     'todo.drop': () => keys.many('dropped') || pressAct('drop'),
-    'todo.later': () => openMenuOf('[data-act="later-many"]') || openMenuOf('[data-act="later"]'),
+    'todo.later': () => openLater(keys.menu),
     'todo.default': () => keys.defaults() || pressAct('default'),
     'todo.copy': () => {
       const copy = detailShown()?.querySelector<HTMLElement>('[data-slot="draft"] button');

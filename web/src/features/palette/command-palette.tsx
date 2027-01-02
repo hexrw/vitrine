@@ -1,4 +1,4 @@
-import type { SearchHit, Theme } from '@shared/types';
+import type { HostedSession, SearchHit, Theme } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useCommandState } from 'cmdk';
@@ -67,7 +67,7 @@ import {
   Users,
   Vault,
 } from 'lucide-react';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
 import { useWakeUpAction } from '@/api/lifecycle';
@@ -101,7 +101,9 @@ import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMarks } from '@/hooks/use-marks';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { useSaveSetting } from '@/hooks/use-save-setting';
+import { useKeyboardInset, useVisibleHeight } from '@/hooks/use-visible-page';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { COMPOSIO_CONNECT_PALETTE } from '@/lib/composio-apps';
@@ -111,6 +113,7 @@ import {
   CHECK_IN_FAILED,
   CHECK_IN_NOW,
   COLUMN,
+  EMPTY,
   EVERYTHING,
   GROUP_BY,
   GROUP_LABEL,
@@ -159,13 +162,26 @@ import {
 } from '@/lib/glossary-vault';
 import { VOICE } from '@/lib/glossary-voice';
 import { WORKTREES } from '@/lib/glossary-worktrees';
-import { hitTarget, KIND_TITLE } from '@/lib/hits';
+import { hitKind, hitTarget } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
 import { hitMark, type MarkOf, projectMark } from '@/lib/icons';
 import type { ShortcutId } from '@/lib/keymap';
 import { keyShows, paletteShows } from '@/lib/modes';
 import { displayTitle, lastActive } from '@/lib/names';
-import { PALETTE, paletteLine, RECENT } from '@/lib/palette';
+import {
+  FOUND_ASKED,
+  firstActions,
+  foundLines,
+  PALETTE,
+  PHONE_TOP,
+  paletteLine,
+  phoneResults,
+  RECENT,
+  type SessionLine,
+  sessionLines,
+  sessionsOf,
+  TITLED_BY_SESSION,
+} from '@/lib/palette';
 import { handFocus } from '@/lib/return-focus';
 import { keyHint } from '@/lib/row-menu';
 import type { BoardSearch } from '@/lib/search';
@@ -176,7 +192,7 @@ import { canWrite, inOrder, teamMark } from '@/lib/team';
 import { activeAtOf, nextNeedingYou, shortAgo, sortSessions, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { nextWakeUp } from '@/lib/wake-ups';
-import { entryTitle } from '../board/entry-title';
+import { entryTitle, sessionsLabel } from '../board/entry-title';
 import { lastBoardSearch } from '../board/last-search';
 import { setHelperOpen } from '../helper/helper-store';
 import { openRemind } from '../reminders/remind-store';
@@ -196,11 +212,8 @@ import { useSavedLines } from './saved-lines';
 /** The palette's closing, after which it has handed the focus back (as in routes/root.tsx). */
 const PALETTE_CLOSED_MS = 350;
 
+/** Sessions and tickets listed at most. */
 const LIMIT = 40;
-/** Sessions running in Vitrine shown for a query. */
-const HOSTED = 6;
-/** Full-text hits shown while typing; the search page has the rest. */
-const HITS = 6;
 
 interface Action {
   id: string;
@@ -268,11 +281,26 @@ function Foot({ mac }: { mac: boolean }) {
   );
 }
 
+/** The results. On a phone they end above the on-screen keyboard, whatever stands in them. */
+function Results({ phone, children }: { phone: boolean; children: ReactNode }) {
+  const visible = useVisibleHeight();
+  const covered = useKeyboardInset();
+  return (
+    <CommandList
+      style={phone ? { maxHeight: phoneResults(visible, covered > 0) } : undefined}
+      className="max-h-[min(28rem,60dvh)] overscroll-contain p-1"
+    >
+      {children}
+    </CommandList>
+  );
+}
+
 /**
  * Jump to any session, ticket, page or project, or run an action, by typing part of its name. With
  * nothing typed: what needs you, the sessions used last, then what the page behind offers and the
  * main pages. Typing puts the pages and actions before the sessions, then what is found in
- * everything and the keys.
+ * everything and the keys. A session is listed once (lib/palette.ts). On a phone the box stands at
+ * the top, and no key is named.
  */
 export default function CommandPalette({
   open,
@@ -298,6 +326,7 @@ export default function CommandPalette({
   const saveSetting = useSaveSetting();
   const appSettings = useQuery(settingsQuery).data?.settings;
   const modes = useMode();
+  const phone = usePhoneLayout();
   const helperOn = appSettings?.helper !== false;
   const masterOn = appSettings?.master !== false;
   // Sessions may be off on this server: the palette then simply has none.
@@ -315,11 +344,10 @@ export default function CommandPalette({
   }, [query]);
   const searching = typed.length >= 2 && query.trim().length >= 2;
   const finding = useQuery({
-    ...searchQuery(typed, null, HITS),
+    ...searchQuery(typed, null, FOUND_ASKED),
     enabled: searching,
     placeholderData: keepPreviousData,
   });
-  const hits = searching ? (finding.data?.hits ?? []) : [];
   const cardsById = new Map((data?.sessions ?? []).map((c) => [c.id, c]));
 
   // The board's own search decides what matches and in what order; cmdk only moves the selection.
@@ -332,21 +360,21 @@ export default function CommandPalette({
   });
   const tickets = toEntries(sessions, 'tickets').filter((e) => e.kind === 'ticket');
   const singles = toEntries(sessions, 'sessions');
-  const entries = [...tickets, ...singles]
-    .sort(
-      (a, b) =>
-        Number(b.status === 'waiting') - Number(a.status === 'waiting') ||
-        b.lastActive - a.lastActive,
-    )
-    .slice(0, LIMIT);
-  const waiting = entries.filter((e) => e.status === 'waiting');
+  const asked = query.trim();
+  // Each session once: its card in the Sessions list, else the board's entry (lib/palette.ts).
+  const lines = sessionLines([...tickets, ...singles], hostedList, query).slice(0, LIMIT);
+  const waiting = lines.filter((l) => l.needs);
   // With nothing typed only the last few, so that what the page offers stays in reach under them.
-  const others = entries.filter((e) => e.status !== 'waiting');
-  const rest = query.trim() ? others : others.slice(0, RECENT);
+  const others = lines.filter((l) => !l.needs);
+  const rest = asked ? others : others.slice(0, RECENT);
+  const hits = searching ? foundLines(finding.data?.hits ?? [], sessionsOf(lines)) : [];
+  // What was typed last has no answer of its own yet: nothing is said to be missing until it has.
+  const looking =
+    asked.length >= 2 && (typed !== asked || finding.isPending || finding.isPlaceholderData);
   // Shortcuts whose description matches, after the sessions: "zoom", "frame", "hide".
-  // Only the keys that answer in this mode (lib/modes.ts).
+  // Only the keys that answer in this mode (lib/modes.ts); none on a phone, which has no keys.
   const keys =
-    query.trim().length >= 2
+    !phone && asked.length >= 2
       ? findShortcuts(query)
           .filter(({ group, shortcut }) => keyShows(shortcut.id, group.scope, modes.ctx))
           .slice(0, 8)
@@ -396,7 +424,7 @@ export default function CommandPalette({
     });
   const theme = (value: Theme) => then(() => saveSetting({ theme: value }));
   // A page's key, as the key map has it: the palette never says another key than the overlay.
-  const hintOf = (id: ShortcutId) => keyHint({ shortcut: id }, mac);
+  const hintOf = (id: ShortcutId) => (phone ? null : keyHint({ shortcut: id }, mac));
   const asking = nextNeedingYou(sortSessions(hostedList, 'attention'), null);
   // What the mode shows (lib/modes.ts): the list below is every entry, each answered there.
   const actions: Action[] = [
@@ -527,13 +555,11 @@ export default function CommandPalette({
     },
     {
       id: 'search',
-      label: 'Search everything',
+      label: PALETTE.searchAll,
       words: 'find full text reports prompts notes',
       icon: Search,
       hint: hintOf('search'),
-      run: then(
-        () => void navigate({ to: '/search', search: query.trim() ? { q: query.trim() } : {} }),
-      ),
+      run: then(() => void navigate({ to: '/search', search: asked ? { q: asked } : {} })),
     },
     {
       id: 'days',
@@ -1093,14 +1119,18 @@ export default function CommandPalette({
             run: then(() => modes.turn(modes.mode !== 'advanced')),
           },
         ]),
-    {
-      id: 'keys',
-      label: 'Keyboard shortcuts',
-      words: 'keys help',
-      icon: Keyboard,
-      hint: hintOf('help'),
-      run: showShortcuts,
-    },
+    ...(phone
+      ? []
+      : [
+          {
+            id: 'keys',
+            label: PALETTE.keys,
+            words: 'keys help',
+            icon: Keyboard,
+            hint: hintOf('help'),
+            run: showShortcuts,
+          },
+        ]),
     ...projects.map((p) => ({
       id: `project:${p.id}`,
       label: `Project ${p.name}`,
@@ -1190,31 +1220,25 @@ export default function CommandPalette({
       ];
     }),
   ].filter((a) => paletteShows(a.id, modes.ctx));
-  // Sessions running in Vitrine, by title, folder or ticket, once something is typed.
-  const typedWords = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const hostedShown =
-    typedWords.length > 0
-      ? hostedList
-          .filter((h) => {
-            const text = [hostedTitle(h), h.cwd, h.project?.name, ...(h.tickets ?? [])]
-              .filter(Boolean)
-              .join(' ')
-              .toLowerCase();
-            return typedWords.every((w) => text.includes(w));
-          })
-          .slice(0, HOSTED)
-      : [];
-  // With nothing typed, the pages; typing finds actions and projects too: every one whose label has
-  // the words (a project's name finds both of its entries), then a few found by their extra words.
-  const byLabel = query.trim() ? actions.filter((a) => found(a, query, true)) : [];
-  const shownActions = query.trim()
+  // With nothing typed, the main pages; typing finds actions and projects too: every one whose
+  // label has the words (a project's name finds both of its entries), then a few found by their
+  // extra words.
+  const byLabel = asked ? actions.filter((a) => found(a, query, true)) : [];
+  const shownActions = asked
     ? [
         ...byLabel,
         ...actions
           .filter((a) => !byLabel.includes(a) && found(a, query))
           .slice(0, Math.max(0, ACTIONS - byLabel.length)),
       ]
-    : actions.slice(0, 4);
+    : firstActions(actions);
+  const nothing =
+    asked !== '' &&
+    lines.length + hits.length + shownActions.length + pageShown.length === 0 &&
+    saved.lines.length + keys.length === 0;
+  // The way to the Search page, under what is found; alone it says that nothing matches as well.
+  const searchLine =
+    (searching && (finding.data !== undefined || finding.isError)) || (nothing && !looking);
 
   /** The address openHit goes to, for a new tab. */
   const hitHref = (hit: SearchHit): string | undefined => {
@@ -1245,7 +1269,38 @@ export default function CommandPalette({
     else void navigate({ to: '/s/$id', params: { id: entry.session.id } });
   };
 
-  const item = (entry: BoardEntry) => {
+  /** A session of the Sessions list, as its card there; it opens there. */
+  const listItem = (h: HostedSession) => {
+    const { ticket, name } = rowTitle(h);
+    const mark = sessionMark(h, name);
+    const look = hostedLook(h);
+    return (
+      <CommandItem
+        key={h.id}
+        value={`hosted:${h.id}`}
+        onSelect={then(() => void navigate({ to: '/sessions/{-$id}', params: { id: h.id } }))}
+        data-pick=""
+        data-href={`/sessions/${encodeURIComponent(h.id)}`}
+        data-needs={look.needsYou}
+        data-long={Boolean(h.long)}
+        style={cardTint(mark)}
+        className={pickCard()}
+      >
+        <CardFace
+          mark={mark}
+          state={<StateMark state={stateOf(h)} failed={rowFailed(h, now)} label={look.label} />}
+          age={<time>{shortAgo(activeAtOf(h), now)}</time>}
+        >
+          <PickTitle ticket={ticket} long={h.long} place={h.project?.name ?? shortPath(h.cwd)}>
+            {name}
+            <span className="sr-only">, {look.label}</span>
+          </PickTitle>
+        </CardFace>
+      </CommandItem>
+    );
+  };
+
+  const boardItem = (entry: BoardEntry) => {
     const own =
       entry.kind === 'session'
         ? { mark: marks.card(entry.session), ...displayTitle(entry.session) }
@@ -1275,7 +1330,7 @@ export default function CommandPalette({
             ticket={own?.ticket}
             long={entry.kind === 'session' ? entry.session.long : null}
             place={
-              entry.kind === 'ticket' ? `${entry.sessions.length} sessions` : (entry.project ?? '')
+              entry.kind === 'ticket' ? sessionsLabel(entry.sessions.length) : (entry.project ?? '')
             }
           >
             {own?.name ?? label(entry)}
@@ -1285,8 +1340,15 @@ export default function CommandPalette({
     );
   };
 
-  const recent = rest.length > 0 && (
-    <CommandGroup heading={PALETTE.recent} className={PICK_CARDS}>
+  const item = (line: SessionLine) =>
+    line.from === 'list' ? listItem(line.session) : boardItem(line.entry);
+
+  const withTickets = rest.some((l) => l.from === 'board' && l.entry.kind === 'ticket');
+  const sessionsGroup = rest.length > 0 && (
+    <CommandGroup
+      heading={asked ? PALETTE.sessions(withTickets) : PALETTE.recent}
+      className={PICK_CARDS}
+    >
       {rest.map(item)}
     </CommandGroup>
   );
@@ -1315,7 +1377,11 @@ export default function CommandPalette({
             event.preventDefault();
           }
         }}
-        className={cn('top-[18%] translate-y-0 gap-0 sm:max-w-[40rem]', PICK_GROUND)}
+        style={phone ? { top: PHONE_TOP } : undefined}
+        className={cn(
+          'top-[18%] translate-y-0 gap-0 max-sm:max-w-[calc(100%-1rem)] sm:max-w-[40rem]',
+          PICK_GROUND,
+        )}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{PALETTE_NAME}</DialogTitle>
@@ -1341,24 +1407,27 @@ export default function CommandPalette({
           }}
         >
           <CommandInput
-            aria-label="Session, page, action or words to find"
-            placeholder="Go to a session or a page, or search everything"
+            aria-label={PALETTE.field}
+            placeholder={phone ? PALETTE.askPhone : PALETTE.ask}
             value={query}
             onValueChange={setQuery}
             className="text-base"
           />
-          <CommandList className="max-h-[min(28rem,60dvh)] overscroll-contain p-1">
+          <Results phone={phone}>
             {!data ? (
-              <p className="px-3 py-6 text-center text-muted-foreground">Loading the board</p>
+              <p className="px-3 py-6 text-center text-muted-foreground">{PALETTE.loading}</p>
             ) : (
-              <CommandEmpty>Nothing matches.</CommandEmpty>
+              // What matches nothing says so in its one line, below; this stands until it is known.
+              <CommandEmpty className="py-6 text-center text-muted-foreground text-sm">
+                {PALETTE.looking}
+              </CommandEmpty>
             )}
             {waiting.length > 0 && (
               <CommandGroup heading={NEEDS_YOU} className={PICK_CARDS}>
                 {waiting.map(item)}
               </CommandGroup>
             )}
-            {!query.trim() && recent}
+            {!asked && sessionsGroup}
             {page && pageShown.length > 0 && (
               <CommandGroup heading={PALETTE.onPage(page.title)}>
                 {pageShown.map((action) => (
@@ -1391,7 +1460,7 @@ export default function CommandPalette({
                         </span>
                       )}
                     </span>
-                    {action.hint && <span className="fact shrink-0">{action.hint}</span>}
+                    {!phone && action.hint && <span className="fact shrink-0">{action.hint}</span>}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -1431,54 +1500,12 @@ export default function CommandPalette({
                 ))}
               </CommandGroup>
             )}
-            {hostedShown.length > 0 && (
-              <CommandGroup heading={SESSIONS_PAGE} className={PICK_CARDS}>
-                {hostedShown.map((h) => {
-                  const { ticket, name } = rowTitle(h);
-                  const mark = sessionMark(h, name);
-                  const look = hostedLook(h);
-                  return (
-                    <CommandItem
-                      key={h.id}
-                      value={`hosted:${h.id}`}
-                      onSelect={then(
-                        () => void navigate({ to: '/sessions/{-$id}', params: { id: h.id } }),
-                      )}
-                      data-pick=""
-                      data-href={`/sessions/${encodeURIComponent(h.id)}`}
-                      data-needs={look.needsYou}
-                      data-long={Boolean(h.long)}
-                      style={cardTint(mark)}
-                      className={pickCard()}
-                    >
-                      <CardFace
-                        mark={mark}
-                        state={
-                          <StateMark
-                            state={stateOf(h)}
-                            failed={rowFailed(h, now)}
-                            label={look.label}
-                          />
-                        }
-                        age={<time>{shortAgo(activeAtOf(h), now)}</time>}
-                      >
-                        <PickTitle
-                          ticket={ticket}
-                          long={h.long}
-                          place={h.project?.name ?? shortPath(h.cwd)}
-                        >
-                          {name}
-                          <span className="sr-only">, {look.label}</span>
-                        </PickTitle>
-                      </CardFace>
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            )}
-            {query.trim() && recent}
-            {searching && (hits.length > 0 || finding.data) && (
-              <CommandGroup heading={PALETTE.found} className={PICK_CARDS}>
+            {asked && sessionsGroup}
+            {searchLine && (
+              <CommandGroup
+                heading={hits.length > 0 ? PALETTE.found : undefined}
+                className={PICK_CARDS}
+              >
                 {hits.map((hit, i) => {
                   // A hit that is a session shows its mark, as the board draws it.
                   const card = hit.sessionId ? cardsById.get(hit.sessionId) : undefined;
@@ -1486,6 +1513,9 @@ export default function CommandPalette({
                   const said = hit.snippet && !hit.inTitle && (
                     <HitSnippet snippet={hit.snippet} highlights={hit.highlights} />
                   );
+                  // Without an excerpt the second line says whose it is, where the title does not.
+                  const under =
+                    said || (card && !TITLED_BY_SESSION.has(hit.kind) && displayTitle(card).name);
                   if (mark)
                     return (
                       <CommandItem
@@ -1504,9 +1534,7 @@ export default function CommandPalette({
                           age={card && <time>{shortAgo(lastActive(card), now)}</time>}
                           second={said || undefined}
                         >
-                          <PickTitle place={KIND_TITLE[hit.kind]}>
-                            {hit.title ?? 'Untitled'}
-                          </PickTitle>
+                          <PickTitle place={hitKind(hit)}>{hit.title ?? 'Untitled'}</PickTitle>
                         </CardFace>
                       </CommandItem>
                     );
@@ -1517,7 +1545,7 @@ export default function CommandPalette({
                       value={`hit:${i}:${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}`}
                       data-href={hitHref(hit)}
                       onSelect={() => openHit(hit)}
-                      className="grid gap-0 rounded-sm px-(--session-pad) py-2 data-[selected=true]:bg-fill-strong"
+                      className="grid min-h-9 content-center gap-0 rounded-sm px-(--session-pad) py-2 data-[selected=true]:bg-fill-strong pointer-coarse:min-h-11 phone:min-h-(--group-row-h)"
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <PickIcon>
@@ -1525,12 +1553,12 @@ export default function CommandPalette({
                         </PickIcon>
                         <span className="min-w-0 flex-1 truncate">{hit.title ?? 'Untitled'}</span>
                         <span className="shrink-0 text-muted-foreground text-xs">
-                          {KIND_TITLE[hit.kind]}
+                          {hitKind(hit)}
                         </span>
                       </span>
-                      {said && (
+                      {under && (
                         <span className="truncate pl-[calc(var(--session-icon)+0.5rem)] text-muted-foreground text-xs">
-                          {said}
+                          {under}
                         </span>
                       )}
                     </CommandItem>
@@ -1538,20 +1566,22 @@ export default function CommandPalette({
                 })}
                 <CommandItem
                   value="search:all"
-                  onSelect={then(
-                    () => void navigate({ to: '/search', search: { q: query.trim() } }),
-                  )}
+                  onSelect={then(() => void navigate({ to: '/search', search: { q: asked } }))}
                   className={PICK_ROW}
                 >
                   <PickIcon>
                     <Search aria-hidden="true" />
                   </PickIcon>
-                  <span className="min-w-0 flex-1 truncate">
-                    {hits.length === 0
-                      ? 'Nothing found as you type; search'
-                      : 'Search everything for'}{' '}
-                    “{query.trim()}”
-                  </span>
+                  {nothing && !looking && !finding.isError ? (
+                    <span data-palette-nothing="" className="flex min-w-0 flex-1 gap-1">
+                      <span className="min-w-0 truncate text-muted-foreground">
+                        {EMPTY.search(asked)}
+                      </span>{' '}
+                      <span className="shrink-0">{PALETTE.searchAll}</span>
+                    </span>
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate">{PALETTE.search(asked)}</span>
+                  )}
                 </CommandItem>
               </CommandGroup>
             )}
@@ -1578,8 +1608,8 @@ export default function CommandPalette({
                 ))}
               </CommandGroup>
             )}
-          </CommandList>
-          <Foot mac={mac} />
+          </Results>
+          {!phone && <Foot mac={mac} />}
         </Command>
       </DialogContent>
     </Dialog>

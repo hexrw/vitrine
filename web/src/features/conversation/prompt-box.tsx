@@ -441,7 +441,7 @@ function toPage(from: HTMLElement): void {
 /** A button in the row under the text at a desk: 28 px. */
 const BOX_BUTTON = 'size-8 shrink-0';
 /** Over the field's first and last 8 px, clear of its corners, in the field's own colour. */
-const BOX_EDGE = 'pointer-events-none absolute inset-x-2 h-2 bg-card';
+const BOX_EDGE = 'pointer-events-none absolute inset-x-3.5 h-2 bg-card';
 
 let ruler: CanvasRenderingContext2D | null = null;
 /** How wide a line of text stands in this field (px). */
@@ -1709,7 +1709,9 @@ export function PromptBox({
       <div
         className={cn(
           'relative min-w-0',
-          tall ? 'order-first basis-full' : 'flex-1',
+          // The field's edge is drawn in its first pixel: no line scrolled past prints on it. Under
+          // the text Speak stands 44 px below, which is not clipped.
+          tall ? 'order-first basis-full [clip-path:inset(1px_0_-2.75rem)]' : 'flex-1',
           // With no "+" before it the text starts further in from the field's corner.
           !tall && plus.length === 0 && 'pl-2',
         )}

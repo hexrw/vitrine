@@ -242,7 +242,8 @@ describe('a line’s look', () => {
   });
 
   test('a dialog in one line: the question, the call, or what it waits for', () => {
-    expect(dialogWords(dialog())).toBe('Bash: git push');
+    // As the session's row in the Sessions list asks it (lib/session-row.ts).
+    expect(dialogWords(dialog())).toBe('Run git push?');
     const asking = { questions: [{ question: 'Which port?', options: [] }] };
     expect(
       dialogWords(dialog({ kind: 'question', tool: null, action: null, asking: asking as never })),
@@ -250,11 +251,17 @@ describe('a line’s look', () => {
     expect(dialogWords(dialog({ tool: null, action: null }))).toBe('permission prompt');
     // A file is named by its end; a plan says that it is one.
     expect(dialogWords(dialog({ tool: 'Edit', action: '/srv/shop/src/price/round.ts' }))).toBe(
-      'Edit: price/round.ts',
+      'Edit round.ts?',
     );
     expect(dialogWords(dialog({ kind: 'other', tool: 'ExitPlanMode', action: null }))).toBe(
       'Claude has a plan for you to approve',
     );
+  });
+
+  test('a held permission reads as one, whatever Claude Code calls what it waits for', () => {
+    const other = dialog({ kind: 'other', tool: null, action: null });
+    const held = { kind: 'permission', tool: 'Bash', target: 'git push', questions: null } as const;
+    expect(dialogWords(other, held)).toBe('Run git push?');
   });
 
   test('a request held here says its question before the list read last knows it', () => {
@@ -269,8 +276,36 @@ describe('a line’s look', () => {
         notes: null,
       },
     ];
-    expect(dialogWords(early, { kind: 'question', questions })).toBe('Where to?');
-    expect(dialogWords(early, { kind: 'plan', questions: null })).toMatch(/^Claude has a plan/);
+    const held = { kind: 'question', tool: 'AskUserQuestion', target: null, questions } as const;
+    expect(dialogWords(early, held)).toBe('Where to?');
+    expect(dialogWords(early, { ...held, kind: 'plan', questions: null })).toMatch(
+      /^Claude has a plan/,
+    );
+  });
+
+  test('a permission held here says its call before the list read last knows it', () => {
+    const early = dialog({ tool: null, action: null, waitingFor: 'permission to run Bash' });
+    expect(dialogWords(early)).toBe('permission to run Bash');
+    const held = { kind: 'permission', tool: 'Bash', questions: null } as const;
+    expect(dialogWords(early, { ...held, target: 'cd /srv/shop && bun run build' })).toBe(
+      'Run bun run build?',
+    );
+    // Nothing one line can say of it: what its card asks.
+    expect(dialogWords(early, { ...held, target: null })).toBe('Run a command?');
+  });
+
+  test('open under its line, an item says there what its detail does not', () => {
+    const open = (it: TodoItem, named: boolean) =>
+      lineLook({ kind: 'item', key: it.record.id, item: it }, NOW, named, true).second;
+    const of = session('s', { name: 'Fix the cart' });
+    const asks = item('q', { kind: 'question', defaultAction: 'keep it' }, of);
+    // What it does meanwhile stands over its answer field, with the button that agrees to it.
+    expect(open(asks, false)).toBe('Question');
+    expect(open(item('a', { to: 'Design' }, of), false)).toBe('Send a message, to Design');
+    expect(open(item('a', {}, of), true)).toBe('Fix the cart');
+    const entry = { key: 'a', kind: 'missed', title: 'T', why: 'W', at: NOW } as TodoAutomation;
+    const line = { kind: 'automation', key: 'a', entry } as const;
+    expect(lineLook(line, NOW, true, true).second).toBe('Missed run');
   });
 });
 

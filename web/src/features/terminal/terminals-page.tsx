@@ -102,7 +102,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
 import { onBranched } from '@/features/branch/branch-store';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
-import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
+import { PaneSwitch, type PaneView, usePaneView, VIEW_ICONS } from '@/features/chat/pane-switch';
 import { SdkPanel } from '@/features/chat/sdk-panel';
 import { useComputerRows } from '@/features/computers/use-computer-rows';
 import { PartBoundary } from '@/features/errors/error-host';
@@ -1640,7 +1640,8 @@ export function TerminalsPage({
         // On a phone the Sessions page is the list, full width: no home pane over it.
         !id && 'phone:hidden',
         // Over the list, which goes on under this line: a heading of it was cut through with none.
-        home && 'max-md:order-first max-md:max-h-[60%] max-md:flex-none max-md:border-b',
+        home &&
+          'max-md:order-first max-md:max-h-[60%] max-md:flex-none max-md:border-(--glass-line) max-md:border-b',
         full &&
           'fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
       )}
@@ -1672,7 +1673,12 @@ export function TerminalsPage({
               data-phone-keep=""
               onBack={() => go(null, false)}
             />
-            <StateMark state={stateOf(current)} label={look.label} className="mx-1" />
+            <StateMark
+              state={stateOf(current)}
+              label={look.label}
+              // The title's button has its own room before the words: the mark stands by them.
+              className={switcherInBar ? '-mr-1 ml-1' : 'mx-1'}
+            />
             {/* On a phone the bar keeps Back, this and its one menu (app.css). */}
             <div data-phone-keep="" className="contents">
               {barRenaming === current.id ? (
@@ -1916,6 +1922,7 @@ export function TerminalsPage({
                 >
                   <SheetEntries<SessionView>
                     heading={PHONE.views}
+                    icons={VIEW_ICONS}
                     entries={viewEntries(
                       paneView,
                       Boolean(current.claudeSessionId),

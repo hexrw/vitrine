@@ -2,6 +2,7 @@
 // session's chat and the Master page draw the same box, with what differs turned on or off here.
 // Plain data.
 import { MASTER_DRAFT } from '@shared/kept-draft';
+import { modelName } from '@shared/model-name';
 import type { SessionModes } from '@shared/types';
 import { type BoxState, canSend } from './conversation';
 import { MODE_SHORT, MODE_WORDS } from './glossary-chat';
@@ -200,7 +201,7 @@ export interface BoxFacts {
 export function boxFacts(
   modes: Pick<SessionModes, 'permission' | 'model' | 'modelName'> | null,
 ): BoxFacts | null {
-  const model = modes?.modelName ?? modes?.model ?? null;
+  const model = modes?.modelName ?? (modes?.model ? modelName(modes.model) : null);
   const mode = modes?.permission ?? null;
   const said = mode !== null && mode !== 'default' && mode !== 'manual';
   if (!model && !said) return null;

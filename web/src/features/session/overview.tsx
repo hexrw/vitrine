@@ -22,6 +22,7 @@ import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
 import { StateShape } from '@/components/state-shape';
 import { StatusDot } from '@/components/status-dot';
+import { TextParts } from '@/components/text-parts';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { prNumber, RecordTitle } from '@/components/work-chips';
@@ -31,6 +32,7 @@ import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { archivedLine } from '@/lib/archived';
 import { STATUS_LABEL } from '@/lib/board';
 import { splitPath } from '@/lib/diff';
@@ -49,6 +51,7 @@ import {
   overviewSummary,
   proofTiles,
   summaryParts,
+  tileColumns,
 } from '@/lib/overview';
 import { criteriaMet } from '@/lib/rows';
 import { duration, sessionStart } from '@/lib/timeline';
@@ -82,8 +85,11 @@ const LINE =
 const MORE_ROW =
   'flex h-(--group-row-h) w-full items-center px-(--group-pad) text-left text-link text-xs outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
 
-/** The one summary, six lines (four on a phone) until asked for the rest, and where it came from. */
-function Summary({ summary }: { summary: OverviewSummary }) {
+/**
+ * The one summary, six lines (four on a phone) until asked for the rest, and where it came from.
+ * `beside`: the criteria stand beside it where there is room, which makes its lines shorter.
+ */
+function Summary({ summary, beside }: { summary: OverviewSummary; beside: boolean }) {
   const [all, setAll] = useState(false);
   const [cut, setCut] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -129,28 +135,21 @@ function Summary({ summary }: { summary: OverviewSummary }) {
         data-answer-summary=""
         className={cn(
           'max-w-(--chat-prose) whitespace-pre-line break-words text-base [&>*+*]:mt-1',
-          // Six lines at a desk: its last point says that it works. A phone's first screen has room
-          // for four.
-          !all && 'line-clamp-6 phone:line-clamp-4',
+          // Six lines at a desk: its last point says that it works. Beside the criteria that takes
+          // eight, and their column is as tall. A phone's first screen has room for four.
+          !all && cn('line-clamp-6 phone:line-clamp-4', beside && '@2xl:line-clamp-8'),
         )}
       >
-        {summaryParts(summary.text).map((part) =>
-          part.kind === 'list' ? (
-            <ul key={part.lines[0]?.at} className="list-disc pl-5">
-              {part.lines.map((line) => (
-                <li key={line.at}>{line.text}</li>
-              ))}
-            </ul>
-          ) : (
-            <p key={part.lines[0]?.at}>{part.lines.map((line) => line.text).join('\n')}</p>
-          ),
-        )}
+        <TextParts parts={summaryParts(summary.text)} />
       </div>
     </div>
   );
 }
 
-/** What the session is for, in one line over its summary; its goal and criteria are a press away. */
+/**
+ * What the session is for, in one line over its summary, two on a phone; its goal and criteria are a
+ * press away.
+ */
 function Goal({ text }: { text: string }) {
   return (
     <p data-answer-goal="" className="mb-2 flex min-w-0 items-baseline gap-x-1.5 text-sm">
@@ -160,9 +159,9 @@ function Goal({ text }: { text: string }) {
         data-touch=""
         title={text}
         onClick={openRow('goal')}
-        className={cn(ROW_LINK, 'min-w-0 font-semibold')}
+        className={cn(ROW_LINK, 'min-w-0 text-left font-semibold')}
       >
-        <span className="block truncate">{text}</span>
+        <span className="block truncate phone:line-clamp-2 phone:whitespace-normal">{text}</span>
       </button>
     </p>
   );
@@ -367,7 +366,12 @@ function Proof({
   );
 }
 
-/** The newest evidence as tiles, a video first; the rest a press away. */
+const TILE_COLUMNS = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' } as const;
+
+/**
+ * The newest evidence as tiles, a video first; the rest a press away. On a phone two beside each
+ * other, the first as wide as both where their number is odd.
+ */
 function EvidenceTiles({ items }: { items: readonly Item[] }) {
   const tiles = proofTiles(items);
   if (tiles.length === 0) return null;
@@ -386,8 +390,15 @@ function EvidenceTiles({ items }: { items: readonly Item[] }) {
           </button>
         )}
       </div>
-      <div className="grouped grouped-rows min-w-0 p-3">
-        <div data-hero-proof="" className="grid min-w-0 grid-cols-4 gap-3 phone:grid-cols-2">
+      <div className="grouped grouped-rows min-w-0 p-(--group-pad)">
+        <div
+          data-hero-proof=""
+          className={cn(
+            'grid min-w-0 gap-3 phone:grid-cols-2',
+            TILE_COLUMNS[tileColumns(tiles.length)],
+            tiles.length % 2 === 1 && 'phone:*:first:col-span-2',
+          )}
+        >
           {tiles.map((item) => (
             <Tile key={item.id} item={item} />
           ))}
@@ -528,6 +539,11 @@ export function Overview({
   // Archived: a quiet line with Bring back. Opening the page leaves it archived.
   const archived = archivedLine(session, archiveAfterDays, now);
   const hide = useHideSession(session);
+  const proof = (
+    <Proof records={records} checksLinked={work?.checksLinked === true} activity={activity} />
+  );
+  // One under the other on a phone: whether it is done comes before what it says of itself.
+  const proofFirst = usePhoneLayout() && proved;
 
   return (
     <section aria-labelledby="overview-title" className="grid min-w-0 gap-5">
@@ -636,7 +652,8 @@ export function Overview({
       )}
       <SessionWaitingAnswers sessionId={session.id} className="card card-pad-compact" />
 
-      {/* One group: the claim, and beside it what stands behind it; then where the work is. */}
+      {/* One group: the claim, and beside it what stands behind it, over it on a phone; then where
+          the work is. */}
       <div data-answer-line="" className="grouped grouped-rows @container min-w-0">
         <div
           className={cn(
@@ -644,10 +661,11 @@ export function Overview({
             proved && '@2xl:grid-cols-[minmax(0,1fr)_17rem]',
           )}
         >
+          {proofFirst && proof}
           <div className="min-w-0">
             {goal && <Goal text={goal} />}
             {summary ? (
-              <Summary key={summary.source} summary={summary} />
+              <Summary key={summary.source} summary={summary} beside={proved} />
             ) : !activity ? (
               <div role="status" aria-label="Loading the summary" className="grid gap-2">
                 <p className="text-muted-foreground text-xs">{SUMMARY}</p>
@@ -660,7 +678,7 @@ export function Overview({
               </p>
             )}
           </div>
-          <Proof records={records} checksLinked={work?.checksLinked === true} activity={activity} />
+          {!proofFirst && proof}
         </div>
         <WorkLines items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
       </div>
@@ -714,7 +732,7 @@ function WaitingBlock({
           hostedId={todo?.hostedId}
         />
       )}
-      {todo && <SessionTodoRows todo={todo} />}
+      {todo && <SessionTodoRows todo={todo} below={waiting} />}
     </CardFrame>
   );
 }

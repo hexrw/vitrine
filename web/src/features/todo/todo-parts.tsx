@@ -59,6 +59,9 @@ export const TODO_ICONS: Partial<Record<TodoAction, LucideIcon>> = {
   copyDraft: ClipboardCopy,
 };
 
+/** A detail's row of buttons and links: on a phone each takes a finger, as an answer's buttons do. */
+export const ACT_ROW = 'flex flex-wrap items-center gap-1.5 phone:*:min-h-11';
+
 /** A key as a button shows it after its word; a touch screen has none. */
 export function KeyMark({ shortcut, filled = false }: { shortcut: ShortcutId; filled?: boolean }) {
   return (
@@ -85,6 +88,7 @@ export function ActButton({
   icon: Icon,
   main = false,
   disabled,
+  className,
   onClick,
 }: {
   act: string;
@@ -94,6 +98,7 @@ export function ActButton({
   /** The one filled button of the detail. */
   main?: boolean;
   disabled?: boolean;
+  className?: string;
   onClick: () => void;
 }) {
   return (
@@ -103,6 +108,7 @@ export function ActButton({
       variant={main ? 'default' : 'outline'}
       data-act={act}
       disabled={disabled}
+      className={className}
       aria-keyshortcuts={shortcut ? keyShortcut({ shortcut }) : undefined}
       onClick={onClick}
     >
@@ -318,9 +324,7 @@ export function TodoBody({
       {r.kind === 'question' && r.state === 'answered' && (
         <ChangeAnswer question={r} target={item.session} fixed={item.fixed} className="max-w-3xl" />
       )}
-      {actions && !(asks && view === 'open') && (
-        <div className="flex flex-wrap items-center gap-1.5">{actions}</div>
-      )}
+      {actions && !(asks && view === 'open') && <div className={ACT_ROW}>{actions}</div>}
       <TodoMeta item={item} now={now} history={history} onHistory={onHistory} />
     </>
   );

@@ -925,7 +925,12 @@ export default function ChatView({
         }}
         data-code-root=""
         // Room for a scrollbar at both sides: the column stays in the middle, over the box's own.
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges] sm:@max-xl/pane:px-3"
+        // In a page of its own (a session's), a scroll past its end goes on in the page: on a phone
+        // it takes most of the window, and a finger would find no way out of it.
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges] sm:@max-xl/pane:px-3',
+          labelled && 'overscroll-contain',
+        )}
       >
         <ConversationColumn
           className={cn(
@@ -1052,7 +1057,9 @@ export default function ChatView({
                           <MessageMore
                             menu={messageMenu}
                             item={row.item}
-                            className="size-7 opacity-0 focus-visible:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
+                            // On the chat's ground, its hover fill over that: in a narrow pane it
+                            // stands over the end of the first line.
+                            className="size-7 bg-card opacity-0 hover:bg-card hover:[background-image:linear-gradient(var(--fill),var(--fill))] dark:hover:bg-card focus-visible:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
                           />
                         )
                       }

@@ -80,6 +80,12 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   const hero = main.locator('[data-hero-proof]');
   await expect(hero.locator('[data-kind="video"]')).toBeVisible();
   await expect(hero).toContainText(CART_ITEMS.video);
+  // As many columns as there are tiles, from two to four: no column stands empty.
+  const tiles = await hero.locator(':scope > *').count();
+  const columns = await hero.evaluate(
+    (el) => getComputedStyle(el).gridTemplateColumns.split(' ').length,
+  );
+  expect(columns).toBe(Math.min(4, Math.max(2, tiles)));
 
   // The header: Pin and one menu, which has the resume command.
   const header = page.locator('header[data-app-header]');
@@ -342,6 +348,13 @@ test('the Overview answers its questions in place, by click and by keyboard, and
   );
   await expect(dialog).toContainText('Remove it');
   await expect(dialog.getByRole('textbox')).toHaveCount(0);
+  // A line between what Claude Code asks and the first of the session's own questions; the
+  // filled button of a question is its answer's, never Mark answered.
+  const questions = block.getByRole('list', { name: 'Open questions' });
+  await expect(questions).toHaveCSS('border-top-width', '1px');
+  await expect(
+    todoRow(page, block, byClick).getByRole('button', { name: 'Mark answered' }),
+  ).toHaveAttribute('data-variant', 'outline');
 
   // By click: the option fills the field, the button sends it; the row leaves the block.
   const clicked = todoRow(page, block, byClick);

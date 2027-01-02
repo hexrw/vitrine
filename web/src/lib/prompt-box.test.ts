@@ -131,8 +131,9 @@ test('the box’s facts: the model with its short name, and a mode that is not t
     model,
     mode: { name: 'plan mode', short: 'plan' },
   });
+  // Without the name Claude Code gives it, the one the rest of the app says; never the id.
   expect(boxFacts({ ...modes, modelName: null, permission: 'odd' })).toEqual({
-    model: { name: 'claude-opus-5-6', short: 'Opus 5.6' },
+    model: { name: 'Opus 5.6', short: 'Opus 5.6' },
     mode: { name: 'odd', short: 'odd' },
   });
   expect(boxFacts({ model: null, modelName: null, permission: 'plan' })).toEqual({

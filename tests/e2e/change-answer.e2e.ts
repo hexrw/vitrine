@@ -78,9 +78,8 @@ test('in the chat: Change answer under the answered card', async ({ page }) => {
     .getByRole('tablist', { name: 'On this page' })
     .getByRole('tab', { name: /^Conversation/ })
     .click();
-  // A session Vitrine does not run: its conversation is read once it is asked for.
+  // A session Vitrine does not run: its conversation is read once its entry is chosen.
   const chat = page.getByRole('region', { name: 'Conversation' });
-  await chat.getByRole('button', { name: 'Show' }).click();
   const card = chat.locator('[data-chat-call][data-tool="question"]').first();
   const button = card.getByRole('button', { name: `Change answer: ${ASKED}` });
   // The chat follows its end until it has heard that it was scrolled, and a scroll by script is

@@ -68,23 +68,25 @@ export function TodoRow({
   const settled = settledText(r);
   // An open item of a session that has ended: marked, with Drop first.
   const ended = view === 'open' && r.state === 'open' && sessionEnded(item.session);
+  // A question's filled button is its answer's, as in To do's detail.
+  const asks = r.kind === 'question';
   const closeButton = (
     <Button
       key="close"
       size="sm"
-      variant={ended ? 'ghost' : 'secondary'}
+      variant={asks ? 'outline' : ended ? 'ghost' : 'secondary'}
       disabled={busy}
       onClick={() => act('close')}
     >
       <Check aria-hidden="true" />
-      {r.kind === 'question' ? MARK_ANSWERED : MARK_DONE}
+      {asks ? MARK_ANSWERED : MARK_DONE}
     </Button>
   );
   const dropButton = (
     <Button
       key="drop"
       size="sm"
-      variant={ended ? 'secondary' : 'ghost'}
+      variant={asks ? 'outline' : ended ? 'secondary' : 'ghost'}
       disabled={busy}
       onClick={() => act('drop')}
     >

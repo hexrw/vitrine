@@ -42,6 +42,28 @@ test.use({
   launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] },
 });
 
+/**
+ * A long press on a row: its sheet opens while the finger is still down (lifted sooner, it is no
+ * long press) and stays once it lifts.
+ */
+async function longPress(page: Page, row: Locator) {
+  const at = await row.boundingBox();
+  // Held as the element: with the sheet open the page under it has no role to find it by.
+  const held = await row.elementHandle();
+  if (!at || !held) throw new Error('no row');
+  const finger = {
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: at.x + 20,
+    clientY: at.y + at.height / 2,
+  };
+  const sheet = page.locator('[data-sheet-menu]');
+  await held.dispatchEvent('pointerdown', finger);
+  await expect(sheet).toBeVisible();
+  await held.dispatchEvent('pointerup', finger);
+  await expect(sheet).toBeVisible();
+}
+
 async function api(page: Page) {
   const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
     token: string;
@@ -406,16 +428,8 @@ test('a row’s menu is a bottom sheet, from its "more" button and from a long p
   await expect(sheet).toHaveCount(0);
   await settled(page);
 
-  // A long press on the row opens the same sheet, while the finger is still down: lifted sooner,
-  // it is no long press.
-  const link = item.locator('[data-session-link]');
-  const at = await link.boundingBox();
-  if (!at) throw new Error('no row');
-  const point = { clientX: at.x + 20, clientY: at.y + at.height / 2 };
-  await link.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, ...point });
-  await expect(sheet).toBeVisible();
-  await link.dispatchEvent('pointerup', { pointerType: 'touch', isPrimary: true, ...point });
-  await expect(sheet).toBeVisible();
+  // A long press on the row opens the same sheet.
+  await longPress(page, item.locator('[data-session-link]'));
 });
 
 test('a thread folds behind a line a finger can press', async ({ page }) => {
@@ -580,6 +594,11 @@ test('a session’s page starts with what matters: no start or cache, one badge 
   await expect(pull).toBeVisible();
   // The title has more than half the line; three badges beside it left it four letters.
   expect(await pull.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(170);
+  // Whether it is done stands over what the session says of itself, in the first screen.
+  const proof = await main.locator('[data-answer-proof]').boundingBox();
+  const told = await main.locator('[data-answer-summary]').boundingBox();
+  expect(proof?.y ?? 999).toBeLessThan(told?.y ?? 0);
+  expect(proof?.y ?? 999).toBeLessThan(600);
 });
 
 test('no page the simple mode has scrolls sideways at 390 px', async ({ page }) => {
@@ -801,9 +820,10 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   // An item's session is the heading over it, said once.
   const list = page.getByRole('main').locator('[data-page-list]');
   expect(await tall(list.locator('h2 a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
-  // A line is taller than a finger needs, and so is what opens its menu.
+  // A line is taller than a finger needs. Its menu is a long press's and its page's: no button of
+  // its own takes the title's room.
   expect((await list.locator('li[data-todo]').first().boundingBox())?.height).toBe(66);
-  expect(await tall(list.locator('[data-row-more]').first())).toBeGreaterThanOrEqual(44);
+  await expect(list.locator('[data-row-more]').filter({ visible: true })).toHaveCount(0);
   // Its terminal is in the row's menu, not a 14 px icon beside the link.
   await expect(list.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
 
@@ -865,10 +885,32 @@ test('To do: a line opens its detail as a page of its own, Back returns to the l
   await expect(name).toHaveText('To do');
   expect((await name.boundingBox())?.width).toBe(1);
   await expect(line).toBeHidden();
-  for (const name of ['Mark done', 'Drop', 'Copy the draft']) {
+  for (const name of ['Mark done', 'Copy the draft']) {
     const button = detail.getByRole('button', { name });
     await expect(button).toBeVisible();
   }
+  // The buttons are of one height, the link to the session's among them.
+  const session = detail.getByRole('link', { name: 'Open the session' });
+  expect((await session.boundingBox())?.height).toBe(
+    (await detail.getByRole('button', { name: 'Mark done' }).boundingBox())?.height,
+  );
+  expect((await session.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // Later and Drop are in the menu.
+  const sheet = page.locator('[data-sheet-menu]');
+  for (const name of ['Later', 'Drop']) {
+    await expect(detail.getByRole('button', { name, exact: true })).toHaveCount(0);
+  }
+  await expect(detail.getByRole('button', { name: /: more$/ })).toHaveCount(0);
+  await page
+    .locator('header[data-app-header]')
+    .getByRole('button', { name: /: more$/ })
+    .tap();
+  await expect(sheet.locator('[data-sheet-entry="drop"]')).toBeVisible();
+  await expect(sheet.locator('[data-sheet-entry="later"]').first()).toBeVisible();
+  await settled(page);
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).tap();
+  await expect(sheet).toHaveCount(0);
+  await settled(page);
   expect((await back.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await back.tap();
   await expect(page).not.toHaveURL(/item=/);
@@ -886,15 +928,13 @@ test('To do: a line opens its detail as a page of its own, Back returns to the l
   await box.fill('');
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 
-  // Closed: Reopen is in the line's menu and in its detail.
+  // Closed: Reopen is in the line's menu, which a long press opens, and in its detail.
   await page.goto('/todo?view=closed');
   const first = main.locator('li[data-todo]').first();
   await expect(first).toBeVisible();
   expect((await first.boundingBox())?.height).toBe(66);
-  await first.getByRole('button', { name: /: more$/ }).tap();
-  await expect(
-    page.locator('[data-sheet-menu]').getByRole('button', { name: 'Reopen' }),
-  ).toBeVisible();
+  await longPress(page, first.locator('[data-todo-open]'));
+  await expect(sheet.getByRole('button', { name: 'Reopen' })).toBeVisible();
 });
 
 test('the Guide: sections that open, a page, and Back to the list with its section open', async ({
@@ -965,21 +1005,27 @@ test('the Inbox: a notice opens on a page of its own, Back to its line; what it 
     await route.fulfill({ json: list });
   });
   await page.goto('/inbox');
-  // The line's right holds its menu alone: Dismiss is a swipe and in the menu.
+  // The line is one button: Dismiss is a swipe, and the menu is a long press's and its page's.
   const note = page.locator('li[data-notification="about-one"]');
   await expect(note).toBeVisible();
-  await expect(
-    note.getByRole('button', { name: /^Dismiss/ }).filter({ visible: true }),
-  ).toHaveCount(0);
+  await expect(note.getByRole('button').filter({ visible: true })).toHaveCount(1);
   expect(Math.round((await note.boundingBox())?.height ?? 999)).toBe(66);
   await note.locator('[data-inbox-row]').tap();
   const link = page.locator('[data-inbox-detail]').getByRole('link', { name: about.label });
   await expect(link).toBeVisible();
   await expect(note).toBeHidden();
-  await page
-    .locator('header[data-app-header]')
-    .getByRole('button', { name: 'Inbox', exact: true })
-    .tap();
+  // One menu on the page, in the bar, with the mutes the line's has.
+  const head = page.locator('header[data-app-header]');
+  const more = page.getByRole('button', { name: 'Totals rounded: more' }).filter({ visible: true });
+  await expect(more).toHaveCount(1);
+  await head.getByRole('button', { name: 'Totals rounded: more' }).tap();
+  const sheet = page.locator('[data-sheet-menu]');
+  await expect(sheet.locator('[data-sheet-entry="mute"]')).toBeVisible();
+  await settled(page);
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).tap();
+  await expect(sheet).toHaveCount(0);
+  await settled(page);
+  await head.getByRole('button', { name: 'Inbox', exact: true }).tap();
   await expect(note.locator('[data-inbox-row]')).toBeFocused();
   await note.locator('[data-inbox-row]').tap();
   await expect(link).toBeVisible();
@@ -1231,9 +1277,8 @@ test('a swipe to the left: the main action on To do, Dismiss in the Inbox, each 
   await expect(note).toHaveCount(0);
   await undo(page, 'Dismissed');
   await expect(note).toBeVisible();
-  // The row's menu is still its long press's and its "more" button's.
-  await note.getByRole('button', { name: `${title}: more` }).tap();
-  await expect(page.locator('[data-sheet-menu]')).toBeVisible();
+  // The row's menu is still its long press's.
+  await longPress(page, note.locator('[data-inbox-row]'));
   await page.locator('[data-sheet-entry="dismiss"]').tap();
   await expect(note).toHaveCount(0);
 });

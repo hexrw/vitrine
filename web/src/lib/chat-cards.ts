@@ -75,6 +75,24 @@ export function answersOf(
 }
 
 /**
+ * The question whose options the keys 1 to 9 choose, which alone shows them: the one the focus is
+ * in (`focused`), else the one of several answers the last key went to, since another key may add
+ * to it, else the first without an answer. With all answered the keys stay where the last one went.
+ * -1 for `focused` and `last` is none.
+ */
+export function keysGoTo(
+  questions: readonly AskedQuestion[],
+  drafts: readonly AnswerDraft[],
+  focused: number,
+  last: number,
+): number {
+  if (focused >= 0) return focused;
+  if (questions[last]?.multiSelect) return last;
+  const open = questions.findIndex((q, i) => answerOf(q, drafts[i]) === '');
+  return open >= 0 ? open : Math.max(last, 0);
+}
+
+/**
  * What stands beside Send answers: how many of the questions have an answer, and which are left by
  * their short names; for one question, that it needs an answer. Null when nothing need be said.
  */

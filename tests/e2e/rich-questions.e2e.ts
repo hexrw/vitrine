@@ -247,7 +247,6 @@ test('a question with its material on To do and in the chat: tooltips, explanati
   // In the chat of the session's page: the same card.
   await page.goto(`/s/${SESSION}`);
   await showEntry(page, 'Conversation');
-  await page.locator('button[aria-controls="session-conversation-body"]').click();
   const chat = page.locator('[data-chat-questions]');
   await expect(chat.getByRole('heading', { name: Q })).toBeVisible({ timeout: 20_000 });
   await expect(chat.getByRole('button', { name: /^Enlarge / }).locator('img')).toBeVisible();

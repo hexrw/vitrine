@@ -115,7 +115,7 @@ export function CardFace({
         <span data-line-mark="" className="grid place-items-center">
           {state}
         </span>
-        <span className={cn('min-w-6 text-right phone:min-w-7', UNDER_MENU)}>{age}</span>
+        <span className={cn('min-w-7 text-right', UNDER_MENU)}>{age}</span>
       </span>
       {(second ?? quiet) && (
         <span

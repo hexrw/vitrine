@@ -161,7 +161,15 @@ export function ComposerMenu({
         )}
       >
         <Icon aria-hidden="true" className="size-3.5 shrink-0 self-center text-muted-foreground" />
-        <span className="shrink-0 font-mono text-xs">{choice.label}</span>
+        <span
+          className={cn(
+            'shrink-0 font-mono text-xs',
+            // The commands' names in a column of their own, so that what they do lines up.
+            token.kind === 'command' && 'sm:min-w-[14ch]',
+          )}
+        >
+          {choice.label}
+        </span>
         {choice.screen && (
           <span
             data-opens-screen=""
@@ -172,7 +180,8 @@ export function ComposerMenu({
           </span>
         )}
         {choice.hint && (
-          <span className="min-w-0 max-w-[35%] shrink truncate font-mono text-xs text-muted-foreground">
+          // After what it does, in the room that leaves: what it does starts in one column, whole.
+          <span className="order-last min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
             {choice.hint}
           </span>
         )}

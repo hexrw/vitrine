@@ -112,7 +112,7 @@ export function BarActions({
       <Button
         size="sm"
         variant="outline"
-        className="phone:size-11 phone:border-0 phone:bg-transparent phone:px-0"
+        className="phone:size-11 phone:border-0 phone:bg-transparent phone:px-0 phone:dark:bg-transparent"
         onClick={() => openRemind()}
       >
         <BellPlus aria-hidden="true" className="sm:hidden" />

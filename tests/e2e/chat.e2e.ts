@@ -5,7 +5,7 @@
 // never twice; a prompt from the box arriving once; one sent while Claude works waiting its turn;
 // Interrupt as Esc; a phone's width. Then a long conversation read back from its top: an older
 // page shows the moment it comes, with the row being read kept where it was; on the session's own
-// page, Show asks for it at once, its newest part only.
+// page, choosing Conversation shows it at once, its newest part only.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
@@ -767,8 +767,8 @@ test('a long conversation: an older page shows as it comes, the row being read s
   await page.waitForTimeout(500);
   expect(await moved()).toBeLessThanOrEqual(1);
 
-  // The session's own page: Show asks for the conversation at once, before the chat's code has
-  // come, and only for its newest part (one read, no older page).
+  // The session's own page: choosing Conversation asks for it at once, before the chat's code has
+  // come, and only for its newest part (one read, no older page). Until then nothing is read.
   const asked: string[] = [];
   page.on('request', (r) => {
     if (r.url().includes('/conversation?')) asked.push(new URL(r.url()).search);
@@ -783,15 +783,21 @@ test('a long conversation: an older page shows as it comes, the row being read s
     await route.continue();
   });
   await page.goto(`/s/${sid}`);
+  await expect(page.locator('[data-overview-index]')).toBeVisible();
+  expect(asked).toEqual([]);
   await showEntry(page, 'Conversation');
   const section = page.getByRole('region', { name: 'Conversation' });
-  await section.getByRole('button', { name: 'Show' }).click();
   await expect.poll(() => asked.filter((q) => q.includes('after=0')).length).toBe(1);
   release();
   await expect(section.getByText('echo step-0300')).toBeVisible();
   expect(asked.filter((q) => q.includes('after=0'))).toHaveLength(1);
   expect(asked.filter((q) => q.includes('before='))).toEqual([]);
   await page.unroute(code);
+  // By its address too; there is nothing to press first.
+  await page.goto('/sessions');
+  await page.goto(`/s/${sid}#conversation`);
+  await expect(section.getByText('echo step-0300')).toBeVisible();
+  await expect(section.getByRole('button', { name: /^(Show|Hide)$/ })).toHaveCount(0);
 
   // A look at a busy page: six change events for another session while this one's transcript
   // grows. The board, this session and its activity are asked again at most once in that time,
@@ -1836,6 +1842,100 @@ test('the message box holds what is in it: an unbroken word, forty lines, a plac
   expect(problems).toEqual([]);
 });
 
+test('the end of a conversation stays in view while the message box grows; read further up, the row holds', async ({
+  page,
+}) => {
+  const hosted = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 30, 4));
+  const six = 'one\ntwo\nthree\nfour\nfive\nsix';
+  try {
+    for (const width of [720, 393]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/sessions/${hosted.session.id}?pane=chat`);
+      const chat = page.locator('[data-chat-view]');
+      await expect(chat.locator('[data-chat-rows]')).toContainText('spelt-0030', {
+        timeout: 20_000,
+      });
+      await chatAtRest(chat);
+      const view = chat.locator(':scope > div').first();
+      const tall = () => view.evaluate((el) => el.clientHeight);
+      /** Two frames on, before anything else draws the chat again: what is under the view, and where it is. */
+      const soon = () =>
+        view.evaluate(async (el) => {
+          for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+          return {
+            below: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+            top: Math.round(el.scrollTop),
+          };
+        });
+      const before = await tall();
+      const box = chat.locator('[data-chat-input]');
+      await box.fill(six);
+      expect((await soon()).below, `${width} px wide`).toBeLessThan(2);
+      expect(await tall()).toBeLessThan(before - 60);
+      await box.fill('');
+      await expect.poll(tall).toBe(before);
+      await chatAtRest(chat);
+      // Read further up, what is read stays where it is as the box grows.
+      await view.evaluate((el) => el.scrollBy(0, -400));
+      const read = await soon();
+      expect(read.below).toBeGreaterThan(300);
+      await box.fill(six);
+      expect(Math.abs((await soon()).top - read.top)).toBeLessThanOrEqual(1);
+      await box.fill('');
+    }
+  } finally {
+    await hosted.remove();
+  }
+});
+
+test.describe('on a phone', () => {
+  test.use({
+    viewport: { width: 393, height: 852 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  });
+
+  test('a text put into the message box at once: the end stays in view, and Speak takes a tap', async ({
+    page,
+  }) => {
+    const hosted = await hostedWith(page, 'Rye', (base) => commands(base, 'rye', 30, 4));
+    try {
+      await page.goto(`/sessions/${hosted.session.id}?pane=chat`);
+      const chat = page.locator('[data-chat-view]');
+      await expect(chat.locator('[data-chat-rows]')).toContainText('rye-0030', { timeout: 20_000 });
+      await chatAtRest(chat);
+      const view = chat.locator(':scope > div').first();
+      // The focus takes the bar away and the text makes the box taller, both in one moment.
+      await chat.locator('[data-chat-input]').fill('one\ntwo\nthree\nfour\nfive\nsix');
+      const below = () =>
+        view.evaluate(async (el) => {
+          for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+          return Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
+        });
+      expect(await below()).toBeLessThan(2);
+      await expect(page.locator('html')).toHaveAttribute('data-phone-bar', 'hidden');
+      // Nor does it go as the whole text is replaced by another of as many lines.
+      await page.waitForTimeout(500);
+      await chat.locator('[data-chat-input]').fill('six\nfive\nfour\nthree\ntwo\none');
+      await page.waitForTimeout(500);
+      expect(await below()).toBeLessThan(2);
+      await expect(chat.getByRole('button', { name: 'Jump to the end' })).toHaveCount(0);
+      // The button stands under the text, wholly drawn and pressed where it stands.
+      const met = await chat.getByRole('button', { name: /^Speak/ }).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [0.2, 0.5, 0.8].map((at) =>
+          el.contains(document.elementFromPoint(r.left + r.width * at, r.top + r.height * at)),
+        );
+      });
+      expect(met).toEqual([true, true, true]);
+    } finally {
+      await hosted.remove();
+    }
+  });
+});
+
 test('writing: the / menu and @ files, chosen by keys and by mouse, put the right text in the box', async ({
   page,
 }) => {
@@ -1865,6 +1965,14 @@ test('writing: the / menu and @ files, chosen by keys and by mouse, put the righ
   await box.pressSequentially('/compa');
   await expect(commandsMenu.getByRole('option').first()).toContainText('/compact');
   await expect(commandsMenu.getByRole('option').first()).toContainText('summarizing');
+  // In half a window too, what it does is whole, and its arguments take the room that leaves.
+  await page.setViewportSize({ width: 720, height: 900 });
+  const does = commandsMenu
+    .getByRole('option')
+    .first()
+    .getByText(/summarizing/);
+  await expect.poll(() => does.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await inWindow();
   await page.keyboard.press('Enter');
   await expect(box).toHaveValue('/compact ');

@@ -170,13 +170,15 @@ export function noticeMark(n: Pick<InboxNotification, 'kind' | 'severity'>): Not
 /**
  * What a notice's second line says: the session it is about, or its kind where the title names
  * that session already (or it is about none). Finished work, whose title is the session's, says
- * what the session said last.
+ * what the session said last; `open`, with its text right under it, its kind.
  */
 export function noticeSecond(
   n: Pick<InboxNotification, 'kind' | 'title' | 'body' | 'about'>,
   kind: string,
+  open = false,
 ): string {
   if (n.kind === 'work-finished') {
+    if (open) return kind;
     const { said, made } = finishedParts(n.body);
     return said ?? made ?? kind;
   }

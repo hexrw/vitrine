@@ -19,6 +19,7 @@ import {
   endWords,
   fallbackName,
   goneWords,
+  keysGoTo,
   NOTE_MS,
   noteSince,
   noteStays,
@@ -114,6 +115,23 @@ describe('a question card', () => {
     expect(answersOf([fruit], [picked(fruit, both, ['Plum'])])).toEqual({
       'Which fruits?': 'Plum',
     });
+  });
+
+  test('the keys go to the question in focus, stay with one of several answers, else to the first without one', () => {
+    const one = { question: 'Colour?', multiSelect: false, options: [{ label: 'Red' }] };
+    const many = { question: 'Fruits?', multiSelect: true, options: [{ label: 'Plum' }] };
+    const asked = [one, many, one] as unknown as AskedQuestion[];
+    const none = { chosen: [], own: '' };
+    const red = { chosen: ['Red'], own: '' };
+    const plum = { chosen: ['Plum'], own: '' };
+    expect(keysGoTo(asked, [none, none, none], -1, -1)).toBe(0);
+    expect(keysGoTo(asked, [none, none, none], 2, -1)).toBe(2);
+    expect(keysGoTo(asked, [red, none, none], -1, 0)).toBe(1);
+    // Another key may add a second fruit: it is no answer to the next question.
+    expect(keysGoTo(asked, [red, plum, none], -1, 1)).toBe(1);
+    expect(keysGoTo(asked, [red, plum, none], 2, 1)).toBe(2);
+    // All answered: where the last one went, not back to the first.
+    expect(keysGoTo(asked, [red, plum, red], -1, 2)).toBe(2);
   });
 
   test('says how many have an answer and which are left', () => {

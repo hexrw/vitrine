@@ -11,6 +11,9 @@ import {
   GROUP_SECTION,
   KindSign,
   LIST_HEADING,
+  MORE_ON_PAGE,
+  PAST_MORE,
+  ROW_WHOLE,
   rowTint,
 } from '@/components/group-list';
 import { oneTabStop } from '@/components/one-tab-stop';
@@ -51,7 +54,7 @@ const LIST_KEYS = oneTabStop({
   keepTab: '[data-notification], [data-inbox-fold]',
 });
 
-/** On hover and focus the time gives its place to the row's buttons; a finger has the menu. */
+/** On hover and focus the time gives its place to the row's buttons; a finger has the menu alone. */
 const TOOLS =
   'absolute top-2 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:top-1/2 pointer-coarse:right-0 pointer-coarse:-translate-y-1/2 pointer-coarse:opacity-100';
 /** One line of words, cut: on a phone too, where the whole title is on the notice's own page. */
@@ -91,13 +94,15 @@ function NoticeLine({ n, view, marks }: { n: InboxNotification; view: ListView; 
     : canDismiss(n.kind, isPairedDevice())
       ? { label: INBOX.dismiss, icon: X, run: () => actions.dismiss(n) }
       : null;
+  const under = current && view.inline ? view.under : null;
+  // Its detail right under the row has the button with its name: one cross for it, not two.
+  const inDetail = under !== null;
   const MainIcon = main?.icon;
   const swipe = useRowSwipe(
     // Where it stays in the list, a swipe shows its button instead of sweeping it away.
     main && { ...main, acts: !view.among },
     menu.triggers(n),
   );
-  const under = current && view.inline ? view.under : null;
   return (
     <li
       data-notification={n.id}
@@ -120,7 +125,7 @@ function NoticeLine({ n, view, marks }: { n: InboxNotification; view: ListView; 
           aria-expanded={view.inline ? under !== null : undefined}
           onClick={() => actions.pick(n.id)}
           onFocus={(event) => looked(event) && actions.look(n.id)}
-          className={cn(cardLink(true), 'w-full pointer-coarse:pr-12')}
+          className={cn(cardLink(true), 'w-full', PAST_MORE, under !== null && ROW_WHOLE)}
         >
           <CardFace
             mark={owner}
@@ -133,7 +138,7 @@ function NoticeLine({ n, view, marks }: { n: InboxNotification; view: ListView; 
               <span data-inbox-second="" className={CUT}>
                 {gone && view.among && `${INBOX.dismissedView} · `}
                 {settled(n) && `${INBOX.settled} · `}
-                {noticeSecond(n, kind)}
+                {noticeSecond(n, kind, under !== null)}
               </span>
             }
             warning={
@@ -155,7 +160,7 @@ function NoticeLine({ n, view, marks }: { n: InboxNotification; view: ListView; 
               </time>
             }
           >
-            <span id={titleId} title={n.title} className={CUT}>
+            <span id={titleId} title={n.title} className={under === null ? CUT : undefined}>
               {unread && <span className="sr-only">{INBOX.unreadMark}: </span>}
               {word && <span className="sr-only">{word}: </span>}
               {n.title}
@@ -163,7 +168,7 @@ function NoticeLine({ n, view, marks }: { n: InboxNotification; view: ListView; 
           </CardFace>
         </button>
         <div className={TOOLS}>
-          {main && MainIcon && (
+          {main && MainIcon && !inDetail && (
             <Button
               variant="ghost"
               size="icon-xs"
@@ -180,7 +185,7 @@ function NoticeLine({ n, view, marks }: { n: InboxNotification; view: ListView; 
             name={n.title}
             expanded={menu.isOpenFor(n)}
             onOpen={(button) => menu.openAt(n, button, 'button')}
-            className="size-6 pointer-coarse:size-11"
+            className={cn('size-6 pointer-coarse:size-11', MORE_ON_PAGE)}
           />
         </div>
       </div>

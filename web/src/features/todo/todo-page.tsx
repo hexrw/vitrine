@@ -493,6 +493,7 @@ export function TodoPage() {
     <TodoDetail
       key={l.key}
       line={l}
+      named={!sections.some((s) => s.session !== undefined && s.lines.includes(l))}
       view={view}
       now={now}
       busy={change.busy === l.key}

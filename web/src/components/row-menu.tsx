@@ -466,20 +466,24 @@ function Entry<Id extends string>({
       run(entry.id, entry.arg);
     },
   };
+  const shortcut = hint && (
+    <kit.Shortcut aria-hidden="true" className="pl-4 tracking-normal pointer-coarse:hidden">
+      {hint}
+    </kit.Shortcut>
+  );
+  // Beside its label: what stands under the two has the entry's whole width.
   const words = (
     <span className="grid min-w-0 flex-1">
-      <span className="truncate">{entry.label}</span>
+      <span className="flex min-w-0">
+        <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+        {below && shortcut}
+      </span>
       {below && (
         <span className="text-muted-foreground text-xs leading-4">
           {entry.disabled ?? entry.note}
         </span>
       )}
     </span>
-  );
-  const shortcut = hint && (
-    <kit.Shortcut aria-hidden="true" className="pl-4 tracking-normal pointer-coarse:hidden">
-      {hint}
-    </kit.Shortcut>
   );
   // A submenu, unless the entry cannot run now: then it is an entry saying why, like any other.
   if (entry.sub && !off) {
@@ -523,11 +527,14 @@ function Entry<Id extends string>({
         {Icon && !entry.checked && (
           <Icon
             aria-hidden="true"
-            className={cn('absolute left-2', below ? 'top-2' : 'top-1/2 -translate-y-1/2')}
+            className={cn(
+              'absolute left-2 text-muted-foreground',
+              below ? 'top-2' : 'top-1/2 -translate-y-1/2',
+            )}
           />
         )}
         {words}
-        {shortcut}
+        {!below && shortcut}
       </kit.CheckboxItem>,
     );
   }
@@ -542,7 +549,7 @@ function Entry<Id extends string>({
         <span className="w-4" />
       )}
       {words}
-      {shortcut}
+      {!below && shortcut}
     </kit.Item>,
   );
 }

@@ -52,7 +52,13 @@ export function SheetMenu({
         data-sheet-menu=""
         data-row-menu={ofRow ? '' : undefined}
         aria-describedby={undefined}
-        className="grouped-float [--group-words:2.75rem] max-h-[85dvh] gap-0 rounded-t-2xl bg-(--group-ground) pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        className="grouped-float outline-none [--group-words:2.75rem] max-h-[85dvh] gap-0 rounded-t-2xl bg-(--group-ground) pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        // The sheet itself has the focus, not its first entry: after a message box the browser would
+        // draw that one's ring, as if it were chosen. Tab goes to it.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+        }}
         onCloseAutoFocus={(event) => {
           // An entry that handed the focus on (a dialog, a field) keeps it there.
           const active = document.activeElement;

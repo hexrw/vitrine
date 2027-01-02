@@ -42,7 +42,7 @@ export function overviewSummary(
   return null;
 }
 
-/** A run of a summary's lines: words as written, or the points of a list. `at`: its line's number. */
+/** A run of a text's lines: words as written, or the points of a list. `at`: its line's number. */
 export interface SummaryPart {
   kind: 'text' | 'list';
   lines: { at: number; text: string }[];
@@ -64,6 +64,13 @@ export function summaryParts(text: string): SummaryPart[] {
   const last = lines.length - 1;
   if (last > 0 && LINK_LINE.test((lines[last] ?? '').replace(POINT, '').trim())) lines.pop();
   else lines[last] = (lines[last] ?? '').replace(LINK_END, '');
+  return partsOf(lines);
+}
+
+/** Any other text in the same parts, all of it kept. */
+export const textParts = (text: string): SummaryPart[] => partsOf(text.trimEnd().split('\n'));
+
+function partsOf(lines: readonly string[]): SummaryPart[] {
   const parts: SummaryPart[] = [];
   let ended = false;
   for (const [at, line] of lines.entries()) {
@@ -104,6 +111,9 @@ export function proofTiles(items: readonly Item[], max = TILES): Item[] {
   const [video, ...videos] = newest('video');
   return [...(video ? [video] : []), ...newest('image'), ...videos].slice(0, max);
 }
+
+/** As many columns as there are tiles, and two for a single one: a picture, not a banner. */
+export const tileColumns = (tiles: number): 2 | 3 | 4 => (tiles >= 4 ? 4 : tiles === 3 ? 3 : 2);
 
 /** An acceptance criterion as a line: whether it is met, and how that was confirmed. */
 export interface CriterionLine {

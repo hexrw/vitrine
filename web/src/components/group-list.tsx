@@ -22,10 +22,23 @@ export const LIST_HEADING = cn(
 /** The group's list of rows, its hairlines starting where their words do. */
 export const GROUP_ROWS = `${GROUP} [--group-line-start:var(--list-indent)]`;
 /** What stands under a row starts where its words do. */
-export const UNDER_ROW = 'pt-1 pr-3 pb-4 pl-(--list-indent)';
+export const UNDER_ROW = 'pt-2 pr-3 pb-4 pl-(--list-indent)';
+/**
+ * A row's button while its detail stands right under it: the title is whole, however long, so the
+ * detail has no title to say again.
+ */
+export const ROW_WHOLE =
+  'py-2 **:data-line-facts:self-start **:data-line-words:whitespace-normal **:data-line-words:[overflow-wrap:anywhere]';
 /** Where a row's menu button stands: over the age at a desk, beside it under a finger. */
 export const ROW_MORE =
   'absolute top-2 right-1.5 size-6 opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:top-1/2 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:-translate-y-1/2 pointer-coarse:opacity-100';
+/**
+ * A phone's row that opens a page with the same menu in its bar has no menu button of its own: the
+ * title has the room, and a long press still opens the menu on the row. PAST_MORE is the room the
+ * row's words leave for the button, under a finger.
+ */
+export const MORE_ON_PAGE = 'phone:hidden';
+export const PAST_MORE = 'pointer-coarse:pr-12 phone:pr-(--session-pad)';
 
 /** A row's colour, that of what it belongs to; none for a row that belongs to nothing. */
 export const rowTint = (mark: MarkOf | null): CSSProperties | undefined =>

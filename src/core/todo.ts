@@ -315,7 +315,7 @@ function routineWaiting(
       ...of,
       key: `proposed:${r.id}`,
       kind: 'proposed',
-      why: `${by} proposed it. ${whenWords(r, prefs, now)}, in ${r.cwd}.`,
+      why: `${whenWords(r, prefs, now)}, in ${r.cwd}. ${by} proposed it.`,
       at: r.createdAt,
       ...(r.createdBy === 'session' && r.createdByRef ? { sessionId: r.createdByRef } : {}),
     };

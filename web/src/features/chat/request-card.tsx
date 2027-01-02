@@ -78,6 +78,7 @@ import {
   endWords,
   fallbackName,
   goneWords,
+  keysGoTo,
   OTHER,
   offeredSuggestions,
   otherOpen,
@@ -103,6 +104,7 @@ import {
   useCardKey,
   useCardKeyName,
   useFocusAfter,
+  useKeysAnswer,
   useOptionKeys,
 } from './card-keys';
 import { ElicitForm } from './elicit-form';
@@ -763,10 +765,10 @@ function AlwaysButton({
       disabled={pending}
       title={[words.label, words.where].filter(Boolean).join(', ')}
       aria-describedby={words.where ? id : undefined}
-      className="h-auto min-h-8 max-w-full justify-start whitespace-normal py-0.5 text-left phone:w-full phone:py-1"
+      className="h-auto min-h-8 max-w-full justify-start whitespace-normal py-0.5 text-left phone:w-full phone:justify-center phone:py-1 phone:text-center"
       onClick={() => void send({ kind: 'always', suggestion: s.index })}
     >
-      <span className="grid min-w-0 text-left">
+      <span className="grid min-w-0">
         <span className="[overflow-wrap:anywhere]">{words.label}</span>
         {words.where && (
           <span id={id} className={where ? 'font-normal text-muted-foreground text-xs' : 'sr-only'}>
@@ -784,10 +786,11 @@ const described = (o: { label: string; description: string | null }) =>
 
 /**
  * An option: a line the width of the card with its key (a mark where no key answers), its label and
- * what it means, and a check on the one taken. On a phone the meaning stands beneath the label; in a
+ * what it means, and a check on the one taken. Of a question that takes several each has its box
+ * there, the sign that more than one may be taken, and its key at the row's end. On a phone the meaning stands beneath the label; in a
  * wide card beside it, the meanings in one column.
  */
-const ROW = 'min-h-11 w-full justify-start gap-2.5 rounded-sm px-2 py-2.5 text-left';
+const ROW = 'min-h-11 w-full items-start justify-start gap-2.5 rounded-sm px-2 py-3 text-left';
 // The key and the check stand on the label's first line, however many lines its meaning takes.
 const DESK_ROW = 'w-full items-start justify-start gap-2.5 rounded-sm px-2 py-1.5 text-left';
 function OptionRow({
@@ -797,6 +800,7 @@ function OptionRow({
   chosen,
   several,
   columns,
+  answers,
 }: {
   /** Its place, which is its key. */
   n: number;
@@ -806,16 +810,22 @@ function OptionRow({
   several: boolean;
   /** Labels in one column and meanings in the next, where the card is wide enough. */
   columns: boolean;
+  /** The keys choose among this question's options now. */
+  answers: boolean;
 }) {
   const keyed = useContext(CardKeyed) !== null;
   const Mark = several ? (chosen ? SquareCheck : Square) : chosen ? CircleDot : Circle;
   return (
     <>
-      {keyed ? (
-        <OptionKeyHint n={n} />
-      ) : (
-        <Mark aria-hidden="true" className="mt-0.5 size-4 shrink-0 self-start" />
-      )}
+      {/* One width with the key and without: nothing moves as the keys go to another question, and
+          the labels of all of them share an edge. */}
+      <span className={cn('grid shrink-0 place-items-center self-start', keyed && 'w-5')}>
+        {keyed && answers && !several ? (
+          <OptionKeyHint n={n} />
+        ) : (
+          <Mark aria-hidden="true" className="mt-0.5 size-4" />
+        )}
+      </span>
       <span
         className={cn(
           'grid min-w-0 flex-1 gap-0.5',
@@ -825,7 +835,8 @@ function OptionRow({
       >
         <span
           className={cn(
-            'font-semibold [overflow-wrap:anywhere]',
+            // The question is the heading, in bold; its options read as what one chooses from.
+            'font-normal [overflow-wrap:anywhere]',
             columns && !description && '@lg:col-span-2',
           )}
         >
@@ -842,7 +853,14 @@ function OptionRow({
           </span>
         )}
       </span>
-      {keyed && chosen && <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
+      {keyed && chosen && !several && (
+        <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      )}
+      {keyed && several && (
+        <span className={cn('shrink-0 self-start', !answers && 'invisible')}>
+          <OptionKeyHint n={n} />
+        </span>
+      )}
     </>
   );
 }
@@ -887,12 +905,21 @@ function Question({
   question: q,
   draft,
   pending,
+  answers,
+  apart,
   onDraft,
+  onFocused,
 }: {
   question: AskedQuestion;
   draft: AnswerDraft;
+  /** The keys choose among its options now. */
+  answers: boolean;
+  /** Another question stands over it: a line between the two. */
+  apart: boolean;
   pending: boolean;
   onDraft: (next: AnswerDraft) => void;
+  /** The focus came into it, or left it. */
+  onFocused: (on: boolean) => void;
 }) {
   const phone = usePhoneLayout();
   const keyed = useContext(CardKeyed) !== null;
@@ -909,7 +936,7 @@ function Question({
       key={value}
       value={value}
       data-option={n}
-      aria-keyshortcuts={keyed && n <= 9 ? String(n) : undefined}
+      aria-keyshortcuts={keyed && answers && n <= 9 ? String(n) : undefined}
       className={cn(CHOICE, phone ? ROW : DESK_ROW)}
     >
       <OptionRow
@@ -919,6 +946,7 @@ function Question({
         chosen={chosen}
         several={several}
         columns={columns}
+        answers={answers}
       />
     </ToggleGroupItem>
   );
@@ -947,22 +975,33 @@ function Question({
     'aria-label': q.question,
     // The options' own padding stands outside the words' edge, so key and question line up.
     className: '-mx-2 flex w-[calc(100%+1rem)] flex-wrap justify-start gap-0',
-    // The labels' column is as wide as the longest of them (semibold letters are about 0.86 of a
-    // figure), up to 36 letters; the meanings take the rest.
+    // The labels' column is as wide as the longest of them (letters are about 0.86 of a figure), up
+    // to 36 letters; the meanings take the rest.
     style: { '--option-w': `${Math.ceil(longest * 0.86)}ch` } as CSSProperties,
   } as const;
   const values = pickedIn(draft);
   return (
     // Around the fieldset, not in it: Chrome drew no options once the field came under them.
-    <div className="@container">
-      <fieldset className="grid min-w-0 gap-1.5" data-question={q.question}>
+    <div className={cn('@container', apart && 'mt-1 border-t pt-3')}>
+      <fieldset
+        className="grid min-w-0 gap-1.5"
+        data-question={q.question}
+        onFocus={() => onFocused(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) onFocused(false);
+        }}
+      >
         <legend className="mb-1 font-semibold">
           {q.header && (
             <span className="mr-2 font-normal text-muted-foreground text-xs">{q.header}</span>
           )}
           {q.question}
+          {/* A space and no margin: on a line of its own it starts where the question does. */}
           {several && (
-            <span className="ml-2 font-normal text-muted-foreground text-xs">{CARD.multi}</span>
+            <>
+              {' '}
+              <span className="font-normal text-muted-foreground text-xs">{CARD.multi}</span>
+            </>
           )}
         </legend>
         {several ? (
@@ -1007,12 +1046,12 @@ function QuestionCard({ request }: { request: ChatRequest }) {
     if (answers) void send({ kind: 'answers', answers });
   };
   useCardKey(submit, !pending && answers !== null, CARD.send);
-  // 1 to 9: an option of the question the focus is in, else of the first without an answer.
+  // 1 to 9: an option of one question, which shows its keys while they answer.
+  const keysAnswer = useKeysAnswer();
+  const [focused, setFocused] = useState(-1);
+  const [last, setLast] = useState(-1);
+  const at = keysGoTo(questions, drafts, focused, last);
   useOptionKeys((n) => {
-    const focused = document.activeElement?.closest<HTMLElement>('[data-question]')?.dataset;
-    const inFocus = questions.findIndex((q) => q.question === focused?.question);
-    const open = drafts.findIndex((d) => d.chosen.length === 0 && !d.own.trim());
-    const at = inFocus >= 0 ? inFocus : Math.max(open, 0);
     const q = questions[at];
     const draft = drafts[at];
     const value = q && (n === q.options.length + 1 ? OTHER : q.options[n - 1]?.label);
@@ -1024,6 +1063,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
         ? now.filter((v) => v !== value)
         : [...now, value];
     setDrafts((all) => all.map((d, i) => (i === at ? picked(q, draft, next) : d)));
+    setLast(at);
     return true;
   }, !pending);
   return (
@@ -1034,7 +1074,10 @@ function QuestionCard({ request }: { request: ChatRequest }) {
           question={q}
           draft={drafts[i] ?? { chosen: [], own: '' }}
           pending={pending}
+          answers={keysAnswer && i === at}
+          apart={i > 0}
           onDraft={(next) => setDrafts((all) => all.map((d, j) => (j === i ? next : d)))}
+          onFocused={(on) => setFocused((now) => (on ? i : now === i ? -1 : now))}
         />
       ))}
       <CardActions className="flex flex-wrap items-center gap-2">

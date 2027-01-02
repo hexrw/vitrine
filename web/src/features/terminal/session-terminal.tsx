@@ -50,10 +50,11 @@ export function SessionTerminal({
   // Through the Agent SDK it has no terminal to show here (lib/session-kind.ts).
   const terminal = kindOffer(record).terminal;
   return (
-    <section aria-labelledby="session-terminal" className="card mt-4 overflow-hidden">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+    <section aria-labelledby="session-terminal" className="grouped mt-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3 px-(--group-pad) py-3">
         <SquareTerminal aria-hidden="true" className="size-5 text-muted-foreground" />
-        <div className="grid min-w-0 flex-1 gap-0.5">
+        {/* Less than a line of words beside the button: the button goes under them. */}
+        <div className="grid min-w-0 flex-[1_1_16rem] gap-0.5">
           <h2 id="session-terminal" className="type-section">
             {TERMINAL.one}
           </h2>

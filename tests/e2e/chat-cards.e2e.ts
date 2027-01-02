@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { dirname, join } from 'node:path';
-import { type APIResponse, expect, type Page, test } from '@playwright/test';
+import { type APIResponse, expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSession,
   HostedSessionResponse,
@@ -317,6 +317,27 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
   await blue.click();
   await expect(blue).toBeChecked();
   const fruits = card.getByRole('toolbar', { name: 'Which fruits do you like?' });
+  // The keys show on the question they answer alone, which the focus chooses.
+  const keys = (group: Locator) => group.locator('kbd:visible');
+  await expect(keys(colours)).toHaveCount(3);
+  await expect(keys(fruits)).toHaveCount(0);
+  await fruits.getByRole('button', { name: 'Apple' }).focus();
+  await expect(keys(colours)).toHaveCount(0);
+  await expect(keys(fruits)).toHaveCount(4);
+  // From the message box a figure is written, so no option says that a key chooses it.
+  await chat.locator('[data-chat-input]').focus();
+  await expect(keys(colours)).toHaveCount(0);
+  await expect(keys(fruits)).toHaveCount(0);
+  // A label stands at one place in every question, with its key and without.
+  const edge = (group: Locator, word: string) =>
+    group.getByText(word, { exact: true }).evaluate((el) => el.getBoundingClientRect().left);
+  expect(await edge(fruits, 'Apple')).toBe(await edge(colours, 'Blue'));
+  // Two questions are two blocks: a line and more room between them than between two options.
+  const apart = await fruits.evaluate((el) => {
+    const second = el.closest('[data-question]')?.parentElement;
+    return second ? getComputedStyle(second).borderTopWidth : '';
+  });
+  expect(apart).toBe('1px');
   await fruits.getByRole('button', { name: 'Apple' }).click();
   await fruits.getByRole('button', { name: 'Plum' }).click();
   await send.click();
@@ -444,9 +465,10 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
   await expect.poll(async () => (await hosted())?.status).toBe('waiting');
   answer = bash('git push');
   await page.goto('/todo');
-  const listed = (await openLine(page, page.locator(`li[data-native-dialog="${sid}"]`))).locator(
-    '[data-request-card]',
-  );
+  const waits = page.locator(`li[data-native-dialog="${sid}"]`);
+  // The line asks it as the session's row in the Sessions list does.
+  await expect(waits.locator('[data-line-words]')).toContainText('Run git push?');
+  const listed = (await openLine(page, waits)).locator('[data-request-card]');
   await expect(listed).toContainText('git push');
   await listed.getByRole('button', { name: 'Allow once' }).click();
   expect(await decision(answer)).toEqual({ behavior: 'allow' });
@@ -477,7 +499,6 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
   await page.goto(`/s/${other}`);
   await showEntry(page, 'Conversation');
   const section = page.getByRole('region', { name: 'Conversation' });
-  await section.getByRole('button', { name: 'Show' }).click();
   await expect(section.locator('[data-request-card]')).toContainText('make');
   await expect(
     section.getByText(/^Running elsewhere.*Here you can read it and answer its questions/),

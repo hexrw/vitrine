@@ -120,6 +120,26 @@ describe('a grouped list', () => {
     expect(below).toEqual([]);
   });
 
+  test('a text to copy and code in a group: a ground told from the group’s, every ink 4.5:1 on it', () => {
+    const own = tokens('.dark .grouped');
+    const below: string[] = [];
+    for (const [place, t] of [
+      ['light', LIGHT],
+      ['dark', { ...DARK, ...own }],
+      ['a dialog, dark', { ...DARK, ...FLOAT_DARK, ...own }],
+    ] as [string, Tokens][]) {
+      const ground = at(t, '--code-bg');
+      const off = Math.max(...ground.map((c, i) => Math.abs(c - (at(t, '--group-card')[i] ?? 0))));
+      if (off < 6) below.push(`${place}: the group’s own fill`);
+      const inks = Object.keys(LIGHT).filter((k) => /^--code-(?!bg$)/.test(k));
+      for (const ink of [...inks, '--foreground', '--muted-foreground']) {
+        const ratio = contrast(at(t, ink), ground);
+        if (ratio < 4.5) below.push(`${place}: ${ink} ${ratio.toFixed(2)}`);
+      }
+    }
+    expect(below).toEqual([]);
+  });
+
   test('a chosen row’s words on the accent’s tint: 4.5:1, with each accent', () => {
     const below: string[] = [];
     for (const accent of [

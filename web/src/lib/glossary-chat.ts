@@ -39,8 +39,6 @@ export const CHAT = {
   /** The rows of the conversation, one Tab stop with the arrows inside. */
   rows: 'Messages and tool calls',
   conversationNote: 'What the session said, from its transcript',
-  show: 'Show',
-  hide: 'Hide',
   reading: 'Reading the conversation…',
   missing: 'No transcript yet: the conversation shows once Claude Code writes one.',
   empty: 'Nothing said yet.',
@@ -285,6 +283,8 @@ export const BOX = {
   attach: {
     action: 'Attach a file',
     hint: 'Images, PDFs and text files up to 10 MB; or paste or drop one here',
+    /** On a phone, which has nothing to drop. */
+    hintPhone: 'Images, PDFs and text files up to 10 MB',
     /** The same where images go to Claude as images (a session through the Agent SDK). */
     hintImages: 'Images up to 3.75 MB, PDFs and text files up to 10 MB; or paste or drop one here',
     /** Its own entry of the "+" sheet on a phone, there. */

@@ -193,8 +193,8 @@ function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
   });
   if (kinds === 'last') {
     return (todo.improvements ?? []).map((e) =>
-      line('improvement', improvementKey(e), IMPROVE_TODO.section, {
-        what: IMPROVE_TODO.line(e.waiting, e.global),
+      line('improvement', improvementKey(e), IMPROVE_TODO.line(e.waiting, e.global), {
+        what: IMPROVE_TODO.section,
         text: null,
         at: e.at,
       }),
@@ -334,13 +334,24 @@ export const LINE_CAP = 8;
 /**
  * A line's words: the question, the command as a question (as the session's row in the list says
  * it), the item's own text; with what kind of wait it is only where the words alone do not say.
+ * What is decided on To do is named as it is there: the routine, the reminder.
  */
 export function lineTitle(line: HomeLine): string {
+  if (line.todo) return line.todo.title;
+  // The session whose checks wait, as To do names the line.
+  if (line.check) return displayTitle(line.check).name;
   // What a session asks to have done here names itself: "Open an address: http://localhost:5173/".
   if (line.card && line.card.kind !== 'dialog') return line.text ?? line.what;
   const asks = line.card?.kind === 'dialog' ? asksNow(line.card.dialog) : null;
   return asks ?? (line.text ? `${line.what}: ${line.text}` : line.what);
 }
+
+/**
+ * Under the name of what is decided on To do, and of a session whose checks wait: what kind it is,
+ * then why it waits. Null for a batch of improvements, whose name says both.
+ */
+export const todoSecond = (line: HomeLine): string | null =>
+  line.todo?.kind === 'improvement' ? null : [line.what, line.text].filter(Boolean).join(' · ');
 
 /** A session stands still until this is answered: its mark is the diamond, any other's a ring. */
 export const holdsUp = (line: Pick<HomeLine, 'card' | 'hosted'>): boolean =>

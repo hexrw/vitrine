@@ -94,8 +94,8 @@ export function useFollowEnd({
   const atEnd = useRef(true);
   // The row being read while the view does not follow the end, and how far below the top it is.
   const reading = useRef<Reading | null>(null);
-  // Where the view last put itself to show the end.
-  const followed = useRef<number | null>(null);
+  // Where the view last put itself to show the end, and how tall it was.
+  const followed = useRef<{ top: number; tall: number } | null>(null);
   // The button or link held down now. It stays under the pointer whatever comes below it: moved
   // between the press and the release, the click would go to neither of the two places.
   const pressed = useRef<Reading | null>(null);
@@ -107,6 +107,10 @@ export function useFollowEnd({
     setShowJump(on);
   };
   const area = () => areaOf(box?.current ?? null, page);
+  const toEnd = (at: HTMLElement) => {
+    at.scrollTop = at.scrollHeight;
+    followed.current = { top: at.scrollTop, tall: at.clientHeight };
+  };
 
   const hold = () => {
     const at = area();
@@ -117,12 +121,11 @@ export function useFollowEnd({
       if (Math.abs(moved) < 1) return;
       at.scrollTop += moved;
       pressed.current = { ...held, scrollTop: at.scrollTop };
-      if (atEnd.current) followed.current = at.scrollTop;
+      if (atEnd.current) followed.current = { top: at.scrollTop, tall: at.clientHeight };
       return;
     }
     if (atEnd.current) {
-      at.scrollTop = at.scrollHeight;
-      followed.current = at.scrollTop;
+      toEnd(at);
       return;
     }
     const was = reading.current;
@@ -147,7 +150,13 @@ export function useFollowEnd({
     const at = area();
     if (!at) return;
     // The view's own move to the end, told of after more came below it: the end is still followed.
-    if (atEnd.current && Math.abs(at.scrollTop - (followed.current ?? -1)) < 1) return;
+    if (atEnd.current && Math.abs(at.scrollTop - (followed.current?.top ?? -1)) < 1) return;
+    // The view became taller or lower and the browser moved the end with it, as on a phone where the
+    // page's bar goes while one writes: nothing the person did.
+    if (atEnd.current && followed.current && followed.current.tall !== at.clientHeight) {
+      hold();
+      return;
+    }
     // The view's own move to hold the row being read (above): nothing the person did.
     const was = reading.current;
     if (was?.row.isConnected && Math.abs(at.scrollTop - was.scrollTop) < 1) return;
@@ -165,11 +174,21 @@ export function useFollowEnd({
     const content = list.current?.parentElement;
     const resized = new ResizeObserver(() => holdRef.current());
     if (content) resized.observe(content);
+    // The view itself, which gets lower as the message box under it grows with what is written.
+    if (!page && box?.current) resized.observe(box.current);
     const target: HTMLElement | Window | null = page
       ? (pageRegion() ?? window)
       : (box?.current ?? null);
     const scrolled = () => scrollRef.current();
     target?.addEventListener('scroll', scrolled, { passive: true });
+    // A text in the message box replaced whole (pasted over, undone) leaves the box empty for an
+    // instant, and the browser moves the end of the view with it. Put back before that move is told
+    // of, which would read as the person's own.
+    const writing = page ? null : (box?.current?.parentElement ?? null);
+    const written = () => {
+      if (atEnd.current) holdRef.current();
+    };
+    writing?.addEventListener('input', written);
     let ending: number | undefined;
     const press = (event: PointerEvent) => {
       const on = event.target instanceof Element ? event.target.closest(PRESSABLE) : null;
@@ -193,6 +212,7 @@ export function useFollowEnd({
     return () => {
       resized.disconnect();
       target?.removeEventListener('scroll', scrolled);
+      writing?.removeEventListener('input', written);
       window.clearTimeout(ending);
       content?.removeEventListener('pointerdown', press, true);
       window.removeEventListener('pointerup', release);
@@ -221,9 +241,7 @@ export function useFollowEnd({
     jumpable(false);
     onJump?.();
     const at = area();
-    if (!at) return;
-    at.scrollTop = at.scrollHeight;
-    followed.current = at.scrollTop;
+    if (at) toEnd(at);
   };
 
   return { atEnd, reading, showJump, jump, onClickCapture };

@@ -128,7 +128,7 @@ export function plusEntries(
       id: 'attach',
       label: BOX.attach.action,
       group: 'open',
-      note: box.images ? BOX.attach.fileHint : BOX.attach.hint,
+      note: box.images ? BOX.attach.fileHint : BOX.attach.hintPhone,
     });
   }
   if (box.saved) {
@@ -181,7 +181,7 @@ export function deskPlusEntries(
     entry.id !== 'attach'
       ? [entry]
       : [
-          box.images ? { ...entry, note: BOX.attach.hintImages } : entry,
+          { ...entry, note: box.images ? BOX.attach.hintImages : BOX.attach.hint },
           ...(capture ? [picture] : []),
         ],
   );
