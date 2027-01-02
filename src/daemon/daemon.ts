@@ -620,8 +620,8 @@ export class SessionDaemon {
       updateHosted(this.db, id, { cutBusy: busy ? 1 : 0 });
       // Asked at once but for one whose last process is still there, which a wake would refuse.
       const woken = this.#lastRuns(id)
-        ? this.#lastEnds(id).then(() => this.#wakeAfterLast(id))
-        : this.wake(id);
+        ? this.#lastEnds(id).then(() => this.#resume(id))
+        : this.#resume(id);
       woken
         .then(async (session) => {
           if (!session) return;
@@ -670,10 +670,11 @@ export class SessionDaemon {
   }
 
   /**
-   * The wake after that wait; null for one that was put away, removed or started meanwhile. A turn
-   * that came to its end without the daemon was not cut off: nothing of it is left to continue.
+   * The wake of one that ran when the daemon was cut off; null when it was put away, removed or
+   * started since. Without a terminal its turn may have come to its end without the daemon: then it
+   * was not cut off, and nothing of it is left to continue.
    */
-  async #wakeAfterLast(id: string): Promise<HostedSession | null> {
+  async #resume(id: string): Promise<HostedSession | null> {
     const row = getHosted(this.db, id);
     if (row?.state !== 'sleeping' || row.archivedAt !== null) return null;
     const { claudeSessionId, cwd } = row;

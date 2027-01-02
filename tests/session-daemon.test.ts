@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted, listHosted } from '../src/core/hosted.ts';
+import { encodeCwd } from '../src/core/indexer.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { call, DaemonConnection, DaemonError } from '../src/daemon/client.ts';
 import { screenPath, socketPath } from '../src/daemon/paths.ts';
@@ -571,6 +572,44 @@ describe('a session through the Agent SDK', () => {
     });
     expect(JSON.parse(read(join(cwd, 'sdk.options.json'))).resume).toBe(sid);
     await call('stop', { id: session.id });
+    setSettings(db, { sessionEagerResume: 0 });
+  }, 60_000);
+
+  test('a turn that came to its end before the next daemon is not one that was cut off', async () => {
+    const sessions: string[] = [];
+    // What Claude wrote last: its reply, or a call whose answer never came.
+    for (const [name, last] of [
+      ['sdk-ended', { type: 'text', text: 'done' }],
+      ['sdk-cut', { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'make' } }],
+    ] as const) {
+      const session = await start(name, { prompt: 'work' });
+      const sid = await reportedId(session);
+      await until(
+        async () => (await call('get', { id: session.id })).status === 'busy',
+        'its turn',
+      );
+      const dir = join(box.claudeDir, 'projects', encodeCwd(join(box.work, name)));
+      mkdirSync(dir, { recursive: true });
+      const message = { id: 'm1', role: 'assistant', model: 'claude-test', content: [last] };
+      const timestamp = new Date().toISOString();
+      writeFileSync(
+        join(dir, `${sid}.jsonl`),
+        `${JSON.stringify({ type: 'assistant', sessionId: sid, timestamp, message })}\n`,
+      );
+      liveCache(sid, 40 * 60_000);
+      sessions.push(session.id);
+    }
+    setSettings(db, { sessionEagerResume: 2 });
+    await killDaemon();
+    daemon = await startDaemon(box);
+    const cut = (id: string) =>
+      until(async () => {
+        const now = await call('get', { id });
+        return now.restartResumedAt === null ? null : { cutBusy: now.cutBusy };
+      }, 'the resume');
+    expect(await cut(sessions[0] ?? '')).toEqual({ cutBusy: false });
+    expect(await cut(sessions[1] ?? '')).toEqual({ cutBusy: true });
+    for (const id of sessions) await call('stop', { id });
     setSettings(db, { sessionEagerResume: 0 });
   }, 60_000);
 
