@@ -26,6 +26,8 @@ const TIP = { 'shop: rev-parse --verify refs/heads/worktree-cart': said(`${B}\n`
 function setUp(answers: Record<string, GitAnswer> = {}, more: Partial<RemoveDeps> = {}) {
   const { git } = played({ ...BASE, ...answers });
   const did: string[] = [];
+  /** Of each: the folder whose hooks and filters do not run with it. */
+  const quiet: (string | null)[] = [];
   const deps: RemoveDeps = {
     git,
     now: () => NOW,
@@ -43,8 +45,9 @@ function setUp(answers: Record<string, GitAnswer> = {}, more: Partial<RemoveDeps
       }),
       () => NOW,
     ),
-    act: async (cwd, args) => {
+    act: async (cwd, args, _, without) => {
       did.push(`${cwd === shop ? 'shop' : cwd}: ${args.join(' ')}`);
+      quiet.push(without ?? null);
       return said();
     },
     ...more,
@@ -61,7 +64,7 @@ function setUp(answers: Record<string, GitAnswer> = {}, more: Partial<RemoveDeps
       { project: 'p1', path, mark: rest.mark ?? (await shown(path)).mark, ...rest },
       deps,
     );
-  return { did, deps, shown, remove };
+  return { did, quiet, deps, shown, remove };
 }
 
 describe('a safe one', () => {
@@ -78,9 +81,11 @@ describe('a safe one', () => {
   });
 
   test('its branch goes too when that is ticked, and then there is no undo', async () => {
-    const { did, remove } = setUp(TIP);
+    const { did, quiet, remove } = setUp(TIP);
     const got = await remove(cart, { deleteBranch: true });
     expect(did[1]).toBe('shop: branch -D -- worktree-cart');
+    // Each by the settings that hold where git looks at files.
+    expect(quiet).toEqual([cart, shop]);
     expect(got).toMatchObject({ branchDeleted: true, undo: null });
     expect(removedTrees(db, NOW)).toEqual([]);
   });

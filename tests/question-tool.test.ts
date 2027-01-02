@@ -186,7 +186,9 @@ describe('the PreToolUse hook on AskUserQuestion', () => {
   test('one group with the heavy slot, and the same text when installed again', () => {
     const both = installHooks('', BIN, { slot: true, ask: true });
     const groups = JSON.parse(both).hooks.PreToolUse;
-    expect(groups.map((g: { matcher: string }) => g.matcher)).toEqual(['Bash|AskUserQuestion']);
+    expect(groups.map((g: { matcher: string }) => g.matcher)).toEqual([
+      'Bash|Monitor|AskUserQuestion',
+    ]);
     expect(installHooks(both, BIN, { slot: true, ask: true })).toBe(both);
     const askOnly = installHooks(both, BIN, { slot: false, ask: true });
     expect(JSON.parse(askOnly).hooks.PreToolUse[0].matcher).toBe('AskUserQuestion');

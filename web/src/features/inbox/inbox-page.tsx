@@ -153,7 +153,8 @@ function InboxRowMenu({
       case 'endTeam':
       case 'cancelRestart': {
         const act = actsOf(n).find((a) => a.act === id);
-        if (act?.act === 'accept') actions.show(n.id);
+        // What is read before it is allowed: its text opens first, with the button.
+        if (act?.act === 'accept' || (act?.act === 'allow' && !isOpen(n))) actions.show(n.id);
         else if (act) actions.act(n, act);
         return;
       }

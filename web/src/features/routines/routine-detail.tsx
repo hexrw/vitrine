@@ -138,13 +138,18 @@ export function RoutineDetail({
           </div>
         </header>
         {r.check && (
-          <CodeBlock
-            code={r.check.command}
-            language={null}
-            label={D.check}
-            copies={D.copiesCheck}
-            className={WRAPS}
-          />
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
+            <CodeBlock
+              code={r.check.command}
+              language={null}
+              label={D.check}
+              copies={D.copiesCheck}
+              className={WRAPS}
+            />
+            {r.state === 'proposed' && (
+              <p className="text-muted-foreground text-xs">{D.checkFiles}</p>
+            )}
+          </div>
         )}
         {code && (
           <CodeBlock

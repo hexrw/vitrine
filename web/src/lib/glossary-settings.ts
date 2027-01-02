@@ -21,7 +21,7 @@ export const SETTINGS = {
   /** The never-run list's editor. */
   neverRun: {
     lines: 'Commands never run, one per line',
-    hint: 'A line is a command as you would type it: rm -r ~, git push --force. Its words may stand in any order with others between them, * is any text, and a folder is that folder however it is written. curl | sudo sh is a download run as root.',
+    hint: 'A line is a command as you would type it: rm -r ~, git push --force. Its words may stand in any order with others between them, * is any text, and a folder is that folder however it is written. git push --force is git push -f and git push origin +main too; git push --force* is also --force-with-lease. curl | sudo sh is a download run as root.',
     save: 'Save the list',
     defaults: 'Use the default list',
     saved: 'Never run: list saved',
@@ -31,7 +31,10 @@ export const SETTINGS = {
     try: 'Try a command',
     tryPlaceholder: 'Such as sudo rm -rf ~/',
     tryNote: 'Nothing runs. It is read as in a project’s folder in your home folder.',
-    caught: (line: string) => `Refused, by the line “${line}”`,
+    caught: (line: string | null) =>
+      line === null
+        ? 'Refused: too long or nested too deep to be read'
+        : `Refused, by the line “${line}”`,
     passes: 'Not on the list: runs as the session’s permission mode has it',
   },
   wordAdd: 'Add',

@@ -2,8 +2,9 @@
 // configuration names (a file watcher, hooks, filters, a signature check, a remote's helper), and
 // what the server starts is below no `claude`: a request such a program makes would pass for the
 // owner's (docs/sessions.md, "What a session is refused"). So a command that only reads runs none
-// of them. The two that change something for the owner, a fetch and a new worktree, keep the
-// repository's hooks, filters and remotes, which belong to that act.
+// of them, nor does one that takes a worktree or its branch away (worktree-remove.ts). The two that
+// bring something for the owner, a fetch and a new worktree, keep the repository's hooks, filters and
+// remotes, which belong to that act.
 import { runCommand } from './run.ts';
 
 /** The owner's own act in a repository: a fetch, a new worktree. */
@@ -15,7 +16,7 @@ export const gitAct = (args: readonly string[]): string[] => [
   ...args,
 ];
 
-/** A command that only reads. */
+/** A command that only reads, or that needs nothing the repository names. */
 export const gitRead = (args: readonly string[]): string[] => [
   'git',
   '-c',

@@ -9,7 +9,7 @@
 // next prompt takes the memory over.
 import { existsSync, rmSync } from 'node:fs';
 import { type Db, open } from '../core/db.ts';
-import { hostedIdsOf, nestedSession, TERMINAL_ENV } from '../core/hosted.ts';
+import { hostedIdsOf, nestedSession } from '../core/hosted.ts';
 import { failedCommand, noteCorrection } from '../core/long/facts.ts';
 import {
   addEvent,
@@ -19,6 +19,7 @@ import {
   openNudge,
   optionsOf,
   turnEnd,
+  wordOf,
 } from '../core/long/keep-store.ts';
 import { newsOf } from '../core/long/look.ts';
 import {
@@ -43,8 +44,9 @@ import {
 } from '../core/long/words.ts';
 import { sentByCommand } from '../core/session-sends.ts';
 import { getSettings } from '../core/settings.ts';
+import { type Above, aboveHook, hookOfAnother, ownTerminal } from '../core/vault/caller.ts';
 import { CORRECTION, ownerTyped } from './improve.ts';
-import { noteOwner } from './long-guard.ts';
+import { noteOwner, ownerThere } from './long-guard.ts';
 import { claim, readState, stateFile, writeState } from './state.ts';
 
 type Data = Record<string, unknown>;
@@ -88,18 +90,20 @@ function forget(sid: string, name: string): void {
 /**
  * The memory of the session a hook runs for, taken over from the conversation before a /clear or a
  * rewind. Nothing is taken over for a claude that another session started: it inherits the
- * terminal's name and is not the session in it.
+ * terminal's name and is not the session in it; nor for a hook that only names the terminal
+ * (`ownTerminal`).
  */
 export async function memoryAtStart(
   db: Db,
   sid: string,
   source: StartSource,
-  env: Record<string, string | undefined> = process.env,
+  above: Above = aboveHook(),
 ): Promise<MemoryRow | null> {
   const own = memoryOf(db, sid);
-  const hostedId = env[TERMINAL_ENV] ?? null;
-  if (own?.sessionId === sid) return isLong(own) ? own : workMemory(db, sid, hostedId);
-  if (await nestedSession(sid, env)) {
+  if (own?.sessionId === sid && isLong(own)) return own;
+  const hostedId = await ownTerminal(db, above);
+  if (own?.sessionId === sid) return workMemory(db, sid, hostedId);
+  if (await nestedSession(sid)) {
     if (source === 'clear') writeState(sid, CLEARED, String(Date.now()));
     return null;
   }
@@ -107,13 +111,27 @@ export async function memoryAtStart(
   return isLong(followed) ? followed : (workMemory(db, sid, hostedId) ?? followed);
 }
 
+/**
+ * Whether a start is of the session the hook runs in. Just after /clear or a resume Claude Code's own
+ * file may still name the conversation before: then the terminal must be its own, and the memory asked
+ * for none of another one's.
+ */
+async function startsHere(db: Db, sid: string, source: StartSource, above: Above) {
+  if (!(await hookOfAnother(sid, above))) return true;
+  const moved = source === 'clear' || source === 'resume';
+  const terminal = moved ? await ownTerminal(db, above) : null;
+  const memory = memoryOf(db, sid);
+  return terminal !== null && (memory === null || memory.hostedId === terminal);
+}
+
 /** `vitrine hook long-start`. */
-export async function longStart(data: Data): Promise<string | null> {
+export async function longStart(data: Data, above: Above = aboveHook()): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
   const db = open();
   const source = sourceOf(data);
-  const memory = await memoryAtStart(db, sid, source);
+  if (!(await startsHere(db, sid, source, above))) return null;
+  const memory = await memoryAtStart(db, sid, source, above);
   if (!memory || !isLong(memory) || (await nestedSession(sid))) return null;
   if (source === 'resume') {
     const news = newsBlock(db, memory, readTold(sid), { start: true });
@@ -134,12 +152,16 @@ const KEPT_STEPS = 10;
  * keep and where the last handoff is. Its memory comes back after it (`long-start`), so no lesson is
  * named. Null for a session without one.
  */
-export async function beforeCompact(data: Data): Promise<string | null> {
+export async function beforeCompact(
+  data: Data,
+  above: Above = aboveHook(),
+): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id) || data.trigger === 'manual') return null;
   const db = open();
   const memory = workMemory(db, sid);
   if (!memory || !isLong(memory) || (await nestedSession(sid))) return null;
+  if (await hookOfAnother(sid, above)) return null;
   // What the run before this one left is no handoff of this one.
   const since = memory.routineId ? (openRunOf(db, sid)?.startedAt ?? 0) : 0;
   const state = statesOf(db, memory.id, 1).find((s) => s.at >= since);
@@ -265,9 +287,15 @@ export function budgetNote(db: Db, sid: string): string | null {
 // ------------------------------------------------------------------ what is told
 
 /** With a prompt: what changed of its memory since it was told. `said`: how much the hook says already. */
-export async function longNews(db: Db, sid: string, said: number): Promise<string | null> {
+export async function longNews(
+  db: Db,
+  sid: string,
+  said: number,
+  above: Above = aboveHook(),
+): Promise<string | null> {
   const cleared = readState(sid, CLEARED) !== null;
-  const memory = workMemory(db, sid) ?? (cleared ? await memoryAtStart(db, sid, 'clear') : null);
+  const memory =
+    workMemory(db, sid) ?? (cleared ? await memoryAtStart(db, sid, 'clear', above) : null);
   if (!memory) return null;
   if (cleared) forget(sid, CLEARED);
   const told = readTold(sid);
@@ -287,6 +315,21 @@ export async function longNews(db: Db, sid: string, said: number): Promise<strin
   if (!news) return null;
   writeTold(sid, news.told);
   return `${news.text}${ask}`;
+}
+
+/**
+ * Whether a session may make itself short-living, which ends its bounds: only with its owner there, and
+ * never out of a pause or a stop.
+ */
+export function mayTurnOff(
+  db: Db,
+  sid: string | null,
+  memory: Pick<MemoryRow, 'state'>,
+  now = Date.now(),
+): boolean {
+  const word = wordOf(memory);
+  if (word === 'paused' || word === 'stopped' || getSettings(db).longPaused === true) return false;
+  return sid !== null && ownerThere(sid, now);
 }
 
 /**

@@ -134,6 +134,22 @@ describe('a session', () => {
   const prompted = async (who: Who, prompt: string) =>
     (await said(who, 'UserPromptSubmit', 'prompt', { prompt })).out;
 
+  test('what waits for its lead is not given to another session that names the lead’s terminal', async () => {
+    // This process plays the other session's claude, above its hook.
+    const other = '00000000-0000-4000-8000-00000000beef';
+    const file = join(box.claudeDir, 'sessions', `${process.pid}.json`);
+    mkdirSync(join(box.claudeDir, 'sessions'), { recursive: true });
+    writeFileSync(file, JSON.stringify({ pid: process.pid, sessionId: other, cwd: box.work }));
+    try {
+      const out = await prompted({ id: lead.id, claudeSessionId: other }, 'go on');
+      expect(out).not.toContain('Needs the tax rates for July');
+      expect(out).not.toContain('in the team');
+    } finally {
+      rmSync(file, { force: true });
+    }
+    expect(waitingFor(db, lead.id)).toHaveLength(1);
+  });
+
   test('a blocked reaches its lead with the lead’s next prompt, once, and not one that ends the talk', async () => {
     const waited = 'this waited for this session from its team';
     expect(await prompted(lead, '/clear')).not.toContain(waited);

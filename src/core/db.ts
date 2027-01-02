@@ -1065,6 +1065,10 @@ export const MIGRATIONS: readonly Migration[] = [
   // sent to a session, and on the answer to a blocker. Two nullable columns, added when missing;
   // null on everything from before, which is shown as nothing. Nothing the daemon reads changes.
   (db) => addSentFrom(db.sqlite),
+  // GitHub Projects and GitLab on the tickets board (src/core/providers/github-project.ts,
+  // gitlab-issues.ts; docs/tickets-board.md): which Project a project shows and whether GitLab is
+  // read, a ticket's Status there and why it is gone, and what the last reading found of the Project.
+  ({ sqlite }) => addProjectBoard(sqlite),
 ];
 
 /** session_sends.sent_from and blockers.answer_from, added when missing. */
@@ -1077,6 +1081,21 @@ function addSentFrom(sqlite: Database): void {
     sqlite.exec('ALTER TABLE session_sends ADD COLUMN sent_from TEXT');
   if (!has('blockers', 'answer_from'))
     sqlite.exec('ALTER TABLE blockers ADD COLUMN answer_from TEXT');
+}
+
+/** The columns of a GitHub Project's board and of GitLab as a source, each added when missing. */
+function addProjectBoard(sqlite: Database): void {
+  for (const [table, column, type] of [
+    ['project_ticket_sources', 'github_project', 'TEXT'],
+    ['project_ticket_sources', 'gitlab', 'INTEGER'],
+    ['board_tickets', 'status', 'TEXT'],
+    ['board_tickets', 'gone_why', 'TEXT'],
+    ['board_reads', 'board', 'TEXT'],
+  ] as const) {
+    const have = sqlite.query(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!have.some((c) => c.name === column))
+      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
 }
 
 /** sessions.sdk_at, added when missing, and set for the sessions that run through the Agent SDK. */
@@ -1276,8 +1295,8 @@ const BUSY_MS = 15_000;
  * within a read, where it answers "database is locked" at once instead of waiting busy_timeout, so
  * that two processes switching the same store cannot wait for each other: asked again here.
  */
-function useWal(sqlite: Database): void {
-  const until = Date.now() + BUSY_MS;
+function useWal(sqlite: Database, busyMs: number): void {
+  const until = Date.now() + busyMs;
   for (;;) {
     try {
       sqlite.exec('PRAGMA journal_mode = WAL');
@@ -1290,13 +1309,14 @@ function useWal(sqlite: Database): void {
   }
 }
 
-export function open(path = dbPath()): Db {
+/** `busyMs`: how long a statement waits for another process, for a caller who cannot wait as long. */
+export function open(path = dbPath(), busyMs = BUSY_MS): Db {
   makeDataFolder();
   mkdirSync(filesDir(), { recursive: true });
   const sqlite = new Database(path, { create: true });
   // The wait first: every statement after it, the switch to WAL included, may meet another process.
-  sqlite.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
-  useWal(sqlite);
+  sqlite.exec(`PRAGMA busy_timeout = ${busyMs}`);
+  useWal(sqlite, busyMs);
   const db = connect(sqlite);
   migrate(db);
   sqlite.exec('PRAGMA foreign_keys = ON');

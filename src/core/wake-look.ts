@@ -12,7 +12,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import type { HostedSession } from '../shared/types.ts';
 import { toolEnv } from './forge-cli.ts';
 import { type HostedRow, type LiveRecord, liveRecordOf } from './hosted.ts';
-import { KEPT_ENV, scriptArgv } from './routine-script.ts';
+import { KEPT_ENV, runForSession, scriptArgv, sessionMarks } from './routine-script.ts';
 import { outputTail } from './routines.ts';
 import { type Ran, runCommand } from './run.ts';
 import { FORGE_TOOLS, type ForgeAsk, forgeArgs, readForge } from './wake-forge.ts';
@@ -56,9 +56,7 @@ export function checkEnv(
     if (value) env[key] = value;
   }
   env.PATH = path || env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin';
-  if (self.sessionId) env.CLAUDE_CODE_SESSION_ID = self.sessionId;
-  if (self.terminal) env.VITRINE_TERMINAL = self.terminal;
-  return env;
+  return { ...env, ...sessionMarks(self) };
 }
 
 /** The last lines of a check's output that are kept. */
@@ -91,32 +89,20 @@ async function commandLook(
   folder: string,
   deps: LookDeps,
 ): Promise<Look> {
-  let over = () => {};
-  const group: { pid: number | null } = { pid: null };
-  try {
-    const ran = await (deps.run ?? runCommand)(scriptArgv(on.command), {
+  // What it leaves running goes with it: a check every minute must not pile up processes.
+  const ran = await runForSession(
+    deps.run ?? runCommand,
+    scriptArgv(on.command),
+    {
       cwd: folder,
       env: checkEnv(deps.env ?? process.env, on.path, deps.self),
       timeoutMs: LOOK_LIMIT_MS,
       maxBytes: 1 << 20,
       ...(deps.signal ? { signal: deps.signal } : {}),
-      onStart: (pid) => {
-        group.pid = pid;
-        over = deps.started?.(pid) ?? over;
-      },
-    });
-    return readRan(ran);
-  } finally {
-    // What it left in the background goes too: a check every minute must not pile up processes.
-    if (group.pid !== null) {
-      try {
-        process.kill(-group.pid, 'SIGKILL');
-      } catch {
-        // nothing left, as nearly always
-      }
-    }
-    over();
-  }
+    },
+    (pid) => deps.started?.(pid) ?? (() => {}),
+  );
+  return readRan(ran);
 }
 
 // ------------------------------------------------------------------ a file

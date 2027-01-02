@@ -3,6 +3,7 @@
 // and asks git nothing; without a server, or with an old file, it says nothing.
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
+import { quotedWords } from '../core/fence.ts';
 import { type Changing, readKeptChanging } from '../core/worktree-overlaps.ts';
 import { claim } from './state.ts';
 
@@ -37,7 +38,7 @@ export function overlapLine(changing: Changing, sid: string, path: string): stri
     const first = sessions[0];
     if (!first) return null;
     const more = sessions.length > 1 ? ` and in ${sessions.length - 1} more` : '';
-    const title = first.title ? `“${oneLine(first.title)}”` : first.id.slice(0, 8);
+    const title = first.title ? quotedWords(oneLine(first.title)) : first.id.slice(0, 8);
     return (
       `Vitrine: ${oneLine(file)} is also being changed in the session ${title} (worktree ` +
       `${oneLine(first.tree)})${more}. Keep your change to it small, and expect to merge it; ` +

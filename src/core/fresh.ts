@@ -10,6 +10,7 @@ import type { ContinuedSession } from '../shared/types.ts';
 import { handoffDir, latestHandoff } from './compact.ts';
 import { requestHandoff } from './compact-store.ts';
 import type { Db } from './db.ts';
+import { quotedWords } from './fence.ts';
 import { getHosted } from './hosted.ts';
 import { recordsOfKinds } from './records.ts';
 import * as t from './schema.ts';
@@ -60,7 +61,7 @@ export function freshLines(of: {
 }): string[] {
   const { title, sessionId, handoff, which = '' } = of;
   return [
-    `You start fresh in place of session "${title}"${sessionId ? ` (${sessionId})` : ''}, which ${which}stays as it was.`,
+    `You start fresh in place of session ${quotedWords(title)}${sessionId ? ` (${sessionId})` : ''}, which ${which}stays as it was.`,
     handoff ? `Its handoff: ${handoff}: read it first.` : null,
     sessionId ? `Its card: vitrine card --session ${sessionId}` : null,
   ].filter((line): line is string => line !== null);

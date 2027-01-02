@@ -5,18 +5,15 @@
 //
 // A check command has a command of its own, `wake-check`: every install lets `vitrine wake` run
 // without a permission prompt, and an allow rule must never let a command run another one.
-import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { neverOf } from '../core/auto-accept.ts';
 import type { Db } from '../core/db.ts';
 import { parseRemote } from '../core/forge.ts';
 import { gitRead, gitReadEnv } from '../core/git.ts';
 import { findHosted, getHosted, type HostedRow, withSdkStatus } from '../core/hosted.ts';
-import { neverRunLines } from '../core/never-run-file.ts';
 import { runCommand } from '../core/run.ts';
 import { readLive } from '../core/sessions.ts';
-import { classify, compile, readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
+import { checkRefusal } from '../core/wake-check.ts';
 import { isBranch, isNumber } from '../core/wake-forge.ts';
 import { fileMark, type LookDeps, lookAt, sessionNow, staysIn } from '../core/wake-look.ts';
 import {
@@ -33,8 +30,6 @@ import {
   type WakeWait,
 } from '../core/wake-when.ts';
 import { call } from '../daemon/client.ts';
-import { baseName, parseShell, unwrap } from '../hooks/shell.ts';
-import { neverRunLine } from '../shared/never-run.ts';
 import type { AppSettings } from '../shared/types.ts';
 import { parseDuration, parseWhen } from '../shared/when.ts';
 import { die, type Input } from './args.ts';
@@ -136,31 +131,6 @@ async function forgeOf(folder: string): Promise<WaitForge> {
   return die('refused: this folder’s repository has no origin on GitHub or GitLab to ask', 1);
 }
 
-// ------------------------------------------------------------------ what may not run
-
-/** Why a command may not be a check; null when it may. */
-export function checkRefusal(
-  command: string,
-  cwd: string,
-  never: readonly string[],
-): string | null {
-  const barred = neverRunLine(command, neverRunLines(), {
-    home: process.env.HOME || homedir(),
-    cwd,
-  });
-  if (barred) return `it is on the never-run list (“${barred}”), which holds for every session`;
-  const held = neverOf({ tool: 'Bash', input: { command }, cwd }, never);
-  if (held) return `it ${held}, which Vitrine never runs by itself`;
-  if (parseShell(command).some((c) => baseName(unwrap(c.argv).argv[0] ?? '') === 'claude')) {
-    return 'it starts Claude, and nothing but a plain command runs while a session waits';
-  }
-  const slot = readConfig();
-  const heavy = slot.enabled ? classify(command, compile(slot), cwd) : null;
-  return heavy
-    ? 'it is heavy work, which waits for the heavy slot: run that yourself, and wait here for what it leaves behind'
-    : null;
-}
-
 // ------------------------------------------------------------------ set
 
 export interface WaitContext {
@@ -183,7 +153,7 @@ async function onOf(when: NonNullable<AskedWait['when']>, c: WaitContext) {
   let on: WakeOn;
   if (when.option === 'command') {
     if (!value) die('give the command to run as a check', 1);
-    const refused = checkRefusal(value, folder, c.settings.autoAcceptNever ?? []);
+    const refused = checkRefusal(value, folder, c.settings.autoAcceptNever ?? [], c.sid);
     if (refused) die(`refused: ${refused}`, 1);
     const every = c.every === undefined ? EVERY_DEFAULT_MS : parseDuration(c.every);
     if (every === null) die(`--every ${c.every}: not a length of time (30s, 2m, 10m)`, 1);

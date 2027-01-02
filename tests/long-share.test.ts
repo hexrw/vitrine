@@ -206,7 +206,12 @@ describe('what comes back', () => {
   test('a contradiction is a note for the owner: no count, no words for other sessions', () => {
     const row = shareLesson(db, from, learn(from, 'Run one test file at a time.'));
     const ref = sharedRef(row.id);
-    contradictShared(db, to, findShared(db, to, ref), 'This folder has no tests at all.');
+    contradictShared(
+      db,
+      to,
+      findShared(db, to, ref),
+      'This folder has no\u{e0041}\u200b tests at all.',
+    );
     expect(now(from, 'l1').count).toBe(1);
     expect(returnsOf(db, [row.id]).get(row.id)).toMatchObject([
       { change: 'contradicted', from: 'Shop release', why: 'This folder has no tests at all.' },

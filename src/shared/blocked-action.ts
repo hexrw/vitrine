@@ -1,6 +1,6 @@
 // What a refused call was about (docs/blocked.md, "The same action"): enough of a command to know it
 // again when it is written a little differently, and to say it in words. Plain text in and out.
-import { dropLeading, simpleCommands } from './shell-line.ts';
+import { dropLeading, SHELL_TOOLS, simpleCommands } from './shell-line.ts';
 
 type Obj = Record<string, unknown>;
 
@@ -77,7 +77,7 @@ export function actionWords(tool: string, parts: readonly string[], target: stri
   }
   const what = target ?? '';
   const file = what.replace(/^.*\//, '');
-  if (tool === 'Bash') return `running ${what.replace(BEFORE, '') || what}`;
+  if (SHELL_TOOLS.has(tool)) return `running ${what.replace(BEFORE, '') || what}`;
   if (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) return `changing ${file}`;
   if (tool === 'Read') return `reading ${file}`;
   if (tool === 'WebFetch') return `reading ${what}`;

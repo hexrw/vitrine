@@ -1,11 +1,12 @@
 // The worktrees of a project, or of all of them (docs/worktrees.md): read when their list opens and
-// not on every change of the board, since each read runs git in every one of them. Changes carry the
-// per-install terminal token, as a project's sections do.
+// not on every change of the board, since each read runs git in every one of them. Changes, and what
+// has the forge asked, carry the per-install terminal token, as a project's sections do.
 import type {
   WorktreeRemoveRequest,
   WorktreeRemoveResponse,
   WorktreeSetupResponse,
   WorktreeSize,
+  WorktreesMergedRequest,
   WorktreesResponse,
   WorktreeUndoResponse,
 } from '@shared/types';
@@ -16,17 +17,16 @@ import { terminalToken } from './hosted';
 const BASE = '/api/worktrees';
 export const WORKTREES_KEY = ['worktrees'] as const;
 
-/** `ask`: the forge is asked which branches were merged, which takes longer. */
+/** `ask`: the forge is asked which branches were merged, with the owner's login, which takes longer. */
 export const worktreesQuery = (project: string | null, ask = false) =>
   queryOptions({
     queryKey: [...WORKTREES_KEY, project, ask],
-    queryFn: ({ signal }) => {
-      const query = new URLSearchParams({
-        ...(project ? { project } : {}),
-        ...(ask ? { merged: 'ask' } : {}),
-      });
-      return api<WorktreesResponse>(`${BASE}?${query}`, { signal });
-    },
+    queryFn: ({ signal }) =>
+      ask
+        ? change<WorktreesResponse>('/merged', 'POST', { project } satisfies WorktreesMergedRequest)
+        : api<WorktreesResponse>(project ? `${BASE}?${new URLSearchParams({ project })}` : BASE, {
+            signal,
+          }),
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   });

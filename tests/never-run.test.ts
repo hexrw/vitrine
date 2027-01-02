@@ -1,11 +1,18 @@
 // The never-run list (src/shared/never-run.ts): which commands its lines find, and which that look
 // like them they leave alone. Starts nothing.
 import { describe, expect, test } from 'bun:test';
-import { neverRunLine, neverRunProblem } from '../src/shared/never-run.ts';
+import {
+  type NeverRunPlace,
+  neverRunFound,
+  neverRunProblem,
+  neverRunRefusal,
+} from '../src/shared/never-run.ts';
 import { NEVER_RUN, NEVER_RUN_CHARS } from '../src/shared/never-run-list.ts';
 import { readLine, simpleCommands, unmark } from '../src/shared/shell-line.ts';
 
 const HOME = '/Users/me';
+const neverRunLine = (command: string, lines: readonly string[], place: NeverRunPlace) =>
+  neverRunFound(command, lines, place)?.line ?? null;
 const at = (cwd: string | null = '/Users/me/shop') => ({ home: HOME, cwd });
 const line = (command: string, cwd?: string | null) => neverRunLine(command, NEVER_RUN, at(cwd));
 
@@ -126,6 +133,71 @@ describe('and leaves alone', () => {
   });
 });
 
+describe('a command in another form', () => {
+  const LINES = ['prisma migrate reset', 'git push --force', 'npm publish', 'rm -r ~', 'rm -r /'];
+  const found = (command: string) => neverRunLine(command, LINES, at());
+  /** Each with what looks like it and runs something else. */
+  const FORMS: [string, string, string][] = [
+    // Through a package manager, or a script that runs what follows.
+    ['pnpm exec prisma migrate reset', LINES[0] ?? '', 'pnpm exec prisma migrate deploy'],
+    ['npx --yes prisma@6 migrate reset --force', LINES[0] ?? '', 'npx prisma --help migrate'],
+    ['yarn prisma migrate reset', LINES[0] ?? '', 'yarn add prisma'],
+    ['bunx dotenv -e .env -- prisma migrate reset', LINES[0] ?? '', 'bunx dotenv -e .env -- env'],
+    ['./scripts/with-lock prisma migrate reset', LINES[0] ?? '', './scripts/with-lock ls'],
+    // Held in a variable, an array or a loop.
+    ['X="rm -rf"; $X ~', 'rm -r ~', 'X="rm -rf ~"; git commit -m "$X"'],
+    [`A=(rm -rf ~); "\${A[@]}"`, 'rm -r ~', `A=(rm -rf ~); echo "\${A[@]}"`],
+    ['for d in ~ /tmp/x; do rm -rf "$d"; done', 'rm -r ~', 'for d in a b; do rm -rf "$d"; done'],
+    ['S=sudo; $S rm -rf ~', 'rm -r ~', 'S=echo; $S rm -rf ~'],
+    [`D=; rm -rf "\${D:-$HOME}"`, 'rm -r ~', `D=dist; rm -rf "\${D:-$HOME}"`],
+    // Behind a program that starts it.
+    ['timeout "$T" rm -rf ~', 'rm -r ~', 'timeout "$T" rm -rf dist'],
+    ['env -S "rm -rf" ~', 'rm -r ~', 'env -u HOME ls ~'],
+    ['watch -n 5 "git push -f"', 'git push --force', 'watch -n 5 "git push"'],
+    ['tmux new -d "rm -rf ~"', 'rm -r ~', 'tmux display-message "rm -rf ~"'],
+    ["flock /tmp/l -c 'rm -rf ~'", 'rm -r ~', "flock /tmp/l -c 'rm -rf dist'"],
+    ["trap 'rm -rf ~' EXIT", 'rm -r ~', "trap 'rm -rf dist' EXIT"],
+    ['sudo -iu root rm -rf ~', 'rm -r ~', 'sudo -iu root ls ~'],
+    ['vitrine vault run shop -- npm publish', 'npm publish', 'vitrine vault find npm publish'],
+    // `find`, where nothing narrows what it finds.
+    ['find ~ -exec rm -rf {} +', 'rm -r ~', 'find ~ -name node_modules -exec rm -rf {} +'],
+    ['find / -maxdepth 1 -exec rm -rf {} \\;', 'rm -r /', 'find / -maxdepth 1 -exec ls {} \\;'],
+    // Words a shell reads.
+    ["cat <<'EOF' | bash\nrm -rf ~\nEOF", 'rm -r ~', "cat <<'EOF' | tee notes\nrm -rf ~\nEOF"],
+    ["bash <<< 'rm -rf ~'", 'rm -r ~', "cat <<< 'rm -rf ~'"],
+    ["echo 'rm -rf ~' | sh", 'rm -r ~', "echo 'rm -rf ~' | grep rm"],
+    // After a quote, or arithmetic, that is easily read as one more.
+    ["echo $'don\\'t'; rm -rf ~", 'rm -r ~', "echo $'don\\'t; rm -rf ~'"],
+    ['(( n = 1 << 2 ))\nrm -rf ~', 'rm -r ~', 'echo $(( 1 << 2 )) "rm -rf ~"'],
+    // A push that overwrites, in each spelling.
+    ['git push -f', 'git push --force', 'git push -u origin fix'],
+    ['git push -uf origin fix', 'git push --force', 'git push --follow-tags'],
+    ['git push origin +main', 'git push --force', 'git push origin main:next'],
+    [
+      'MSG=done; git push --force',
+      'git push --force',
+      'MSG="git push --force"; git commit -m "$MSG"',
+    ],
+  ];
+  test.each(FORMS)('%s', (command, by, other) => {
+    expect([other, found(other)]).toEqual([other, null]);
+    expect([command, found(command)]).toEqual([command, by]);
+  });
+
+  test('is only text in what another program prints, looks for or writes down', () => {
+    for (const command of [
+      'echo pnpm exec prisma migrate reset',
+      'grep -rn "git push --force" docs',
+      'gh pr comment 12 --body "never git push -f"',
+      "cat > run.sh <<'EOF'\npnpm exec prisma migrate reset\nEOF",
+      'rg "npx prisma migrate reset" -g "*.md" | sort',
+      'vitrine check "prisma migrate reset is refused" --pass',
+    ]) {
+      expect([command, found(command)]).toEqual([command, null]);
+    }
+  });
+});
+
 describe('the owner’s own lines', () => {
   const own = (command: string, lines: string[]) => neverRunLine(command, lines, at());
 
@@ -141,6 +213,17 @@ describe('the owner’s own lines', () => {
   test('a folder is that folder, not what is in it', () => {
     expect(own('rm -rf ../photos', ['rm -r ~/photos'])).toBe('rm -r ~/photos');
     expect(own('rm -rf ~/photos/2020', ['rm -r ~/photos'])).toBeNull();
+  });
+
+  test('a forced push is found in each spelling, one with a lease by a line that says so', () => {
+    for (const mine of ['git push --force', 'git push -f']) {
+      expect(own('git push -f origin main', [mine])).toBe(mine);
+      expect(own('git push --force', [mine])).toBe(mine);
+      expect(own('git push --force-with-lease', [mine])).toBeNull();
+    }
+    expect(own('git push --force-with-lease', ['git push --force*'])).toBe('git push --force*');
+    expect(own('git push -f', ['git push --force*'])).toBe('git push --force*');
+    expect(own('git fetch -f', ['git push --force'])).toBeNull();
   });
 
   test('sudo alone is every command as root; none at all finds nothing', () => {
@@ -165,6 +248,50 @@ describe('the owner’s own lines', () => {
     expect(own(`echo ${'a'.repeat(200_000)}`, [`echo ${'*a'.repeat(60)}b`])).toBeNull();
     expect(line(`cat <<'EOF'\n${'rm -rf /\n'.repeat(20_000)}EOF`)).toBeNull();
     expect(performance.now() - start).toBeLessThan(1500);
+  });
+});
+
+describe('a line that is hard to read', () => {
+  const find = (command: string, lines: readonly string[] = NEVER_RUN) =>
+    neverRunFound(command, lines, at());
+  const many = Array.from({ length: 32 }, (_, i) => i).join(' ');
+  const HARD: [string, string][] = [
+    ['brackets in brackets', 'a=('.repeat(30_000)],
+    ['substitutions in substitutions', '$('.repeat(30_000)],
+    ['a variable that doubles', `X=ab;${'X=$X$X;'.repeat(40)}echo $X`],
+    [
+      'loops in shells in loops',
+      `for a in ${many}; do sh -c "for b in ${many}; do sh -c 'for c in ${many}; do ${'$a/x '.repeat(40)}; done'; done"; done`,
+    ],
+  ];
+  test.each(HARD)('%s: answered soon, and not as a command of the list', (_, command) => {
+    const start = performance.now();
+    const found = find(command);
+    expect(performance.now() - start).toBeLessThan(4000);
+    expect(found === null || found.line === null).toBe(true);
+    // Nothing is held against an empty list.
+    expect(find(command, [])).toBeNull();
+  });
+
+  test('says what to do instead, and a line of the list that is found comes first', () => {
+    const deep = '$('.repeat(50);
+    expect(find(deep)).toEqual({ line: null });
+    expect(neverRunRefusal({ line: null })).toContain('Write it in simpler parts');
+    expect(find(`mkfs /dev/sda; echo ${deep}`)).toEqual({ line: 'mkfs*' });
+  });
+
+  test('a long command that is an ordinary one is no such line', () => {
+    const files = 'src/some/folder/file-name.ts '.repeat(30_000);
+    const script = Array.from(
+      { length: 1000 },
+      (_, i) => `curl -s "https://example.com/$a/${i}" -o "out/$a/${i}.json" || echo "no $a"`,
+    ).join('\n');
+    const start = performance.now();
+    expect(find(`git add ${files}`)).toBeNull();
+    expect(find(`for a in ${many}; do\n${script}\ndone`)).toBeNull();
+    expect(find(`cat > notes.txt <<'EOF'\n${'a line of text\n'.repeat(40_000)}EOF`)).toBeNull();
+    expect(find(`${'a | '.repeat(20_000)}a`)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(4000);
   });
 });
 

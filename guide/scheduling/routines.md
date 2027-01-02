@@ -31,9 +31,9 @@ A routine that looks for new things (pull requests, tickets, files) mostly finds
 - 1 to 99: there is nothing to do. No session starts, the run says **Nothing to do**, and it is no failure. With **Exit for nothing to do** only that one means it, and any other is a failure: a search with grep exits 1 when it finds nothing and 2 when something is wrong, so 1 suits it.
 - 100 or more, or no end within its **Time limit, seconds** (30 seconds unless you say, at most 300): the run failed.
 
-**Try it now** runs the command alone and shows its exit, how long it took and what it printed. Later it runs by itself, in the routine's folder, with your rights and with nobody there, without your shell's profile. Commands on your list of [commands never run](../chat/commands-never-run.md) are refused when you save, and so is what Vitrine never does by itself, such as deleting a whole folder.
+**Try it now** runs the command alone and shows its exit, how long it took and what it printed. Later it runs by itself, in the routine's folder, with your rights and with nobody there, without your shell's profile. Commands on your list of [commands never run](../chat/commands-never-run.md) are refused when you save, and so is what Vitrine never does by itself, such as deleting a whole folder. Both are asked again before each run: a command you put on the list since then does not run, and the routine pauses and tells you why.
 
-Only you set such a command. A session may propose one with a routine: you see all of it before **Accept**, and nothing runs before that.
+Only you set such a command. A session may propose one with a routine: you see all of it before **Accept**, and nothing runs before that. A file it names can still change after you accept. So it runs as that session's command, and cannot change in Vitrine what only you may.
 
 ## Let the runs remember
 

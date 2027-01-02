@@ -23,6 +23,8 @@ const SEEK_MS = 5000;
 const PING_MS = 20_000;
 /** So many lines may wait for a slow connection before the next ones are left out. */
 const BACKLOG = 24;
+/** Streams open at once: a browser holds one for a tab with the map, four of any kind in all. */
+export const MOST_STREAMS = 8;
 
 const ID = /^[\w-]{1,64}$/;
 
@@ -55,6 +57,8 @@ interface Follower {
   send: (event: MapPreviewEvent) => void;
   /** Whether the connection takes more now; what changed meanwhile is sent at the next look. */
   ready?: () => boolean;
+  /** Too many newer streams are open: this one is over, and its page asks again. */
+  end?: () => void;
 }
 
 /** One session of one stream. */
@@ -79,8 +83,8 @@ export class MapPreviews {
   readonly tails = new Tails();
   readonly #o: MapPreviewsOptions;
   readonly #now: () => number;
-  /** The sessions of every open stream. */
-  readonly #open = new Set<Map<string, Seen>>();
+  /** The sessions of every open stream, the oldest first, and what ends it. */
+  readonly #open = new Map<Map<string, Seen>, () => void>();
 
   constructor(options: MapPreviewsOptions) {
     this.#o = options;
@@ -113,7 +117,6 @@ export class MapPreviews {
         });
       }
     }
-    this.#open.add(seen);
     const look = () => {
       if (to.ready && !to.ready()) return;
       for (const one of seen.values()) {
@@ -126,19 +129,26 @@ export class MapPreviews {
       }
     };
     const rest = (this.#o.every ?? everyMs)(LOOK_MS, look);
-    look();
-    return () => {
+    const stop = () => {
       if (!this.#open.delete(seen)) return;
       rest();
       for (const one of seen.values()) one.unsubscribe();
       this.#letGo();
     };
+    this.#open.set(seen, () => {
+      stop();
+      to.end?.();
+    });
+    if (this.#open.size > MOST_STREAMS) this.#open.values().next().value?.();
+    look();
+    return stop;
   }
 
   /** Only the transcripts an open stream shows stay in memory. */
   #letGo(): void {
     const paths = new Set<string>();
-    for (const seen of this.#open) for (const { path } of seen.values()) if (path) paths.add(path);
+    for (const seen of this.#open.keys())
+      for (const { path } of seen.values()) if (path) paths.add(path);
     this.tails.keepOnly(paths);
   }
 
@@ -271,6 +281,14 @@ export function mapPreviewRoutes(app: Hono, previews: MapPreviews): void {
         leave = previews.follow(asked, {
           send,
           ready: () => (controller.desiredSize ?? 0) > -BACKLOG,
+          end: () => {
+            stop();
+            try {
+              controller.close();
+            } catch {
+              // Closed already.
+            }
+          },
         });
       },
       cancel() {

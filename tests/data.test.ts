@@ -341,6 +341,8 @@ describe('the owner’s conversations with the helper and the master', () => {
       'SELECT text FROM long_texts',
       // Its corrections, in the owner's words.
       "SELECT data FROM long_events WHERE kind = 'correction'",
+      // What was written to the sessions of every team.
+      'SELECT text FROM team_messages',
     ]) {
       expect(checkStatement(sql, undefined, true)).toMatchObject({
         error: expect.stringContaining('is not read inside a Claude Code session'),

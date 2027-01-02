@@ -93,6 +93,19 @@ const commentsOf = (db: Db, reviewId: string): CommentRow[] =>
     .orderBy(asc(t.reviewComments.createdAt), asc(t.reviewComments.id))
     .all();
 
+/** The looks at a session's files under way, each of which writes them to a folder of its own. */
+const looking = new Map<string, Promise<unknown>>();
+
+/** One look for all who ask the same while it is under way; `what` names everything it depends on. */
+function oneLook<T>(what: readonly (string | null)[], look: () => Promise<T>): Promise<T> {
+  const key = JSON.stringify(what);
+  const now = looking.get(key) as Promise<T> | undefined;
+  if (now) return now;
+  const begun = look().finally(() => looking.delete(key));
+  looking.set(key, begun);
+  return begun;
+}
+
 // -------------------------------------------------------------------- read
 
 /**
@@ -119,7 +132,11 @@ export async function readReview(
       .get();
   const rows = [open, sent[0]].filter((r): r is ReviewRow => r !== undefined);
   const comments = new Map(rows.map((r) => [r.id, commentsOf(db, r.id)]));
-  const stands = await standing(db, sessionId, brief ? [] : [...comments.values()].flat());
+  const asked = brief ? [] : [...comments.values()].flat();
+  // A comment's place and lines stay as they were written: its id stands for them.
+  const stands = await oneLook(['standing', sessionId, ...asked.map((c) => c.id)], () =>
+    standing(db, sessionId, asked),
+  );
   const shape = (row: ReviewRow | undefined): Review | null =>
     row
       ? {
@@ -612,11 +629,10 @@ const sum = (files: readonly DiffFile[], of: 'added' | 'removed') =>
   files.reduce((total, f) => total + (f[of] ?? 0), 0);
 
 /** The session's changes since that review, committed or not; a repository it did not see whole. */
-export async function diffSince(
-  db: Db,
-  sessionId: string,
-  reviewId: string,
-): Promise<DiffResponse> {
+export const diffSince = (db: Db, sessionId: string, reviewId: string): Promise<DiffResponse> =>
+  oneLook(['since', sessionId, reviewId], () => lookSince(db, sessionId, reviewId));
+
+async function lookSince(db: Db, sessionId: string, reviewId: string): Promise<DiffResponse> {
   const review = sentReview(db, sessionId, reviewId);
   const snapshots = snapshotsOf(review);
   const plans = (await planDiffs(db, sessionId)).filter((p) => p.top !== null);

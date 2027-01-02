@@ -54,7 +54,7 @@ Stored in `notifications` (migration 19):
 | `wake-held` | `wake` | The wake-up is held, and Vitrine runs its session |
 | `plan-held` | `wake` | Its wake-up is still open (a routine's has none here: Run now is on its page) |
 | `after-sleep` | `carryOn` | A stop of that session is held; the newest one's id |
-| `auto-declined` | `allow` | The owner has not allowed that call yet; the newest decline's id |
+| `auto-declined` | `allow` | The owner has not allowed that call yet; the newest decline's id. No `acts` when the notice does not show all of the call |
 
 Each is a route of its own with its own checks (`ACT_ROUTES` in `src/server/inbox-routes.ts`), which refuses what is settled meanwhile. A paired device gets only the acts whose route it may use; with none left there is no `acts`, since an empty list would say settled. One that stands for several has none: each of those has its own. No permission, plan or question that waits is answered from the Inbox; `allow` is for one that was declined ([chat.md](chat.md), "Declining while you are away").
 

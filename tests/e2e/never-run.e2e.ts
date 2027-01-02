@@ -33,6 +33,8 @@ for (const [name, width] of [
     await expect(verdict).toHaveText('Refused, by the line “rm -r ~”');
     await tried.fill('rm -rf node_modules');
     await expect(verdict).toHaveAttribute('data-never-run-verdict', 'passes');
+    await tried.fill('$('.repeat(50));
+    await expect(verdict).toHaveText('Refused: too long or nested too deep to be read');
 
     // A line is tried before it is saved, and one that cannot be a line is not saved.
     await list.fill('terraform destroy\na && b');

@@ -1,0 +1,31 @@
+{
+  "data": {
+    "repository": {
+      "issues": {
+        "totalCount": 6
+      },
+      "projectsV2": {
+        "nodes": [
+          {
+            "number": 2,
+            "title": "Last year",
+            "url": "https://github.com/orgs/example/projects/2",
+            "closed": true,
+            "owner": {
+              "login": "example"
+            }
+          },
+          {
+            "number": 4,
+            "title": "Shop roadmap",
+            "url": "https://github.com/orgs/example/projects/4",
+            "closed": false,
+            "owner": {
+              "login": "example"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

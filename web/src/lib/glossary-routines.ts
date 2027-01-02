@@ -301,6 +301,9 @@ export const ROUTINE_DETAIL = {
   /** Over the command that decides whether the session starts. */
   check: 'Its check: runs first, with your rights',
   copiesCheck: 'the check',
+  /** Under a proposal's check. */
+  checkFiles:
+    'A file this check names can still change after you accept: each run takes it as it is then.',
   times: 'Next times',
   timesOnce: {
     paused: 'once resumed',

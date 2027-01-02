@@ -104,7 +104,14 @@ describe('the sender of a file', () => {
     expect(bringsMuch(sending({ 'Transfer-Encoding': 'chunked' }))).toBe(true);
   });
 
-  test('a form, a read and a length that is no number do not', () => {
+  test('a read does not, whatever it declares', () => {
+    for (const method of ['GET', 'HEAD', 'OPTIONS']) {
+      const headers = { 'Content-Length': '9000000', 'Transfer-Encoding': 'chunked' };
+      expect(bringsMuch(new Request('http://localhost/api/x', { method, headers }))).toBe(false);
+    }
+  });
+
+  test('a form, no length and one that is no number do not', () => {
     expect(bringsMuch(sending({ 'Content-Length': String(UPLOAD_FROM) }))).toBe(false);
     expect(bringsMuch(sending({}))).toBe(false);
     expect(bringsMuch(sending({ 'Content-Length': 'much' }))).toBe(false);

@@ -11,9 +11,14 @@ import { WorktreeSizes } from '../src/core/worktree-size.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { relayMay } from '../src/server/computer-may.ts';
 import { macOnlyRoute } from '../src/server/mac-only.ts';
-import { NO_SESSION_WORKTREES, sessionRefusal } from '../src/server/owner-table.ts';
+import {
+  NO_SESSION_ASKS_MERGED,
+  NO_SESSION_WORKTREES,
+  sessionRefusal,
+} from '../src/server/owner-table.ts';
 import { OverlapWatch } from '../src/server/worktree-watch.ts';
 import type { WorktreesResponse } from '../src/shared/types.ts';
+import { deviceRequest, LOOPBACK } from './device-request.ts';
 import { B, fakeShop, said } from './worktrees-fake.ts';
 
 const fake = fakeShop();
@@ -25,6 +30,7 @@ const CHANGES = [
   ['PUT', '/api/worktrees/setup'],
 ] as const;
 const READS = ['/api/worktrees', '/api/worktrees/size', '/api/worktrees/overlaps'];
+const MERGED = '/api/worktrees/merged';
 let db: Db;
 let did: string[];
 let asked: number;
@@ -42,8 +48,8 @@ const merged: MergedAsker = async (_, branches) => {
   return new Map(branches.map(({ branch }) => [branch, yes]));
 };
 
-function call(answers: Record<string, GitAnswer> = {}) {
-  const app = createApp({
+function appOf(answers: Record<string, GitAnswer> = {}) {
+  return createApp({
     db,
     hub: new ChangeHub(),
     findSession: async () => null,
@@ -68,6 +74,9 @@ function call(answers: Record<string, GitAnswer> = {}) {
       },
     },
   });
+}
+function call(answers: Record<string, GitAnswer> = {}) {
+  const app = appOf(answers);
   return async (
     method: string,
     path: string,
@@ -108,16 +117,34 @@ describe('reads', () => {
     expect((await ask('GET', '/api/worktrees?project=../x')).status).toBe(404);
   });
 
-  test('the forge is asked for a page that asks, and for nothing else', async () => {
+  test('the forge is asked when the owner’s page says so, and by no read', async () => {
     const ask = call({ [`shop/.claude/worktrees/cart: rev-list --count ${B}`]: said('3\n') });
-    expect((await shown(ask)).verdict).toBe('unknown');
-    await ask('GET', '/api/worktrees?merged=ask');
+    const merged = async (init: Parameters<typeof ask>[2]) => {
+      const { status, body } = await ask('POST', MERGED, init);
+      const { checkouts = [] } = body as unknown as Partial<WorktreesResponse>;
+      return [status, checkouts[0]?.trees.find((x) => x.path === cart)?.why];
+    };
+    for (const path of ['/api/worktrees', '/api/worktrees?merged=ask', '/api/worktrees?project=p1'])
+      expect((await shown(ask, path)).verdict).toBe('unknown');
+    // Without the token, and for no project of that name.
+    expect((await merged({ headers: PAGE, body: {} }))[0]).toBe(403);
+    expect((await merged({ headers: OWNER, body: { project: '../x' } }))[0]).toBe(404);
+    expect((await merged({ headers: OWNER, body: { project: 7 } }))[0]).toBe(400);
     expect(asked).toBe(0);
-    expect(await shown(ask, '/api/worktrees?merged=ask')).toMatchObject({
-      verdict: 'safe',
-      why: 'Merged with #12',
-    });
-    expect(asked).toBe(1);
+    for (const body of [{ project: 'p1' }, { project: null }, {}])
+      expect(await merged({ headers: OWNER, body })).toEqual([200, 'Merged with #12']);
+    expect(asked).toBe(3);
+  });
+
+  test('a paired device has the forge asked too; a session and a linked computer do not', async () => {
+    const phone = (path: string, body: unknown) =>
+      deviceRequest(path, { method: 'POST', body, headers: { 'X-Vitrine-Token': TOKEN } });
+    const app = appOf();
+    expect((await app.fetch(phone(MERGED, { project: 'p1' }), LOOPBACK)).status).toBe(200);
+    expect(macOnlyRoute('POST', MERGED)).toBe(false);
+    expect(sessionRefusal('POST', MERGED)).toBe(NO_SESSION_ASKS_MERGED);
+    for (const level of ['look', 'work', 'host'] as const)
+      expect(relayMay(level, 'POST', MERGED)).toBe(false);
   });
 
   test('the size of a worktree of the project, and of no other folder', async () => {

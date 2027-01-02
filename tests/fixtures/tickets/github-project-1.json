@@ -1,0 +1,151 @@
+{
+  "data": {
+    "repositoryOwner": {
+      "projectV2": {
+        "id": "PVT_recorded04",
+        "number": 4,
+        "title": "Shop roadmap",
+        "url": "https://github.com/orgs/example/projects/4",
+        "field": {
+          "options": [
+            {
+              "name": "Backlog"
+            },
+            {
+              "name": "Ready"
+            },
+            {
+              "name": "In progress"
+            },
+            {
+              "name": "In review"
+            },
+            {
+              "name": "Done"
+            }
+          ]
+        },
+        "items": {
+          "totalCount": 10,
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "NQ"
+          },
+          "nodes": [
+            {
+              "id": "PVTI_recorded01",
+              "isArchived": false,
+              "fieldValueByName": {
+                "name": "In review"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 15,
+                "title": "Coupons vanish at checkout",
+                "state": "OPEN",
+                "url": "https://github.com/example/shop/issues/15",
+                "updatedAt": "2026-12-19T09:00:00Z",
+                "closedAt": null,
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "bug"
+                    }
+                  ]
+                },
+                "repository": {
+                  "nameWithOwner": "example/shop"
+                }
+              }
+            },
+            {
+              "id": "PVTI_recorded02",
+              "isArchived": false,
+              "fieldValueByName": {
+                "name": "In progress"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 12,
+                "title": "Invoices as CSV",
+                "state": "OPEN",
+                "url": "https://github.com/example/shop/issues/12",
+                "updatedAt": "2026-12-19T09:00:00Z",
+                "closedAt": null,
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "enhancement"
+                    },
+                    {
+                      "name": "billing"
+                    }
+                  ]
+                },
+                "repository": {
+                  "nameWithOwner": "example/shop"
+                }
+              }
+            },
+            {
+              "id": "PVTI_recorded03",
+              "isArchived": false,
+              "fieldValueByName": {
+                "name": "Backlog"
+              },
+              "content": {
+                "__typename": "DraftIssue",
+                "title": "Tidy the cart page",
+                "updatedAt": "2026-12-18T09:00:00Z"
+              }
+            },
+            {
+              "id": "PVTI_recorded04",
+              "isArchived": false,
+              "fieldValueByName": {
+                "name": "In progress"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 7,
+                "title": "Filter orders by date",
+                "state": "CLOSED",
+                "url": "https://github.com/example/shop/issues/7",
+                "updatedAt": "2026-12-17T09:00:00Z",
+                "closedAt": "2026-12-17T09:00:00Z",
+                "labels": {
+                  "nodes": []
+                },
+                "repository": {
+                  "nameWithOwner": "example/shop"
+                }
+              }
+            },
+            {
+              "id": "PVTI_recorded05",
+              "isArchived": false,
+              "fieldValueByName": {
+                "name": "Backlog"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 3,
+                "title": "Rate limits for the public API",
+                "state": "OPEN",
+                "url": "https://github.com/example/api/issues/3",
+                "updatedAt": "2026-12-19T09:00:00Z",
+                "closedAt": null,
+                "labels": {
+                  "nodes": []
+                },
+                "repository": {
+                  "nameWithOwner": "example/api"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

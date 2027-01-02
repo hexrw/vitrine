@@ -46,6 +46,8 @@ export interface Credentials {
   jira(host: string): JiraCredential | null;
   /** Every Jira site with a login, so the status lists those without work items too. */
   jiraHosts?(): string[];
+  /** The GitHub login of `host` lacked a right: what was kept of it is not used again. */
+  forgetGithub?(host: string): void;
 }
 
 const CACHE_MS = 10 * 60_000;
@@ -226,5 +228,8 @@ export function machineCredentials({
     // Read afresh: a site connected or removed in Settings counts at once.
     jira: (host) => jiraSites().find((s) => s.host === host) ?? null,
     jiraHosts: () => jiraSites().map((s) => s.host),
+    // gh makes a new token when a right is added to its login, which would count only once the kept
+    // one is old.
+    forgetGithub: (host) => void cache.delete(`github ${host}`),
   };
 }

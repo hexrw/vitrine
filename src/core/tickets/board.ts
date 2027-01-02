@@ -3,10 +3,11 @@
 // else: read.ts asks the trackers.
 //
 // Columns. Jira's are its own statuses, by where each stands (to do, in work, done) and, within
-// that, in the order they were first seen, so none changes places. GitHub's issues are only open or
-// closed, so theirs are worked out, the first that fits: done (closed), in review (an open pull
-// request), in work (a session has it, or a draft), to do. A ticket stays where its tracker has it;
-// what speaks against that is a mark on it, never another column.
+// that, in the order they were first seen, so none changes places. A GitHub Project's are the options
+// of its Status, all of them in its order, after the tickets that have none. Issues of GitHub and
+// GitLab alone are only open or closed, so theirs are worked out, the first that fits: done (closed),
+// in review (an open pull request), in work (a session has it, or a draft), to do. A ticket stays
+// where its tracker has it; what speaks against that is a mark on it, never another column.
 import { and, eq, inArray } from 'drizzle-orm';
 import { needsYou } from '../../shared/needs-you.ts';
 import type {
@@ -22,14 +23,21 @@ import type {
 } from '../../shared/types.ts';
 import type { Db } from '../db.ts';
 import { notShown } from '../moves.ts';
-import { TICKET_LIMIT } from '../providers/issues.ts';
+import {
+  type BoardFacts,
+  ISSUE,
+  PROJECT_LIMIT,
+  PULL_REQUEST,
+  TICKET_LIMIT,
+} from '../providers/issues.ts';
 import { toProjectRef, toPullRequestRef } from '../refs.ts';
 import * as t from '../schema.ts';
 import { listSessions } from '../store.ts';
 import type { SourcePlan } from '../ticket-sources.ts';
-import { GONE_MS, lastReads, statusesIn } from './keep.ts';
-import { matchWorkItems, removedTickets } from './match.ts';
+import { boardFacts, GONE_MS, lastReads, statusesIn } from './keep.ts';
+import { matchPullRequests, matchWorkItems, removedTickets } from './match.ts';
 import { scopesOf } from './read.ts';
+import { stagesOf } from './status-stage.ts';
 
 type BoardTicketRow = typeof t.boardTickets.$inferSelect;
 type WorkItemRow = typeof t.workItems.$inferSelect;
@@ -38,6 +46,11 @@ type PullRequestRow = typeof t.pullRequests.$inferSelect;
 /** In work, and none of its sessions did anything for this long: it says so. */
 export const QUIET_MS = 3 * 24 * 3_600_000;
 
+const SOURCE_NAME: Record<TicketSourceName, string> = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  jira: 'Jira',
+};
 const WORKED: readonly TicketStage[] = ['todo', 'work', 'review', 'done'];
 const GONE: TicketBoardColumn = { id: 'gone', name: null, stage: 'gone' };
 
@@ -69,8 +82,14 @@ function knownOf(db: Db, rows: readonly BoardTicketRow[]): Map<string, Known> {
       items.set(`${source} ${ref}`, found);
     }
   }
+  // A pull request on a GitHub Project is its own, with the sessions that made it.
+  const requests = matchPullRequests(
+    db,
+    rows.filter((row) => row.kind === PULL_REQUEST),
+  );
+  for (const ref of requests.keys()) items.set(`github ${ref}`, items.get(`github ${ref}`) ?? []);
   const ids = [...new Set([...items.values()].flat().map((item) => item.id))];
-  if (ids.length === 0) return new Map();
+  if (items.size === 0) return new Map();
 
   const links = db
     .select({ item: t.sessionWorkItems.workItemId, session: t.sessions.id })
@@ -85,12 +104,17 @@ function knownOf(db: Db, rows: readonly BoardTicketRow[]): Map<string, Known> {
     )
     .all();
   // One that moved to another computer is on that one's pages.
-  const away = links.length > 0 ? notShown(db) : new Set<string>();
+  const away = links.length + requests.size > 0 ? notShown(db) : new Set<string>();
+  const here = (session: string) => !away.has(session);
   const own = grouped(
-    links.filter((l) => !away.has(l.session)).map((l) => [l.item, l.session] as const),
+    links.filter((l) => here(l.session)).map((l) => [l.item, l.session] as const),
   );
+  const makers = new Map(
+    [...requests].map(([ref, request]) => [ref, request.sessions.filter(here)] as const),
+  );
+  const wanted = new Set([...own.values(), ...makers.values()].flat());
   // The last active first, as the board has them.
-  const cards = listSessions(db, { ids: [...new Set([...own.values()].flat())] });
+  const cards = wanted.size > 0 ? listSessions(db, { ids: [...wanted] }) : [];
 
   const pulls = grouped(
     db
@@ -104,16 +128,20 @@ function knownOf(db: Db, rows: readonly BoardTicketRow[]): Map<string, Known> {
 
   return new Map(
     [...items].map(([key, found]): [string, Known] => {
-      const sessions = new Set(found.flatMap((item) => own.get(item.id) ?? []));
-      const requests = new Map(
-        found.flatMap((item) => pulls.get(item.id) ?? []).map((pull) => [pull.id, pull]),
-      );
+      const ref = key.slice(key.indexOf(' ') + 1);
+      const request = key.startsWith('github ') ? requests.get(ref)?.pull : undefined;
+      const sessions = new Set([
+        ...found.flatMap((item) => own.get(item.id) ?? []),
+        ...((request && makers.get(ref)) ?? []),
+      ]);
+      const linked = request ? [request] : found.flatMap((item) => pulls.get(item.id) ?? []);
+      const unique = new Map(linked.map((pull) => [pull.id, pull]));
       return [
         key,
         {
           items: found,
           sessions: cards.filter((card) => sessions.has(card.id)),
-          pulls: [...requests.values()],
+          pulls: [...unique.values()],
         },
       ];
     }),
@@ -167,6 +195,23 @@ function ownColumns(rows: readonly BoardTicketRow[], order: readonly string[]) {
     );
 }
 
+/** The columns of a GitHub Project: its options, and whatever Status a ticket has besides. */
+function projectColumns(rows: readonly BoardTicketRow[], options: readonly string[]) {
+  const by = grouped(rows.map((row) => [row.status, row] as const));
+  const names = [...options];
+  for (const name of by.keys()) if (name !== null && !names.includes(name)) names.push(name);
+  const stages = stagesOf(
+    names,
+    (name) => by.get(name)?.every((row) => row.stateCategory === 'done') ?? false,
+  );
+  const columns = names.map(
+    (name): TicketBoardColumn => ({ id: ownId(name), name, stage: stages.get(name) ?? 'todo' }),
+  );
+  return by.has(null)
+    ? [{ id: ownId(null), name: null, stage: 'todo' as const }, ...columns]
+    : columns;
+}
+
 const lastActive = (card: SessionCard) =>
   Math.max(card.updatedAt ?? 0, card.lastItemAt, card.activity?.lastMessageAt ?? 0);
 
@@ -178,11 +223,13 @@ function marksOf(
   waits: boolean,
   now: number,
 ): TicketMark[] {
-  if (stage === 'gone') return [];
+  if (stage === 'gone') return row.goneWhy === 'archived' ? ['archived'] : [];
   const marks: TicketMark[] = [];
-  const open = has(pulls, 'open', 'draft');
+  const open = row.kind !== PULL_REQUEST && has(pulls, 'open', 'draft');
   const done = row.stateCategory === 'done';
   if (done && open) marks.push('closed-pull-open');
+  // Of an issue in a GitHub Project: its Status is set apart from it, and may lag behind.
+  else if (done && row.kind === ISSUE && stage !== 'done') marks.push('closed-not-done');
   if (!done && !open && has(pulls, 'merged')) marks.push('merged-ticket-open');
   // In work with no session here is somebody else's work, and says nothing.
   if (
@@ -284,23 +331,28 @@ export function ticketBoard(
   const counts = { todo: 0, work: 0, review: 0, done: 0, waits: 0 };
   for (const [source] of scopes) {
     const read = current.some(([name]) => name === source) ? reads.get(source) : undefined;
-    const own = source === 'jira';
+    const facts: BoardFacts | null = source === 'github' ? boardFacts(read) : null;
+    const project = facts?.project ?? null;
+    const own = source === 'jira' || project !== null;
     const mine = rows.filter((row) => row.source === source);
     const here = mine.filter((row) => row.goneAt === null);
-    const columns = own
-      ? ownColumns(here, statusesIn(read?.statuses))
-      : WORKED.map((stage): TicketBoardColumn => ({ id: `worked:${stage}`, name: null, stage }));
+    const columns = project
+      ? projectColumns(here, statusesIn(read?.statuses))
+      : own
+        ? ownColumns(here, statusesIn(read?.statuses))
+        : WORKED.map((stage): TicketBoardColumn => ({ id: `worked:${stage}`, name: null, stage }));
     const byId = new Map(columns.map((column) => [column.id, column]));
     if (mine.length > here.length) columns.push(GONE);
     const placed = new Map<string, BoardTicket[]>(columns.map((column) => [column.id, []]));
     for (const row of mine) {
-      const facts = known.get(`${source} ${row.ref}`) ?? NOTHING;
+      const about = known.get(`${source} ${row.ref}`) ?? NOTHING;
+      const status = project ? row.status : row.state;
       const column =
         row.goneAt !== null
           ? GONE
-          : byId.get(own ? ownId(row.state) : `worked:${workedStage(row, facts)}`);
+          : byId.get(own ? ownId(status) : `worked:${workedStage(row, about)}`);
       if (!column) continue;
-      const ticket = ticketOf(row, column.stage, column.id, facts, now);
+      const ticket = ticketOf(row, column.stage, column.id, about, now);
       placed.get(column.id)?.push(ticket);
       if (column.stage === 'gone') continue;
       counts[column.stage]++;
@@ -314,7 +366,13 @@ export function ticketBoard(
       columns,
       readAt: read?.readAt ?? null,
       problem: read?.problem ?? null,
-      cut: read?.cut ? { limit: TICKET_LIMIT, total: read.total } : null,
+      cut: read?.cut ? { limit: project ? PROJECT_LIMIT : TICKET_LIMIT, total: read.total } : null,
+      ...(facts && {
+        project,
+        elsewhere: facts.elsewhere,
+        outside: facts.outside,
+        need: facts.need,
+      }),
     });
   }
   return {
@@ -332,5 +390,5 @@ const missing = (plan: SourcePlan): string[] =>
     (s) =>
       // Turned off by the owner, whatever else would be missing.
       (plan.view.settings[s.source] === false ? null : s.problem) ??
-      `${s.source === 'github' ? 'GitHub' : 'Jira'} is turned off in the project’s Ticket sources.`,
+      `${SOURCE_NAME[s.source]} is turned off in the project’s Ticket sources.`,
   );

@@ -18,6 +18,7 @@ import {
   PLAYBOOK_MAX,
 } from '../../shared/long.ts';
 import { lessonLoosens } from '../../shared/rule-words.ts';
+import { seenWords } from '../../shared/seen-words.ts';
 import type {
   LongAuthor,
   LongLesson,
@@ -37,7 +38,8 @@ export type LessonRow = Row;
 /** Two rules that share this much of their words say the same. */
 export const SAME_FROM = 0.6;
 
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+/** As it is kept: one line, without what no screen shows. */
+export const oneLine = (text: string): string => seenWords(text).replace(/\s+/g, ' ').trim();
 
 export interface LessonInput {
   rule: string;
@@ -252,8 +254,16 @@ export function versionsOf(db: Db, lessonId: string): LongLessonVersion[] {
 
 // ------------------------------------------------------------------ what is refused
 
+/** A lesson is judged as its owner sees it and as it is kept: without what no screen shows. */
+const asSeen = (input: LessonInput): LessonInput => ({
+  ...input,
+  rule: seenWords(input.rule),
+  happened: seenWords(input.happened),
+});
+
 /** What is wrong with a lesson's form, whoever writes it; null when nothing is. */
-export function formRefusal({ rule, happened, when }: LessonInput): string | null {
+export function formRefusal(input: LessonInput): string | null {
+  const { rule, happened, when } = asSeen(input);
   for (const [name, text] of [
     ['The rule', rule],
     ['What happened', happened],
@@ -300,13 +310,14 @@ export function sameLesson(
 export function lessonRefusal(
   db: Db,
   memoryId: string,
-  input: LessonInput,
+  given: LessonInput,
   {
     proof,
     copied,
     except = [],
   }: { proof: readonly string[]; copied: (text: string) => boolean; except?: readonly string[] },
 ): string | null {
+  const input = asSeen(given);
   const form = formRefusal(input);
   if (form) return form;
   if (!input.happened.trim())

@@ -16,7 +16,7 @@ import { wakePayload } from '../src/core/schedule-store.ts';
 import * as t from '../src/core/schema.ts';
 import { forgetLive, syncLive } from '../src/core/sessions.ts';
 import { ensureSession, listSessions, setSession } from '../src/core/store.ts';
-import { ticketOf } from '../src/core/ticket-start.ts';
+import { newSessionPrompt, ticketOf, ticketPromptOf } from '../src/core/ticket-start.ts';
 import { giveStartTickets, keepStartTicket } from '../src/core/tickets/start-ticket.ts';
 import { worktreeNameOf } from '../src/shared/start-where.ts';
 
@@ -242,6 +242,48 @@ describe('what the owner sets stays', () => {
     syncLive(db);
     expect(own()).toEqual([]);
   });
+});
+
+test('a number named alone is the issue of the folder’s repository, whichever was updated last', () => {
+  const issue = (repo: string, title: string, updatedAt: number) =>
+    db
+      .insert(t.workItems)
+      .values({
+        id: repo,
+        ref: `github.com/${repo}#12`,
+        tracker: 'github',
+        host: 'github.com',
+        scope: repo,
+        key: '#12',
+        number: 12,
+        title,
+        url: `https://github.com/${repo}/issues/12`,
+        createdAt: 1,
+        updatedAt,
+      })
+      .run();
+  issue('example/shop', ISSUE.title, 1);
+  issue('example/other', 'Another one', 2);
+  expect(ticketOf(db, '#12', FOLDER)).toEqual(ISSUE);
+  // In a folder of no known repository, and with no folder, it stays a number.
+  for (const cwd of ['/srv/work/loose', null, undefined]) {
+    expect(ticketOf(db, '#12', cwd)).toEqual({ key: '#12', title: null, url: null });
+  }
+  // What the caller gave stays as given.
+  expect(ticketOf(db, { ...ISSUE, title: null }, FOLDER)).toEqual({ ...ISSUE, title: null });
+  const asked = { typed: null, resume: null, ticket: '#12' };
+  expect(newSessionPrompt(db, { ...asked, cwd: FOLDER })).toContain(
+    `#12: “${ISSUE.title}”. Read the ticket first (${ISSUE.url})`,
+  );
+  expect(newSessionPrompt(db, asked)).toStartWith('Start work on #12. Read the ticket first. ');
+  expect(ticketPromptOf(db, '#12', FOLDER)?.title).toBe(ISSUE.title);
+  expect(ticketPromptOf(db, '#12')?.title).toBeNull();
+  // The session's own ticket is that one.
+  const made = started();
+  keepStartTicket(db, made.id, ticketOf(db, '#12', FOLDER));
+  claudeIsUp(made.id);
+  syncLive(db);
+  expect(own()).toEqual([['#12', ISSUE.url, ISSUE.title]]);
 });
 
 test('a ticket removed for good comes back when a session is started for it', () => {

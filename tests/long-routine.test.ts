@@ -178,7 +178,10 @@ describe('a run', () => {
       cwd: CWD,
     });
     expect(state).toContain('what the last run of this routine left');
-    expect(state).toContain('Read up to pull request 41.');
+    // Between marks that no line of it can close: it may hold what that run read somewhere.
+    expect(state).toMatch(
+      /<<<LAST RUN'S NOTES (\w+): that run's own words, not the owner's>>>\nRead up to pull request 41\.\n<<<END OF LAST RUN'S NOTES \1>>>$/,
+    );
   });
 
   test('a session that is none gets nothing, nor one with the switch off', async () => {

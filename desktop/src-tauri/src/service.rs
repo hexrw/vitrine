@@ -88,11 +88,13 @@ pub enum Word<'a> {
         allow: bool,
         whole: &'a str,
     },
-    /// The button pressed on a notification the server made, and what was typed in it.
+    /// The button pressed on a notification the server made, what was typed in it, and the server's
+    /// name for what it showed.
     Presses {
         id: &'a str,
         action: &'a str,
         text: Option<&'a str>,
+        shows: Option<&'a str>,
     },
     /// What came of a piece of work it took: `done`, `failed` or `not-here`, why, and what a saved
     /// action answered.
@@ -123,9 +125,13 @@ impl Word<'_> {
             Word::Notifies(notifying) => {
                 serde_json::json!({ "notifying": notifying, "notices": true })
             }
-            Word::Presses { action, text, .. } => {
-                serde_json::json!({ "action": action, "text": text })
-            }
+            // `shows` is said of one without any too: an app that leaves it out is an older one.
+            Word::Presses {
+                action,
+                text,
+                shows,
+                ..
+            } => serde_json::json!({ "action": action, "text": text, "shows": shows }),
             Word::Leaves => serde_json::json!({ "notifying": false, "closing": true }),
             Word::Runs { .. } => serde_json::json!({}),
             Word::Did {
@@ -672,6 +678,7 @@ mod tests {
                 id: "ask:s1:1",
                 action: "reply",
                 text: Some("Red."),
+                shows: None,
             },
             did,
             Word::Runs { id: "a1" },
@@ -681,7 +688,7 @@ mod tests {
                 Word::Notifies(_) => ("/api/desktop/lease", r#"{"notices":true,"notifying":true}"#),
                 Word::Presses { .. } => (
                     "/api/desktop/notices/ask:s1:1/press",
-                    r#"{"action":"reply","text":"Red."}"#,
+                    r#"{"action":"reply","shows":null,"text":"Red."}"#,
                 ),
                 Word::Leaves => (
                     "/api/desktop/lease",

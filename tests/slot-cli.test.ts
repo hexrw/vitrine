@@ -62,7 +62,13 @@ interface HookOut {
 }
 
 /** The PreToolUse hook as Claude Code runs it: through a shell, the event's JSON on stdin. */
-async function preTool(cli: Cli, session: string, command: string, extra: object = {}) {
+async function preTool(
+  cli: Cli,
+  session: string,
+  command: string,
+  extra: object = {},
+  env: Record<string, string> = {},
+) {
   const r = await cli.run(['hook', 'pre-tool'], {
     shell: true,
     stdin: JSON.stringify({
@@ -76,7 +82,7 @@ async function preTool(cli: Cli, session: string, command: string, extra: object
       tool_use_id: 'toolu_01',
       ...extra,
     }),
-    env: { ...QUIET, CLAUDE_CODE_SESSION_ID: '' },
+    env: { ...QUIET, CLAUDE_CODE_SESSION_ID: '', ...env },
   });
   expect(r.code).toBe(0);
   expect(r.err).toBe('');
@@ -92,6 +98,16 @@ describe('the PreToolUse hook', () => {
     await slot(cli, ['off'], '');
     expect(await preTool(cli, 's1', 'npm run build')).toBeNull();
     expect(existsSync(join(cli.home, 'slot', 'slot.db'))).toBe(false);
+  });
+
+  test('with the helper’s or the classifier’s variable set: the never-run list, and no slot', async () => {
+    const cli = fresh();
+    for (const name of ['VITRINE_HELPER', 'VITRINE_CLASSIFIER']) {
+      const env = { [name]: '1' };
+      const never = await preTool(cli, 's1', 'mkfs /dev/sda', {}, env);
+      expect(never?.hookSpecificOutput.permissionDecision).toBe('deny');
+      expect(await preTool(cli, 's1', 'npm run build', {}, env)).toBeNull();
+    }
   });
 
   test('grants with context only (no decision), refuses another session with deny', async () => {
@@ -359,7 +375,7 @@ describe('installing the hooks', () => {
     };
     // The question tool (on by default) shares the group: PreToolUse also sees AskUserQuestion.
     expect(on.hooks.PreToolUse?.[0]).toEqual({
-      matcher: 'Bash|AskUserQuestion',
+      matcher: 'Bash|Monitor|AskUserQuestion',
       hooks: [{ type: 'command', command: '/opt/vitrine hook pre-tool || true', timeout: 10 }],
     } as never);
     expect(on.hooks.SessionEnd?.[0]?.hooks[0]?.command).toBe(
@@ -382,7 +398,7 @@ describe('installing the hooks', () => {
       'UserPromptSubmit',
     ]);
     expect((off.hooks.PreToolUse as { matcher: string }[])[0]?.matcher).toBe(
-      'Bash|AskUserQuestion',
+      'Bash|Monitor|AskUserQuestion',
     );
     await slot(cli, ['on'], '');
     await hooks('install');

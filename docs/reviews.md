@@ -30,7 +30,7 @@ A session has at most one draft (a unique index). The first comment begins it, a
 
 The first comment of a draft takes a snapshot of every repository of the session: one git tree of its tip with the files not committed yet. It is taken then, and not at the send, so that what changes while the owner reads is part of "since".
 
-The repository stays as it is: no commit, no ref, no stash, no change to its index or its objects. `GIT_INDEX_FILE` is a temporary one, and `GIT_OBJECT_DIRECTORY` is `<data>/reviews/<session>/objects`, with the repository's own objects as the alternate. What a read needs (the files as they are now) goes into a scratch folder that is removed at once. A test lists the repository's files before and after.
+The repository stays as it is: no commit, no ref, no stash, no change to its index or its objects. `GIT_INDEX_FILE` is a temporary one, and `GIT_OBJECT_DIRECTORY` is `<data>/reviews/<session>/objects`, with the repository's own objects as the alternate. What a read needs (the files as they are now) goes into a scratch folder that is removed at once. The same question asked while its answer is being read gets that answer, so the files are written once. A test lists the repository's files before and after.
 
 Left out of the snapshot are large new files, a file git refuses (found by halves, so that it alone is missing) and new files past the 200 a diff lists. The page says how many, and what is asked with a snapshot just taken knows their names (`Look.missing`): none of them is called deleted, and a comment on one is `unknown`. A file git no longer follows is deleted, though it may lie there ignored. Removed files go by name alone: where a link took a folder's place, git refuses to look at what was in it.
 
@@ -58,7 +58,7 @@ Words outlive their box. The composer's are in the browser's storage until they 
 | A Claude Code session | Nothing of it, reading included (`owner-table.ts`) |
 | A linked computer | Nothing of it (`computer-may.ts`); a linked computer's session opens on its own computer |
 
-`vitrine session review SESSION -m "PATH:FROM-TO words"` is a session's own way: what it read may be read by it today (`/diff`), and what it sends is a prompt by the path of `vitrine session prompt`, recorded with who sent it. The prompt begins with who it is from and that it is not the owner. Nothing of it is kept as the owner's comments.
+`vitrine session review SESSION -m "PATH:FROM-TO words"` is a session's own way: what it read may be read by it today (`/diff`), and what it sends is a prompt by the path of `vitrine session prompt`, recorded with who sent it. The prompt begins with who it is from and that it is not the owner, and its words have `> ` before each line. Nothing of it is kept as the owner's comments.
 
 ## Tests
 

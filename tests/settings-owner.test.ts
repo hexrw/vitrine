@@ -25,7 +25,6 @@ const OWNER = { env: { CLAUDE_CODE_SESSION_ID: '' } };
 const SESSION_MAY: readonly string[] = [
   'hiddenProjects',
   'iconFetch',
-  'systemNotifications',
   'sessionSleepAfterHours',
   'sessionRestartWithinHours',
   'sessionContinueAfterRestart',

@@ -1,13 +1,17 @@
 // Two checks on what a long-living session writes into its memory (docs/long-living.md), both read
 // from its own transcript:
 //   ownerSaid        a proposal of the owner's words stands, exactly and as whole sentences, in a
-//                    prompt they typed: not one another session, the master or Vitrine sent.
+//                    prompt they typed: not one another session, the master or Vitrine sent, and not
+//                    in what Vitrine put beside their words in one of theirs.
 //   copiedFromTools  a lesson repeats what a tool answered: a page or a file must not write a
 //                    session's lessons for it.
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { ownerTyped } from '../../hooks/improve.ts';
+import { withoutTicketTitle } from '../../shared/ticket-start.ts';
+import { answerAlone } from '../answers.ts';
 import type { Db } from '../db.ts';
 import { locateTranscript } from '../indexer.ts';
+import { withoutPlaces } from '../review-text.ts';
 import { promptsNotSent } from '../session-sends.ts';
 import { getSession } from '../store.ts';
 
@@ -70,11 +74,37 @@ export function findQuote(
   return partly ? 'partly' : 'not-said';
 }
 
+/** A text without what it quotes: lines marked with >, and what stands between two fences. */
+function unquoted(text: string): string {
+  let fence = '';
+  return text
+    .split('\n')
+    .map((line) => {
+      const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? '';
+      if (fence) {
+        if (mark.startsWith(fence) && line.trim() === mark) fence = '';
+        return '';
+      }
+      fence = mark;
+      return mark || /^\s*>/.test(line) ? '' : line;
+    })
+    .join('\n');
+}
+
+/**
+ * What the owner wrote of a prompt of theirs. Vitrine puts an answer beside the question, a comment
+ * under a file's lines and a ticket's title into a first prompt: those are others' words.
+ */
+const ownWords = (prompt: string): string =>
+  unquoted(withoutPlaces(withoutTicketTitle(answerAlone(prompt))));
+
 /** Whether the owner typed these words in the session, and where. */
 export function ownerSaid(db: Db, sessionId: string, words: string): Said | NotSaid {
   const path = transcriptOf(db, sessionId);
   if (!path) return 'no-transcript';
-  const prompts = promptsNotSent(db, sessionId, path).filter((p) => ownerTyped(p.text, null));
+  const prompts = promptsNotSent(db, sessionId, path)
+    .filter((p) => ownerTyped(p.text, null))
+    .map((p) => ({ ...p, text: ownWords(p.text) }));
   return findQuote(prompts, words);
 }
 

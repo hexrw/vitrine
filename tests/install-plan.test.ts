@@ -55,7 +55,7 @@ describe('settingsPlan', () => {
       `add hook SessionStart: runs ${BIN} hook session-start, hook long-start and hook instructions`,
     );
     expect(lines).toContain(
-      `add hook PreToolUse on Bash|AskUserQuestion: runs ${BIN} hook pre-tool`,
+      `add hook PreToolUse on Bash|Monitor|AskUserQuestion: runs ${BIN} hook pre-tool`,
     );
   });
 

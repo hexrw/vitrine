@@ -25,7 +25,7 @@ Wrong towards caution: what is not known for certain is never safe.
 | Unknown | It could not be read, holds submodules, or has commits of which nobody could say whether they were merged |
 
 - **The main branch** is `origin`'s default branch as last fetched, together with the local branch of its name; without a remote, `main`, `master` or what the main checkout has checked out. A commit on either is merged. Nothing here fetches.
-- **Merged by a squash or a rebase.** git cannot tell. When a page's list is open, `gh pr list --state=merged --head=<branch>` is asked for each branch with commits of its own, at most 25, and a pull request counts only when the worktree is on the commit it was merged with or on an earlier one. Answers are kept for 10 minutes. Without `gh`, without its login, or on another forge the word is Unknown with the reason, and a merged pull request the board knows of is named as a hint. A repository without a remote has no pull requests, so its commits are work.
+- **Merged by a squash or a rebase.** git cannot tell. When the owner has a page's list open, here or on a paired device (`POST /api/worktrees/merged`, refused to a session and to a linked computer), `gh pr list --state=merged --head=<branch>` is asked for each branch with commits of its own, at most 25, and a pull request counts only when the worktree is on the commit it was merged with or on an earlier one. Answers are kept for 10 minutes. Without `gh`, without its login, or on another forge the word is Unknown with the reason, and a merged pull request the board knows of is named as a hint. A repository without a remote has no pull requests, so its commits are work.
 - **Ignored files** go with a worktree and git does not say so. Those a tool makes again (`BUILT` in `worktrees.ts`: `node_modules`, `dist` and the like), links, and files that are the same byte for byte in the main checkout are no loss; any other is named (`.env.local`).
 - **Stashes** made on its branch are counted and told. They belong to the repository and stay.
 
@@ -42,9 +42,9 @@ The owner's, on this computer: a session, a paired device and a linked computer 
 
 - The worktree is read again just before. When its `mark` (its commit, its branch, its changed and ignored files) is not that of what was shown, the removal is refused.
 - Never the main checkout, nor one that is in use or could not be read, whatever is ticked.
-- What is lost is ticked piece by piece: commits, changed files, ignored files, each listed by name. `git worktree remove` gets `--force` only for changed files that were ticked.
+- What is lost is ticked piece by piece: commits, changed files, ignored files, each listed by name. `git worktree remove` gets `--force` only for changed files that were ticked. It and the branch's deletion run none of the repository's hooks and filters, as the reading before them.
 - Its branch stays. **Delete the branch too** is offered only when it is known to be merged, and done only while the branch is still on that commit.
-- **Undo** makes it again at the same path, on its branch, for an hour: `git worktree add`, as of its last commit. Changed files, ignored files and packages do not come back. With its branch deleted there is no undo.
+- **Undo** makes it again at the same path, on its branch, for an hour: `git worktree add`, as of its last commit, with the repository's hooks and filters as for a new one. Changed files, ignored files and packages do not come back. With its branch deleted there is no undo.
 - Sessions that worked there keep their records. Where one resumes afterwards is in [sessions.md](sessions.md).
 
 ## The setup command

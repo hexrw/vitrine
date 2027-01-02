@@ -16,6 +16,7 @@
 import type { FindAccount, PeerAccount, PeerAddress } from '../core/vault/caller.ts';
 import { asOtherAccount, asOutside, clip, verdictOf } from './gate.ts';
 import { macOnlyRoute } from './mac-only.ts';
+import { ownersRead } from './owner-table.ts';
 import { hungUp, rememberPeers } from './peers.ts';
 
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -25,15 +26,19 @@ const HOOKS = '/api/hooks/';
 const LINE_MS = 60_000;
 
 /**
- * Whether the answer to this request depends on the account: any write, the bridge's routes, and
- * the reads kept to this machine. The board's other reads are an outside caller's too.
+ * Whether the answer to this request depends on the account: any write, the bridge's routes, the
+ * reads kept to this machine and those kept for the owner (owner-table.ts). The board's other reads
+ * are an outside caller's too.
  */
 export function asksAccount(req: Request, bridge: (path: string) => boolean): boolean {
   if (verdictOf(req, () => null).kind !== 'local') return false;
   const { pathname } = new URL(req.url);
   if (pathname.startsWith(HOOKS)) return false;
   return (
-    !READS.has(req.method.toUpperCase()) || bridge(pathname) || macOnlyRoute(req.method, pathname)
+    !READS.has(req.method.toUpperCase()) ||
+    bridge(pathname) ||
+    macOnlyRoute(req.method, pathname) ||
+    ownersRead(pathname)
   );
 }
 

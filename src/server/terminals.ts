@@ -896,6 +896,7 @@ export class TerminalBridge {
         resume,
         ticket: body.ticket,
         start: typeof body.startWork === 'boolean' ? body.startWork : null,
+        cwd,
       });
       const askedAt = Date.now();
       const session = await call(
@@ -919,7 +920,7 @@ export class TerminalBridge {
         recordSend(db, session, OWNER, words, askedAt);
       }
       // The ticket named is the session's own from here on, whatever its name or folder read as.
-      keepStartTicket(db, session.id, ticketOf(db, body.ticket));
+      keepStartTicket(db, session.id, ticketOf(db, body.ticket, cwd));
       if (team) addStarted(db, team, session.id, prompt, settings);
       if (typeof body.limitCarryOn === 'boolean') {
         setLimitSwitch(db, session.id, body.limitCarryOn);
@@ -1000,7 +1001,7 @@ export class TerminalBridge {
 
     app.get(`${HOSTED_PREFIX}/start/:project/tickets/search`, async (c) => {
       const source = c.req.query('source');
-      if (source !== 'github' && source !== 'jira') {
+      if (source !== 'github' && source !== 'gitlab' && source !== 'jira') {
         return c.json({ error: 'expected source=github or source=jira' }, 400);
       }
       const found = await tickets.search(

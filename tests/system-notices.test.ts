@@ -421,6 +421,23 @@ describe('what comes into the Inbox', () => {
     ]);
   });
 
+  test('what a session sends is told as its own, also about another session', async () => {
+    setSettings(db, { notifyKinds: ['messages'] });
+    await later(0);
+    set('a', 'idle');
+    set('b', 'idle');
+    now += 1000;
+    raiseNotification(
+      db,
+      { kind: 'note', title: 'Look at this', about: { type: 'session', id: 'b' } },
+      { now, from: { by: 'session', sessionId: 'a' } },
+    );
+    await later(1000);
+    expect(sent.map((n) => [n.title, n.group, n.body, n.to])).toEqual([
+      ['Session a', 'session:a', 'Look at this', '/s/b'],
+    ]);
+  });
+
   test('not when the owner keeps the kind quiet', async () => {
     setSettings(db, { notifyKinds: ['teams'], inboxQuiet: ['team-made'] });
     await later(0);
@@ -512,6 +529,68 @@ describe('a button pressed in the app', () => {
     expect(requestById(db, asked.id)).toMatchObject({ state: 'allowed', reach: 'once' });
     expect(await notices.press(one?.id ?? '', 'deny', null)).toBe('gone');
     expect(given).toEqual([]);
+  });
+
+  test('each of several requests in one wait has a notification of its own, and none comes back', async () => {
+    const first = shown()[0];
+    requests = [permission('a', 'bun run build', 'r2')];
+    await later(1000);
+    requests = [permission('a', 'bun run lint', 'r3')];
+    await later(1000);
+    expect(shown()).toEqual([]);
+    expect(notices.forApp().open).not.toContain(id);
+    await later(31_000);
+    const [now] = shown();
+    expect(now?.body).toBe('Bash: bun run lint');
+    expect(now?.id).not.toBe(id);
+    // To an app each is another, whichever it shows at this moment.
+    expect(now?.replaces).not.toBe(first?.replaces);
+    expect(await notices.press(id, 'allow', null)).toBe('gone');
+    expect(given).toEqual([]);
+    expect(await notices.press(now?.id ?? '', 'allow', null, now?.shows)).toBe('done');
+    expect(given).toEqual([['r3', { kind: 'allow' }]]);
+  });
+
+  test('told again later, it answers the request it told of and no later one', async () => {
+    const facts = { kind: 'again', session: null, title: 'Session a', text: 'x' } as const;
+    await notices.tell(facts, { asks: 'a' });
+    const again = shown().find((n) => n.kind === 'again');
+    expect(again?.actions).toHaveLength(2);
+    requests = [permission('a', 'bun run lint', 'r2')];
+    await later(31_000);
+    expect(await notices.press(again?.id ?? '', 'allow', null)).toBe('gone');
+    expect(await notices.press(again?.id ?? '', 'deny', null)).toBe('gone');
+    expect(given).toEqual([]);
+    expect(notices.forApp().open).not.toContain(again?.id);
+    expect(shown().map((n) => n.body)).toEqual(['Bash: bun run lint']);
+  });
+
+  test('an app that says what the pressed one showed is answered for that alone', async () => {
+    const shows = shown()[0]?.shows;
+    expect(shows).toBeString();
+    for (const other of ['', null, `${shows}0`]) {
+      expect([other, await notices.press(id, 'allow', null, other)]).toEqual([other, 'gone']);
+    }
+    expect(given).toEqual([]);
+    expect(await notices.press(id, 'allow', null, shows)).toBe('done');
+  });
+
+  test('a long address a session asks to have opened stands in it whole', async () => {
+    set('c', 'busy');
+    const target = `https://shop.example/${'a'.repeat(79)}`;
+    const wants = { action: 'open-url', target, why: 'ready' } as const;
+    askSystem(db, { sessionId: 'c', projectId: null, root: dir }, wants, {
+      word: 'here',
+      installed: true,
+      own: { port: 4747, names: [] },
+      folder: dir,
+      now: Date.now(),
+    });
+    await later(1000);
+    await later(5000);
+    const one = shown().find((n) => n.group === 'session:c');
+    expect(one?.actions).toHaveLength(2);
+    expect(one?.body).toBe(`Open an address: ${target}`);
   });
 
   test('nothing when the request asks for something else than it showed', async () => {

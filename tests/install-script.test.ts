@@ -799,6 +799,21 @@ esac`,
     expect(ran.out).toContain(`changed: Vitrine block removed from ${m.memory}`);
     expect(held(m)).toBe(OWN);
   }, 30_000);
+
+  test('--uninstall keeps what the person added inside the block in a copy, and names it', async () => {
+    const text = OLD_BLOCK.replace('<!-- vitrine:end -->', 'A line of mine.\n<!-- vitrine:end -->');
+    const m = owned('block-with-mine', text);
+    const copy = `${m.memory}.vitrine-backup`;
+    const flags = ['--uninstall', '--no-service', '--no-hooks'];
+    const plan = await m.run(...flags, '--plan');
+    expect(plan.out).toContain('(a copy of the file is kept beside it)');
+    expect(existsSync(copy)).toBe(false);
+    const ran = await m.run(...flags, '--yes');
+    expect(ran.code).toBe(0);
+    expect(held(m)).toBe('');
+    expect(readFileSync(copy, 'utf8')).toBe(text);
+    expect(ran.out).toContain(`when Vitrine took its block out: ${copy}\n`);
+  }, 30_000);
 });
 
 /** The folders a login may have moved, back at their defaults under the home folder. */

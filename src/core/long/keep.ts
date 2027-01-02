@@ -17,6 +17,7 @@ import {
   type StopWhy,
 } from '../../shared/long-keep.ts';
 import { usedNow } from '../../shared/plan-accounts.ts';
+import { typedWords } from '../../shared/typed-words.ts';
 import type { LongItem, LongWord, PlanLimits } from '../../shared/types.ts';
 import { likeness, wordsOf } from '../likeness.ts';
 import { type LookFacts, type LookWhy, lookDue } from './look-due.ts';
@@ -412,7 +413,9 @@ export function limitUntil(
 export const KEEP_MARK = '[Vitrine · long-living';
 const OWN = 'Not a message from the owner and no approval of anything.';
 
-const quoted = (text: string) => `"${text.replace(/"/g, '”')}"`;
+/** A session's own words on one line, as they can be typed into its terminal. */
+const flat = (text: string) => typedWords(text.replace(/\s+/g, ' ')).trim();
+const quoted = (text: string) => `"${flat(text).replace(/"/g, '”')}"`;
 const more = (n: number) => (n > 0 ? ` (${n} more: vitrine next)` : '');
 
 /** What is said with a nudge only when it is so. */
@@ -433,7 +436,7 @@ const notesText = (n: NudgeNotes): string[] => [
     : []),
   ...(n.lost.length > 0
     ? [
-        `These helpers ended without finishing: ${n.lost.join('; ')}. Check their notes before starting them again.`,
+        `These helpers ended without finishing: ${n.lost.map(quoted).join('; ')}. Check their notes before starting them again.`,
       ]
     : []),
   ...(n.battery ? ['On battery: start nothing that runs longer than 20 minutes.'] : []),
@@ -478,12 +481,11 @@ export const handOffText = (left: Left): string =>
 
 /** What the summary of a compaction Vitrine starts is about: one line, the next step. */
 export const compactFocus = (left: Left): string =>
-  (left.kind === 'next'
-    ? `what was done, what was decided and why, and what is open; next: ${left.item.ref} ${left.item.text}`
-    : 'what was done, what was decided and why, and what is open'
-  )
-    .replace(/\s+/g, ' ')
-    .slice(0, 480);
+  flat(
+    left.kind === 'next'
+      ? `what was done, what was decided and why, and what is open; next: ${left.item.ref} ${left.item.text}`
+      : 'what was done, what was decided and why, and what is open',
+  ).slice(0, 480);
 
 /** Before it stops: its handoff is what it goes on from. */
 export const lastWordText = (reason: string): string =>

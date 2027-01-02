@@ -11,6 +11,7 @@ import { makeLong, memoryOf } from '../src/core/long/memory.ts';
 import { projectNamed } from '../src/core/projects.ts';
 import * as t from '../src/core/schema.ts';
 import { ensureSession, getSession } from '../src/core/store.ts';
+import { noteOwner } from '../src/hooks/long-guard.ts';
 import { sharedRef } from '../src/shared/long.ts';
 import { child, forRuns, makeCli } from './run-cli.ts';
 
@@ -244,13 +245,20 @@ describe('the state and the export', () => {
   );
 
   test(
-    'back to normal by the session itself keeps all of it',
+    'back to short by the session itself needs its owner there, and keeps all of it',
     async () => {
+      const held = [2, expect.stringContaining('vitrine session mode short ID')] as const;
+      expect(await said(inside('session', 'mode', 'short'))).toEqual(held);
+      noteOwner(SID);
+      expect((await said(owner('session', 'mode', '--pause', SID)))[0]).toBe(0);
+      expect(await said(inside('session', 'mode', 'normal'))).toEqual(held);
+      expect((await said(owner('session', 'mode', '--go-on', SID)))[0]).toBe(0);
+      expect(await said(inside('session', 'mode'))).toEqual([0, expect.stringContaining('long')]);
       expect((await said(inside('session', 'mode', 'normal')))[0]).toBe(0);
       expect((await said(inside('charter')))[1]).toContain('Keep the shop up');
       expect((await said(inside('lesson', 'add', 'One more')))[0]).toBe(1);
     },
-    forRuns(3),
+    forRuns(8),
   );
 });
 

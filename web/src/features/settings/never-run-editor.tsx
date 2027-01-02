@@ -2,7 +2,7 @@
 // saved as a whole, and a field that says whether a command would be refused and by which line, by
 // the very function the hook uses (src/shared/never-run.ts). What is tried is the text as it stands,
 // so that a line can be tried before it is saved. Stock controls.
-import { neverRunLine, neverRunProblem } from '@shared/never-run';
+import { neverRunFound, neverRunProblem } from '@shared/never-run';
 import { NEVER_RUN, NEVER_RUN_MAX } from '@shared/never-run-list';
 import type { NeverRunResponse } from '@shared/types';
 import { queryOptions, useQuery } from '@tanstack/react-query';
@@ -53,7 +53,7 @@ export function NeverRunEditor({
   });
   if (lines.length > NEVER_RUN_MAX) problems.push(SETTINGS.wordsFull(NEVER_RUN_MAX));
   const home = data?.home ?? '/home/me';
-  const by = tried.trim() ? neverRunLine(tried, lines, { home, cwd: `${home}/project` }) : null;
+  const found = tried.trim() ? neverRunFound(tried, lines, { home, cwd: `${home}/project` }) : null;
   return (
     <div className="grid w-full gap-3" data-never-run="">
       {data?.hooked === false && saved.length > 0 && (
@@ -122,13 +122,15 @@ export function NeverRunEditor({
         <p
           id={`${id}-verdict`}
           role="status"
-          data-never-run-verdict={tried.trim() ? (by ? 'refused' : 'passes') : 'none'}
+          data-never-run-verdict={tried.trim() ? (found ? 'refused' : 'passes') : 'none'}
           className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs"
         >
           {tried.trim() ? (
             <>
-              <StateShape shape={by ? 'failed' : 'done'} className="shrink-0" />
-              <span className="min-w-0 break-words">{by ? WORDS.caught(by) : WORDS.passes}</span>
+              <StateShape shape={found ? 'failed' : 'done'} className="shrink-0" />
+              <span className="min-w-0 break-words">
+                {found ? WORDS.caught(found.line) : WORDS.passes}
+              </span>
             </>
           ) : (
             WORDS.tryNote

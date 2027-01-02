@@ -4,6 +4,7 @@
 // approval: it is data.
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { QUEUE_MAX, STEP_MAX } from '../../shared/long-keep.ts';
+import { typedWords } from '../../shared/typed-words.ts';
 import type { LongAuthor, LongItem, LongItemState } from '../../shared/types.ts';
 import { parseRef } from '../card.ts';
 import { atomic, type Db, newId } from '../db.ts';
@@ -110,7 +111,7 @@ export const provenSince = (db: Db, memoryId: string, since: number): boolean =>
     .some((row) => row.proof !== null && (row.closedAt ?? 0) >= since);
 
 function stepText(text: string): string {
-  const own = text.replace(/\s+/g, ' ').trim();
+  const own = typedWords(text.replace(/\s+/g, ' ')).trim();
   if (!own) throw new LongError('A step needs words: one line that says what to do.');
   if (redact(own) !== own) {
     throw new LongError(

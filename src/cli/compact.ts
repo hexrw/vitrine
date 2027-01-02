@@ -52,6 +52,7 @@ import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { addItem, getSession } from '../core/store.ts';
 import { call } from '../daemon/client.ts';
+import { typedWords } from '../shared/typed-words.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { fileWithin, sessionId } from './common.ts';
 import { statusNow, turnEnded } from './hosted-status.ts';
@@ -79,7 +80,8 @@ const takenUpMs = () => envMs('VITRINE_COMPACT_TAKEN_UP_MS', 90_000);
 /** How long standard input may stay open with nothing on it before it counts as no handoff. */
 const stdinWaitMs = () => envMs('VITRINE_COMPACT_STDIN_MS', 3000);
 
-const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
+/** One line that can be typed into a terminal. */
+export const clean = (text: string): string => typedWords(text.replace(/\s+/g, ' ')).trim();
 const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 
 // ------------------------------------------------------------------ where it runs

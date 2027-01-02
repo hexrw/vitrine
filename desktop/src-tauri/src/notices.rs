@@ -134,10 +134,11 @@ pub enum Does {
         whole: String,
         page: String,
     },
-    /// The same for a notice the server made: it knows what that one showed.
+    /// The same for a notice the server made; `shows`: its name for what that one showed.
     Act {
         id: String,
         action: String,
+        shows: Option<String>,
         page: String,
     },
     Nothing,
@@ -207,6 +208,8 @@ struct Shown {
     answers: Option<(String, String)>,
     /// Of one the server made: its name there, whether it is over with its answer, its buttons.
     made: Option<(String, bool, Vec<String>)>,
+    /// And the server's name for what it shows.
+    shows: Option<String>,
 }
 
 #[derive(Default)]
@@ -345,7 +348,8 @@ impl Notices {
     }
 
     fn take(&mut self, made: &Made) -> Notice {
-        // The same name as the older one it takes the place of, and the page a press opens.
+        // The same name as the older one it takes the place of, and the page a press opens. The
+        // server gives each request it puts buttons on a name of its own.
         let key = format!("{}#{}", made.to, made.replaces.replace('#', "-"));
         let buttons = match self.by_hand {
             true => made.actions.clone(),
@@ -358,6 +362,7 @@ impl Notices {
             asked: None,
             answers: None,
             made: Some((made.id.clone(), made.urgent, names)),
+            shows: made.shows.clone(),
         };
         self.shown.insert(key.clone(), shown);
         Notice {
@@ -476,6 +481,7 @@ impl Notices {
             asked,
             answers,
             made: None,
+            shows: None,
         };
         self.shown.insert(key, shown);
         Some(notice)
@@ -497,7 +503,12 @@ impl Notices {
         };
         if let Some((id, _, names)) = shown.as_ref().and_then(|shown| shown.made.clone()) {
             return match press.action().filter(|action| names.contains(action)) {
-                Some(action) => Does::Act { id, action, page },
+                Some(action) => Does::Act {
+                    id,
+                    action,
+                    shows: shown.and_then(|shown| shown.shows),
+                    page,
+                },
                 None => Does::Page(page),
             };
         }
@@ -683,6 +694,7 @@ mod tests {
             sound: false,
             to: "/sessions/h-a".into(),
             actions: actions.iter().map(button).collect(),
+            shows: (!actions.is_empty()).then(|| format!("shows-{id}")),
         }
     }
 
@@ -751,6 +763,7 @@ mod tests {
         let act = Does::Act {
             id: "n1".into(),
             action: "choice:1".into(),
+            shows: Some("shows-n1".into()),
             page: "/sessions/h-a".into(),
         };
         assert_eq!(press(true, Press::Choice(1)), (act, page.clone()));
@@ -762,6 +775,29 @@ mod tests {
         assert_eq!(press(false, Press::Choice(1)).0, page);
         assert_eq!(Press::of("choice:1"), Some(Press::Choice(1)));
         assert_eq!(Press::of("choice:x"), None);
+    }
+
+    #[test]
+    fn a_press_on_one_whose_request_was_followed_by_another_answers_neither() {
+        let asks = |id: &str| Made {
+            replaces: format!("session:a:permission:{id}"),
+            ..one(id, &["allow"])
+        };
+        let mut notices = going();
+        let first = notices.look(&made(vec![asks("n1")], Some(&["n1"])), true, None, T);
+        // Seen by the app, and not on the screen yet: the first may still be there.
+        let next = notices.look(&made(vec![asks("n2")], Some(&["n2"])), true, None, T);
+        assert_eq!(next.withdraw, [first.show[0].key.clone()]);
+        assert_ne!(next.show[0].key, first.show[0].key);
+        let page = Does::Page("/sessions/h-a".into());
+        assert_eq!(notices.press(&first.show[0].key, Press::Allow), page);
+        let act = Does::Act {
+            id: "n2".into(),
+            action: "allow".into(),
+            shows: Some("shows-n2".into()),
+            page: "/sessions/h-a".into(),
+        };
+        assert_eq!(notices.press(&next.show[0].key, Press::Allow), act);
     }
 
     fn quiet() -> Seen {

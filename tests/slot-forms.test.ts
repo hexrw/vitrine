@@ -1,5 +1,5 @@
 // The ways a heavy command is written, and what only looks like one (src/core/slot-config.ts,
-// command-forms.ts, shell-variables.ts, repo-scripts.ts; docs/slot.md, "What counts as heavy"): in a
+// repo-scripts.ts, and src/shared/command-forms.ts, shell-variables.ts; docs/slot.md, "What counts as heavy"): in a
 // small repository with a list of heavy tests, package scripts and shell scripts of its own. Starts
 // nothing: every command is only read.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -67,6 +67,19 @@ beforeAll(() => {
 type Case = [command: string, expected: SlotKindId | null];
 
 const GROUPS: Record<string, Case[]> = {
+  'what a quote, a variable or another program stands around': [
+    ["echo $'don\\'t'; npm run build", 'build'],
+    ["echo $'don\\'t; npm run build'", null],
+    ['(( n = 1 << 2 ))\nnpm run build', 'build'],
+    ["bash <<< 'npm run build'", 'build'],
+    ["cat <<< 'npm run build'", null],
+    ['S=sudo; $S npm run build', 'build'],
+    ['M="npm run build"; git commit -m "$M"', null],
+    ['vitrine vault run shop -- npm run build', 'build'],
+    ['vitrine vault find npm run build', null],
+    ["tmux send-keys -t 1 'npm run build' Enter", 'build'],
+    ["tmux display-message 'npm run build'", null],
+  ],
   'a tool by its path, or through a package manager': [
     ['node_modules/.bin/playwright test tests/e2e/a.e2e.ts', 'e2e'],
     ['./node_modules/.bin/vitest run tests/gate.test.ts', 'tests'],
@@ -328,6 +341,15 @@ test('the lines a program is given as one word', () => {
   expect(textsOf(['sudo', 'su', 'me', '-c', './deploy'])).toEqual(['./deploy']);
   expect(textsOf(['env', '-S', 'A=1 npm', 'ci'])).toEqual(['A=1 npm ci']);
   expect(textsOf(['git', 'commit', '-m', 'watch npm ci'])).toEqual([]);
+});
+
+test('a loop around many unknown programs is read soon, and a line cut short is light', () => {
+  const many = Array.from({ length: 32 }, (_, i) => i).join(' ');
+  const start = performance.now();
+  expect(kind(`for i in ${many}; do ${'$A/x '.repeat(96)}$i; done`)).toBeNull();
+  expect(kind('a=('.repeat(30_000))).toBeNull();
+  expect(kind(`npm run build; X=ab;${'X=$X$X;'.repeat(40)}echo $X`)).toBe('build');
+  expect(performance.now() - start).toBeLessThan(2000);
 });
 
 test('a command is read in well under a millisecond', () => {

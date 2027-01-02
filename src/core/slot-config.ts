@@ -18,12 +18,22 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { dropLeading, placedCommands, SHELL, shellRun, textsOf } from '../shared/shell-line.ts';
-import { readCommand } from './command-forms.ts';
+import { newForms, readCommand, startedByFind } from '../shared/command-forms.ts';
+import {
+  dropLeading,
+  newRoom,
+  placedCommands,
+  type Room,
+  SHELL,
+  shellRun,
+  TooLong,
+  take,
+  textsOf,
+} from '../shared/shell-line.ts';
+import { isChoice, setsVariables, type Vars, variants } from '../shared/shell-variables.ts';
 import { fileAfter, folderAfter, isListed, onlyLists, runsHeavyTest } from './heavy-tests.ts';
 import { homeDir } from './paths.ts';
 import { MAX_FILES, packageScript, shellScript } from './repo-scripts.ts';
-import { isChoice, setsVariables, variants } from './shell-variables.ts';
 
 export const KIND_IDS = ['server', 'e2e', 'tests', 'build', 'install', 'deploy'] as const;
 export type SlotKindId = (typeof KIND_IDS)[number];
@@ -396,6 +406,9 @@ export interface Heavy {
 /** Asks a program about itself. `-h` before an address is a host (`flask run -h 0.0.0.0`). */
 const HELP = /(^| )(--help|--version|-version|-V|-h(?! (?:\d|localhost|::)))( |$)|^\S+ -v$/;
 
+/** Shells looked at among the words of one command. */
+const MAX_SHELLS = 32;
+
 /**
  * The command lines a simple command has a shell run, each read as a line of its own:
  * - a shell's `-c` text, wherever the shell stands in the words (`find . -exec sh -c '...' \;`,
@@ -409,10 +422,12 @@ const HELP = /(^| )(--help|--version|-version|-V|-h(?! (?:\d|localhost|::)))( |$
  */
 function nestedLines(words: readonly string[], input: readonly string[]): string[] {
   const lines: string[] = [];
-  for (let i = 0; i < words.length; i++) {
+  let shells = 0;
+  for (let i = 0; i < words.length && shells < MAX_SHELLS; i++) {
     const name = (words[i] ?? '').replace(/^.*\//, '');
     if (name === 'ssh') break;
     if (!SHELL.test(name)) continue;
+    shells++;
     const shell = shellRun(words.slice(i));
     if (shell && !shell.syntaxOnly && shell.text !== null) lines.push(words[i + shell.text] ?? '');
   }
@@ -424,16 +439,6 @@ function nestedLines(words: readonly string[], input: readonly string[]): string
   return lines;
 }
 
-/** The command `find` starts for what it found, or `fd`: `find tests -exec bun test {} \;`. */
-function startedByFind(words: readonly string[]): string[] | null {
-  const starts =
-    words[0] === 'find' ? /^-(exec|execdir|ok|okdir)$/ : /^(-x|-X|--exec|--exec-batch)$/;
-  const at = words.findIndex((word) => starts.test(word));
-  if (at < 0 || !/^(find|fd)$/.test(words[0] ?? '')) return null;
-  const end = words.findIndex((word, i) => i > at && (word === ';' || word === '+'));
-  return words.slice(at + 1, end < 0 ? undefined : end);
-}
-
 /**
  * Whether a shell command line starts heavy work, and what kind. Reads the line as the shell
  * does (`src/shared/shell-line.ts`): only a word in a command's place is a program, so a script named as
@@ -441,7 +446,8 @@ function startedByFind(words: readonly string[]): string[] | null {
  * single quotes and quoted here-documents are data. Looks into what a shell is given to run
  * (`nestedLines`), puts in the variables the line sets itself, and checks each simple command.
  * `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy` heavy. `cwd` is the
- * folder the line starts in: a test file that repository lists as heavy is a test run.
+ * folder the line starts in: a test file that repository lists as heavy is a test run. A line that
+ * takes too long to read is as light as what was read of it.
  */
 export function classify(
   command: string,
@@ -457,7 +463,7 @@ export function classify(
 
 function classifyLine(line: string, kinds: readonly Compiled[], cwd: string | null): Heavy | null {
   const tests = kinds.some((kind) => kind.id === 'tests');
-  for (const { form, file, folder } of formsOf(line, newReading(cwd, MAX_FILES))) {
+  for (const { form, file, folder } of readable(formsOf(line, newReading(cwd, MAX_FILES)))) {
     if (form !== null && onlyLists(form)) continue;
     if (tests && folder && form !== null && runsHeavyTest(form, folder)) {
       return { kind: 'tests', phrase: KIND_NAMES.tests.phrase };
@@ -478,14 +484,29 @@ function classifyLine(line: string, kinds: readonly Compiled[], cwd: string | nu
 /** A simple command as the patterns see it, or a file it runs, and the folder it runs in, where known. */
 interface Form {
   form: string | null;
+  /** Its words as the program gets them. */
+  words: readonly string[];
   file: string | null;
   folder: string | null;
+}
+
+/** What can be read of a line before it is too long. */
+function* readable(forms: Iterable<Form>): Generator<Form> {
+  try {
+    yield* forms;
+  } catch (error) {
+    if (!(error instanceof TooLong)) throw error;
+  }
 }
 
 /** How a line is read: what is known where it starts. */
 interface Reading {
   /** The variables the line sets, each with every value it takes: in a loop, several. */
-  vars: Map<string, readonly string[]>;
+  vars: Vars;
+  /** What may still be read of it. */
+  room: Room;
+  /** Called when a part is nested too deep to be read. */
+  tooDeep?: (() => void) | undefined;
   cwd: string | null;
   /** Lines in lines and scripts in scripts, so far. */
   depth: number;
@@ -496,33 +517,34 @@ interface Reading {
 }
 
 function newReading(cwd: string | null, files: number): Reading {
-  const vars = new Map<string, readonly string[]>([['HOME', [homedir()]]]);
+  const vars: Vars = new Map([['HOME', [homedir()]]]);
   if (cwd) vars.set('PWD', [cwd]);
-  return { vars, cwd, depth: 0, files: { left: files, seen: new Set() }, script: false };
+  const left = { left: files, seen: new Set<string>() };
+  return { vars, room: newRoom(), cwd, depth: 0, files: left, script: false };
 }
 
 function* formsOf(line: string, reading: Reading): Generator<Form> {
-  const { vars, depth, files } = reading;
+  const { vars, room, depth, files, tooDeep } = reading;
+  take(room, line.length + 256);
   const inside = (more: Partial<Reading>): Reading => ({ ...reading, depth: depth + 1, ...more });
   /** The folder each subshell is in: a `cd` in one ends with it. */
   const folders = new Map<number, string | null>([[0, reading.cwd]]);
   let cases = 0;
-  for (const command of placedCommands(line)) {
+  for (const command of placedCommands(line, tooDeep)) {
     const scopes = [0, ...command.scope];
     const dir = folders.get(scopes.findLast((scope) => folders.has(scope)) ?? 0) ?? null;
     const start = dropLeading(command.words);
-    if (reading.script && isChoice(start, vars)) cases++;
+    if (reading.script && isChoice(start, vars, room)) cases++;
     else if (cases > 0 && start[0] === 'case') cases++;
     if (cases > 0) {
       if (start[0] === 'esac') cases--;
       continue;
     }
-    if (setsVariables(command.words, vars)) continue;
-    for (const { whole, split } of variants(command.words, vars)) {
-      if (depth < MAX_DEPTH) {
-        for (const inner of nestedLines(whole, command.input)) {
-          yield* formsOf(inner, inside({ cwd: dir }));
-        }
+    if (setsVariables(command.words, vars, room)) continue;
+    for (const { whole, split } of variants(command.words, vars, room)) {
+      for (const inner of nestedLines(whole, command.input)) {
+        if (depth < MAX_DEPTH) yield* formsOf(inner, inside({ cwd: dir }));
+        else tooDeep?.();
       }
       const own = dropLeading(split);
       if (own[0] === 'cd' || own[0] === 'pushd') {
@@ -531,13 +553,13 @@ function* formsOf(line: string, reading: Reading): Generator<Form> {
       }
       const folder = dir && folderOf(split, dir);
       const found = startedByFind(own);
-      const read = readCommand(split);
+      const read = readCommand(split, newForms(room));
       if (found) readCommand(found, read);
       let asks = false;
-      for (const form of read.forms) {
+      for (const [i, form] of read.forms.entries()) {
         asks = HELP.test(form);
         if (asks) break;
-        yield { form, file: null, folder };
+        yield { form, words: read.commands[i] ?? [], file: null, folder };
       }
       if (asks) continue;
       for (const { name, args } of read.scripts) {
@@ -550,16 +572,17 @@ function* formsOf(line: string, reading: Reading): Generator<Form> {
           for (const inner of text.lines) yield* formsOf(inner, inside({ cwd: text.dir }));
           files.seen.delete(key);
         } else {
-          for (const form of readCommand([name, ...args]).forms) {
-            yield { form, file: null, folder };
+          const named = readCommand([name, ...args], newForms(room));
+          for (const [i, form] of named.forms.entries()) {
+            yield { form, words: named.commands[i] ?? [], file: null, folder };
           }
         }
       }
       if (!folder) continue;
       for (const named of read.files) {
-        const file = fileAfter(folder, named);
-        if (file === null || files.left <= 0) continue;
-        yield { form: null, file, folder };
+        const file = files.left > 0 ? fileAfter(folder, named) : null;
+        if (file === null) continue;
+        yield { form: null, words: [], file, folder };
         if (depth >= MAX_DEPTH || files.seen.has(file)) continue;
         files.left--;
         files.seen.add(file);
@@ -575,9 +598,23 @@ function* formsOf(line: string, reading: Reading): Generator<Form> {
 /** Lines in lines and scripts in scripts are read this deep. */
 const MAX_DEPTH = 4;
 
+/** One reading of a simple command: as the patterns see it, its words, and its folder where known. */
+export type CommandForm = Omit<Form, 'form' | 'file'> & { form: string };
+
 /**
- * Each simple command a shell command line runs, as the patterns see it (`classify`); no file is
- * read for it.
+ * Each simple command a shell command line runs, started in `cwd`; no file is read for it. Throws
+ * TooLong, and calls `tooDeep`, where the line cannot be read to its end.
  */
+export function* readForms(
+  line: string,
+  cwd: string | null,
+  tooDeep?: () => void,
+): Generator<CommandForm> {
+  for (const { form, words, folder } of formsOf(line, { ...newReading(cwd, 0), tooDeep })) {
+    if (form !== null) yield { form, words, folder };
+  }
+}
+
+/** The same as the patterns see them alone (`classify`), as far as the line can be read. */
 export const commandForms = (line: string): string[] =>
-  [...formsOf(line, newReading(null, 0))].flatMap(({ form }) => form ?? []);
+  [...readable(formsOf(line, newReading(null, 0)))].flatMap(({ form }) => form ?? []);

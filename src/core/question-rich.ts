@@ -4,6 +4,7 @@
 // attachment is an item of the question's own session (by id), a Mermaid diagram's source or a
 // small table. Here they are checked as written and read back as stored; records.ts keeps them in
 // the record's data and checks that every item is the session's own.
+import { typedWords } from '../shared/typed-words.ts';
 import type { QuestionAttachment, QuestionChoice } from '../shared/types.ts';
 
 /** Every limit, so the command, the tool and the record agree. */
@@ -43,7 +44,7 @@ const isObject = (v: unknown): v is Json =>
 function str(value: unknown, name: string, max: number, fail: Fail): string {
   if (typeof value !== 'string' || value.trim() === '') return fail(`${name}: expected some text`);
   if (value.length > max) return fail(`${name}: at most ${max} characters`);
-  return value.trim();
+  return typedWords(value).trim();
 }
 
 /** Text or null ('' and null are null). */

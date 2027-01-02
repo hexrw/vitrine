@@ -90,6 +90,10 @@ export const NO_SESSION_TEAMS = refusal(
   'changes a team here',
   'vitrine team does it for your own team and for the sessions you started',
 );
+export const NO_SESSION_READS_TEAMS = refusal(
+  'opens a team here, with what was written to its sessions',
+  'vitrine team shows your own team, and vitrine team list names them all',
+);
 export const NO_SESSION_RESTARTS = refusal(
   'asks for a restart of the session daemon here, or calls it off',
   'ask in your own name with vitrine daemon restart --when-idle; they see who asked, and can call it off',
@@ -181,8 +185,12 @@ export const NO_SESSION_WORKTREES = refusal(
   'removes a worktree, makes one again or sets a project’s setup command',
   'ask them to, on the project’s page; vitrine worktrees shows which can go',
 );
+export const NO_SESSION_ASKS_MERGED = refusal(
+  'has GitHub asked here which branches were merged',
+  'vitrine worktrees shows what git knows of them, and your own tools can ask GitHub',
+);
 export const NO_SESSION_ASKS_TRACKERS = refusal(
-  'has GitHub and Jira asked for a project’s tickets here',
+  'has GitHub and Jira asked for tickets here',
   'what was last read of them is open to you (GET /api/projects/:id/tickets), and your own tools read a ticket at its tracker',
 );
 export const NO_SESSION_ACTS = refusal(
@@ -401,6 +409,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ),
   ...owner(NO_SESSION_RESTARTS, ['writes', '/api/session-daemon/*']),
   ...owner(NO_SESSION_TEAMS, ['writes', '/api/teams'], ['writes', '/api/teams/*']),
+  // The messages to every one in it, those not given yet too.
+  ...owner(NO_SESSION_READS_TEAMS, ['GET', '/api/teams/:id']),
   ...owner(NO_SESSION_ROUTINES, ['writes', '/api/routines'], ['writes', '/api/routines/*']),
   ...owner(NO_SESSION_IMPROVES, ['writes', '/api/improve/*']),
   ...owner(NO_SESSION_DELETES, ['writes', '/api/suggestions/*']),
@@ -424,9 +434,14 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/providers/sync'],
     ['POST', '/api/usage/limits/forget'],
   ),
-  // Its tickets read anew, which asks GitHub and Jira with the owner's logins.
-  ...owner(NO_SESSION_ASKS_TRACKERS, ['POST', '/api/projects/:id/tickets/read']),
+  // Its tickets read anew, and New session's search: both ask GitHub and Jira with the owner's logins.
+  ...owner(
+    NO_SESSION_ASKS_TRACKERS,
+    ['POST', '/api/projects/:id/tickets/read'],
+    ['GET', `${HOSTED}/start/:project/tickets/search`],
+  ),
   ...owner(NO_SESSION_WORKTREES, ['writes', '/api/worktrees/*']),
+  ...owner(NO_SESSION_ASKS_MERGED, ['POST', '/api/worktrees/merged']),
   ...owner(
     NO_SESSION_REMOVES,
     ['DELETE', '/api/trash'],

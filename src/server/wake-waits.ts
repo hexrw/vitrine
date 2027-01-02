@@ -9,7 +9,9 @@ import type { Db } from '../core/db.ts';
 import { getHosted } from '../core/hosted.ts';
 import { type ScheduleRow, saveWait } from '../core/schedule-store.ts';
 import type { readLive } from '../core/sessions.ts';
+import { getSettings } from '../core/settings.ts';
 import { startedFor } from '../core/vault/caller.ts';
+import { checkRefusal } from '../core/wake-check.ts';
 import { lookAt, sessionNow } from '../core/wake-look.ts';
 import {
   afterLook,
@@ -100,11 +102,17 @@ export class WakeWaits {
     return changed;
   }
 
-  #once(entry: ScheduleRow, wait: WakeWait, t: WaitTick): Promise<Look> {
+  async #once(entry: ScheduleRow, wait: WakeWait, t: WaitTick): Promise<Look> {
     const { db, live } = this.#o;
     const row = entry.targetId ? getHosted(db, entry.targetId) : null;
     const folder = existsSync(wait.folder) ? wait.folder : (row?.cwd ?? wait.folder);
     const sessionId = row?.claudeSessionId ?? entry.sessionId;
+    if (wait.on.kind === 'command') {
+      // What its owner barred since it was set ends the wait, and the session is told why.
+      const never = getSettings(db).autoAcceptNever ?? [];
+      const refused = checkRefusal(wait.on.command, folder, never, sessionId);
+      if (refused) return { is: 'never', said: `Vitrine does not run this check: ${refused}` };
+    }
     return this.#look(wait.on, folder, {
       self: { sessionId, terminal: entry.targetId },
       signal: this.#stopping.signal,

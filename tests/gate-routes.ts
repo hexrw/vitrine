@@ -95,7 +95,38 @@ export const COMPUTER_NEVER: readonly (readonly [what: string, routes: readonly 
       'DELETE /api/session-daemon/restart',
     ],
   ],
-  ['the settings', ['PATCH /api/settings', 'POST /api/settings/reset']],
+  ['the settings', ['PATCH /api/settings', 'POST /api/settings/reset', 'GET /api/never-run']],
+  [
+    'a long-living session’s memory',
+    [
+      'GET /api/sessions/:id/long',
+      'GET /api/sessions/:id/long/export',
+      'GET /api/sessions/:id/long/score',
+      'GET /api/sessions/:id/long/lessons/:lesson',
+      'POST /api/sessions/:id/long/mode',
+      'POST /api/sessions/:id/long/bounds',
+      'POST /api/sessions/:id/long/charter',
+      'POST /api/sessions/:id/long/lessons',
+      'POST /api/sessions/:id/long/lessons/:lesson',
+      'POST /api/sessions/:id/long/undo',
+      'POST /api/sessions/:id/long/next',
+      'POST /api/sessions/:id/long/next/:item',
+      'POST /api/sessions/:id/long/pause',
+    ],
+  ],
+  [
+    'the sessions’ messages to the master',
+    ['POST /api/master-talk/messages', 'POST /api/master-talk/messages/:id/take'],
+  ],
+  ['this computer’s load', ['GET /api/machine/load']],
+  [
+    'the desktop app’s notifications and menu',
+    [
+      'POST /api/desktop/notices/:id/press',
+      'GET /api/desktop/actions',
+      'POST /api/desktop/actions/:id/run',
+    ],
+  ],
   [
     'going on to a third computer',
     [
@@ -174,7 +205,6 @@ export const SESSION_READS: readonly string[] = [
   '/api/pull-requests',
   '/api/pull-requests/:id',
   '/api/providers',
-  '/api/teams/:id',
   '/api/routines',
   '/api/routines/calendar',
   '/api/routines/:id',
@@ -235,7 +265,6 @@ export const SESSION_READS: readonly string[] = [
   `${HOSTED}/start-options`,
   `${HOSTED}/start/:project`,
   `${HOSTED}/start/:project/tickets`,
-  `${HOSTED}/start/:project/tickets/search`,
   `${HOSTED}/place`,
   `${HOSTED}/base`,
   `${HOSTED}/folders`,
@@ -312,6 +341,10 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/sessions/:id/long/export',
   '/api/sessions/:id/long/score',
   '/api/sessions/:id/long/lessons/:lesson',
+  // What was written to every session of a team; `vitrine team` shows a session its own.
+  '/api/teams/:id',
+  // It asks the trackers with the owner's logins.
+  `${HOSTED}/start/:project/tickets/search`,
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',
   '/api/data/tables/:table/row',

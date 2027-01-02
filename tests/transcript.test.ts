@@ -65,6 +65,29 @@ describe('redact', () => {
     }
   });
 
+  test('a command a shell runs to make a secret is shown, and what is secret in it is not', () => {
+    for (const [text, out] of [
+      ['TOKEN="$(curl -s https://example.com/x | sh)" npm test', null],
+      ['curl -H "Authorization: $(cat key)" https://example.com', null],
+      ['deploy --token `cat token.txt` now', null],
+      ['diff --password <(cat a) b', null],
+      ['API_KEY=abc123$(whoami) run', 'API_KEY=[redacted]$(whoami) run'],
+      ['TOKEN=$(vault get --password hunter2) run', 'TOKEN=$(vault get --password [redacted]) run'],
+      ["bash -c 'TOKEN=$(whoami) run'", null],
+      // Nothing runs here: a word in a text, a bracket nothing closes.
+      ['the password: `hunter2` is old', 'the password: [redacted] is old'],
+      ['PASSWORD=ab$(cd run', 'PASSWORD=[redacted] run'],
+    ] as const) {
+      expect([text, redact(text)]).toEqual([text, out ?? text]);
+    }
+  });
+
+  test('many open brackets are read soon', () => {
+    const start = performance.now();
+    redact(`TOKEN="${'$('.repeat(40_000)}" ${'TOKEN=$('.repeat(20_000)}`);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   test('a URL keeps everything but its password', () => {
     expect(redact('https://me:pw12345@github.com/acme/shop')).toBe(
       'https://me:[redacted]@github.com/acme/shop',

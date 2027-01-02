@@ -328,6 +328,8 @@ describe('what a notification may answer', () => {
     ['two lines', 'Bash', { command: 'npm test\nnpm publish' }],
     ['text that turns around', 'Bash', { command: 'echo \u202Etxt.exe' }],
     ['text of no width', 'Bash', { command: 'echo a\u200Bb' }],
+    ['letters that draw nothing', 'Bash', { command: 'echo a\u3164b' }],
+    ['spaces that one line would fold', 'Bash', { command: 'echo a   b' }],
     [
       'a secret left out of it',
       'Bash',
@@ -453,22 +455,38 @@ describe('what the app says', () => {
     const [made] = notices.forApp().show;
     expect(made).toMatchObject({ kind: 'permission', body: 'Bash: npm test' });
     const path = `/api/desktop/notices/${encodeURIComponent(made?.id ?? '')}/press`;
-    const press = async (headers = asApp('POST', path, '{"action":"allow"}')) =>
-      (
-        await appOn(NONE, notices).request(
-          path,
-          { method: 'POST', headers, body: '{"action":"allow"}' },
-          env,
-        )
-      ).status;
-    // Without the app's proof the request goes on waiting.
-    expect(await press({})).toBe(403);
+    const press = async (said: object, signed = true) => {
+      const body = JSON.stringify(said);
+      const headers = signed ? asApp('POST', path, body) : {};
+      return (await appOn(NONE, notices).request(path, { method: 'POST', headers, body }, env))
+        .status;
+    };
+    const allow = { action: 'allow', text: null, shows: made?.shows };
+    // Without the app's proof the request goes on waiting, and so it does for other words.
+    expect(await press(allow, false)).toBe(403);
+    for (const shows of [null, '', 'other', 1]) expect(await press({ ...allow, shows })).toBe(409);
     expect(chat.state('asks').request).not.toBeNull();
-    expect(await press()).toBe(204);
+    expect(await press(allow)).toBe(204);
     expect(await reply).toEqual({
       hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } },
     });
-    expect(await press()).toBe(409);
+    expect(await press(allow)).toBe(409);
+  });
+
+  test('an app that does not say what was shown is answered for by the notification’s id', async () => {
+    const pressed: unknown[][] = [];
+    const notices = {
+      press: async (...said: unknown[]) => {
+        pressed.push(said);
+        return 'done';
+      },
+    } as unknown as SystemNotices;
+    const path = '/api/desktop/notices/n1/press';
+    const body = '{"action":"allow","text":null}';
+    const headers = asApp('POST', path, body);
+    const said = await appOn(NONE, notices).request(path, { method: 'POST', headers, body }, env);
+    expect(said.status).toBe(204);
+    expect(pressed).toEqual([['n1', 'allow', null, undefined]]);
   });
 
   test('that it notifies, in a word', async () => {

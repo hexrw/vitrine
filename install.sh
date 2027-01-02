@@ -977,7 +977,7 @@ uninstall_steps() {
     remove_link "$link" "$skill"
   done
   [ -z "$names" ] || echo "plan: remove the skill links in $CLAUDE_DIR/skills: $names"
-  [ -z "$INSTRUCTIONS" ] || remove_block "Vitrine block removed from $MEMORY"
+  [ -z "$INSTRUCTIONS" ] || remove_block "Vitrine block removed from $MEMORY (a copy of the file is kept beside it)" copy
   [ -z "$HOOKS" ] || hooks uninstall "Vitrine hooks removed from $SETTINGS"
   leftovers
 }
@@ -1316,7 +1316,8 @@ fi
 desktop_steps
 }
 
-# fetch <address or file> <into>: a download with curl, else wget.
+# fetch <address or file> <into>: a download with curl, else wget. Who calls it compares what came
+# with a checksum the release brought.
 fetch() {
   case $1 in
     /*) cp "$1" "$2" ;;

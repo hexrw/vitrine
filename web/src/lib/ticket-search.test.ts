@@ -154,6 +154,11 @@ describe('what each source is doing', () => {
     );
     expect(sourceStatus([{ ...sources[0]!, on: false }], [])).toEqual([]);
   });
+  test('one without a label of its own goes by the source’s name', () => {
+    const plain = { on: true, set: false, label: null, problem: null };
+    const all = (['github', 'jira', 'gitlab'] as const).map((source) => ({ source, ...plain }));
+    expect(sourceStatus(all, []).map((s) => s.label)).toEqual(['GitHub', 'Jira', 'GitLab']);
+  });
 });
 
 describe('the pause before a search', () => {

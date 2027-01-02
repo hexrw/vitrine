@@ -67,12 +67,15 @@ const bytes = (path: string) => (existsSync(path) ? readFileSync(path, 'latin1')
 /** Whether the instructions file holds a block, and whether it is as it was written. */
 export const blockIn = (memory: string): BlockState => blockState(bytes(memory));
 
-/** Through a file beside it and a rename, with the same mode; a link stays a link. */
-function replace(memory: string, text: string): void {
-  const there = existsSync(memory);
-  const target = there ? realpathSync(memory) : memory;
+/**
+ * Writes a file of the person's setup through one beside it and a rename; a link stays a link. The
+ * one beside it is this account's alone until it gets the mode of the file it replaces.
+ */
+export function replaceFile(path: string, text: string, encoding: BufferEncoding): void {
+  const there = existsSync(path);
+  const target = there ? realpathSync(path) : path;
   const temp = `${target}.vitrine-${process.pid}.tmp`;
-  writeFileSync(temp, text, 'latin1');
+  writeFileSync(temp, text, there ? { encoding, mode: 0o600 } : { encoding });
   if (there) chmodSync(temp, statSync(target).mode & 0o7777);
   renameSync(temp, target);
 }
@@ -109,7 +112,7 @@ export function takeOutBlock(
   if (state !== 'whole') return { state, changed: false, copy: null };
   if (dryRun) return { state, changed: true, copy: null };
   const kept = copy ? keepCopy(memory) : null;
-  replace(memory, withoutBlock(bytes(memory)));
+  replaceFile(memory, withoutBlock(bytes(memory)), 'latin1');
   return { state, changed: true, copy: kept };
 }
 
@@ -118,6 +121,6 @@ export function putBlock(memory: string, body: string): boolean {
   const text = bytes(memory);
   const next = withBlock(text, Buffer.from(body, 'utf8').toString('latin1'));
   if (next === text) return false;
-  replace(memory, next);
+  replaceFile(memory, next, 'latin1');
   return true;
 }

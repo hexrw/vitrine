@@ -81,7 +81,7 @@ test('GitHub’s issues stand in the columns worked out, Jira’s in its own', a
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page);
   await expect(board(page)).toHaveAttribute('data-ticket-view', 'columns');
-  await expect(page.getByText('Worked out from sessions and pull requests')).toBeVisible();
+  await expect(page.getByText('Columns worked out from sessions and pull requests')).toBeVisible();
 
   // No session had it: to do, and its title leads to GitHub.
   const todo = column(page, 'worked:todo');
@@ -119,7 +119,7 @@ test('GitHub’s issues stand in the columns worked out, Jira’s in its own', a
   // Jira's own statuses, and what waits for the owner.
   await page.getByRole('radio', { name: 'Jira' }).click();
   await expect(page).toHaveURL(/[?&]source=jira\b/);
-  await expect(page.getByText('Worked out from sessions and pull requests')).toHaveCount(0);
+  await expect(page.getByText('Columns worked out from sessions and pull requests')).toHaveCount(0);
   const waiting = column(page, 'own:To Do').locator(`[data-ticket="${WORK_ITEMS.checkout.key}"]`);
   await expect(waiting).toContainText(WORK_ITEMS.checkout.title);
   await expect(waiting).toContainText('Waits for you');

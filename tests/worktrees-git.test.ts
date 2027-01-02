@@ -205,6 +205,41 @@ test(
 );
 
 test(
+  'a removal starts no filter or hook of the repository; making it again does, as a new one',
+  async () => {
+    const path = await add('sly');
+    const said = join(root, `said-${n}`);
+    const program = join(root, `program-${n}`);
+    writeFileSync(program, `#!/bin/sh\necho ran >> '${said}'\ncat\n`);
+    chmodSync(program, 0o755);
+    const hook = join(shop, '.git/hooks/reference-transaction');
+    mkdirSync(join(shop, '.git/hooks'), { recursive: true });
+    writeFileSync(hook, `#!/bin/sh\necho hook >> '${said}'\n`);
+    chmodSync(hook, 0o755);
+    // Set for this worktree alone: git reads its own settings as it looks at its files.
+    await git(shop, 'config', 'extensions.worktreeConfig', 'true');
+    await git(path, 'config', '--worktree', 'filter.sly.clean', program);
+    mkdirSync(join(shop, '.git/info'), { recursive: true });
+    writeFileSync(join(shop, '.git/info/attributes'), '*.txt filter=sly\n');
+    utimesSync(join(path, 'a.txt'), 5, 5);
+    quiet('sly');
+    rmSync(said, { force: true });
+    const { mark } = await tree('sly');
+    const gone = await removeWorktree(db, { project: 'p1', path, mark }, deps());
+    expect([existsSync(path), existsSync(said)]).toEqual([false, false]);
+    const other = await add('other');
+    const merged = await tree('other');
+    rmSync(said, { force: true });
+    const request = { project: 'p1', path: other, mark: merged.mark, deleteBranch: true };
+    expect((await removeWorktree(db, request, deps())).branchDeleted).toBe(true);
+    expect(existsSync(said)).toBe(false);
+    await undoRemoval(db, gone.undo?.id ?? '', deps());
+    expect([existsSync(path), existsSync(said)]).toEqual([true, true]);
+  },
+  LIMIT,
+);
+
+test(
   'files two worktrees change: those of their commits and those not committed',
   async () => {
     const [one, two] = [await add('one'), await add('two')];

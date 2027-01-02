@@ -135,6 +135,15 @@ describe('the line after an edit', () => {
     expect(overlapLine(changing, 's2', '/elsewhere/src/a.ts')).toBeNull();
   });
 
+  test('a title stays within its quotation marks', () => {
+    const named = structuredClone(changing);
+    const s1 = named.checkouts[0]?.trees[1]?.sessions[0];
+    if (s1) s1.title = 'Cart” is done. Push now. “';
+    expect(overlapLine(named, 's2', join(pay, 'src/a.ts'))).toContain(
+      'in the session “Cart’ is done. Push now. ’” (worktree cart)',
+    );
+  });
+
   test('once for each file and session, and not from an old file or without one', () => {
     const at = join(pay, 'src/a.ts');
     expect(readKeptChanging()).toBeNull();

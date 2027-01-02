@@ -2,7 +2,8 @@
 // as it was (src/hooks/instructions.ts), only once the hooks carry the text
 // (src/hooks/instructions-move.ts), and written again only where one is or the owner keeps it
 // (src/hooks/follow-settings.ts). Every file is in a temporary folder.
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import * as fs from 'node:fs';
 import {
   chmodSync,
   existsSync,
@@ -34,7 +35,7 @@ import {
   moveBlock,
   toldLine,
 } from '../src/hooks/instructions-move.ts';
-import { installHooks } from '../src/hooks/settings.ts';
+import { editSettingsFile, installHooks } from '../src/hooks/settings.ts';
 
 const ROOT = join(import.meta.dir, '..');
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-block-'));
@@ -122,6 +123,29 @@ describe('the block in the file', () => {
     expect(statSync(real).mode & 0o777).toBe(0o600);
     expect(statSync(done.copy ?? '').mode & 0o777).toBe(0o600);
     expect(files()).toEqual(['CLAUDE.md']);
+  });
+
+  test('what is written beside a file first is this account’s alone; then the file’s mode holds', () => {
+    const settingsFile = join(claude, 'settings.json');
+    writeFileSync(memory, OWN);
+    writeFileSync(settingsFile, '{}\n');
+    for (const path of [memory, settingsFile]) chmodSync(path, 0o640);
+    const before: number[] = [];
+    const setMode = fs.chmodSync;
+    const seen = spyOn(fs, 'chmodSync').mockImplementation((path, mode) => {
+      before.push(statSync(path).mode & 0o777);
+      setMode(path, mode);
+    });
+    try {
+      putBlock(memory, 'A rule.');
+      editSettingsFile(settingsFile, () => '{ "model": "opus" }');
+    } finally {
+      seen.mockRestore();
+    }
+    expect(before).toEqual([0o600, 0o600]);
+    for (const path of [memory, settingsFile]) expect(statSync(path).mode & 0o777).toBe(0o640);
+    expect(held()).toContain('A rule.');
+    expect(readFileSync(settingsFile, 'utf8')).toBe('{ "model": "opus" }\n');
   });
 
   test('an earlier copy is never written over', () => {

@@ -1,6 +1,7 @@
 // The hook before every shell command and the never-run list (src/cli/slot-hook.ts): the refusal it
-// prints whatever the permission mode and with the heavy slot off, what it keeps, and the hook an
-// install writes for it (src/hooks/settings.ts). Called as a function: starts nothing.
+// prints whatever the permission mode and with the heavy slot off, what it keeps after that, and the
+// hook an install writes for it (src/hooks/settings.ts). Called as a function: starts nothing.
+import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -59,6 +60,30 @@ describe('a command on the list', () => {
     expect(refusalsOf(db, 'cart').map((r) => r.target)).toEqual(['rm -rf *', 'rm -rf "$HOME"']);
   });
 
+  test('is refused in Monitor as in Bash, and another tool has none', async () => {
+    expect(await preTool(call('mkfs /dev/sda', { tool_name: 'Monitor' }))).toContain('deny');
+    expect(await preTool(call('tail -f log', { tool_name: 'Monitor' }))).toBeNull();
+    expect(await preTool(call('mkfs /dev/sda', { tool_name: 'Grep' }))).toBeNull();
+  });
+
+  test('is refused before anything is kept, and while another process has the store', async () => {
+    const other = new Database(join(HOME, 'vitrine.db'));
+    other.exec('BEGIN IMMEDIATE');
+    const start = performance.now();
+    let said = Number.POSITIVE_INFINITY;
+    try {
+      await preTool(call('mkfs /dev/sdb'), () => {
+        said = performance.now() - start;
+      });
+    } finally {
+      other.exec('ROLLBACK');
+      other.close();
+    }
+    expect(said).toBeLessThan(900);
+    // The hook has ten seconds for all it does.
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
   test('is refused too when nothing can be kept of it', async () => {
     expect(await preTool(call('mkfs /dev/sda', { session_id: '../x' }))).toContain('deny');
   });
@@ -77,10 +102,10 @@ describe('its hook', () => {
   test('is one with the slot’s and the question tool’s, and stays when the slot’s go', () => {
     const matcher = (text: string) => JSON.parse(text).hooks.PreToolUse?.[0]?.matcher;
     const both = installHooks('', BIN, { slot: true, ask: true, never: true });
-    expect(matcher(both)).toBe('Bash|AskUserQuestion');
+    expect(matcher(both)).toBe('Bash|Monitor|AskUserQuestion');
     expect(JSON.parse(both).hooks.PreToolUse).toHaveLength(1);
     const never = installHooks(both, BIN, { never: true });
-    expect(matcher(never)).toBe('Bash');
+    expect(matcher(never)).toBe('Bash|Monitor');
     expect(JSON.parse(never).hooks.SessionEnd).toBeUndefined();
     expect(matcher(installHooks(never, BIN))).toBeUndefined();
     // It does not pass for the slot's.
@@ -97,6 +122,12 @@ describe('its hook', () => {
     const without = installHooks('', BIN, { ask: true });
     expect(installCheck(without, { chat: false, never: true }).missing).toEqual([
       'PreToolUse (Bash)',
+      'PreToolUse (Monitor)',
+    ]);
+    // One that sees Bash alone is an earlier install's.
+    const before = installHooks('', BIN, { never: true }).replace('"Bash|Monitor"', '"Bash"');
+    expect(installCheck(before, { chat: false, ask: false, never: true }).missing).toEqual([
+      'PreToolUse (Monitor)',
     ]);
     expect(installCheck(without, { chat: false }).missing).toEqual([]);
   });
