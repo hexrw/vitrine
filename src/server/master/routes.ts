@@ -5,6 +5,8 @@
 import type { Context, Hono } from 'hono';
 import type {
   ChatAnswer,
+  MasterEarlierConversation,
+  MasterEarlierList,
   MasterEvent,
   MasterMemoryEdit,
   MasterMemoryState,
@@ -88,7 +90,12 @@ export function masterRoutes(
   body: (req: Request) => Promise<Record<string, unknown>>,
 ): void {
   const answer = async <
-    T extends MasterState | MasterMemoryState | { versions: MasterMemoryVersion[] },
+    T extends
+      | MasterState
+      | MasterEarlierList
+      | MasterEarlierConversation
+      | MasterMemoryState
+      | { versions: MasterMemoryVersion[] },
   >(
     c: Context,
     run: () => T | Promise<T>,
@@ -167,6 +174,16 @@ export function masterRoutes(
   app.post(`${MASTER_PREFIX}/stop`, (c) => answer(c, () => master.stop()));
 
   app.post(`${MASTER_PREFIX}/new`, (c) => answer(c, () => master.newConversation()));
+
+  // The earlier conversations: listed, read, continued, deleted (a few seconds to undo it).
+  const EARLIER = `${MASTER_PREFIX}/conversations` as const;
+  app.get(EARLIER, (c) => answer(c, () => master.earlier()));
+  app.get(`${EARLIER}/:id`, (c) => answer(c, () => master.readEarlier(c.req.param('id'))));
+  app.post(`${EARLIER}/:id/continue`, (c) =>
+    answer(c, () => master.continueEarlier(c.req.param('id'))),
+  );
+  app.post(`${EARLIER}/:id/keep`, (c) => answer(c, () => master.keepEarlier(c.req.param('id'))));
+  app.delete(`${EARLIER}/:id`, (c) => answer(c, () => master.deleteEarlier(c.req.param('id'))));
 
   app.post(`${MASTER_PREFIX}/off`, (c) => answer(c, () => master.off()));
   app.post(`${MASTER_PREFIX}/on`, (c) => answer(c, () => master.on()));

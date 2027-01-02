@@ -85,6 +85,14 @@ const clip = (text: string, max: number) => {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 };
 
+/** In the chat when a conversation is continued whose Claude transcript is gone (an event, no model). */
+export const FRESH_NOTE =
+  'The master no longer has its side of this conversation, so it starts fresh here: it does not know what was said above. Tell it again what still matters.';
+
+/** The same in front of the model's next turn there. */
+export const FRESH_TOLD =
+  'The owner continued an earlier conversation of yours, and your side of it is gone: you do not see what was said in it before this message. When their words lean on it, say so and ask; never guess what it was.';
+
 /** What happened in the chat since the master's last turn, without a model: sends, replies, questions. */
 export function sinceNote(messages: readonly MasterMessage[]): string | null {
   const lines: string[] = [];

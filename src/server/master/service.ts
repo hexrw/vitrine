@@ -44,6 +44,8 @@ import type {
   MasterActs as MasterActsSetting,
   MasterCheckInHold,
   MasterCheckInOutcome,
+  MasterEarlierConversation,
+  MasterEarlierList,
   MasterEvent,
   MasterMemoryEdit,
   MasterMemoryState,
@@ -103,19 +105,26 @@ import {
   versionsOf,
 } from './memory.ts';
 import { closedUnread, closingPass } from './memory-pass.ts';
-import { nowLine, ownerPrompt, sinceNote, systemPrompt } from './prompt.ts';
+import { FRESH_NOTE, FRESH_TOLD, nowLine, ownerPrompt, sinceNote, systemPrompt } from './prompt.ts';
 import { promptsSince } from './reads.ts';
 import { confirmOf, type StartedBy, sendCap, type TurnFacts } from './rules.ts';
 import {
   addAction,
   addCard,
   addMessage,
+  answersCost,
   cardsOfMessage,
+  claudeSessionsKept,
+  continueConversation,
   createConversation,
   currentConversation,
+  deleteConversation,
+  earlierConversations,
+  earlierOf,
   forgetConversations,
   getAction,
   getCard,
+  getConversation,
   getMessage,
   markCut,
   markUndone,
@@ -130,6 +139,7 @@ import {
   staleOpenCards,
   takeCard,
   toConversation,
+  touchConversation,
   type Undo,
   updateCard,
   updateConversation,
@@ -202,6 +212,8 @@ export interface MasterOptions {
   folder?: string;
   limits?: Partial<MasterLimits>;
   log?: (line: string) => void;
+  /** How long Undo brings back a conversation deleted now (tests). */
+  undoMs?: number;
   /** The watch: how often it reads, and the reply it finds (tests). */
   watchEveryMs?: number;
   reply?: (hostedId: string, since: number) => { text: string; at: number } | null;
@@ -216,6 +228,8 @@ export interface MasterOptions {
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
 
 const LIMIT_WAIT_MS = 5 * 60_000;
+/** Undo of Delete now: a little longer than the page's toast offers it (web/src/lib/swipe.ts). */
+const UNDO_MS = 15_000;
 /** Why a card a check-in carries waits for a press. */
 export const CHECKIN_WHY = 'proposed in a check-in: nothing happens until you press it';
 const SAVE_EVERY_MS = 1000;
@@ -261,6 +275,8 @@ export class Master {
   #warnedAt: number | null = null;
   #problem: string | null = null;
   #checked = false;
+  /** Earlier conversations deleted a moment ago, which Undo still brings back. */
+  readonly #going = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(options: MasterOptions) {
     this.#o = options;
@@ -342,7 +358,7 @@ export class Master {
       model: (s.masterModel ?? 'sonnet') as HelperModel,
       acts: (s.masterActs ?? 'spoken') as MasterActsSetting,
       cap: s.masterDailyBudgetUsd ?? 3,
-      keepDays: s.masterKeepDays ?? 30,
+      keepDays: s.masterKeepDays ?? 7,
       sendsPerHour: s.masterSendsPerSessionHour ?? 3,
       confirm: confirmOf(s),
       ownRules: s.masterOwnRules !== false,
@@ -528,7 +544,7 @@ export class Master {
       picks,
       now,
     });
-    updateConversation(db, conversationId, { lastOwnerAt: now, activeAt: now });
+    touchConversation(db, conversationId, now, { owner: true, said: true });
     const message = addMessage(db, {
       conversationId,
       role: 'master',
@@ -611,7 +627,10 @@ export class Master {
     const conversation = row?.id === running.conversationId ? row : null;
     let resume = conversation?.claudeSessionId ?? null;
     if (resume && !this.#transcript(resume).some((p) => existsSync(p))) resume = null;
-    let costBefore = resume ? (conversation?.costUsd ?? 0) : 0;
+    // The running total before this turn. A closing pass adds its own cost to the conversation's,
+    // so for one continued after it, what its answers cost is the nearer figure.
+    let costBefore =
+      resume && conversation ? Math.min(conversation.costUsd, answersCost(db, conversation.id)) : 0;
 
     let calls = 0;
     let read = 0;
@@ -701,11 +720,13 @@ export class Master {
         const digests = refreshDigests(db, found, started);
         board = boardNote(digests, resume ? (conversation?.seenAt ?? null) : null);
         // What the chat saw since the last turn (or since it began): not this message and answer.
-        since = sinceNote(
-          messagesSince(db, running.conversationId, conversation?.seenAt ?? 0).filter(
-            (m) => m.id !== message.id && m.id !== running.ownerId,
-          ),
+        const news = messagesSince(db, running.conversationId, conversation?.seenAt ?? 0).filter(
+          (m) => m.id !== message.id && m.id !== running.ownerId,
         );
+        since = sinceNote(news);
+        if (!resume && news.some((m) => m.role === 'event' && !m.note && m.text === FRESH_NOTE)) {
+          since = [FRESH_TOLD, since].filter(Boolean).join('\n\n');
+        }
       } catch (error) {
         console.warn('vitrine: master digests:', error);
       }
@@ -912,6 +933,107 @@ export class Master {
     if (row) this.#pass(row.id);
     this.#emitState();
     return this.state();
+  }
+
+  // ------------------------------------------------------------- earlier conversations
+
+  /** The earlier conversations, the one left last first, each with when it is deleted. */
+  earlier(): MasterEarlierList {
+    const { keepDays } = this.#settings();
+    const conversations = earlierConversations(this.#o.db, keepDays * DAY_MS).filter(
+      (e) => !this.#going.has(e.id),
+    );
+    return { keepDays, conversations };
+  }
+
+  /** An earlier conversation's row; refused for the current one, and for one that is gone. */
+  #earlierRow(id: string) {
+    const { db } = this.#o;
+    const row = this.#going.has(id) ? null : getConversation(db, id);
+    if (!row) throw new MasterError('No such conversation: it may be deleted already.', 404);
+    if (row.id === currentConversation(db)?.id) {
+      throw new MasterError('That is the current conversation, not an earlier one.', 409);
+    }
+    return row;
+  }
+
+  /** Whether the master goes on where a conversation ended: Claude's transcript of it is there. */
+  #resumes(claudeSession: string | null): boolean {
+    return claudeSession === null || this.#transcript(claudeSession).some((p) => existsSync(p));
+  }
+
+  /** One earlier conversation, to read. */
+  readEarlier(id: string): MasterEarlierConversation {
+    const { db } = this.#o;
+    const row = this.#earlierRow(id);
+    return {
+      ...earlierOf(db, row, this.#settings().keepDays * DAY_MS),
+      messages: messagesOf(db, row.id),
+      resumes: this.#resumes(row.claudeSessionId),
+    };
+  }
+
+  /**
+   * An earlier conversation becomes the current one and the current one an earlier one, which the
+   * closing pass reads. The next message resumes its Claude session; where that transcript is gone
+   * the chat says that the master starts fresh.
+   */
+  continueEarlier(id: string): MasterState {
+    this.#refuseIfOff();
+    this.#refuseIfBusy();
+    const { db } = this.#o;
+    const row = this.#earlierRow(id);
+    const left = currentConversation(db);
+    const now = this.#now();
+    continueConversation(db, row.id, now);
+    if (left) this.#pass(left.id);
+    if (!this.#resumes(row.claudeSessionId) && messagesOf(db, id).at(-1)?.text !== FRESH_NOTE) {
+      addMessage(db, {
+        conversationId: id,
+        role: 'event',
+        text: FRESH_NOTE,
+        state: 'done',
+        startedBy: 'event',
+        now,
+      });
+    }
+    this.#emitState();
+    return this.state();
+  }
+
+  /** Delete now: gone from the list at once, for good once the time to undo it has passed. */
+  deleteEarlier(id: string): MasterEarlierList {
+    const row = this.#earlierRow(id);
+    const timer = setTimeout(() => this.#deleteGoing(row.id), this.#o.undoMs ?? UNDO_MS);
+    timer.unref?.();
+    this.#going.set(row.id, timer);
+    return this.earlier();
+  }
+
+  /** Undo of Delete now. */
+  keepEarlier(id: string): MasterEarlierList {
+    const timer = this.#going.get(id);
+    if (!timer) throw new MasterError('It is deleted already.', 404);
+    clearTimeout(timer);
+    this.#going.delete(id);
+    return this.earlier();
+  }
+
+  #deleteGoing(id: string): void {
+    clearTimeout(this.#going.get(id));
+    this.#going.delete(id);
+    this.#dropTranscripts(deleteConversation(this.#o.db, id, startOfDay(this.#now())));
+  }
+
+  /** Claude's transcripts of conversations that are deleted. */
+  #dropTranscripts(claudeSessions: readonly string[]): void {
+    for (const session of claudeSessions) {
+      if (!/^[\w-]+$/.test(session)) continue;
+      for (const dir of this.transcriptFolders()) {
+        rmSync(join(dir, `${session}.jsonl`), { force: true });
+        rmSync(join(dir, session), { recursive: true, force: true });
+      }
+    }
   }
 
   /** The stop switch: Master acts off, the answer stops, open cards go stale (switch.ts). */
@@ -1239,7 +1361,7 @@ export class Master {
       message: message.id,
       hash,
     });
-    updateConversation(db, conversationId, { activeAt: now });
+    touchConversation(db, conversationId, now, { owner: false, said: false });
     this.#running = {
       message,
       ownerId: '',
@@ -1658,7 +1780,7 @@ export class Master {
       direct: { target, sent: true },
       now,
     });
-    updateConversation(db, conversationId, { lastOwnerAt: now, activeAt: now });
+    touchConversation(db, conversationId, now, { owner: true, said: false });
     const action = addAction(db, {
       tool: 'direct',
       hostedId: target.hosted,
@@ -1711,9 +1833,11 @@ export class Master {
   sweep(): { conversations: number; transcripts: number } {
     const before = this.#now() - this.#settings().keepDays * DAY_MS;
     const forgotten = forgetConversations(this.#o.db, before);
+    this.#dropTranscripts(forgotten);
     // A conversation closed but not read by the closing pass (a restart cut it): read it now.
     for (const id of closedUnread(this.#o.db, this.#now() - DAY_MS, 3)) this.#pass(id);
-    const current = currentConversation(this.#o.db)?.claudeSessionId ?? null;
+    // A conversation left today may have been written last long ago: its transcript stays with it.
+    const kept = claudeSessionsKept(this.#o.db);
     let transcripts = 0;
     for (const dir of this.transcriptFolders()) {
       let names: string[];
@@ -1724,7 +1848,7 @@ export class Master {
       }
       for (const name of names) {
         const path = join(dir, name);
-        if (current && name.startsWith(current)) continue;
+        if (kept.has(name.replace(/\.jsonl$/, ''))) continue;
         try {
           const st = statSync(path);
           if (st.mtimeMs >= before) continue;
@@ -1744,6 +1868,7 @@ export class Master {
   }
 
   async close(): Promise<void> {
+    for (const id of [...this.#going.keys()]) this.#deleteGoing(id);
     this.talks.halt('closed');
     const running = this.#running;
     if (running) {

@@ -2150,7 +2150,7 @@ export interface AppSettings {
   masterDailyBudgetUsd?: number;
   /** Messages the master may type into one session in an hour, 1 to 20. Default 3. */
   masterSendsPerSessionHour?: number;
-  /** Days the master's earlier conversations and their transcripts are kept, 1 to 365. Default 30. */
+  /** Days the master's earlier conversations and their transcripts are kept without use, 1 to 365. Default 7. */
   masterKeepDays?: number;
   /** The master's memory: off, nothing is written to it or loaded from it. Default true. */
   masterMemory?: boolean;
@@ -8720,6 +8720,14 @@ export interface HelperUndo {
 //                                      limit or the owner's usage limit, 503 without a usable claude
 //   POST   /api/master/stop            stops the answer -> MasterState
 //   POST   /api/master/new             a new, empty conversation -> MasterState
+//   GET    /api/master/conversations   -> MasterEarlierList: the earlier conversations, the one left
+//                                      last first
+//   GET    /api/master/conversations/:id  -> MasterEarlierConversation: one of them, to read
+//   POST   /api/master/conversations/:id/continue  it becomes the current one, the current one an
+//                                      earlier one -> MasterState; 409 while it answers
+//   DELETE /api/master/conversations/:id  Delete now -> MasterEarlierList: gone from the list at
+//                                      once, for good after a few seconds
+//   POST   /api/master/conversations/:id/keep  Undo of Delete now -> MasterEarlierList; 404 once gone
 //   POST   /api/master/cards/:id       MasterPress: the server runs the card's act, no model ->
 //                                      MasterState; 409 with why when done, dismissed or stale
 //   POST   /api/master/actions/:id/undo  puts a reversible act back -> MasterState; 409 with why
@@ -9003,6 +9011,32 @@ export interface MasterConversation {
   startedAt: number;
   lastAt: number;
   messages: MasterMessage[];
+}
+
+/** One earlier conversation of the master, as its list shows it. */
+export interface MasterEarlier {
+  id: string;
+  /** The owner's first words in it, cut; empty when they wrote nothing (check-ins, notes). */
+  title: string;
+  startedAt: number;
+  /** When something was last written in it. */
+  lastAt: number;
+  messages: number;
+  /** When it is deleted unless it is continued: masterKeepDays after its last use or after it was left. */
+  deleteAt: number;
+}
+
+export interface MasterEarlierList {
+  /** masterKeepDays. */
+  keepDays: number;
+  conversations: MasterEarlier[];
+}
+
+/** One earlier conversation to read. */
+export interface MasterEarlierConversation extends Omit<MasterEarlier, 'messages'> {
+  messages: MasterMessage[];
+  /** False when Claude's side of it is gone: continued, the master starts fresh in it. */
+  resumes: boolean;
 }
 
 export interface MasterState {
