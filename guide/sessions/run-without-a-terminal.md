@@ -36,7 +36,7 @@ An icon named "Runs through the Agent SDK" marks it on the board, its row in the
 - There is no **Terminal** view. **Show the terminal** is greyed out in the menus, and T shows what the session runs in instead.
 - **Remove terminal** in its menu is **End and take off the list**: it ends the session and deletes its record in Vitrine. Claude's transcript stays, and the **Resume** tab of New session lists it like any other. To put a finished one away, choose **Done** instead.
 - While Claude works, **Send** has your message wait its turn. **Send now** (⌥Enter on a Mac, Alt+Enter elsewhere; on a phone, under the + button) interrupts Claude, which reads the message at once.
-- Messages that wait show above the box. **Withdraw** takes one back into the box, unless Claude has read it already. Sometimes only their number shows.
+- Messages that wait show above the box. **Withdraw** takes one back into the box until Claude takes it up, which it does at its next step. Sometimes only their number shows.
 - Cards wait for you without a time limit, except an MCP server's question (below). When several wait, the card says "1 of 3" and the next one follows your answer.
 - Errors, retries and plan limits show as lines in the conversation.
 - Opening a sleeping session does not wake it, and a line above the box says so. Sending a message wakes it, and so does **Wake** in its menu.
@@ -48,8 +48,8 @@ It is your own Claude Code with your own setup: your settings, CLAUDE.md, skills
 
 - [The commands that never run](../chat/commands-never-run.md) and [accepting prompts by itself](../chat/accept-prompts-by-itself.md).
 - [Wake-ups](../scheduling/wake-ups.md), [routines](../scheduling/routines.md) and [carrying on after a plan limit](../scheduling/after-a-plan-limit.md).
-- [Long-living sessions](long-living-sessions.md), [compaction and handoffs](compaction-and-handoffs.md), [branches](branch-a-session.md) and [rewinding](rewind-a-session.md). **Restore files…** lists the files that would change in Vitrine, in place of the menu in the terminal.
-- [Sleep and wake](sleep-and-wake.md). After a restart that cut it off, **Continue** is offered as for any other.
+- [Long-living sessions](long-living-sessions.md), [compaction and handoffs](compaction-and-handoffs.md), [branches](branch-a-session.md) and [rewinding](rewind-a-session.md). **Restore files…**, there in Advanced mode, lists the files that would change in Vitrine, in place of the menu in the terminal.
+- [Sleep and wake](sleep-and-wake.md). After a restart that cut it off, **Continue** is offered as for any other. When the session daemon was stopped by force, Claude still finishes the turn it was in, and the session wakes by itself after that; until then it takes no message.
 
 ## When Claude Code is not logged in
 
@@ -84,7 +84,7 @@ Claude Code waits a few minutes for your choice, then the turn ends. The card co
 
 While the session runs, one button in its bar names both. Press it and choose another mode or model. They are also in the session's menu, as **Permission mode** and **Model**; on a phone, look there.
 
-- A new mode counts at once. A new model answers from your next message.
+- A new mode counts at once. A new model takes over at once too: chosen while Claude works, it answers in the turn that runs.
 - Bypass permissions is never offered for a session that runs.
 - On a paired phone you can choose only the modes that ask you more: Ask first and Plan only. The others are chosen at the Mac.
 
