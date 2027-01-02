@@ -1,9 +1,8 @@
 // Every keyboard shortcut in the app, by screen, in words: what the ? overlay lists and the
 // palette finds. The keys themselves are in keymap.ts.
 
-import { MAP_PAGE, PALETTE_NAME } from './glossary';
+import { MAP_PAGE, PALETTE_NAME, TICKETS } from './glossary';
 import { PANEL } from './glossary-panel';
-import { TICKET_BOARD } from './glossary-ticket-board';
 import { KEYMAP, type KeyBinding, SCOPES, type ShortcutId, type ShortcutScope } from './keymap';
 
 export { keyLabel } from './key-label';
@@ -24,7 +23,7 @@ export interface ShortcutGroup {
 const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   everywhere: { title: 'Everywhere' },
   board: { title: 'Board' },
-  tickets: { title: TICKET_BOARD.title, note: 'On the board of a project’s tickets.' },
+  tickets: { title: TICKETS, note: 'On the board of a project’s tickets.' },
   session: { title: 'Session page', note: 'Inside a strip, ← and → move between its exhibits.' },
   terminals: {
     title: 'Sessions',

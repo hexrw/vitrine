@@ -2,11 +2,12 @@
 // page, the row's menu. Loaded with those, never with the first page. The names of the sources and
 // Ticket sources itself are in glossary-tickets.ts.
 import type { TicketMark, TicketStage } from '@shared/types';
+import { TICKETS } from './glossary';
 
 const count = (n: number) => n.toLocaleString('en-US');
 
 export const TICKET_BOARD = {
-  title: 'Tickets',
+  title: TICKETS,
   /** The palette's entry for a project's board. */
   of: (project: string) => `Tickets of ${project}`,
   /** The columns Vitrine works out, and the group of what a full answer came without. */
