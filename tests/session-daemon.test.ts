@@ -194,6 +194,25 @@ describe('the session daemon', () => {
     await shows('reply: let through');
   });
 
+  test('a prompt is typed as one text, whoever asks the daemon for it', async () => {
+    const session = await call('create', { cwd: folder('typed-text'), title: 'Typed' });
+    await reportedId(session);
+    const { id } = session;
+    // Over a connection of its own: the command's side has cleaned the text already (client.ts).
+    const conn = await DaemonConnection.open({
+      message: () => {},
+      output: () => {},
+      screen: () => {},
+      close: () => {},
+    });
+    conn.send({ t: 'call', id: 1, method: 'prompt', params: { id, text: 'one\rtwo\u0003 three' } });
+    await until(
+      async () => (await call('read', { id, lines: 200 })).text.includes('reply: one two three'),
+      'the whole text in one reply',
+    );
+    conn.close();
+  });
+
   test('a turn longer than the threshold notifies when it ends', async () => {
     const session = await call('create', { cwd: folder('busy'), title: 'Worker' });
     await reportedId(session);

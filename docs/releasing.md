@@ -85,6 +85,7 @@ sqlite3 data/vitrine.db ".backup '<backup folder>/vitrine-before-<what>-<date>.d
 | `install.sh`'s output (under `./deploy`, the task "What install.sh changed") | A `changed:` line for each part that changed; no `session daemon restart` line unless one was intended |
 | `vitrine session daemon --check` | `running: protocol N, Bun B, pid P, ...` with the same pid as before the deploy |
 | `vitrine --version` | `built with Bun` the version `scripts/pinned-bun --pin` prints in the checkout |
+| On a Mac, `codesign --verify --strict dist/vitrine` in the checkout | Nothing: the binary is as `scripts/build-bin` signed it, ad hoc. macOS may kill one that is not as it starts |
 | `vitrine session list --json` | Every session that was running still runs with the same pid |
 | `vitrine doctor` | Server up, web UI built, daemon up; no `NOT` and no protocol mismatch; the `bun` line names the pinned Bun with no warning under it. After a deploy that built, one daemon line is expected until a restart: that the daemon started before the binary was built, or that it was built with another Bun (or does not say which) |
 | `curl -s <url>/api/sessions` | A JSON answer |

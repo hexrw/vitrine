@@ -463,7 +463,7 @@ export class RoutineRunner {
       });
       const made = await this.#daemon.create({
         cwd: r.cwd,
-        title: runTitle(r, run.dueAt, prefs),
+        title: runTitle(r, run.dueAt, prefs, this.#now()),
         prompt: text,
         ...(r.model ? { model: r.model } : {}),
         ...(named ? { startOptions: options } : {}),
