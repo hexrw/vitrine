@@ -107,6 +107,7 @@ test('a new install opens simple: the column’s pages, and Everything offered n
   const main = page.getByRole('main');
   const group = (name: string) => main.getByRole('heading', { level: 2, name, exact: true });
   await expect(group('Mode')).toBeVisible();
+  await expect(main.getByText('The simple view shows Sessions, the Map, To do')).toBeVisible();
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
   for (const name of ['Mode', 'Appearance', 'Sessions', 'Inbox']) {
     await expect(index.getByRole('link', { name, exact: true })).toBeVisible();

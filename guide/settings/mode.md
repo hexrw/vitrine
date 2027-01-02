@@ -1,6 +1,6 @@
 ---
 title: "Settings: Mode"
-summary: How much of Vitrine shows: Sessions, To do, the Inbox and the basics, or every page with Advanced mode.
+summary: The simple view shows Sessions, the Map, To do, the Inbox, Search and Usage; Advanced mode shows every page and every setting.
 section: Settings
 order: 1701
 keywords: [mode, settings, preferences, options, advanced mode, settings page, find a setting, missing setting, reset a setting, groups of settings]

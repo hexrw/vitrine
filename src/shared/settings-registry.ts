@@ -37,7 +37,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'mode',
     label: 'Mode',
     description:
-      'How much of Vitrine shows: Sessions, To do, the Inbox and the basics, or every page with Advanced mode.',
+      'The simple view shows Sessions, the Map, To do, the Inbox, Search and Usage; Advanced mode shows every page and every setting.',
   },
   {
     id: 'appearance',
