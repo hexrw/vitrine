@@ -26,6 +26,11 @@ let app: ReturnType<typeof createApp>;
 let logKey = '';
 let htmlKey = '';
 let svgKey = '';
+let xmlKey = '';
+let pngKey = '';
+let pdfKey = '';
+let xhtmlKey = '';
+let unknownKey = '';
 
 function fixture(name: string, content: string): string {
   const path = join(HOME, 'in', name);
@@ -57,9 +62,19 @@ beforeAll(async () => {
   store.ensureSession(db, PAGES);
   await store.addItem(db, PAGES, { kind: 'html', src: fixture('page.html', '<script>1</script>') });
   await store.addItem(db, PAGES, { kind: 'image', src: fixture('logo.svg', '<svg></svg>') });
+  await store.addItem(db, PAGES, { kind: 'text', src: fixture('report.xml', '<report/>') });
+  await store.addItem(db, PAGES, { kind: 'image', src: fixture('shot.png', 'png') });
+  await store.addItem(db, PAGES, { kind: 'pdf', src: fixture('paper.pdf', '%PDF-1.4') });
+  await store.addItem(db, PAGES, { kind: 'file', src: fixture('page.xhtml', '<html/>') });
+  await store.addItem(db, PAGES, { kind: 'file', src: fixture('data.unheard', 'x') });
   const pages = store.sessionItems(db, PAGES);
   htmlKey = pages[0]!.objectKey!;
   svgKey = pages[1]!.objectKey!;
+  xmlKey = pages[2]!.objectKey!;
+  pngKey = pages[3]!.objectKey!;
+  pdfKey = pages[4]!.objectKey!;
+  xhtmlKey = pages[5]!.objectKey!;
+  unknownKey = pages[6]!.objectKey!;
 });
 
 afterAll(() => {
@@ -217,7 +232,6 @@ describe('stored files', () => {
     expect(res.headers.get('Accept-Ranges')).toBe('bytes');
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(res.headers.get('Cache-Control')).toBe('private, max-age=3600');
-    expect(res.headers.get('Content-Security-Policy')).toBeNull();
     expect(res.headers.get('Content-Disposition')).toBeNull();
   });
 
@@ -272,6 +286,18 @@ describe('stored files', () => {
       expect(res.headers.get('Content-Security-Policy')).toBe('sandbox allow-scripts');
     }
     expect((await get(`/files/${svgKey}`)).headers.get('Content-Type')).toBe('image/svg+xml');
+  });
+
+  test('any other stored document runs nothing, and a picture or a PDF needs no rule', async () => {
+    for (const key of [xmlKey, logKey, xhtmlKey, unknownKey]) {
+      const res = await get(`/files/${key}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'; sandbox");
+    }
+    expect((await get(`/files/${xmlKey}`)).headers.get('Content-Type')).toBe('application/xml');
+    for (const key of [pngKey, pdfKey]) {
+      expect((await get(`/files/${key}`)).headers.get('Content-Security-Policy')).toBeNull();
+    }
   });
 
   test.each([
