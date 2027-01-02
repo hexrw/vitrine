@@ -13,9 +13,11 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -71,157 +73,152 @@ test('each way of asking acts on the session it names', async ({ page }) => {
   });
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
-  try {
-    await page.setViewportSize({ width: 1280, height: 860 });
-    await page.goto(`/sessions/${b.id}`);
-    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
-    const rowBox = (id: string) =>
-      nav.locator('li', { has: page.locator(`[data-session-link][href$="/${id}"]`) });
-    /** Its row says so in its description (its tooltip). */
-    const ACCEPTS = /Accepts permission prompts by itself/;
-    await expect(rowOf(a.id)).toBeVisible();
-    await expect(page.locator('[data-terminal-title]')).toHaveText('Bravo open');
-    const menu = page.getByRole('menu');
-    // Under On its own, with the other ways a session goes on with nobody there.
-    const own = menu.getByRole('menuitem', { name: 'On its own' });
-    const entry = menu.getByRole('menuitemcheckbox', { name: 'Accept prompts by itself' });
-    // Turning it on asks once, naming the session and what it will answer.
-    const ask = page.getByRole('alertdialog');
-    const confirmOn = async (title: string) => {
-      await expect(ask.getByRole('heading')).toHaveText(`Accept prompts by itself for “${title}”?`);
-      await ask.getByRole('button', { name: 'Switch on' }).click();
-      await expect(ask).toHaveCount(0);
-    };
-
-    await test.step('turning it on asks first; Cancel keeps it off', async () => {
-      await rowOf(a.id).click({ button: 'right' });
-      await own.click();
-      await entry.click();
-      await expect(ask).toContainText(
-        'It will answer: file edits and new files, after 20 s. Questions, plans and what the never list holds still wait for you.',
-      );
-      await ask.getByRole('button', { name: 'Cancel' }).click();
-      await expect(ask).toHaveCount(0);
-      expect(await switched()).toEqual([]);
-    });
-
-    await test.step('a row’s menu, with another session open', async () => {
-      await rowOf(a.id).click({ button: 'right' });
-      await own.click();
-      await entry.click();
-      await confirmOn('Alpha row');
-      await expect.poll(switched).toEqual(['Alpha row']);
-      await expect(rowOf(a.id)).toHaveAccessibleDescription(ACCEPTS);
-
-      const charlie = rowBox(c.id);
-      await charlie.hover();
-      await charlie.getByRole('button', { name: 'Charlie row: more' }).click();
-      await own.click();
-      await entry.click();
-      await confirmOn('Charlie row');
-      await expect.poll(switched).toEqual(['Alpha row', 'Charlie row']);
-      await expect(rowOf(c.id)).toHaveAccessibleDescription(ACCEPTS);
-
-      // From the keyboard on Alpha's row: off again for Alpha alone, without a question.
-      await rowOf(a.id).focus();
-      await page.keyboard.press('Shift+F10');
-      await own.focus();
-      await page.keyboard.press('ArrowRight');
-      await expect(entry).toBeChecked();
-      await entry.focus();
-      await page.keyboard.press('Enter');
-      await expect(ask).toHaveCount(0);
-      await expect.poll(switched).toEqual(['Charlie row']);
-      await expect(rowOf(a.id)).not.toHaveAccessibleDescription(ACCEPTS);
-    });
-
-    await test.step('rows chosen together, and a row left out of the choice', async () => {
-      await rowOf(a.id).click({ modifiers: [mod] });
-      await rowOf(c.id).click({ modifiers: [mod] });
-      await rowOf(a.id).click({ button: 'right' });
-      await expect(menu).toHaveAccessibleName('Actions for 2 chosen');
-      await expect(own).toHaveCount(0);
-      await expect(entry).toHaveCount(0);
-      await menu.getByRole('menuitemcheckbox', { name: 'Keep 2 awake' }).click();
-      await expect
-        .poll(async () => (await s.facts(made)).awake)
-        .toEqual(['Alpha row', 'Charlie row']);
-      // The open row is not among them: its menu is its own.
-      await rowOf(b.id).click({ button: 'right' });
-      await expect(menu).toHaveAccessibleName('Actions for Bravo open');
-      await own.click();
-      await entry.click();
-      await confirmOn('Bravo open');
-      await expect.poll(switched).toEqual(['Bravo open', 'Charlie row']);
-      await nav.getByRole('button', { name: 'Clear the choice' }).click();
-    });
-
-    await test.step('the bar’s menu: the open session, and closed when another opens', async () => {
-      await rowOf(a.id).click();
-      await expect(page.locator('[data-terminal-title]')).toHaveText('Alpha row');
-      const more = page.locator('[data-terminal-bar]').getByRole('button', { name: /: more$/ });
-      await more.click();
-      await own.click();
-      await entry.click();
-      await confirmOn('Alpha row');
-      await expect.poll(switched).toEqual(['Alpha row', 'Bravo open', 'Charlie row']);
-      // Open on Alpha while Bravo opens again (Back): it goes, rather than act on Bravo.
-      await more.click();
-      await own.click();
-      await expect(entry).toBeVisible();
-      await page.evaluate(() => history.back());
-      await expect(page.locator('[data-terminal-title]')).toHaveText('Bravo open');
-      await expect(menu).toHaveCount(0);
-    });
-
-    await test.step('the palette: the open session, under its title', async () => {
-      await rowOf(a.id).focus();
-      await page.keyboard.press(`${mod}+k`);
-      const palette = page.getByRole('dialog');
-      await expect(palette.getByRole('combobox')).toBeFocused();
-      await page.keyboard.type('accept prompts');
-      await expect(
-        palette.locator('[cmdk-group-heading]', { hasText: 'Bravo open' }),
-      ).toBeVisible();
-      await page.keyboard.press('Enter');
-      await expect.poll(switched).toEqual(['Alpha row', 'Charlie row']);
-    });
-
-    await test.step('a key: the row that has the focus, not the open one', async () => {
-      await rowOf(c.id).focus();
-      await page.keyboard.press('e');
-      const done = page.getByRole('alertdialog');
-      await expect(done.getByRole('heading')).toHaveText('Done with “Charlie row”?');
-      await expect(done.getByRole('button', { name: 'Cancel' })).toBeFocused();
-      // Settled: what it leaves open is read.
-      await expect(done.getByText('Looking at what it leaves open')).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await expect(done).toHaveCount(0);
-      await rowOf(c.id).focus();
-      await page.keyboard.press('x');
-      await expect(rowBox(c.id).locator('[data-chosen]')).toHaveAttribute('data-chosen', 'true');
-      await expect(rowBox(b.id).locator('[data-chosen]')).toHaveAttribute('data-chosen', 'false');
-    });
-
-    await test.step('while the setting accepts nothing, the entry opens it instead', async () => {
-      await page.request.patch('/api/settings', { data: { autoAccept: 'nothing' } });
-      await page.goto(`/sessions/${b.id}`);
-      await rowOf(a.id).click({ button: 'right' });
-      await own.click();
-      const way = menu.getByRole('menuitem', { name: /^Accept prompts by itself/ });
-      await expect(way).toContainText(
-        'Nothing is accepted yet: opens Settings, Permission prompts',
-      );
-      await way.click();
-      await expect(page).toHaveURL(/\/settings\?q=Accept/);
-      expect(await switched()).toEqual(['Alpha row', 'Charlie row']);
-    });
-    expect(problems).toEqual([]);
-  } finally {
+  afterTest(async () => {
     await page.request.patch('/api/settings', {
       data: { autoAccept: 'nothing', autoAcceptSessions: 'hosted' },
     });
     for (const m of made) await s.remove(m.id);
-  }
+  });
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto(`/sessions/${b.id}`);
+  const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+  const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
+  const rowBox = (id: string) =>
+    nav.locator('li', { has: page.locator(`[data-session-link][href$="/${id}"]`) });
+  /** Its row says so in its description (its tooltip). */
+  const ACCEPTS = /Accepts permission prompts by itself/;
+  await expect(rowOf(a.id)).toBeVisible();
+  await expect(page.locator('[data-terminal-title]')).toHaveText('Bravo open');
+  const menu = page.getByRole('menu');
+  // Under On its own, with the other ways a session goes on with nobody there.
+  const own = menu.getByRole('menuitem', { name: 'On its own' });
+  const entry = menu.getByRole('menuitemcheckbox', { name: 'Accept prompts by itself' });
+  // Turning it on asks once, naming the session and what it will answer.
+  const ask = page.getByRole('alertdialog');
+  const confirmOn = async (title: string) => {
+    await expect(ask.getByRole('heading')).toHaveText(`Accept prompts by itself for “${title}”?`);
+    await ask.getByRole('button', { name: 'Switch on' }).click();
+    await expect(ask).toHaveCount(0);
+  };
+
+  await test.step('turning it on asks first; Cancel keeps it off', async () => {
+    await rowOf(a.id).click({ button: 'right' });
+    await own.click();
+    await entry.click();
+    await expect(ask).toContainText(
+      'It will answer: file edits and new files, after 20 s. Questions, plans and what the never list holds still wait for you.',
+    );
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ask).toHaveCount(0);
+    expect(await switched()).toEqual([]);
+  });
+
+  await test.step('a row’s menu, with another session open', async () => {
+    await rowOf(a.id).click({ button: 'right' });
+    await own.click();
+    await entry.click();
+    await confirmOn('Alpha row');
+    await expect.poll(switched).toEqual(['Alpha row']);
+    await expect(rowOf(a.id)).toHaveAccessibleDescription(ACCEPTS);
+
+    const charlie = rowBox(c.id);
+    await charlie.hover();
+    await charlie.getByRole('button', { name: 'Charlie row: more' }).click();
+    await own.click();
+    await entry.click();
+    await confirmOn('Charlie row');
+    await expect.poll(switched).toEqual(['Alpha row', 'Charlie row']);
+    await expect(rowOf(c.id)).toHaveAccessibleDescription(ACCEPTS);
+
+    // From the keyboard on Alpha's row: off again for Alpha alone, without a question.
+    await rowOf(a.id).focus();
+    await page.keyboard.press('Shift+F10');
+    await own.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(entry).toBeChecked();
+    await entry.focus();
+    await page.keyboard.press('Enter');
+    await expect(ask).toHaveCount(0);
+    await expect.poll(switched).toEqual(['Charlie row']);
+    await expect(rowOf(a.id)).not.toHaveAccessibleDescription(ACCEPTS);
+  });
+
+  await test.step('rows chosen together, and a row left out of the choice', async () => {
+    await rowOf(a.id).click({ modifiers: [mod] });
+    await rowOf(c.id).click({ modifiers: [mod] });
+    await rowOf(a.id).click({ button: 'right' });
+    await expect(menu).toHaveAccessibleName('Actions for 2 chosen');
+    await expect(own).toHaveCount(0);
+    await expect(entry).toHaveCount(0);
+    await menu.getByRole('menuitemcheckbox', { name: 'Keep 2 awake' }).click();
+    await expect
+      .poll(async () => (await s.facts(made)).awake)
+      .toEqual(['Alpha row', 'Charlie row']);
+    // The open row is not among them: its menu is its own.
+    await rowOf(b.id).click({ button: 'right' });
+    await expect(menu).toHaveAccessibleName('Actions for Bravo open');
+    await own.click();
+    await entry.click();
+    await confirmOn('Bravo open');
+    await expect.poll(switched).toEqual(['Bravo open', 'Charlie row']);
+    await nav.getByRole('button', { name: 'Clear the choice' }).click();
+  });
+
+  await test.step('the bar’s menu: the open session, and closed when another opens', async () => {
+    await rowOf(a.id).click();
+    await expect(page.locator('[data-terminal-title]')).toHaveText('Alpha row');
+    const more = page.locator('[data-terminal-bar]').getByRole('button', { name: /: more$/ });
+    await more.click();
+    await own.click();
+    await entry.click();
+    await confirmOn('Alpha row');
+    await expect.poll(switched).toEqual(['Alpha row', 'Bravo open', 'Charlie row']);
+    // Open on Alpha while Bravo opens again (Back): it goes, rather than act on Bravo.
+    await more.click();
+    await own.click();
+    await expect(entry).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(page.locator('[data-terminal-title]')).toHaveText('Bravo open');
+    await expect(menu).toHaveCount(0);
+  });
+
+  await test.step('the palette: the open session, under its title', async () => {
+    await rowOf(a.id).focus();
+    await page.keyboard.press(`${mod}+k`);
+    const palette = page.getByRole('dialog');
+    await expect(palette.getByRole('combobox')).toBeFocused();
+    await page.keyboard.type('accept prompts');
+    await expect(palette.locator('[cmdk-group-heading]', { hasText: 'Bravo open' })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect.poll(switched).toEqual(['Alpha row', 'Charlie row']);
+  });
+
+  await test.step('a key: the row that has the focus, not the open one', async () => {
+    await rowOf(c.id).focus();
+    await page.keyboard.press('e');
+    const done = page.getByRole('alertdialog');
+    await expect(done.getByRole('heading')).toHaveText('Done with “Charlie row”?');
+    await expect(done.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    // Settled: what it leaves open is read.
+    await expect(done.getByText('Looking at what it leaves open')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(done).toHaveCount(0);
+    await rowOf(c.id).focus();
+    await page.keyboard.press('x');
+    await expect(rowBox(c.id).locator('[data-chosen]')).toHaveAttribute('data-chosen', 'true');
+    await expect(rowBox(b.id).locator('[data-chosen]')).toHaveAttribute('data-chosen', 'false');
+  });
+
+  await test.step('while the setting accepts nothing, the entry opens it instead', async () => {
+    await page.request.patch('/api/settings', { data: { autoAccept: 'nothing' } });
+    await page.goto(`/sessions/${b.id}`);
+    await rowOf(a.id).click({ button: 'right' });
+    await own.click();
+    const way = menu.getByRole('menuitem', { name: /^Accept prompts by itself/ });
+    await expect(way).toContainText('Nothing is accepted yet: opens Settings, Permission prompts');
+    await way.click();
+    await expect(page).toHaveURL(/\/settings\?q=Accept/);
+    expect(await switched()).toEqual(['Alpha row', 'Charlie row']);
+  });
+  expect(problems).toEqual([]);
 });

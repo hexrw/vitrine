@@ -9,17 +9,12 @@ import type {
   ProjectsResponse,
   RemindersResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { resetState } from './reset.ts';
 import { openLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
-
-// What a test made on the server goes here and not in its `finally`: once the time limit is up, a
-// request there fails at once, and its error stands in the report in place of the step that hung.
-const cleanUp: (() => Promise<unknown>)[] = [];
-test.afterEach(async () => {
-  for (const undo of cleanUp.splice(0)) await undo();
-});
+const afterTest = undoneAfterEachTest();
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -46,7 +41,7 @@ test('one that comes due after To do was read and before the page listens shows'
   });
   expect(made.status()).toBe(200);
   const id = ((await made.json()) as { reminder: { reminderId: string } }).reminder.reminderId;
-  cleanUp.push(() => page.request.post(`/api/reminders/${id}/done`));
+  afterTest(() => page.request.post(`/api/reminders/${id}/done`));
   try {
     // The page's stream of changes opens once the reminder came due, as on a slow machine.
     let open = () => {};
@@ -155,7 +150,7 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     expect(started.status()).toBe(201);
     const session = ((await started.json()) as HostedSessionResponse).session;
     // It goes at the end: later specs count the sessions they start.
-    cleanUp.push(() =>
+    afterTest(() =>
       page.request.delete(`/api/hosted-sessions/${session.id}`, {
         headers: { 'X-Vitrine-Token': token },
       }),

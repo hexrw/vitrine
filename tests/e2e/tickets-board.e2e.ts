@@ -9,6 +9,7 @@ import type {
   ProjectsResponse,
   TicketSourceSettings,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { PULL_REQUESTS, SESSIONS, TICKET_BOARD_SEED, WORK_ITEMS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
@@ -17,6 +18,7 @@ import { keysReady } from './keys.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 const MORE_ISSUES = TICKET_BOARD_SEED.jira.map((issue) => ({ ...issue }));
 test.beforeAll(() => setJira({ issues: MORE_ISSUES }));
@@ -301,15 +303,12 @@ test('the project’s heading in the Sessions list leads to the board', async ({
   });
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
-  try {
-    await page.goto('/sessions');
-    await page.locator(`[data-group-heading="p:${project?.id}"]`).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open its tickets' }).click();
-    await expect(page).toHaveURL(new RegExp(`/p/${project?.id}/tickets$`));
-    await expect(ticket(page, RECEIPTS)).toBeVisible();
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  await page.goto('/sessions');
+  await page.locator(`[data-group-heading="p:${project?.id}"]`).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Open its tickets' }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${project?.id}/tickets$`));
+  await expect(ticket(page, RECEIPTS)).toBeVisible();
 });
 
 test('a paired device keeps the heading without a link, and the board says where it opens', async ({

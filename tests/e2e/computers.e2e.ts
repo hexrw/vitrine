@@ -17,6 +17,7 @@ import type {
   HostedSessionResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { openListFilters } from './column.ts';
 import { resetState } from './reset.ts';
 
@@ -50,6 +51,7 @@ async function stopSecond(): Promise<void> {
 }
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 test.beforeAll(() => startSecond());
 
 test.afterAll(async () => {
@@ -123,37 +125,37 @@ test('two computers are linked by a code; a change there is here; a row opens th
       '/api/hosted-sessions',
       { cwd, title: 'Stays on the first', cols: 100, rows: 30 },
     );
-    try {
-      const own = page.locator('[data-session-link]').filter({ hasText: 'Stays on the first' });
-      await expect(own).toBeVisible();
-      const only = async (name: string) => {
-        await openListFilters(page);
-        await page
-          .getByRole('group', { name: 'Computer', exact: true })
-          .getByRole('menuitemradio', { name })
-          .click();
-        await page.keyboard.press('Escape');
-        await page.keyboard.press('Escape');
-        await expect(page.getByRole('menu')).toHaveCount(0);
-      };
-      await only('Second');
-      await expect(own).toHaveCount(0);
-      await expect(line).toBeVisible();
-      await only('First');
-      await expect(listed).toHaveCount(0);
-      await expect(own).toBeVisible();
-      await page
-        .locator('[data-list-chips]')
-        .getByRole('button', { name: 'Remove the filter First' })
-        .click();
-      await expect(own).toBeVisible();
-      await expect(line).toBeVisible();
-    } finally {
+    const endHere = afterTest(async () => {
       const { token } = await ask<{ token: string }>(page, 'GET', '/api/hosted-sessions/token');
       await page.request.delete(`/api/hosted-sessions/${here.id}`, {
         headers: { 'X-Vitrine-Token': token },
       });
-    }
+    });
+    const own = page.locator('[data-session-link]').filter({ hasText: 'Stays on the first' });
+    await expect(own).toBeVisible();
+    const only = async (name: string) => {
+      await openListFilters(page);
+      await page
+        .getByRole('group', { name: 'Computer', exact: true })
+        .getByRole('menuitemradio', { name })
+        .click();
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    };
+    await only('Second');
+    await expect(own).toHaveCount(0);
+    await expect(line).toBeVisible();
+    await only('First');
+    await expect(listed).toHaveCount(0);
+    await expect(own).toBeVisible();
+    await page
+      .locator('[data-list-chips]')
+      .getByRole('button', { name: 'Remove the filter First' })
+      .click();
+    await expect(own).toBeVisible();
+    await expect(line).toBeVisible();
+    await endHere();
 
     // The open page hears of a change there by a kind of its own. Its stream is open first: a change
     // told before that reaches nobody.
@@ -280,46 +282,45 @@ test('Settings, Computers: what the other one may do here, raised after a questi
 }) => {
   const context = await browser.newContext({ baseURL: second.url });
   const there = await context.newPage();
-  try {
-    await there.goto('/sessions');
-    await page.goto('/sessions');
-    const made = await ask<ComputerCodeResponse>(there, 'POST', '/api/computers/code');
-    await ask<ComputerLinkResponse>(page, 'POST', '/api/computers', {
-      url: made.url,
-      code: made.code,
-    });
-
-    // Found by the words a person types.
-    await page.goto('/settings?q=what+it+may+do+here');
-    const row = page.locator('[data-computer] [data-computer-level]');
-    const may = row.getByRole('radiogroup', { name: 'What it may do here: Second' });
-    await expect(may.getByRole('radio', { name: 'Look' })).toBeChecked();
-    await expect(row).toContainText('See which sessions are here and what waits.');
-
-    // More is asked about first; Cancel leaves it, and the focus is back on the choice.
-    const work = may.getByRole('radio', { name: 'Work' });
-    const question = page.getByRole('alertdialog', { name: 'Let Second do more here: Work?' });
-    await work.click();
-    await expect(question).toContainText('this is close to a shell on this computer');
-    await question.getByRole('button', { name: 'Cancel' }).click();
-    await expect(question).toHaveCount(0);
-    await expect(work).toBeFocused();
-    await expect(row).toHaveAttribute('data-computer-level', 'look');
-    await work.click();
-    await question.getByRole('button', { name: 'Allow Work' }).click();
-    await expect(work).toBeChecked();
-    await expect(row).toContainText('Read and answer the sessions here');
-    expect((await other(page))?.level).toBe('work');
-
-    // Less is set at once.
-    await may.getByRole('radio', { name: 'Look' }).click();
-    await expect(row).toHaveAttribute('data-computer-level', 'look');
-    await expect(question).toHaveCount(0);
-    await expect(row).toContainText('See which sessions are here and what waits.');
-    expect((await other(page))?.level).toBe('look');
-  } finally {
+  afterTest(async () => {
     const linked = await other(page).catch(() => undefined);
     if (linked) await ask(page, 'POST', `/api/computers/${linked.id}/revoke`);
     await context.close();
-  }
+  });
+  await there.goto('/sessions');
+  await page.goto('/sessions');
+  const made = await ask<ComputerCodeResponse>(there, 'POST', '/api/computers/code');
+  await ask<ComputerLinkResponse>(page, 'POST', '/api/computers', {
+    url: made.url,
+    code: made.code,
+  });
+
+  // Found by the words a person types.
+  await page.goto('/settings?q=what+it+may+do+here');
+  const row = page.locator('[data-computer] [data-computer-level]');
+  const may = row.getByRole('radiogroup', { name: 'What it may do here: Second' });
+  await expect(may.getByRole('radio', { name: 'Look' })).toBeChecked();
+  await expect(row).toContainText('See which sessions are here and what waits.');
+
+  // More is asked about first; Cancel leaves it, and the focus is back on the choice.
+  const work = may.getByRole('radio', { name: 'Work' });
+  const question = page.getByRole('alertdialog', { name: 'Let Second do more here: Work?' });
+  await work.click();
+  await expect(question).toContainText('this is close to a shell on this computer');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(work).toBeFocused();
+  await expect(row).toHaveAttribute('data-computer-level', 'look');
+  await work.click();
+  await question.getByRole('button', { name: 'Allow Work' }).click();
+  await expect(work).toBeChecked();
+  await expect(row).toContainText('Read and answer the sessions here');
+  expect((await other(page))?.level).toBe('work');
+
+  // Less is set at once.
+  await may.getByRole('radio', { name: 'Look' }).click();
+  await expect(row).toHaveAttribute('data-computer-level', 'look');
+  await expect(question).toHaveCount(0);
+  await expect(row).toContainText('See which sessions are here and what waits.');
+  expect((await other(page))?.level).toBe('look');
 });

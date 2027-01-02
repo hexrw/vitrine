@@ -7,10 +7,12 @@ import type {
   ProjectsResponse,
   SettingsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 interface Shown {
   title: string;
@@ -114,24 +116,21 @@ test('one about a session has its title and picture, and a click opens the sessi
   });
   expect(made.status()).toBe(201);
   const { session } = (await made.json()) as HostedSessionResponse;
-  try {
-    // Until its Claude session is known, which the picture is asked for by.
-    await expect
-      .poll(async () => {
-        await send(page);
-        await expect(group(page).getByText('Shown by a page')).toBeVisible();
-        return (await shownIn(page)).at(-1)?.title;
-      })
-      .toBe(title);
-    const shown = (await shownIn(page)).at(-1);
-    expect(shown?.icon).toMatch(/^\/api\/sessions\/[^/]+\/icon\.png\?size=256$/);
-    const picture = await page.request.get(shown?.icon ?? '');
-    expect([picture.status(), picture.headers()['content-type']]).toEqual([200, 'image/png']);
-    await page.evaluate(() => (window as unknown as { pressHere: () => void }).pressHere());
-    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  // Until its Claude session is known, which the picture is asked for by.
+  await expect
+    .poll(async () => {
+      await send(page);
+      await expect(group(page).getByText('Shown by a page')).toBeVisible();
+      return (await shownIn(page)).at(-1)?.title;
+    })
+    .toBe(title);
+  const shown = (await shownIn(page)).at(-1);
+  expect(shown?.icon).toMatch(/^\/api\/sessions\/[^/]+\/icon\.png\?size=256$/);
+  const picture = await page.request.get(shown?.icon ?? '');
+  expect([picture.status(), picture.headers()['content-type']]).toEqual([200, 'image/png']);
+  await page.evaluate(() => (window as unknown as { pressHere: () => void }).pressHere());
+  await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
 });
 
 test('on a phone the kinds and the test fit the screen', async ({ page }) => {

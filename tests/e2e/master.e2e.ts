@@ -14,10 +14,12 @@ import type {
   HostedSessionsResponse,
   KeptDraftResponse,
 } from '@shared/types';
+import { undoneAfterEachTest } from './after-test.ts';
 import { CHECK_IN_TEXT } from './master-sdk.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message the master' });
 const chat = (page: Page) => page.getByRole('list', { name: 'Master' });
@@ -383,34 +385,32 @@ test('Act right away: chosen in the header’s menu, a start done at once with i
   await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
   await confirm.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.locator('[data-acting-right-away]')).toHaveText('Acting right away');
-  try {
-    await ask(page, 'start a session in shop that adds tax');
-    // No card to press: a done line in its place, with what was done and the first message.
-    const line = chat(page)
-      .locator('[data-done-line="right-away"][data-master-card="start"]')
-      .last();
-    await expect(line).toContainText('Started Cart tax');
-    await expect(line).toContainText('Add tax to the cart total.');
-    await expect(line).toContainText('Done right away');
-    await expect(line.getByRole('button', { name: 'Start it' })).toHaveCount(0);
-    await line.getByRole('button', { name: 'Stop and archive it' }).click();
-    await expect(line).toContainText('Put back');
-    await expect(line.getByRole('button', { name: 'Stop and archive it' })).toHaveCount(0);
-  } finally {
-    // Back to Ask with a card, as the other specs expect: turning it off never asks.
-    await menu.click();
-    await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
-    await expect(page.locator('[data-acting-right-away]')).toHaveCount(0);
-    await expect(confirm).toHaveCount(0);
-    // On again in the same browser session: no second question.
-    await menu.click();
-    await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
-    await expect(page.locator('[data-acting-right-away]')).toHaveText('Acting right away');
-    await expect(confirm).toHaveCount(0);
-    await menu.click();
-    await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
-    await expect(page.locator('[data-acting-right-away]')).toHaveCount(0);
-  }
+  // Back to Ask with a card, as the other tests expect, also when a step below fails.
+  afterTest(() => page.request.patch('/api/settings', { data: { masterConfirm: 'cards' } }));
+  await ask(page, 'start a session in shop that adds tax');
+  // No card to press: a done line in its place, with what was done and the first message.
+  const line = chat(page).locator('[data-done-line="right-away"][data-master-card="start"]').last();
+  await expect(line).toContainText('Started Cart tax');
+  await expect(line).toContainText('Add tax to the cart total.');
+  await expect(line).toContainText('Done right away');
+  await expect(line.getByRole('button', { name: 'Start it' })).toHaveCount(0);
+  await line.getByRole('button', { name: 'Stop and archive it' }).click();
+  await expect(line).toContainText('Put back');
+  await expect(line.getByRole('button', { name: 'Stop and archive it' })).toHaveCount(0);
+
+  // Back to Ask with a card: turning it off never asks.
+  await menu.click();
+  await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
+  await expect(page.locator('[data-acting-right-away]')).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  // On again in the same browser session: no second question.
+  await menu.click();
+  await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
+  await expect(page.locator('[data-acting-right-away]')).toHaveText('Acting right away');
+  await expect(confirm).toHaveCount(0);
+  await menu.click();
+  await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
+  await expect(page.locator('[data-acting-right-away]')).toHaveCount(0);
 });
 
 test('Send when idle: typed once the session’s turn ends, dropped when someone wrote to it first', async ({

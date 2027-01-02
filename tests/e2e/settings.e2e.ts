@@ -16,11 +16,13 @@ import type {
   ProjectsResponse,
   SettingsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -302,22 +304,19 @@ test('the terminal takes a new font size while open, keeping what it shows', asy
   });
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
-  try {
-    await page.goto(`/sessions/${session.id}`);
-    const rows = page.locator('.xterm-rows');
-    await expect(rows).toContainText(/fake claude \S+ ready/, { timeout: 15_000 });
-    const fontSize = () => rows.evaluate((el) => getComputedStyle(el).fontSize);
-    expect(await fontSize()).toBe('13px');
-    // Changed elsewhere (the command, another tab): this terminal follows, its screen kept.
-    await patch(page.request, { terminalFontSize: 15 });
-    await expect.poll(fontSize).toBe('15px');
-    // And again right after: within the settings' own short round (2 s), not the lists' 10 s.
-    await patch(page.request, { terminalFontSize: 17, terminalCursor: 'bar' });
-    await expect.poll(fontSize, { timeout: 6000 }).toBe('17px');
-    await expect(rows).toContainText(/fake claude \S+ ready/);
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  await page.goto(`/sessions/${session.id}`);
+  const rows = page.locator('.xterm-rows');
+  await expect(rows).toContainText(/fake claude \S+ ready/, { timeout: 15_000 });
+  const fontSize = () => rows.evaluate((el) => getComputedStyle(el).fontSize);
+  expect(await fontSize()).toBe('13px');
+  // Changed elsewhere (the command, another tab): this terminal follows, its screen kept.
+  await patch(page.request, { terminalFontSize: 15 });
+  await expect.poll(fontSize).toBe('15px');
+  // And again right after: within the settings' own short round (2 s), not the lists' 10 s.
+  await patch(page.request, { terminalFontSize: 17, terminalCursor: 'bar' });
+  await expect.poll(fontSize, { timeout: 6000 }).toBe('17px');
+  await expect(rows).toContainText(/fake claude \S+ ready/);
 });
 
 test('the sidebar: a page moved from the keyboard and one hidden; the start page', async ({
@@ -926,53 +925,49 @@ test('Settings stays in view at the sidebar’s foot at 1440 by 900', async ({ p
 test('new sessions’ start options: their rows, the folders checked here, the defaults the dialog reads', async ({
   page,
 }) => {
-  try {
-    await page.goto('/settings?group=sessions');
-    const main = page.getByRole('main');
-    for (const label of [
-      'New sessions: permissions',
-      'New sessions: effort',
-      'New sessions: other folders',
-    ]) {
-      await expect(main.getByText(label, { exact: true }).first()).toBeVisible();
-    }
-    // The e2e server's daemon is this build's: no line asks for a restart.
-    await expect(
-      main.getByText(/These apply once the session daemon has been restarted/),
-    ).toHaveCount(0);
-    // A folder that is not absolute is refused here, in words; an absolute one is saved.
-    const field = main.getByRole('textbox', { name: 'Add to New sessions: other folders' });
-    await field.fill('relative/docs');
-    await field.press('Enter');
-    await expect(main.getByRole('alert').filter({ hasText: 'relative/docs' })).toBeVisible();
-    const saved = page.waitForResponse(
-      (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
-    );
-    await field.fill('/Users/me/shared-docs');
-    await field.press('Enter');
-    await saved;
-    const settings = ((await (await page.request.get('/api/settings')).json()) as SettingsResponse)
-      .settings;
-    expect(settings.startAddDirs).toEqual(['/Users/me/shared-docs']);
-    expect(settings.startPermissionMode).toBe('default');
-    // A mode set here is what the New session dialog is prefilled with.
-    await patch(page.request, { startPermissionMode: 'plan' });
-    const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
-      token: string;
-    };
-    const info = await (
-      await page.request.get('/api/hosted-sessions/start-options', {
-        headers: { 'X-Vitrine-Token': token },
-      })
-    ).json();
-    expect(info).toEqual({
-      applies: true,
-      defaults: { permissionMode: 'plan', addDirs: ['/Users/me/shared-docs'] },
-      sdk: { applies: false, why: SDK_OFF, startBacking: 'terminal' },
-    });
-  } finally {
-    await resetAll(page.request);
+  await page.goto('/settings?group=sessions');
+  const main = page.getByRole('main');
+  for (const label of [
+    'New sessions: permissions',
+    'New sessions: effort',
+    'New sessions: other folders',
+  ]) {
+    await expect(main.getByText(label, { exact: true }).first()).toBeVisible();
   }
+  // The e2e server's daemon is this build's: no line asks for a restart.
+  await expect(
+    main.getByText(/These apply once the session daemon has been restarted/),
+  ).toHaveCount(0);
+  // A folder that is not absolute is refused here, in words; an absolute one is saved.
+  const field = main.getByRole('textbox', { name: 'Add to New sessions: other folders' });
+  await field.fill('relative/docs');
+  await field.press('Enter');
+  await expect(main.getByRole('alert').filter({ hasText: 'relative/docs' })).toBeVisible();
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+  );
+  await field.fill('/Users/me/shared-docs');
+  await field.press('Enter');
+  await saved;
+  const settings = ((await (await page.request.get('/api/settings')).json()) as SettingsResponse)
+    .settings;
+  expect(settings.startAddDirs).toEqual(['/Users/me/shared-docs']);
+  expect(settings.startPermissionMode).toBe('default');
+  // A mode set here is what the New session dialog is prefilled with.
+  await patch(page.request, { startPermissionMode: 'plan' });
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const info = await (
+    await page.request.get('/api/hosted-sessions/start-options', {
+      headers: { 'X-Vitrine-Token': token },
+    })
+  ).json();
+  expect(info).toEqual({
+    applies: true,
+    defaults: { permissionMode: 'plan', addDirs: ['/Users/me/shared-docs'] },
+    sdk: { applies: false, why: SDK_OFF, startBacking: 'terminal' },
+  });
 });
 
 test('carry on after the Mac slept: three choices in Scheduling, the cache’s one chosen by default', async ({

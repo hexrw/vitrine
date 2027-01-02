@@ -9,12 +9,14 @@
 // specs after this one (a title given here is taken back).
 import { expect, type Page, type Route, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { choosePage, column } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -281,33 +283,30 @@ test('hidden for long, a page lets go of the live updates; shown again, it takes
   await page.setViewportSize({ width: 1440, height: 900 });
   // The page's own clock, so half a minute hidden passes at once.
   await page.clock.install();
-  try {
-    await page.goto('/everything?group=sessions');
-    const card = page.locator(`main a[data-entry="s:${search.id}"]`);
-    await expect(card).toContainText(search.name);
-    await expect.poll(streams).toEqual([1]);
+  afterTest(() => rename(null));
+  await page.goto('/everything?group=sessions');
+  const card = page.locator(`main a[data-entry="s:${search.id}"]`);
+  await expect(card).toContainText(search.name);
+  await expect.poll(streams).toEqual([1]);
 
-    // A short look elsewhere closes nothing.
-    await say('hidden');
-    await page.clock.fastForward(25_000);
-    expect(await streams()).toEqual([1]);
-    // Past 30 s the stream is let go, and a change made meanwhile does not reach the page.
-    await page.clock.fastForward(6000);
-    await expect.poll(streams).toEqual([2]);
-    await rename('Search, renamed while the page was hidden');
-    await page.waitForTimeout(500);
-    await expect(card).toContainText(search.name);
-    expect(await streams()).toEqual([2]);
+  // A short look elsewhere closes nothing.
+  await say('hidden');
+  await page.clock.fastForward(25_000);
+  expect(await streams()).toEqual([1]);
+  // Past 30 s the stream is let go, and a change made meanwhile does not reach the page.
+  await page.clock.fastForward(6000);
+  await expect.poll(streams).toEqual([2]);
+  await rename('Search, renamed while the page was hidden');
+  await page.waitForTimeout(500);
+  await expect(card).toContainText(search.name);
+  expect(await streams()).toEqual([2]);
 
-    // Shown again: a new stream, and the change on the page, the board asked for once.
-    boards = 0;
-    await say('visible');
-    await expect.poll(streams).toEqual([2, 1]);
-    await expect(card).toContainText('Search, renamed while the page was hidden');
-    expect(boards).toBe(1);
-  } finally {
-    await rename(null);
-  }
+  // Shown again: a new stream, and the change on the page, the board asked for once.
+  boards = 0;
+  await say('visible');
+  await expect.poll(streams).toEqual([2, 1]);
+  await expect(card).toContainText('Search, renamed while the page was hidden');
+  expect(boards).toBe(1);
 });
 
 test('the error page at 390 px: nothing wider than the screen, every way out in reach', async ({
@@ -421,16 +420,13 @@ test('the Sessions page on a slow line: its pane says what it waits for, with no
     data: { cwd: projects.find((p) => p.name === 'shop')?.roots[0]?.path, cols: 100, rows: 30 },
   });
   const { session } = (await res.json()) as HostedSessionResponse;
-  try {
-    await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
-    const bringChat = await hold('**/assets/chat-view-*.js');
-    await page.goto(`/sessions/${session.id}`);
-    const reads = main.getByRole('status').filter({ hasText: 'Reading the conversation' });
-    await expect(reads).toBeVisible();
-    bringChat();
-    await expect(main.getByRole('textbox', { name: 'Message Claude' })).toBeVisible();
-    await expect(reads).toBeHidden();
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
+  const bringChat = await hold('**/assets/chat-view-*.js');
+  await page.goto(`/sessions/${session.id}`);
+  const reads = main.getByRole('status').filter({ hasText: 'Reading the conversation' });
+  await expect(reads).toBeVisible();
+  bringChat();
+  await expect(main.getByRole('textbox', { name: 'Message Claude' })).toBeVisible();
+  await expect(reads).toBeHidden();
 });
