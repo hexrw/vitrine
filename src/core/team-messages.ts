@@ -12,6 +12,7 @@
 // another session: `vitrine session prompt` types into any of them today and tells the owner, and so
 // does a member's message to those that are not its lead.
 import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { seenWords } from '../shared/seen-words.ts';
 import type {
   AppSettings,
   TeamMessage,
@@ -100,22 +101,13 @@ export const messagesOf = (db: Db, teamId: string, most = 100): TeamMessage[] =>
 
 // ---------------------------------------------------------------------- the text
 
-// Control characters but tab and new line, what breaks or turns a line, and all that no screen shows.
-const HIDDEN =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is taken out
-  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028-\u202e]|\p{Default_Ignorable_Code_Point}/gu;
 /** A line in Vitrine's own voice, whatever marks stand before it: a message's first line, a note. */
 const VITRINES_VOICE = /^[^\p{L}\n]*(\[\s*vitrine(?!\p{L})|vitrine\s*:)/imu;
 
 /** What one writes, as it is kept and typed: no secrets, nothing hidden, nothing in Vitrine's voice. */
 export function teamText(raw: unknown): string {
   if (typeof raw !== 'string') throw new TeamError('expected a text');
-  const text = redact(
-    raw
-      .replace(/\r\n?/g, '\n')
-      .replace(HIDDEN, '')
-      .replace(/\n{4,}/g, '\n\n\n'),
-  ).trim();
+  const text = redact(seenWords(raw).replace(/\n{4,}/g, '\n\n\n')).trim();
   if (!text) throw new TeamError('nothing to send: the text is empty');
   if (text.length > TEAM_TEXT_MAX) {
     throw new TeamError(
@@ -554,7 +546,7 @@ export const TEAM_CLAIMED_NOTE =
   'Vitrine: this prompt claims to come from a session of its team, but Vitrine has no record of sending it.';
 
 /** A text as a reader sees it, for a look at what it claims to be. */
-const plain = (text: string): string => text.replace(HIDDEN, '').normalize('NFKC').toLowerCase();
+const plain = (text: string): string => seenWords(text).normalize('NFKC').toLowerCase();
 
 /**
  * What the prompt hook says of a prompt: a team's message to this session, one that claims to be one,

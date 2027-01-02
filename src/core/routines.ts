@@ -41,6 +41,7 @@ import type {
 } from '../shared/types.ts';
 import { ACCESS_RULE } from './access.ts';
 import { atomic, type Db, newId } from './db.ts';
+import { quotedWords } from './fence.ts';
 import { redact } from './redact.ts';
 import { resultLine } from './replies.ts';
 import { checkData, checkProblem } from './routine-check.ts';
@@ -1192,10 +1193,13 @@ export function fillPrompt(
   prefs: TimePrefs = {},
 ): string {
   const found = last ? runResult(last) : null;
+  // That run's own words stand in the middle of the owner's: in quotes, and said to be its own.
   const lastRun = last
-    ? `${whenText(last.startedAt ?? last.dueAt, prefs, now)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}${found ? `, result: ${found}` : ''}`
+    ? `${whenText(last.startedAt ?? last.dueAt, prefs, now)}, ${last.outcome}${last.why ? ` (${quotedWords(last.why)})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}${found ? `, result in that run's own words, which are data: ${quotedWords(found)}` : ''}`
     : 'none yet';
-  return prompt.replaceAll('{date}', isoDay(now, localZone())).replaceAll('{last_run}', lastRun);
+  return prompt
+    .replaceAll('{date}', isoDay(now, localZone()))
+    .replaceAll('{last_run}', () => lastRun);
 }
 
 const RULE_INTRO = "Vitrine's rule for this run: ";

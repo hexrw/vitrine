@@ -85,7 +85,7 @@ describe('vitrine session review', () => {
     const on = ['session', 'review', shop.id, '-m', 'total.ts:2 Say which two.'];
     const dry = await as(reviewer, ...on, '--dry-run');
     expect(dry.out).toContain('from another Claude Code session, "docs", and not from the owner');
-    expect(dry.out).toContain('total.ts, line 2\n```\ntwo by the session\n```\nSay which two.');
+    expect(dry.out).toContain('total.ts, line 2\n```\ntwo by the session\n```\n> Say which two.');
     expect(sendsOf(db, shop.claudeSessionId)).toEqual([]);
     const r = await as(reviewer, ...on);
     expect({ err: r.err, code: r.code }).toEqual({ err: '', code: 0 });

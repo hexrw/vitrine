@@ -96,7 +96,7 @@ One line at its start, and with its next prompt when its team, its part or the l
 | Route | Does |
 |---|---|
 | `GET /api/hosted-sessions` | Sends `teams` (those that stand, in their order) and each record its `team` (id, part, word), both absent while teams are off |
-| `GET /api/teams/:id` | One team with who is in it and who was |
+| `GET /api/teams/:id` | One team with who is in it and who was, and its newest messages. Refused to a session, which has `vitrine team` |
 | `POST /api/teams` | Makes one: `name`, `goal`, `icon`, `members`, `lead` |
 | `PATCH /api/teams/:id` | Its name, goal, icon; `dissolved: false` brings an ended one back with those who were in it at its end, but for those in another team or moved to another computer since |
 | `PUT /api/teams/:id/members` | `add`, `remove`, `lead` (null: none), all of it or nothing; `undo` with `add`: their last stay goes on |

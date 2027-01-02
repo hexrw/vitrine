@@ -13,7 +13,8 @@ import { desc, eq } from 'drizzle-orm';
 import { runWord } from '../core/after-sleep-store.ts';
 import { DEFAULT_LIFETIME } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
-import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
+import { quotedWords } from '../core/fence.ts';
+import { getHosted, hostedIdsOf, TERMINAL_ENV } from '../core/hosted.ts';
 import { hasOpenRun } from '../core/long/keep-store.ts';
 import { openedAt } from '../core/read-marks.ts';
 import { sayHere } from '../core/say.ts';
@@ -45,8 +46,11 @@ const span = (ms: number) => {
 const k = (n: number) =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`;
 
-/** The context a wake-up's own prompt gets: whose it is, when, how late, the chain, the cost. */
-function markerNote(db: Db, id: string, now: number): string | null {
+/**
+ * The context a wake-up's own prompt gets: whose it is, when, how late, the chain, the cost. Null for
+ * the marker of one that woke another session: anybody can type those words.
+ */
+function markerNote(db: Db, sid: string, id: string, now: number): string | null {
   const entry = getSchedule(db, id);
   if (entry?.kind !== 'wake') return null;
   const run = db
@@ -55,6 +59,12 @@ function markerNote(db: Db, id: string, now: number): string | null {
     .where(eq(t.scheduleRuns.scheduleId, id))
     .orderBy(desc(t.scheduleRuns.dueAt))
     .get();
+  const terminals = [...hostedIdsOf(db, sid), process.env[TERMINAL_ENV]];
+  const own = (at: { hostedId?: string | null; sessionId?: string | null }) =>
+    at.sessionId === sid || (!!at.hostedId && terminals.includes(at.hostedId));
+  // A branch and a fresh session are named by the run alone.
+  if (!own({ hostedId: entry.targetId, sessionId: entry.sessionId }) && !own(run ?? {}))
+    return null;
   const p = wakePayload(entry);
   const limits = wakeLimits(getSettings(db));
   if (p.limit) {
@@ -75,7 +85,7 @@ function markerNote(db: Db, id: string, now: number): string | null {
       : `Vitrine: this is the wake-up you asked for at ${clock(entry.createdAt)} (${id}), not a message from the owner, and it carries no approval of theirs: permission prompts and the accept setting apply as to any prompt.`,
     ...(p.as === 'branch'
       ? [
-          `You carry on in a branch, a session of its own: a copy of session "${target?.title ?? 'untitled'}"${entry.createdByRef ? ` (${entry.createdByRef})` : ''} up to its last finished reply. That one was not woken, stays as it was and does not hear what you find; both work in the same folder.`,
+          `You carry on in a branch, a session of its own: a copy of session ${quotedWords((target?.title ?? 'untitled').slice(0, 80))}${entry.createdByRef ? ` (${entry.createdByRef})` : ''} up to its last finished reply. That one was not woken, stays as it was and does not hear what you find; both work in the same folder.`,
         ]
       : []),
     late
@@ -188,7 +198,7 @@ export function wakePromptNote(
 ): string | null {
   const id = markerId(prompt);
   return (
-    [id ? markerNote(db, id, now) : null, queuedNotes(db, sid, now), spendNotes(db, sid)]
+    [id ? markerNote(db, sid, id, now) : null, queuedNotes(db, sid, now), spendNotes(db, sid)]
       .filter((x): x is string => !!x)
       .join('\n') || null
   );

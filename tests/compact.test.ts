@@ -490,3 +490,10 @@ describe('the settings', () => {
     expect(() => checkSetting(dir, 'x'.repeat(600))).toThrow('compactHandoffDir');
   });
 });
+
+test('what to keep is typed as one line of text, with no key in it', async () => {
+  const { clean } = await import('../src/cli/compact.ts');
+  expect(clean(' the test\n plan\u001b[201~ and\u0015\u0003 the ports\u007f ')).toBe(
+    'the test plan[201~ and the ports',
+  );
+});

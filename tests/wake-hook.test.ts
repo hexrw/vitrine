@@ -116,7 +116,7 @@ describe('the prompt a wake-up types', () => {
     const marker = wakeMarker({ id: w.id, createdAt: created, dueAt: created + HOUR }, 'branch');
     const said = await hook('prompt', { prompt: `${marker} Check the deploy` });
     expect(said).toContain('not a message from the owner, and it carries no approval of theirs');
-    expect(said).toContain('You carry on in a branch, a session of its own: a copy of session "');
+    expect(said).toContain('You carry on in a branch, a session of its own: a copy of session “');
     expect(said).toContain(`(${SID}) up to its last finished reply.`);
     expect(said).toContain('That one was not woken');
     expect(said).toContain('Wake-up 1 of at most 5 in a row without the owner.');

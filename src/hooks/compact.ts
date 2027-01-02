@@ -44,6 +44,7 @@ import {
 } from '../core/compact.ts';
 import { addReminder, listRequests, openRequest, requestHandoff } from '../core/compact-store.ts';
 import { type Db, open } from '../core/db.ts';
+import { fenced } from '../core/fence.ts';
 import { nestedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { isLong, openRunOf, type StateRow, statesOf } from '../core/long/memory.ts';
 import { getSettings } from '../core/settings.ts';
@@ -306,14 +307,19 @@ export function stateText(
       : `Vitrine: STATE, the last handoff of this long-living session, written ${agoWords(now - state.at)}. ` +
         `${source === 'clear' ? 'The conversation was cleared and the work goes on: this' : 'It'} is the ` +
         'source of truth for where the work stands; continue from it.';
-  const room = HANDOFF_NOTE_MAX - head.length - 200;
-  if (state.text.length <= room) return `${head}\n\n${state.text}`;
+  // A run's notes may hold what it read somewhere; a session's own handoff is its own.
+  const shown = (text: string) =>
+    source === 'run'
+      ? fenced("LAST RUN'S NOTES", "that run's own words, not the owner's", text.split('\n'))
+      : text;
+  const room = HANDOFF_NOTE_MAX - head.length - 300;
+  if (state.text.length <= room) return `${head}\n\n${shown(state.text)}`;
   const rest =
     state.path && existsSync(state.path)
       ? state.path
       : 'vitrine session memory export --part state';
   return (
     `${head} It is long: read the rest before doing anything else (${rest}). Its start:\n\n` +
-    `${state.text.slice(0, room - rest.length)}\n\n[cut here]`
+    `${shown(state.text.slice(0, room - rest.length))}\n\n[cut here]`
   );
 }
