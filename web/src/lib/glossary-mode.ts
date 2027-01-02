@@ -34,6 +34,8 @@ export const MODE = {
   phone: 'A phone always shows the simple view.',
   /** The same on a paired device that is no computer (lib/device.ts, alwaysSimple). */
   device: 'A paired phone or tablet always shows the simple view.',
+  /** On a phone, the last line of its More sheet: where the pages it leaves out are. */
+  onComputer: 'Every page shows on a computer in Advanced mode.',
   /** Said once the switch has flipped. */
   nowAdvanced: 'Advanced mode is on',
   nowSimple: 'Simple view',

@@ -39,6 +39,7 @@ import { useMode } from '@/hooks/use-mode';
 import { usePhoneLandscape } from '@/hooks/use-phone';
 import { useSaveSetting } from '@/hooks/use-save-setting';
 import { nextTheme } from '@/lib/column';
+import { MODE } from '@/lib/glossary-mode';
 import {
   ASK_HELPER,
   COLUMN,
@@ -339,6 +340,11 @@ export function PhoneBar(): ReactNode {
                   );
                 })}
               </ul>
+              {group.id === 'pages' && modes.phone && (
+                <p data-more-modes="" className="px-3 text-muted-foreground text-xs">
+                  {MODE.onComputer}
+                </p>
+              )}
             </div>
           ))}
         </SheetContent>

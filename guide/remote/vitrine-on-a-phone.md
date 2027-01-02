@@ -13,7 +13,7 @@ A phone, and any touch screen less than 640 pixels wide, shows Vitrine in a layo
 
 The sidebar gives way to a bar at the bottom of the screen: **Sessions**, **To do** with the count of what needs you, **Inbox** with its unread count, and **More**. The current place is marked. The bar hides while the keyboard is up or while you write in a chat's box.
 
-**More** opens a sheet, **More pages and actions**. Its **Pages** are **Search**, **Settings** and the other pages the simple view shows (the **Map** ([On a phone](../sessions/the-map.md#on-a-phone)), **Usage** and this **Guide**), with the master where it is on. Its **Actions** are **New session**, **Ask the helper** where it is on, the palette (the list of every session, page and action you can type in), the theme, and **Refresh**, which asks again for everything on screen, as a phone has no pull to refresh. While a session is open it also has **Views and actions**, that session's own menu.
+**More** opens a sheet, **More pages and actions**. Its **Pages** are **Search**, **Settings** and the other pages the simple view shows (the **Map** ([On a phone](../sessions/the-map.md#on-a-phone)), **Usage** and this **Guide**), with the master where it is on, and a line that says where the others are: on a computer, in [Advanced mode](../start/start-here.md#advanced-mode). Its **Actions** are **New session**, **Ask the helper** where it is on, the palette (the list of every session, page and action you can type in), the theme, and **Refresh**, which asks again for everything on screen, as a phone has no pull to refresh. While a session is open it also has **Views and actions**, that session's own menu.
 
 ## Sessions is home
 

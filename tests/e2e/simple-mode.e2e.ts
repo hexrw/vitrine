@@ -360,6 +360,10 @@ test('a phone at 390 px is simple whatever the setting; a narrow desktop window 
     await expect(more.locator('[data-more-entry="usage"]')).toBeVisible();
     await expect(more.locator('[data-more-entry="board"]')).toHaveCount(0);
     await expect(tab.locator('[data-more="mode"], [data-mode-switch]')).toHaveCount(0);
+    // It says where the others are.
+    await expect(more.locator('[data-more-modes]')).toHaveText(
+      'Every page shows on a computer in Advanced mode.',
+    );
   } finally {
     await phone.close();
   }
