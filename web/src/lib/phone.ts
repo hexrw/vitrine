@@ -71,8 +71,7 @@ export const BAR_ENTRIES: readonly BarEntry[] = [
 
 /** The entry the page in view belongs to: a session's and a team's are under Sessions, the rest More. */
 export function barPlace(pathname: string): BarPlace {
-  if (pathname === '/' || /^\/(sessions|terminals|s|team|blocked)(\/|$)/.test(pathname))
-    return 'sessions';
+  if (pathname === '/' || /^\/(sessions|terminals|s|team)(\/|$)/.test(pathname)) return 'sessions';
   if (/^\/todo(\/|$)/.test(pathname)) return 'todo';
   if (/^\/inbox(\/|$)/.test(pathname)) return 'inbox';
   return 'more';
@@ -97,6 +96,7 @@ const PAGE_PATH: Partial<Record<SidebarItem, string>> = {
   days: '/days',
   projects: '/projects',
   usage: '/usage',
+  blocked: '/blocked',
   data: '/data',
   storage: '/storage',
   trash: '/trash',

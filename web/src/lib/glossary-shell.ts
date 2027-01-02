@@ -38,6 +38,8 @@ export const COLUMN = {
   days: 'Day by day',
   projects: 'Projects',
   usage: 'Usage',
+  /** What was refused, across sessions: the word of @shared/blocked-words, which loads later. */
+  blocked: 'Blocked',
   data: 'Data',
   storage: 'Storage and backup',
   trash: 'Trash',

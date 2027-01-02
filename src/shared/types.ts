@@ -2731,6 +2731,8 @@ export type SidebarItem =
   | 'days'
   | 'projects'
   | 'usage'
+  /** What was refused across sessions (docs/blocked.md). Older builds drop it from a stored order. */
+  | 'blocked'
   | 'data'
   | 'storage'
   | 'trash'

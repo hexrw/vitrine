@@ -533,6 +533,7 @@ const PAGES = [
   'trash',
   'storage',
   'data',
+  'blocked',
 ] as const;
 
 async function runOpenPage(
@@ -611,6 +612,9 @@ async function runOpenPage(
     }
     case 'trash':
       [path, title] = ['/trash', pageName('trash')];
+      break;
+    case 'blocked':
+      [path, title] = ['/blocked', pageName('blocked')];
       break;
     case 'storage':
       [path, title] = ['/storage', pageName('storage')];

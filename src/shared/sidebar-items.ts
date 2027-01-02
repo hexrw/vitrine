@@ -17,6 +17,7 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   'days',
   'projects',
   'usage',
+  'blocked',
   'data',
   'storage',
   'trash',
@@ -26,6 +27,7 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
 
 /** The system pages, at the sidebar's foot; the rest are its main list. */
 export const SIDEBAR_SYSTEM: readonly SidebarItem[] = [
+  'blocked',
   'data',
   'storage',
   'trash',

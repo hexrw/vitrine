@@ -42,7 +42,7 @@ The helper is a quick chat on every page (⌘J; [The helper](../agents/the-helpe
 
 - **Everything**, as an icon in the sidebar: the full history of what sessions produced ([Everything](../search-and-data/everything.md)).
 - As icons under it, or under **More pages** in a low window: **Map**, **Calendar**, **Routines**, **Improvements**, **Skills**, **Day by day**, **Projects** and **Usage**.
-- At the foot **Master**, and under **More pages** there **Storage and backup**, **Trash** and **Data** (every table of Vitrine's store, read-only).
+- At the foot **Master**, and under **More pages** there **Blocked** (what sessions were refused, and why), **Storage and backup**, **Trash** and **Data** (every table of Vitrine's store, read-only).
 
 The **Vault** page shows in both views once the vault is on ([The vault and 2FA codes](../vault/the-vault.md)).
 

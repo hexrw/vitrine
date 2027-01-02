@@ -113,6 +113,7 @@ export const COLUMN: Table<SidebarItem | ColumnPart> = {
   days: 'advanced',
   projects: 'advanced',
   usage: 'both',
+  blocked: 'both',
   data: 'mac',
   storage: 'advanced',
   trash: 'advanced',
