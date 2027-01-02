@@ -32,8 +32,11 @@ export const COLUMN = {
   pages: 'Pages',
   foot: 'Settings and help',
   more: 'More pages',
+  /** The Search page (`/`), which the palette leads to. */
   search: 'Search everything',
-  /** The word beside Search's icon, short for its name. */
+  /** What the rail's Search and a phone's open: the palette. Its key follows where there is one. */
+  palette: 'Search and commands',
+  /** The word under Search's icon, short for its name. */
   searchWord: 'Search',
   days: 'Day by day',
   projects: 'Projects',
@@ -81,7 +84,7 @@ export const PHONE = {
   /** That sheet's two groups. */
   morePages: 'Pages',
   moreActions: 'Actions',
-  /** The palette there, in one line. */
+  /** The palette's field there, in one line. */
   palette: 'Go to or search anything',
   /** Asks again for everything on screen: a phone has no pull to refresh. */
   refresh: 'Refresh',

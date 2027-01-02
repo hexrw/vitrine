@@ -24,3 +24,13 @@ export function keyLabel(key: string, mac = true): string {
   if (both) return mac ? both[0] : both[1];
   return LABELS[key] ?? (key.length === 1 ? key.toUpperCase() : key);
 }
+
+/** The palette's key as the keymap has it; the rail says it without loading the whole map. */
+export const PALETTE_CHORD = 'Mod+k';
+
+/** A chord in few letters, as under an icon: ⌘K on a Mac, Ctrl K elsewhere. */
+export const chordLabel = (chord: string, mac = true): string =>
+  chord
+    .split('+')
+    .map((key) => keyLabel(key, mac))
+    .join(mac ? '' : ' ');

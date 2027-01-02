@@ -29,14 +29,14 @@ export function columnWidth(stored: string | null, windowWidth: number, scale = 
   return clampColumn(dragged ? n : COLUMN_DEFAULT * scale, windowWidth);
 }
 
-/** A page the rail leads to: one of the sidebar's list, or Search. */
+/** An icon of the rail's: a page of the sidebar's list, or Search, which opens the palette. */
 export type ColumnIcon = SidebarItem | 'search';
 
-/** The main pages, in their usual order: at the rail's top, each with its word under its icon. */
+/** The main ones, in their usual order: at the rail's top, each with its word under its icon. */
 export const WORDED: readonly ColumnIcon[] = ['sessions', 'map', 'todo', 'inbox', 'search'];
 
 /**
- * The rail's pages: the main ones, which always show, and the others. Once the owner has set an
+ * The rail's pages: the main ones, which give way last, and the others. Once the owner has set an
  * order (`ordered`) the main ones follow it too, Search last.
  */
 export function railPages(
@@ -58,19 +58,46 @@ export interface RailSize {
 }
 
 /**
- * Which of the other pages fit under the main ones in `height` px; More takes the rest, from the
- * bottom up. Nothing measured yet (0): all of them.
+ * What `height` px have room for: the main pages (`mains`: how many), the others, and under them
+ * the switch between the modes (`mode`: this device has one), as tall as a main page. More takes
+ * the rest. The others give way first, from the bottom up, then the switch: no other page shows
+ * where it has no room. Last go the main pages, from the bottom up too. Not measured yet (null):
+ * all of them.
  */
 export function railFit<T>(
   others: readonly T[],
   mains: number,
-  height: number,
+  height: number | null,
   size: RailSize,
-): { shown: T[]; more: T[] } {
-  if (height <= 0) return { shown: [...others], more: [] };
-  const left = height - mains * (size.main + size.gap);
-  const fit = Math.max(0, Math.floor((left + size.gap) / (size.other + size.gap)));
-  return { shown: others.slice(0, fit), more: others.slice(fit) };
+  mode = false,
+): { mains: number; shown: T[]; more: T[]; mode: boolean } {
+  if (height === null) return { mains, shown: [...others], more: [], mode };
+  // What is left under so many places of a main page's height, with a gap for the next one.
+  const under = (places: number) => height + size.gap - places * (size.main + size.gap);
+  const fits = Math.min(mains, Math.max(0, Math.floor(under(0) / (size.main + size.gap))));
+  if (mode && under(mains + 1) < 0) {
+    return { mains: fits, shown: [], more: [...others], mode: false };
+  }
+  const left = under(mode ? mains + 1 : mains);
+  const fit = Math.max(0, Math.floor(left / (size.other + size.gap)));
+  return { mains: fits, shown: others.slice(0, fit), more: others.slice(fit), mode };
+}
+
+/**
+ * Where the switch between the simple view and Advanced mode stands: on the rail; in More while the
+ * rail is too short for it (`fits`: railFit's `mode`); and in the Sessions dropdown too while the
+ * window is so narrow that the rail is a drawer. A phone is always simple and has it nowhere.
+ */
+export function modePlaces(s: { phone: boolean; narrow: boolean; fits: boolean }): {
+  rail: boolean;
+  more: boolean;
+  switcher: boolean;
+} {
+  return {
+    rail: !s.phone && s.fits,
+    more: !s.phone && !s.fits,
+    switcher: !s.phone && s.narrow,
+  };
 }
 
 /**

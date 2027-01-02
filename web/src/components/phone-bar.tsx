@@ -7,7 +7,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useRouter } from '@tanstack/react-router';
 import {
   Bot,
-  Command,
   Ellipsis,
   Inbox,
   ListChecks,
@@ -39,6 +38,7 @@ import { useMode } from '@/hooks/use-mode';
 import { usePhoneLandscape } from '@/hooks/use-phone';
 import { useSaveSetting } from '@/hooks/use-save-setting';
 import { nextTheme } from '@/lib/column';
+import { MODE } from '@/lib/glossary-mode';
 import {
   ASK_HELPER,
   COLUMN,
@@ -76,8 +76,7 @@ const BAR: Record<BarPlace, { label: string; icon: LucideIcon }> = {
 
 const ACTION: Record<Exclude<MoreAction, 'theme'>, { label: string; icon: LucideIcon }> = {
   newSession: { label: NEW_SESSION, icon: Plus },
-  search: { label: COLUMN.search, icon: Search },
-  palette: { label: PHONE.palette, icon: Command },
+  search: { label: COLUMN.palette, icon: Search },
   master: { label: MASTER, icon: Bot },
   helper: { label: ASK_HELPER, icon: MessageCircleQuestion },
   settings: { label: COLUMN.settings, icon: Settings },
@@ -185,8 +184,6 @@ export function PhoneBar(): ReactNode {
       case 'newSession':
         return go('/sessions?new=true');
       case 'search':
-        return go('/search');
-      case 'palette':
         return setPaletteOpen(true);
       case 'master':
         return go('/master');
@@ -345,6 +342,11 @@ export function PhoneBar(): ReactNode {
                   );
                 })}
               </ul>
+              {group.id === 'pages' && modes.phone && (
+                <p data-more-modes="" className="px-3 text-muted-foreground text-xs">
+                  {MODE.onComputer}
+                </p>
+              )}
             </div>
           ))}
         </SheetContent>

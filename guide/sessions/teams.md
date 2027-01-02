@@ -12,7 +12,7 @@ Being in a team gives a session no power over the others. It can read what they 
 
 ## Make a team
 
-1. Turn on Advanced mode (at the foot of the sidebar).
+1. Turn on Advanced mode: **Advanced**, the switch in the sidebar under the pages' icons.
 2. In the Sessions list open a row's menu, or choose several rows first, and press **Add to team**, then **New team…**.
 3. Give it a name and, in a sentence or two, its goal: every session of the team can read it. You can change both later.
 

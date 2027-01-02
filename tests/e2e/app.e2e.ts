@@ -12,7 +12,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { column } from './column.ts';
+import { column, paletteButton } from './column.ts';
 import {
   ACTIONS,
   CART_GOAL,
@@ -171,9 +171,9 @@ const LONG_FADE = `
 test('a press whose release comes under a change of page still clicks', async ({ page }) => {
   await board(page);
   await page.addStyleTag({ content: LONG_FADE });
-  const link = column(page).getByRole('link', { name: 'Search everything', exact: true });
+  const link = column(page).getByRole('link', { name: 'Inbox', exact: true });
   const box = await link.boundingBox();
-  if (!box) throw new Error('the Search link has no box');
+  if (!box) throw new Error('the Inbox link has no box');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   // The page changes between the press and its release, which then lands on <html>.
@@ -186,7 +186,7 @@ test('a press whose release comes under a change of page still clicks', async ({
   );
   expect(covered).toBe(true);
   await page.mouse.up();
-  await expect(page).toHaveURL(/\/search/);
+  await expect(page).toHaveURL(/\/inbox/);
 });
 
 test('the board shows each session in its group, with the unread ones marked', async ({ page }) => {
@@ -541,12 +541,17 @@ test('pinning lifts a session above the groups; the order follows the sort', asy
 
 test('search finds a phrase and opens the place it was found', async ({ page }) => {
   await board(page);
-  await page
-    .getByRole('link', { name: /^Search/ })
-    .first()
+  // Search in the sidebar opens the palette, whose line leads to the Search page with the words.
+  await paletteButton(page).click();
+  const palette = page.getByRole('dialog');
+  await palette.getByRole('combobox').fill(SEARCH_PHRASE);
+  await palette
+    .getByRole('option', { name: `Search everything for “${SEARCH_PHRASE}”`, exact: true })
     .click();
-  await expect(page).toHaveURL(/\/search/);
-  await page.getByRole('searchbox', { name: 'Search everything' }).fill(SEARCH_PHRASE);
+  await expect(page).toHaveURL(/\/search\?q=/);
+  await expect(page.getByRole('searchbox', { name: 'Search everything' })).toHaveValue(
+    SEARCH_PHRASE,
+  );
   const hit = page.getByRole('main').getByRole('link', { name: having(CART_ITEMS.note) });
   await expect(hit).toBeVisible();
   await hit.click();
