@@ -1,6 +1,9 @@
 // Talking to the Vitrine server.
+
+import { FROM_HEADER } from '@shared/sent-hint';
 import type { ErrorResponse } from '@shared/types';
 import { isWrite, listsChange, OwnWrites } from '@/lib/change-rounds';
+import { pageHints } from '@/lib/sent-from';
 
 /** This page's own writes: the changes they bring are shown at once (api/live.ts). */
 export const ownWrites = new OwnWrites(() => Date.now());
@@ -65,6 +68,16 @@ export const requestFacts = (path: string, init: RequestInit = {}): RequestFacts
 const known = new Map<string, { etag: string; body: unknown }>();
 const KNOWN_MAX = 200;
 
+/** Where this page is shown, as it says with what the owner writes (docs/sent-from.md). */
+export const hintsNow = (): string =>
+  typeof window === 'undefined'
+    ? ''
+    : pageHints({
+        desktop: '__VITRINE_DESKTOP__' in window,
+        width: window.innerWidth,
+        touches: navigator.maxTouchPoints,
+      });
+
 /** How a request goes out: `fetch`, or an upload that tells the share sent (api/upload.ts). */
 export type Fetch = (path: string, init: RequestInit & { headers: Headers }) => Promise<Response>;
 
@@ -78,6 +91,7 @@ export async function api<T>(
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
   const request = requestFacts(path, init);
   const get = request.method === 'GET';
+  if (!get) headers.set(FROM_HEADER, hintsNow());
   const held = get ? known.get(path) : undefined;
   if (held) headers.set('If-None-Match', held.etag);
   const answered = isWrite(request.method ?? 'GET') && listsChange(path) ? ownWrites.begin() : null;

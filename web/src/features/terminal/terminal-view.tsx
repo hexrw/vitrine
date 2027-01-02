@@ -31,7 +31,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ApiError } from '@/api/client';
+import { ApiError, hintsNow } from '@/api/client';
 import { hostedApi, terminalToken, useHostedAction } from '@/api/hosted';
 import { holdStream } from '@/api/page-shown';
 import { Phrase } from '@/components/empty-state';
@@ -732,7 +732,7 @@ export function TerminalView({
       },
       {
         token: (fresh) => terminalToken(fresh),
-        url: (token, size) => terminalUrl(window.location, sessionId, token, size),
+        url: (token, size) => terminalUrl(window.location, sessionId, token, size, hintsNow()),
         socket: (url) => new WebSocket(url),
         size: () => (mayClaim(attachedOnce ? 'again' : 'attach') ? fitSize() : null),
         probe: () => probeSession(sessionId),
