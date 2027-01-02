@@ -38,6 +38,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - write one message to several: [From the Map](../sessions/the-map.md#send-one-message-to-several)
 - know what happened while I was gone: [The Inbox](../todo/the-inbox.md)
 - see why one is stuck, and let it go on: [A blocked session](../sessions/blocked-sessions.md)
+- see where I wrote a message, and have sessions answer shorter on my phone: [Where you write from](../chat/where-you-write-from.md)
 - read what sessions were refused, and by whom: [Everything refused](../sessions/blocked-sessions.md#read-everything-that-was-refused)
 - see what one did, with pictures: [What it made](../sessions/see-what-a-session-made.md)
 - comment on the lines it changed: [Comment on changes](../sessions/comment-on-changes.md)

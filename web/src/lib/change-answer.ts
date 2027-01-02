@@ -3,6 +3,7 @@
 // what the form holds first, the ways of telling the session, where an answer was given, the
 // search in the list. Plain data, no DOM.
 import { type AnswerTarget, answerChoice } from '@shared/answers';
+import { placeWords } from '@shared/sent-from';
 import type { GivenAnswer, QuestionRecord } from '@shared/types';
 import { type AnswerPlan, answerPlan } from './answers';
 import { ANSWER, CHANGE, DEFAULTS, GIVEN } from './glossary-todo';
@@ -64,9 +65,10 @@ export function changePlan(target: AnswerTarget, now: number): AnswerPlan {
 
 /** Where the answer that stands was given: "on your phone"; null when nothing says. */
 export function givenWhere(
-  q: Pick<QuestionRecord, 'answer' | 'answerFrom' | 'settledBy'>,
+  q: Pick<QuestionRecord, 'answer' | 'answerFrom' | 'settledBy' | 'sentFrom'>,
 ): string | null {
   if (q.answer?.startsWith(DEFAULTS.answer(''))) return GIVEN.byDefault;
+  if (q.sentFrom) return GIVEN.place(placeWords(q.sentFrom));
   if (q.answerFrom) return GIVEN.from[q.answerFrom];
   return q.settledBy === 'chat' ? GIVEN.chat : null;
 }

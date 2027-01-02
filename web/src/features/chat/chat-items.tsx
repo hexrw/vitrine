@@ -31,6 +31,7 @@ import { settingsQuery } from '@/api/queries';
 import { CodeBlock, CopyButton } from '@/components/code-block';
 import { DiffLines } from '@/components/diff-lines';
 import { OutLink } from '@/components/out-link';
+import { SentMark } from '@/components/sent-mark';
 import { type Shape, StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -218,6 +219,9 @@ export function PromptBubble({
       aside={
         <>
           {more && <span className="-my-2 flex pointer-coarse:-my-3">{more}</span>}
+          {item.sentFrom && !item.sentBy && !wakeUp && !carryOn && (
+            <SentMark from={item.sentFrom} time={item.at === null ? null : clock(item.at)} />
+          )}
           {item.at !== null && clock(item.at)}
         </>
       }

@@ -299,6 +299,20 @@ pub fn small_may_load(small: Small, url: &Url, address: &Url) -> bool {
     }
 }
 
+/// What the app's web views call themselves: what each system's own one says, and the app's word
+/// after it, by which the server tells the app from a browser on this computer (docs/sent-from.md).
+/// A web view takes its user agent whole or not at all, so the system's part is written out.
+pub fn user_agent(version: &str, mac: bool) -> String {
+    let engine = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+    if mac {
+        format!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) {engine} VitrineDesktop/{version}")
+    } else {
+        format!(
+            "Mozilla/5.0 (X11; Linux x86_64) {engine} Version/18.0 Safari/605.1.15 VitrineDesktop/{version}"
+        )
+    }
+}
+
 /// The origin whose page may hide a small window and call the commands of the main window, as
 /// the run-time capabilities name it: a URL pattern, in which the colons of `[::1]` would each
 /// start a name.
@@ -820,6 +834,20 @@ mod tests {
             r#"{"address":"http://example.com"}"#,
         ] {
             assert_eq!(install_address(Some(broken)), default, "{broken}");
+        }
+    }
+
+    #[test]
+    fn the_user_agent_ends_with_the_app_s_own_word() {
+        let mac = user_agent("1.2.3", true);
+        assert!(
+            mac.contains("Macintosh") && !mac.contains("Safari/"),
+            "{mac}"
+        );
+        let linux = user_agent("1.2.3", false);
+        assert!(linux.contains("X11; Linux"), "{linux}");
+        for said in [mac, linux] {
+            assert!(said.ends_with(" VitrineDesktop/1.2.3"), "{said}");
         }
     }
 

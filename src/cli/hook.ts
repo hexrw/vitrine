@@ -35,7 +35,8 @@
 //                  and, when the session has open questions or action items, which they are and how
 //                  to close one the owner settled (src/hooks/settle.ts): only when the open list
 //                  changed, after a compaction or /clear, or 20 of the owner's prompts after;
-//                  what the owner changed of a long-living session's memory (src/hooks/long.ts)
+//                  what the owner changed of a long-living session's memory (src/hooks/long.ts);
+//                  where the owner writes from, when that changed (src/hooks/sent-from.ts)
 //   pre-compact    before Claude Code compacts by itself: what the summary of a long-living session
 //                  must keep, as plain words (src/hooks/long.ts); nothing for any other session
 //   stop           once a turn, the open questions the owner's words recorded this turn may have
@@ -146,6 +147,7 @@ import { overlapNote } from '../hooks/overlap.ts';
 import { claudeJsonPath, syncMcpEntry } from '../hooks/question-tool.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import { endOfWorkNote, noteTold, sectionsBlock } from '../hooks/sections.ts';
+import { forgetPlace, type PromptOf, sentFromNote } from '../hooks/sent-from.ts';
 import {
   backupPath,
   editSettingsFile,
@@ -476,6 +478,16 @@ function masterNews(said: 'master' | 'claimed' | null): string | null {
 const teamSendNews = (said: 'team' | 'claimed'): string =>
   said === 'team' ? TEAM_NOTE : TEAM_CLAIMED_NOTE;
 
+/** Where the owner writes from, when that changed (src/hooks/sent-from.ts). Never fails the prompt. */
+async function placeNews(sid: string, prompt: PromptOf): Promise<string | null> {
+  try {
+    return await sentFromNote(open(), sid, prompt);
+  } catch (error) {
+    logError('sent-from', error);
+    return null;
+  }
+}
+
 /**
  * The owner corrected the session (src/hooks/improve.ts): the improvements' word, twice at most,
  * an hour apart. Never for a prompt the master typed, nor in a claude started inside another
@@ -684,7 +696,10 @@ async function sessionStart(data: Data): Promise<string | null> {
   if (!usableId(sid)) return null;
   if (data.source === 'startup') pruneStates();
   // The conversation lost what the open-items note said: the next prompt says it again.
-  if (data.source === 'compact' || data.source === 'clear') forgetTold(sid);
+  if (data.source === 'compact' || data.source === 'clear') {
+    forgetTold(sid);
+    forgetPlace(sid);
+  }
   const nested = nestedCheck(sid);
   const db = open();
   // In a terminal the session daemon runs: that record now resumes this Claude session (never
@@ -881,6 +896,7 @@ async function prompt(data: Data): Promise<string | null> {
   }
   const first = joined(
     byTeam ? teamSendNews(byTeam) : masterNews(said),
+    await placeNews(sid, { text: str(data.prompt) ?? '', said, nested }),
     answersNews(sid, str(data.prompt) ?? ''),
     pendingAnnouncement(sid),
     todoNews(sid),

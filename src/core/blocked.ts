@@ -34,6 +34,7 @@ import {
   WHOLE_INPUT,
 } from '../shared/blocked-action.ts';
 import { BLOCKED_BY, BLOCKER_NEEDS } from '../shared/blocked-words.ts';
+import { readSent } from '../shared/sent-from.ts';
 import { settingOf } from '../shared/settings-registry.ts';
 import type {
   BlockedBy,
@@ -41,6 +42,7 @@ import type {
   BlockedResponse,
   Blocker,
   BlockerNeeds,
+  SentFrom,
   SessionBlocker,
 } from '../shared/types.ts';
 import { isOn, leavesSandbox } from './auto-accept.ts';
@@ -101,6 +103,12 @@ const toEvent = (row: EventRow): BlockedEvent => ({
   blockerId: row.blockerId,
 });
 
+/** Where the answer came from, beside the answer it belongs to. */
+function answeredFrom(row: BlockerRow): Pick<Blocker, 'answerFrom'> {
+  const from = row.answer === null ? null : readSent(row.answerFrom);
+  return from ? { answerFrom: from } : {};
+}
+
 const toBlocker = (row: BlockerRow): Blocker => ({
   id: row.id,
   sessionId: row.sessionId,
@@ -122,6 +130,7 @@ const toBlocker = (row: BlockerRow): Blocker => ({
   clearedAt: row.clearedAt,
   clearedBy: oneOf(['session', 'owner', 'vitrine'] as const, row.clearedBy),
   answer: row.answer,
+  ...answeredFrom(row),
 });
 
 const openRows = (db: Db, where?: SQL): BlockerRow[] =>
@@ -726,8 +735,18 @@ const standingOne = (db: Db, id: string): Blocker => {
 export const blockerToAnswer = standingOne;
 
 /** The owner told the session what to do. Refused again, the blocker stands again. */
-export const answerBlocker = (db: Db, id: string, text: string, now = Date.now()): Blocker =>
-  clear(db, standingOne(db, id).id, 'owner', clip(redact(text.trim()), ANSWER_MAX), now);
+export function answerBlocker(
+  db: Db,
+  id: string,
+  text: string,
+  now = Date.now(),
+  from: SentFrom | null = null,
+): Blocker {
+  const { id: known } = standingOne(db, id);
+  const answerFrom = from && JSON.stringify(from);
+  db.update(t.blockers).set({ answerFrom }).where(eq(t.blockers.id, known)).run();
+  return clear(db, known, 'owner', clip(redact(text.trim()), ANSWER_MAX), now);
+}
 
 /** Not a blocker, says the owner: refusals of the same action make none again for a day. */
 export function dismissBlocker(db: Db, id: string, now = Date.now()): Blocker {

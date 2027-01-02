@@ -288,6 +288,8 @@ export const GIVEN = {
     command: 'with vitrine answer',
     claude: 'in Claude Code',
   } satisfies Record<AnswerFrom, string>,
+  /** The same where the place itself is known (docs/sent-from.md): "from the iPhone app". */
+  place: (place: string) => `from ${place}`,
   chat: 'in the chat',
   byDefault: 'going with its default',
 } as const;

@@ -5,6 +5,7 @@
 // are columns; each kind's own fields live in `data` as JSON. Every write that
 // changes a record's text, state or fields also stores it as a new version.
 import { and, asc, desc, eq, inArray, isNull, max, type SQL, sql } from 'drizzle-orm';
+import { readSent } from '../shared/sent-from.ts';
 import {
   ACTION_KINDS,
   type ActionKind,
@@ -579,6 +580,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
   if (!isKind(row.kind)) return null;
   const d = parseData(row.data);
   const author = (v: string) => authorOf(v) ?? 'agent';
+  const sentFrom = readSent(d.sentFrom);
   const base = {
     id: row.id,
     sessionId: row.sessionId,
@@ -591,6 +593,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
     updatedAt: row.updatedAt,
     closedAt: row.closedAt,
     closedBy: row.closedAt === null ? null : (authorOf(row.closedBy) ?? author(row.updatedBy)),
+    ...(sentFrom ? { sentFrom } : {}),
   };
   switch (row.kind) {
     case 'goal':
@@ -1030,6 +1033,7 @@ export function updateRecord(
       // Closed again, it is a new answer, not a change of the one before.
       delete data.change;
       if (options.internal?.answerFrom === undefined) delete data.answerFrom;
+      if (options.internal?.sentFrom === undefined) delete data.sentFrom;
     }
     for (const [key, value] of Object.entries(options.internal ?? {})) {
       if (value === null) delete data[key];

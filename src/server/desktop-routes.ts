@@ -25,6 +25,7 @@ import { getHosted, listHosted, toHosted, withSdkStatus } from '../core/hosted.t
 import { MachineReader } from '../core/machine-reads.ts';
 import { menuActions, ranSaved, savedById, workFor } from '../core/saved-actions.ts';
 import * as t from '../core/schema.ts';
+import { noteWord } from '../core/sent-from.ts';
 import { getSettings } from '../core/settings.ts';
 import { answerRequest, claimWork, endWork, requestById, settle } from '../core/system-requests.ts';
 import { withLifecycle } from '../daemon/archive.ts';
@@ -174,6 +175,8 @@ export function desktopRoutes(
     if (!asked || wholeOf(asked, getSettings(db)) !== whole) return c.json({ error: CHANGED }, 409);
     try {
       const result = await live.respond(asked.id, { kind: answer });
+      // Pressed on a notification of the app's, which proved that it asks.
+      if (result.outcome === 'answered') noteWord(db, asked.sessionId, { kind: 'desktop' });
       if (result.outcome === 'gone') return c.json({ error: CHANGED }, 409);
       return c.json(result satisfies ChatAnswerResponse);
     } catch (error) {

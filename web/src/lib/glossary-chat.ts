@@ -76,6 +76,8 @@ export const CHAT = {
   sentBy: 'Sent by the session',
   sentBySelf: 'Sent by this session itself',
   sentByAnother: 'Sent by another session',
+  /** The mark on the owner's own message: where they wrote it, and when (docs/sent-from.md). */
+  sentFrom: (place: string, at: string | null) => `Sent from ${place}${at ? `, ${at}` : ''}`,
   claude: 'Claude',
   images: (n: number) => plural(n, 'image', 'images'),
   image: (n: number) => `Image ${n}`,

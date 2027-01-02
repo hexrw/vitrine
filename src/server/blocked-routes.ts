@@ -16,6 +16,7 @@ import {
 import { sessionTitles, settleBlockers } from '../core/blocked-notices.ts';
 import type { Db } from '../core/db.ts';
 import { HostedError } from '../core/hosted.ts';
+import { sendAsOwner } from '../core/sent-from.ts';
 import { BLOCKED_BY } from '../shared/blocked-words.ts';
 import type {
   BlockedResponse,
@@ -24,6 +25,7 @@ import type {
   SessionBlockedResponse,
 } from '../shared/types.ts';
 import { SEND_ID_MAX, SendOnce } from './send-once.ts';
+import { sentFrom } from './sent-from.ts';
 
 const SESSION_ID = /^[\w.-]{1,100}$/;
 
@@ -90,8 +92,9 @@ export function blockerBridgeRoutes(
         const blocker = blockerToAnswer(db, id);
         const hosted = hostedFor(db, blocker.sessionId);
         if (!hosted) throw new HostedError(NOT_RUN_HERE, 409);
-        await prompt(hosted.id, text);
-        const answered = answerBlocker(db, id, text);
+        const from = sentFrom(c, db);
+        await sendAsOwner(db, hosted, { via: 'answer', text, from }, () => prompt(hosted.id, text));
+        const answered = answerBlocker(db, id, text, Date.now(), from);
         settleBlockers(db, [answered]);
         notify([answered.sessionId]);
         return { blocker: answered };
