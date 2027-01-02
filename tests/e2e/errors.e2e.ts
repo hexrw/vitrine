@@ -338,7 +338,22 @@ test('a slow or broken line: what nothing waits for takes nothing with it, and a
   await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
   start();
   await expect(column(page)).toBeVisible();
-  await expect(page.locator('.first-wait')).toHaveCount(0);
+  await expect(page.locator('#root > .first-wait')).toHaveCount(0);
+
+  // The Sessions list's file is on its way: its column says so, and has the list when it is here.
+  let bring = () => {};
+  const list = new Promise<void>((done) => {
+    bring = done;
+  });
+  await page.route('**/assets/sessions-host-*.js', async (route) => {
+    await list;
+    await route.continue();
+  });
+  await page.goto('/everything');
+  await expect(column(page).getByRole('status', { name: 'Loading' })).toBeVisible();
+  bring();
+  await expect(column(page).locator('[data-column-list] > *').first()).toBeVisible();
+  await expect(column(page).getByRole('status', { name: 'Loading' })).toBeHidden();
 
   // The toasts' file breaks off once. The page stays as it is, and the toasts come a moment later.
   let asked = 0;

@@ -2675,8 +2675,8 @@ html[data-phone] [data-card-line][data-variant][data-size] {
 }
 
 /*
- * What index.html shows until the program is here. Late, so that a page which opens at once shows
- * nothing in between; under the notch of a phone it keeps clear of it.
+ * What index.html shows until the program is here, and the column until its list is. Late, so that
+ * a page which opens at once shows nothing in between; under a phone's notch it keeps clear of it.
  */
 .first-wait {
   padding-top: max(1rem, env(safe-area-inset-top));

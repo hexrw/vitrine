@@ -55,6 +55,7 @@ import {
   SidebarHeader,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { helperOnMac, setHelperOpen } from '@/features/helper/helper-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
@@ -729,7 +730,22 @@ export function AppSidebar({
         </div>
         {/* The Sessions list draws here (components/column-slot.ts); folded, the rail alone shows. */}
         <SidebarContent className="min-w-0 gap-0 overflow-hidden group-data-[collapsible=icon]:hidden">
-          <div ref={setColumnSlot} data-column-list="" className="flex min-h-0 flex-1 flex-col" />
+          <div
+            ref={setColumnSlot}
+            data-column-list=""
+            className="peer flex min-h-0 flex-1 flex-col empty:hidden"
+          />
+          {/* Its code is on its way: seconds on a slow connection, and an empty column until then. */}
+          <div
+            role="status"
+            aria-label="Loading"
+            className="first-wait hidden gap-2 px-2 peer-empty:grid"
+          >
+            <Skeleton className="mx-1 mb-1 h-5 w-20" />
+            <Skeleton className="h-12" />
+            <Skeleton className="h-12" />
+            <Skeleton className="h-12" />
+          </div>
         </SidebarContent>
         {!isMobile && <ColumnResizer width={width} rail={rail} onWidth={onWidth} />}
       </nav>
