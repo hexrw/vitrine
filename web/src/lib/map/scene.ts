@@ -32,7 +32,7 @@ import type {
 } from '@shared/types';
 import { type ComputerRow, computerLabel, lastSeenOf, rowsOf } from '../computers';
 import { MAP } from '../glossary-map';
-import { hostedLook, hostedTitle } from '../hosted';
+import { blockerNow, hostedLook, hostedTitle } from '../hosted';
 import { type MarkOf, projectMark } from '../icons';
 import { rowFailed } from '../session-row';
 import { sessionMark } from '../session-tint';
@@ -133,7 +133,7 @@ function hostedNode(s: HostedSession, team: TeamBrief | undefined, now: number):
     title,
     mark,
     color: colorOf(mark),
-    shape: rowFailed(s, now) ? 'failed' : SHAPE[state],
+    shape: blockerNow(s) ? 'blocked' : rowFailed(s, now) ? 'failed' : SHAPE[state],
     word: look.label,
     waits: state === 'needs',
     blocked: isBlocked(s),

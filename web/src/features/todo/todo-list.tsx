@@ -85,6 +85,8 @@ function lineData(line: TodoLine): Record<string, string | undefined> {
       return { 'data-native-dialog': line.ask.session.id };
     case 'screen':
       return { 'data-screen-ask': line.hosted.id };
+    case 'blocker':
+      return { 'data-todo-blocker': line.entry.blocker.id };
     case 'system':
       return { 'data-system-line': line.ask.id };
     case 'automation':

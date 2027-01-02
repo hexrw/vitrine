@@ -1,6 +1,7 @@
 // The Sessions page's home pane (features/terminal/home-pane.tsx), as plain logic: what needs the
 // owner in To do's order, a line each, the since-mark (the server's, lib/read-marks.ts) and the row
 // of pictures and videos made after it (docs/web.md, "The home pane").
+import { BLOCKED, blockerLine } from '@shared/blocked-words';
 import { waitsOnOwner } from '@shared/late-answer';
 import type {
   Day,
@@ -8,9 +9,11 @@ import type {
   MilestoneThumb,
   SessionCard,
   SystemAsk,
+  TodoBlocker,
   TodoDialog,
   TodoItem,
   TodoResponse,
+  TodoSession,
 } from '@shared/types';
 import type { Marks } from './card-mark';
 import { isoDay } from './days';
@@ -30,6 +33,7 @@ import { sessionMark } from './session-tint';
 import { systemDialog } from './system-asks';
 import {
   automationKey,
+  blockerKey,
   filterTodo,
   improvementKey,
   reminderKey,
@@ -50,19 +54,23 @@ export const WALL_CAP = 4;
 export type NeedsCard =
   | { kind: 'dialog'; key: string; dialog: TodoDialog }
   | { kind: 'system'; key: string; dialog: TodoDialog; ask: SystemAsk }
+  | { kind: 'blocker'; key: string; entry: TodoBlocker }
   | { kind: 'item'; key: string; item: TodoItem };
 
 /**
- * What needs the owner, in To do's order: Claude Code's own dialogs (a question, a held
+ * What needs the owner, in To do's order: what blocks a session, Claude Code's own dialogs (a question, a held
  * permission), what sessions ask the desktop app to do (`system`), then the open action items and
  * questions as To do lists them (`filterTodo`), without those their sessions went on without.
  */
 export function needsCards(
-  todo: Pick<TodoResponse, 'items' | 'dialogs'> | undefined,
+  todo: Pick<TodoResponse, 'items' | 'dialogs' | 'blockers'> | undefined,
   system: readonly SystemAsk[] = [],
 ): NeedsCard[] {
   if (!todo) return [];
   return [
+    ...(todo.blockers ?? []).map(
+      (entry): NeedsCard => ({ kind: 'blocker', key: blockerKey(entry), entry }),
+    ),
     ...(todo.dialogs ?? []).map(
       (dialog): NeedsCard => ({ kind: 'dialog', key: `dialog-${dialog.session.id}`, dialog }),
     ),
@@ -143,6 +151,28 @@ function systemLine(card: Extract<NeedsCard, { kind: 'system' }>): HomeLine {
     check: null,
   };
 }
+
+function blockerLineOf(card: Extract<NeedsCard, { kind: 'blocker' }>): HomeLine {
+  const { blocker, session } = card.entry;
+  return {
+    key: card.key,
+    session: session.id,
+    what: BLOCKED,
+    text: blockerLine(blocker),
+    at: blocker.since,
+    card,
+    hosted: null,
+    check: null,
+  };
+}
+
+/** The session a card is about. */
+export const cardSession = (card: NeedsCard): TodoSession =>
+  card.kind === 'item'
+    ? card.item.session
+    : card.kind === 'blocker'
+      ? card.entry.session
+      : card.dialog.session;
 
 function itemLine(card: Extract<NeedsCard, { kind: 'item' }>): HomeLine {
   const r = card.item.record;
@@ -226,7 +256,7 @@ function todoLines(todo: HomeTodo, kinds: 'first' | 'last'): HomeLine[] {
 }
 
 /**
- * What "Needs you" lists, the most urgent first: Claude Code's own dialogs, the sessions Vitrine
+ * What "Needs you" lists, the most urgent first: what blocks a session, Claude Code's own dialogs, the sessions Vitrine
  * runs that ask on their own screen before Claude has a status, what sessions ask to have done on
  * this computer, the routines and held wake-ups and the reminders that came due, the open items (`needsCards`), the sessions that wait for the
  * owner's check, newest first, and the improvements to decide. As many lines as `needsYou`
@@ -259,6 +289,7 @@ export function needsLines(
     }),
   );
   return [
+    ...cards.flatMap((c) => (c.kind === 'blocker' ? [blockerLineOf(c)] : [])),
     ...cards.flatMap((c) => (c.kind === 'dialog' ? [dialogLine(c)] : [])),
     ...screens,
     ...cards.flatMap((c) => (c.kind === 'system' ? [systemLine(c)] : [])),
@@ -278,7 +309,7 @@ export function homeMark(line: HomeLine, marks: Marks): MarkOf | null {
   if (hosted) return sessionMark(hosted, rowTitle(hosted).name);
   if (check) return marks.session(check.id, displayTitle(check).name);
   if (todo) return line.session === line.key ? null : marks.session(line.session, todo.title);
-  const from = card?.kind === 'item' ? card.item.session : card?.dialog.session;
+  const from = card && cardSession(card);
   return from ? marks.session(from.id, todoSessionTitle(from).name) : null;
 }
 
@@ -355,6 +386,7 @@ export const todoSecond = (line: HomeLine): string | null =>
 
 /** A session stands still until this is answered: its mark is the diamond, any other's a ring. */
 export const holdsUp = (line: Pick<HomeLine, 'card' | 'hosted'>): boolean =>
+  line.card?.kind === 'blocker' ||
   line.card?.kind === 'dialog' ||
   // The session goes on while the action it proposed is unread.
   (line.card?.kind === 'system' && line.card.ask.action !== 'propose') ||

@@ -32,7 +32,7 @@ import { closesMenu } from '@/lib/attachments';
 import { modEnter } from '@/lib/composing';
 import { COLD } from '@/lib/glossary-context';
 import { MAP_SEVERAL } from '@/lib/glossary-map';
-import { hostedTitle, rowTitle } from '@/lib/hosted';
+import { blockerNow, hostedTitle, rowTitle } from '@/lib/hosted';
 import { inOrder, type SendRow, sendRows, TEXT_MAX } from '@/lib/map/several';
 import { type Sent, SeveralRun } from '@/lib/map/several-run';
 import { kindOffer } from '@/lib/session-kind';
@@ -288,7 +288,7 @@ function Recipient({
               {!(row.cost && stateOf(session) === 'sleeping') && (
                 <span className="inline-flex items-start gap-1 align-top">
                   <span className="grid h-4 shrink-0 place-items-center">
-                    <StateMark state={stateOf(session)} />
+                    <StateMark state={stateOf(session)} blocked={blockerNow(session) !== null} />
                   </span>
                   {row.words}
                 </span>

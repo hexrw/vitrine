@@ -2,6 +2,8 @@
 export type Shape =
   /** Waits on the owner: a filled diamond. */
   | 'waiting'
+  /** Cannot go on: a filled octagon with a bar, as a stop sign. */
+  | 'blocked'
   /** Working: a filled circle. */
   | 'working'
   /** Idle, the owner's turn: a ring. */

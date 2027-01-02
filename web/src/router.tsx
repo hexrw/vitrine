@@ -31,6 +31,7 @@ import { movedInside, noteArrival } from '@/features/terminal/arrival';
 import '@/features/terminal/looking';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
+import { parseBlockedSearch } from '@/lib/blocked';
 import { sessionsOfTicket } from '@/lib/board-shell';
 import { crossFades } from '@/lib/cross-fade';
 import { parseDataSearch } from '@/lib/data-search';
@@ -470,6 +471,17 @@ const guideRoute = createRoute({
   ),
 });
 
+/** What was refused across sessions, and what blocks one: `/blocked`, `/blocked?session=<id>`. */
+const blockedRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/blocked',
+  validateSearch: parseBlockedSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/blocked-route')),
+    'BlockedRoute',
+  ),
+});
+
 /** Disk use, cleanup, retention and backup: `/storage`. */
 const storageRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -571,6 +583,7 @@ const routeTree = rootRoute.addChildren([
   dataRoute,
   storageRoute,
   guideRoute,
+  blockedRoute,
   terminalsRoute,
   oldTerminalsRoute,
   skillsRoute,

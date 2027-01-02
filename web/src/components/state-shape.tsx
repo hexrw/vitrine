@@ -14,6 +14,7 @@ export type { Shape };
 const RING = 'rounded-full border-[1.5px] border-mark-quiet';
 const DRAWN: Record<Shape, string> = {
   waiting: 'size-[0.5rem] rotate-45 rounded-[1px] bg-mark-waiting',
+  blocked: '',
   working: 'size-[0.5rem] rounded-full bg-mark-busy',
   idle: `size-[0.5rem] ${RING}`,
   asleep: 'h-[1.5px] w-[0.5rem] bg-mark-quiet',
@@ -26,6 +27,13 @@ function inside(shape: Shape): ReactNode {
   // The colour on the drawing itself: a menu's line sets the colour of an icon that has none.
   if (shape === 'failed')
     return <X className="size-[0.75rem] text-destructive" strokeWidth={2.25} />;
+  if (shape === 'blocked')
+    return (
+      <svg viewBox="0 0 12 12" className="size-[0.75rem]" aria-hidden="true">
+        <path d="M4 .5h4L11.5 4v4L8 11.5H4L.5 8V4z" className="fill-mark-waiting" />
+        <path d="M3.25 6h5.5" className="stroke-background" strokeWidth="1.75" />
+      </svg>
+    );
   if (shape === 'done')
     return <Check className="size-[0.75rem] text-mark-quiet" strokeWidth={2.25} />;
   if (shape === 'elsewhere') return <span className="size-[3px] rounded-full bg-mark-quiet" />;

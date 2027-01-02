@@ -125,8 +125,9 @@ export function secondLine(
   now: number,
   asks: string | null = null,
 ): { text: string; tone: 'plain' | 'waiting' | 'blocked' } | null {
-  if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   const state = stateOf(s);
+  // What blocks it is said even of one that stopped with an error.
+  if (state !== 'needs' && rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   if (state === 'needs') return { text: asks ?? line.text, tone: 'waiting' };
   const blocked = isArchived(s) ? null : blockedWords(s);
   if (blocked) return { text: blocked, tone: 'blocked' };

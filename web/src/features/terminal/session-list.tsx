@@ -75,7 +75,7 @@ import { CONTEXT } from '@/lib/glossary-context';
 import { TEAM } from '@/lib/glossary-team';
 import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
 import { heavyLabel, heavyTimes, heavyTone } from '@/lib/heavy-mark';
-import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
+import { automaticTitle, blockerNow, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { projectMark } from '@/lib/icons';
 import type { LifecycleLimits } from '@/lib/lifecycle';
 import { partShows } from '@/lib/modes';
@@ -1574,7 +1574,14 @@ function Row({
                   />
                 )
               }
-              state={<StateMark state={state} failed={failed} label={look.label} />}
+              state={
+                <StateMark
+                  state={state}
+                  failed={failed}
+                  blocked={blockerNow(s) !== null}
+                  label={look.label}
+                />
+              }
               unread={unseen}
               second={
                 second && (
