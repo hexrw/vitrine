@@ -23,6 +23,7 @@ import {
   MessageCircle,
   Monitor,
   Moon,
+  Network,
   Repeat,
   Search,
   Settings,
@@ -34,7 +35,6 @@ import {
 } from 'lucide-react';
 import {
   type KeyboardEvent,
-  lazy,
   type PointerEvent,
   type ReactNode,
   Suspense,
@@ -46,6 +46,7 @@ import {
 import { settingsQuery } from '@/api/queries';
 import { setColumnSlot } from '@/components/column-slot';
 import { LazyPopover } from '@/components/lazy-popover';
+import { quietLazy } from '@/components/quiet-lazy';
 import { Button } from '@/components/ui/button';
 import {
   Sidebar,
@@ -54,6 +55,7 @@ import {
   SidebarHeader,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { helperOnMac, setHelperOpen } from '@/features/helper/helper-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
@@ -70,14 +72,19 @@ import {
   railPages,
   WORDED,
 } from '@/lib/column';
+import { ADVANCED_MODE, MODE } from '@/lib/glossary-mode';
 import {
   ASK_HELPER,
+  CALENDAR_PAGE,
   COLUMN,
   EVERYTHING,
   IMPROVEMENTS_PAGE,
   INBOX_ABOUT,
   INBOX_PAGE,
+  MAP_ABOUT,
+  MAP_PAGE,
   MASTER,
+  ROUTINES_PAGE,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
   SKILLS_ABOUT,
@@ -86,23 +93,22 @@ import {
   TODO_ABOUT,
   TODO_PAGE,
   VAULT_PAGE,
-} from '@/lib/glossary';
-import { ADVANCED_MODE, MODE } from '@/lib/glossary-mode';
-import { CALENDAR_PAGE } from '@/lib/glossary-reminders';
-import { ROUTINES_PAGE } from '@/lib/glossary-routine-mark';
-import { columnShows, partShows } from '@/lib/modes';
+} from '@/lib/glossary-shell';
+import { columnShows, partShows } from '@/lib/modes-shell';
 import { ownOrder, sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
 import { oneTabStop } from './one-tab-stop';
 
 // How many action items and questions wait on the owner: its own chunk, after the rail is drawn.
-const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
+const TodoBadge = quietLazy(() => import('@/features/todo/todo-badge'));
 // How many notifications are unread in the Inbox: its own chunk too.
-const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
+const InboxBadge = quietLazy(() => import('@/features/inbox/inbox-badge'));
 // The plan's limit nearest to it, when one is near: its own chunk too.
-const LimitsBadge = lazy(() => import('@/features/usage/limits-badge'));
+// This machine's load, only while it is strained or critical: its own chunk too.
+const LoadMark = quietLazy(() => import('@/features/storage/load-mark'));
+const LimitsBadge = quietLazy(() => import('@/features/usage/limits-badge'));
 // The heavy slot, while someone holds it or waits for it: its own chunk too.
-const RailSlot = lazy(() => import('@/features/terminal/slot-indicator'));
+const RailSlot = quietLazy(() => import('@/features/terminal/slot-indicator'));
 
 export const THEMES: Record<Theme, { label: string; icon: LucideIcon }> = {
   light: { label: 'Light', icon: Sun },
@@ -123,6 +129,7 @@ export const ICON: Record<Page, LucideIcon> = {
   improvements: Lightbulb,
   vault: Vault,
   sessions: SquareTerminal,
+  map: Network,
   skills: Library,
   days: CalendarDays,
   projects: FolderKanban,
@@ -147,6 +154,7 @@ export const NAME: Record<Page, string> = {
   improvements: IMPROVEMENTS_PAGE,
   vault: VAULT_PAGE,
   sessions: SESSIONS_PAGE,
+  map: MAP_PAGE,
   skills: SKILLS_PAGE,
   days: COLUMN.days,
   projects: COLUMN.projects,
@@ -173,6 +181,7 @@ const KEYS: Partial<Record<Page, string>> = {
   improvements: 'G V',
   vault: 'G E',
   sessions: 'G C',
+  map: 'G W',
   skills: 'G K',
   days: 'G D',
   projects: 'G P',
@@ -189,6 +198,7 @@ const ABOUT: Partial<Record<Page, string>> = {
   inbox: INBOX_ABOUT,
   todo: TODO_ABOUT,
   sessions: SESSIONS_ABOUT,
+  map: MAP_ABOUT,
   skills: SKILLS_ABOUT,
 };
 
@@ -244,6 +254,8 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/vault" {...bits} />;
     case 'sessions':
       return <Link to="/sessions/{-$id}" params={{ id: undefined }} {...bits} />;
+    case 'map':
+      return <Link to="/map" {...bits} />;
     case 'skills':
       return <Link to="/skills/{-$id}" params={{ id: undefined }} {...bits} />;
     case 'days':
@@ -490,7 +502,9 @@ export function AppSidebar({
   rail: number;
   onWidth: (px: number | null) => void;
 }) {
-  const location = useLocation();
+  // Only what the column shows of the address: pages keep more in it, as one moves about in them.
+  const path = useLocation({ select: (l) => l.pathname });
+  const unread = useLocation({ select: (l) => !!(l.search as { unread?: unknown }).unread });
   const { setOpenMobile, openMobile, isMobile } = useSidebar();
   const settings = useQuery(settingsQuery).data?.settings;
   const saveSetting = useSaveSetting();
@@ -498,10 +512,8 @@ export function AppSidebar({
   const [roomRef, room, pagesBox] = useHeight();
   const [slotAsked, setSlotAsked] = useState(false);
 
-  const search = location.search as Record<string, unknown>;
-  const path = location.pathname;
   const active: Record<Page, boolean> = {
-    board: path === '/everything' && !search.unread,
+    board: path === '/everything' && !unread,
     unread: false,
     inbox: path === '/inbox',
     todo: path === '/todo',
@@ -509,11 +521,12 @@ export function AppSidebar({
     routines: path === '/routines',
     improvements: path === '/improvements',
     vault: path === '/vault',
-    sessions: path.startsWith('/sessions'),
+    sessions: path.startsWith('/sessions') || path.startsWith('/team/'),
     skills: path.startsWith('/skills'),
+    map: path === '/map',
     days: path === '/days',
     projects: path === '/projects' || path.startsWith('/p/'),
-    usage: path === '/usage',
+    usage: path === '/usage' || path === '/usage/limits',
     data: path === '/data',
     storage: path === '/storage',
     trash: path === '/trash',
@@ -534,7 +547,7 @@ export function AppSidebar({
   const improvements = settings?.improvements !== false;
   // The vault's page shows only while its setting is on (docs/vault.md).
   const vault = settings?.vault === true;
-  // The simple mode's pages (lib/modes.ts): Sessions, To do, the Inbox, Usage, Search, the Guide,
+  // The simple mode's pages (lib/modes.ts): Sessions, the Map, To do, the Inbox, Usage, Search, the Guide,
   // Settings.
   const modes = useMode();
   const pages = railPages(
@@ -670,6 +683,7 @@ export function AppSidebar({
                 {slot && (
                   <RailSlot asked={slotAsked} onAsked={setSlotAsked} className={RAIL_ITEM} />
                 )}
+                {partShows('load', modes.ctx) && <LoadMark className={RAIL_ITEM} />}
                 <LimitsBadge className={RAIL_ITEM} />
               </Suspense>
               <More
@@ -716,7 +730,22 @@ export function AppSidebar({
         </div>
         {/* The Sessions list draws here (components/column-slot.ts); folded, the rail alone shows. */}
         <SidebarContent className="min-w-0 gap-0 overflow-hidden group-data-[collapsible=icon]:hidden">
-          <div ref={setColumnSlot} data-column-list="" className="flex min-h-0 flex-1 flex-col" />
+          <div
+            ref={setColumnSlot}
+            data-column-list=""
+            className="peer flex min-h-0 flex-1 flex-col empty:hidden"
+          />
+          {/* Its code is on its way: seconds on a slow connection, and an empty column until then. */}
+          <div
+            role="status"
+            aria-label="Loading"
+            className="first-wait hidden gap-2 px-2 peer-empty:grid"
+          >
+            <Skeleton className="mx-1 mb-1 h-5 w-20" />
+            <Skeleton className="h-12" />
+            <Skeleton className="h-12" />
+            <Skeleton className="h-12" />
+          </div>
         </SidebarContent>
         {!isMobile && <ColumnResizer width={width} rail={rail} onWidth={onWidth} />}
       </nav>

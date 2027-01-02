@@ -85,6 +85,31 @@ const bash = (sid: string, command: string) => ({
   tool_use_id: 'toolu_01',
 });
 
+describe('instructions and subagent-start', () => {
+  test('a session Vitrine runs, one started elsewhere and a subagent are each told their text', async () => {
+    const start = (sid: string, VITRINE_TERMINAL: string, source = 'startup') =>
+      hook('instructions', { ...base(sid, 'SessionStart'), source }, { VITRINE_TERMINAL });
+    const hosted = await start('told-hosted', 'some-terminal');
+    expect(hosted).toMatchObject({ code: 0, err: '' });
+    expect(hosted.context?.hookEventName).toBe('SessionStart');
+    expect(hosted.context?.additionalContext).toContain('What they ask of every session');
+    expect((await start('told-hosted', 'some-terminal', 'resume')).out).toBe('');
+    expect((await start('told-hosted', 'some-terminal', 'compact')).context).toEqual(
+      hosted.context,
+    );
+    const outside = (await start('told-outside', '')).context?.additionalContext ?? '';
+    expect(outside).toStartWith('Vitrine, the owner');
+    expect(outside.length).toBeLessThanOrEqual(320);
+    const sub = await hook('subagent-start', {
+      ...base('told-hosted', 'SubagentStart'),
+      agent_id: 'a1',
+      agent_type: 'general-purpose',
+    });
+    expect(sub.context?.hookEventName).toBe('SubagentStart');
+    expect(sub.context?.additionalContext).toContain('`vitrine access "<what you need>"`');
+  });
+});
+
 describe('session-start', () => {
   test('says nothing for a session without a type', async () => {
     store.ensureSession(store$(), 'plain');
@@ -685,6 +710,14 @@ describe('prompt and the classifier', () => {
       expect(
         (await inner('session-start', { ...base('inner', 'SessionStart'), source: 'startup' })).out,
       ).toBe('');
+      // Nor the rules of a session Vitrine runs, though it has that session's environment.
+      const told = await cli.run(['hook', 'instructions'], {
+        stdin: JSON.stringify({ ...base('inner', 'SessionStart'), source: 'startup' }),
+        env: { ...env(), CLAUDE_CODE_SESSION_ID: '', VITRINE_TERMINAL: 'outer-terminal' },
+        shell: true,
+      });
+      expect(told.out).toContain('Vitrine, the owner');
+      expect(told.out).not.toContain('What they ask of every session');
       expect((await inner('post-tool', bash('inner', "ssh web-9 'sudo reboot'"))).out).toBe('');
       // The outer session's own hook, through the same shell, still speaks.
       expect(

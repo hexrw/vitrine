@@ -178,7 +178,10 @@ function KindRow({
         <Label htmlFor={`${id}-patterns`} className="font-medium text-sm">
           {SLOT.patterns}
         </Label>
-        <p className="mt-0.5 text-muted-foreground text-xs">{SLOT.patternsHint}</p>
+        <p className="mt-0.5 text-muted-foreground text-xs">
+          {SLOT.patternsHint}
+          {kind.id === 'tests' && ` ${SLOT.repositoryTests}`}
+        </p>
         <Textarea
           id={`${id}-patterns`}
           value={text}

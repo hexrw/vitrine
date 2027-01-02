@@ -16,11 +16,13 @@ import type {
   ProjectsResponse,
   SettingsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -302,22 +304,19 @@ test('the terminal takes a new font size while open, keeping what it shows', asy
   });
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
-  try {
-    await page.goto(`/sessions/${session.id}`);
-    const rows = page.locator('.xterm-rows');
-    await expect(rows).toContainText(/fake claude \S+ ready/, { timeout: 15_000 });
-    const fontSize = () => rows.evaluate((el) => getComputedStyle(el).fontSize);
-    expect(await fontSize()).toBe('13px');
-    // Changed elsewhere (the command, another tab): this terminal follows, its screen kept.
-    await patch(page.request, { terminalFontSize: 15 });
-    await expect.poll(fontSize).toBe('15px');
-    // And again right after: within the settings' own short round (2 s), not the lists' 10 s.
-    await patch(page.request, { terminalFontSize: 17, terminalCursor: 'bar' });
-    await expect.poll(fontSize, { timeout: 6000 }).toBe('17px');
-    await expect(rows).toContainText(/fake claude \S+ ready/);
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  await page.goto(`/sessions/${session.id}`);
+  const rows = page.locator('.xterm-rows');
+  await expect(rows).toContainText(/fake claude \S+ ready/, { timeout: 15_000 });
+  const fontSize = () => rows.evaluate((el) => getComputedStyle(el).fontSize);
+  expect(await fontSize()).toBe('13px');
+  // Changed elsewhere (the command, another tab): this terminal follows, its screen kept.
+  await patch(page.request, { terminalFontSize: 15 });
+  await expect.poll(fontSize).toBe('15px');
+  // And again right after: within the settings' own short round (2 s), not the lists' 10 s.
+  await patch(page.request, { terminalFontSize: 17, terminalCursor: 'bar' });
+  await expect.poll(fontSize, { timeout: 6000 }).toBe('17px');
+  await expect(rows).toContainText(/fake claude \S+ ready/);
 });
 
 test('the sidebar: a page moved from the keyboard and one hidden; the start page', async ({
@@ -332,7 +331,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
       .locator('[data-slot="sidebar-header"] [data-column-icon]')
       .evaluateAll((icons) => icons.map((icon) => icon.getAttribute('aria-label') ?? ''));
   const firstThree = async () => (await pages()).slice(0, 3);
-  await expect.poll(firstThree).toEqual(['Sessions', 'To do', 'Inbox']);
+  await expect.poll(firstThree).toEqual(['Sessions', 'Map', 'To do']);
 
   // To do one place up, from the keyboard, on its handle.
   const handle = page.getByRole('button', { name: 'Move To do' });
@@ -463,6 +462,9 @@ test('Usage: the plan’s limits under a heading, the accounts file short with a
     'How long it is kept',
     'Plan limits',
   ]);
+  await expect(
+    group.getByRole('switch', { name: 'Show every subscription an account switcher knows' }),
+  ).toBeChecked();
   const file = group.locator('[data-setting="planLimitsAccountsFile"]');
   await expect(file.getByRole('textbox', { name: 'Accounts file' })).toHaveAttribute(
     'placeholder',
@@ -551,11 +553,21 @@ test('the shortcut for the needs-you panel is the combination pressed in its fie
 test('the desktop app’s notifications: Turn on has the system ask, once; a browser has no such line', async ({
   page,
 }) => {
-  await page.goto('/settings?group=desktop');
-  const group = page.getByRole('region', { name: 'Desktop app', exact: true });
+  await page.goto('/settings?group=notifications');
+  const group = page.getByRole('region', { name: 'Notifications', exact: true });
   const switchOf = (name: string) => group.getByRole('switch', { name, exact: true });
+  await expect(group.getByRole('heading', { level: 3 })).toHaveText([
+    'Where they show',
+    'Notify me about',
+    'How they come',
+  ]);
+  // Each kind is a row of its own, with its own way back.
+  await switchOf('Routines').click();
+  await expect(switchOf('Routines')).toBeChecked();
+  await group.getByRole('button', { name: 'Reset Routines to Off' }).click();
+  await expect(switchOf('Routines')).not.toBeChecked();
   await expect(switchOf('Notifications from the desktop app')).toBeChecked();
-  await expect(switchOf('Allow and Deny in a notification')).toBeEnabled();
+  await expect(switchOf('Answer in a notification')).toBeEnabled();
   await expect(group.locator('[data-desktop-notices]')).toHaveCount(0);
   // In the app: its bridge, as its start script puts it in the page (desktop/src-tauri/src/start.js).
   await page.addInitScript(() => {
@@ -576,12 +588,15 @@ test('the desktop app’s notifications: Turn on has the system ask, once; a bro
   await expect(group.getByText('On: the system lets Vitrine’s app notify.')).toBeVisible();
   await expect(group.getByRole('button', { name: 'Turn on', exact: true })).toHaveCount(0);
   // Hidden, a notification has no buttons to choose.
-  const hide = switchOf('Hide what a session asks');
-  await hide.click();
-  await expect(hide).toBeChecked();
-  await expect(switchOf('Allow and Deny in a notification')).toBeDisabled();
-  await hide.click();
-  await expect(switchOf('Allow and Deny in a notification')).toBeEnabled();
+  const said = (name: string) =>
+    group
+      .getByRole('radiogroup', { name: 'What the session said', exact: true })
+      .getByRole('radio', { name, exact: true });
+  await said('Hidden').click();
+  await expect(said('Hidden')).toBeChecked();
+  await expect(switchOf('Answer in a notification')).toBeDisabled();
+  await said('Shown').click();
+  await expect(switchOf('Answer in a notification')).toBeEnabled();
 });
 
 test('the classifier’s and the vault’s switches show; the last group ends with Uninstall', async ({
@@ -637,10 +652,12 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   const shown = page.getByRole('main').locator('section[data-group]').filter({ visible: true });
   await expect(shown).toHaveCount(1);
   await expect(index.locator('[aria-current]')).toHaveText(headings[0] ?? '');
-  // Its title stands above its settings, both on the same edge; a setting is at most 52 px.
+  // Its title stands above its card, over the words of its settings, 13 px in from the card's edge.
   const title = await shown.locator('h2').boundingBox();
   const panel = await shown.locator('[data-group-card]').first().boundingBox();
-  expect(Math.abs((title?.x ?? 0) - (panel?.x ?? 99))).toBeLessThan(1);
+  expect(Math.abs((title?.x ?? 0) - (panel?.x ?? 99) - 13)).toBeLessThan(1);
+  const words = await shown.locator('[data-setting] label, [data-setting] p').first().boundingBox();
+  expect(Math.abs((title?.x ?? 0) - (words?.x ?? 99))).toBeLessThan(1);
   expect((title?.y ?? 999) + (title?.height ?? 0)).toBeLessThanOrEqual(panel?.y ?? 0);
   for (const group of SETTING_GROUPS)
     await expect(links.getByText(group.label, { exact: true })).toHaveCount(1);
@@ -908,53 +925,49 @@ test('Settings stays in view at the sidebar’s foot at 1440 by 900', async ({ p
 test('new sessions’ start options: their rows, the folders checked here, the defaults the dialog reads', async ({
   page,
 }) => {
-  try {
-    await page.goto('/settings?group=sessions');
-    const main = page.getByRole('main');
-    for (const label of [
-      'New sessions: permissions',
-      'New sessions: effort',
-      'New sessions: other folders',
-    ]) {
-      await expect(main.getByText(label, { exact: true }).first()).toBeVisible();
-    }
-    // The e2e server's daemon is this build's: no line asks for a restart.
-    await expect(
-      main.getByText(/These apply once the session daemon has been restarted/),
-    ).toHaveCount(0);
-    // A folder that is not absolute is refused here, in words; an absolute one is saved.
-    const field = main.getByRole('textbox', { name: 'Add to New sessions: other folders' });
-    await field.fill('relative/docs');
-    await field.press('Enter');
-    await expect(main.getByRole('alert').filter({ hasText: 'relative/docs' })).toBeVisible();
-    const saved = page.waitForResponse(
-      (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
-    );
-    await field.fill('/Users/me/shared-docs');
-    await field.press('Enter');
-    await saved;
-    const settings = ((await (await page.request.get('/api/settings')).json()) as SettingsResponse)
-      .settings;
-    expect(settings.startAddDirs).toEqual(['/Users/me/shared-docs']);
-    expect(settings.startPermissionMode).toBe('default');
-    // A mode set here is what the New session dialog is prefilled with.
-    await patch(page.request, { startPermissionMode: 'plan' });
-    const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
-      token: string;
-    };
-    const info = await (
-      await page.request.get('/api/hosted-sessions/start-options', {
-        headers: { 'X-Vitrine-Token': token },
-      })
-    ).json();
-    expect(info).toEqual({
-      applies: true,
-      defaults: { permissionMode: 'plan', addDirs: ['/Users/me/shared-docs'] },
-      sdk: { applies: false, why: SDK_OFF, startBacking: 'terminal' },
-    });
-  } finally {
-    await resetAll(page.request);
+  await page.goto('/settings?group=sessions');
+  const main = page.getByRole('main');
+  for (const label of [
+    'New sessions: permissions',
+    'New sessions: effort',
+    'New sessions: other folders',
+  ]) {
+    await expect(main.getByText(label, { exact: true }).first()).toBeVisible();
   }
+  // The e2e server's daemon is this build's: no line asks for a restart.
+  await expect(
+    main.getByText(/These apply once the session daemon has been restarted/),
+  ).toHaveCount(0);
+  // A folder that is not absolute is refused here, in words; an absolute one is saved.
+  const field = main.getByRole('textbox', { name: 'Add to New sessions: other folders' });
+  await field.fill('relative/docs');
+  await field.press('Enter');
+  await expect(main.getByRole('alert').filter({ hasText: 'relative/docs' })).toBeVisible();
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+  );
+  await field.fill('/Users/me/shared-docs');
+  await field.press('Enter');
+  await saved;
+  const settings = ((await (await page.request.get('/api/settings')).json()) as SettingsResponse)
+    .settings;
+  expect(settings.startAddDirs).toEqual(['/Users/me/shared-docs']);
+  expect(settings.startPermissionMode).toBe('default');
+  // A mode set here is what the New session dialog is prefilled with.
+  await patch(page.request, { startPermissionMode: 'plan' });
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const info = await (
+    await page.request.get('/api/hosted-sessions/start-options', {
+      headers: { 'X-Vitrine-Token': token },
+    })
+  ).json();
+  expect(info).toEqual({
+    applies: true,
+    defaults: { permissionMode: 'plan', addDirs: ['/Users/me/shared-docs'] },
+    sdk: { applies: false, why: SDK_OFF, startBacking: 'terminal' },
+  });
 });
 
 test('carry on after the Mac slept: three choices in Scheduling, the cache’s one chosen by default', async ({
@@ -1038,8 +1051,19 @@ test('instructions for Claude: full, short or off, in Sessions; the choice is ke
   expect((await read()).instructions).toBe('short');
   await page.reload();
   await expect(form.getByRole('radio', { name: 'Short', exact: true })).toBeChecked();
+  // What a session started elsewhere is told is a choice of its own, under the first.
+  const outside = main.getByRole('radiogroup', {
+    name: 'Sessions started outside Vitrine',
+    exact: true,
+  });
+  await expect(outside.getByRole('radio')).toHaveText(['Pointer', 'Full', 'Off']);
+  await expect(outside.getByRole('radio', { name: 'Pointer', exact: true })).toBeChecked();
+  await choose(page, 'Sessions started outside Vitrine', 'Off');
+  await expect(outside.getByRole('radio', { name: 'Off', exact: true })).toBeChecked();
+  expect((await read()).instructionsOutside).toBe('off');
   await resetAll(page.request);
   expect((await read()).instructions).toBe('full');
+  expect((await read()).instructionsOutside).toBe('pointer');
 });
 
 test('voice input: three ways, the page says where the audio goes; languages added as tags', async ({
@@ -1075,7 +1099,7 @@ test('voice input: three ways, the page says where the audio goes; languages add
   expect((await read()).voiceInput).toBe('browser');
 });
 
-test('keep this Mac awake: its two rows in Sessions and the line under them, with the fake hold', async ({
+test('keep this Mac awake: its explanation, its conditions, when it ends and the line, with the fake hold', async ({
   page,
 }) => {
   await resetAll(page.request);
@@ -1084,30 +1108,66 @@ test('keep this Mac awake: its two rows in Sessions and the line under them, wit
   const chooser = main.getByRole('combobox', { name: 'Keep this Mac awake', exact: true });
   await chooser.scrollIntoViewIfNeeded();
   await expect(chooser).toHaveText('Off');
-  await expect(
-    main.getByRole('switch', { name: 'Keep this Mac awake on battery too', exact: true }),
-  ).not.toBeChecked();
+  // Its conditions show once one counts.
+  const battery = main.getByRole('switch', {
+    name: 'Keep this Mac awake on battery too',
+    exact: true,
+  });
+  const until = main.getByRole('combobox', { name: 'Keep it awake until', exact: true });
+  await expect(battery).toHaveCount(0);
+  await expect(until).toHaveCount(0);
   const line = main.locator('[data-keep-awake-state]');
   await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   await chooser.click();
   await expect(page.getByRole('option')).toHaveText([
     'Off',
-    'While a session is working',
-    'While remote access is on',
-    'While a session works or remote access is on',
+    'While sessions work',
     'Always',
+    'While sessions work or remote access is on',
+    'While remote access is on',
   ]);
+  // The explanation never stands over the open list, nor over the page once one is chosen.
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toHaveCount(0);
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
   );
   await page.getByRole('option', { name: 'Always', exact: true }).click();
   await saved;
   // The e2e server's fake hold (VITRINE_AWAKE_BIN) on its fake mains power (VITRINE_PMSET_BIN).
-  await expect(line).toHaveText('Keeping the Mac awake: always.');
+  await expect(line).toHaveText('Awake now.');
   const read = async () =>
     ((await (await page.request.get('/api/settings/keep-awake')).json()) as KeepAwakeResponse)
       .keepAwake;
   expect(await read()).toMatchObject({ choice: 'always', holding: true, why: 'always' });
+  await expect(chooser).toBeFocused();
+  await expect(tip).toHaveCount(0);
+
+  // The "i" says what it does, does not and costs, and what it does now; Escape closes it.
+  const about = main.getByRole('button', { name: 'About Keep this Mac awake', exact: true });
+  await about.click();
+  await expect(tip).toContainText('the Mac does not go to sleep by itself');
+  await expect(tip).toContainText('closed lid');
+  await expect(tip).toContainText('Awake now.');
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+
+  // The floor counts only on battery.
+  const floor = main.getByRole('spinbutton', { name: 'Let it sleep under' });
+  await expect(floor).toHaveCount(0);
+  await expect(battery).not.toBeChecked();
+  await battery.click();
+  await expect(floor).toBeEnabled();
+  await expect(floor).toHaveValue('20');
+
+  // For two hours: the line says when it ends, and No end takes that back.
+  await until.click();
+  await page.getByRole('option', { name: 'For 2 hours', exact: true }).click();
+  await expect(line).toContainText('Awake now; ends ');
+  await expect(until).toContainText('Until ');
+  await until.click();
+  await page.getByRole('option', { name: 'No end', exact: true }).click();
+  await expect(line).toHaveText('Awake now.');
   await resetAll(page.request);
   await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   expect(await read()).toMatchObject({ holding: false, why: 'off', pid: null });

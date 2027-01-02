@@ -4,12 +4,15 @@
 import { remoteAnswerRefusal } from '@shared/sdk-control';
 import type {
   AskedQuestion,
+  ChatItem,
+  ChatRefusal,
   ChatRequest,
   ChatRequestEdit,
   ChatRequestEnd,
   ChatSuggestion,
 } from '@shared/types';
 import { BOX, CARD, CHAT } from './glossary-chat';
+import { modelName } from './usage';
 
 /** What the owner chose for one question: options, and their own words. */
 export interface AnswerDraft {
@@ -69,6 +72,24 @@ export function answersOf(
     out[q.question] = value;
   }
   return questions.length > 0 ? out : null;
+}
+
+/**
+ * The question whose options the keys 1 to 9 choose, which alone shows them: the one the focus is
+ * in (`focused`), else the one of several answers the last key went to, since another key may add
+ * to it, else the first without an answer. With all answered the keys stay where the last one went.
+ * -1 for `focused` and `last` is none.
+ */
+export function keysGoTo(
+  questions: readonly AskedQuestion[],
+  drafts: readonly AnswerDraft[],
+  focused: number,
+  last: number,
+): number {
+  if (focused >= 0) return focused;
+  if (questions[last]?.multiSelect) return last;
+  const open = questions.findIndex((q, i) => answerOf(q, drafts[i]) === '');
+  return open >= 0 ? open : Math.max(last, 0);
 }
 
 /**
@@ -132,6 +153,7 @@ const fromSdk = (r: Pick<ChatRequest, 'source'>): boolean => r.source === 'sdk';
 export function cardHeading(r: ChatRequest): string {
   if (r.title) return r.title;
   if (r.kind === 'elicitation') return CARD.elicit.asks(r.tool);
+  if (r.kind === 'refusal') return CARD.refusal.asks(modelName(r.tool));
   if (r.kind === 'question') return CARD.questions(r.questions?.length ?? 0);
   return r.kind === 'plan' ? CARD.plan : CARD.asks(r.tool);
 }
@@ -172,6 +194,38 @@ export function cardNotes(r: ChatRequest): string[] {
     );
   }
   return out;
+}
+
+/** What the card of a refusal says, a line each: Claude Code's own notice first, when it gives one. */
+export function refusalLines(refusal: ChatRefusal): string[] {
+  const named = refusal.model ? modelName(refusal.model) : 'This model';
+  const notice = refusal.notice?.replaceAll('{model}', named);
+  return [
+    ...(notice ? [notice] : []),
+    ...(refusal.category ? [CARD.refusal.category(refusal.category)] : []),
+    ...(refusal.guidance && refusal.guidance !== notice ? [refusal.guidance] : []),
+  ];
+}
+
+/** The model that would answer, as its button names it. */
+export const fallbackName = (refusal: Pick<ChatRefusal, 'fallback'> | null | undefined): string =>
+  refusal?.fallback ? modelName(refusal.fallback) : CARD.refusal.otherModel;
+
+/**
+ * The prompt a refusal was about, for the box once its turn was ended to change it: the owner's last
+ * one, from what was `sent` on this page since the transcript was read, else from the chat's items.
+ * One that waits its turn is not it.
+ */
+export function refusedPrompt(
+  items: readonly ChatItem[],
+  sent: readonly { text: string; at: number; queued: boolean }[] = [],
+): string | null {
+  const last = items.findLast(
+    (i) => i.kind === 'prompt' && !i.sentBy && !i.queued && i.text.trim() !== '',
+  );
+  const mine = sent.findLast((s) => !s.queued);
+  if (last?.kind !== 'prompt') return mine?.text ?? null;
+  return mine && mine.at > (last.at ?? 0) ? mine.text : last.text;
 }
 
 /** Whether a shell command asks to run outside Claude Code's sandbox. */
@@ -243,6 +297,19 @@ export function permissionKey(
   return outsideSandbox(r) ? 'click' : 'allow';
 }
 
+/**
+ * What a card that comes up over other work may do (the map's, docs/map.md), where a press meant for
+ * something else could land on it:
+ * - read: Allow and Approve are off until all it asks about was in view;
+ * - open: it does not hold all of it, or the command would run outside the sandbox: only Deny is
+ *   here, and the rest is done in the session;
+ * - allow: as in the chat.
+ */
+export type CarefulStep = 'allow' | 'read' | 'open';
+
+export const carefulStep = (r: Pick<ChatRequest, 'cut' | 'shell'>, unread: boolean): CarefulStep =>
+  r.cut || outsideSandbox(r) ? 'open' : unread ? 'read' : 'allow';
+
 /** The permissions a plan asks for, a line each; none for any other request. */
 export const planAsks = (r: Pick<ChatRequest, 'asksFor'>): string[] =>
   (r.asksFor ?? []).map((a) => CARD.planAsk(a.tool, a.prompt));
@@ -306,6 +373,8 @@ export function endWords(ended: ChatRequestEnd): string {
       return CARD.answer.keepPlanning;
     case 'elicit':
       return CARD.elicit.answered[answer.action];
+    case 'refusal':
+      return CARD.refusal.answered[answer.choice];
   }
 }
 

@@ -43,6 +43,8 @@ export interface TurnFacts {
   picks: readonly string[];
   /** Acts done at once in this turn so far, as `${kind}:${hosted}`. */
   done: Set<string>;
+  /** What sessions wrote to the master stands in front of this turn (talk.ts). */
+  told?: boolean;
 }
 
 /** The most acts done at once in one turn. */
@@ -65,6 +67,9 @@ const VERBS: Record<MasterCardKind, RegExp | null> = {
   answer_plan: null,
   // Not an act on a session: a rule is kept only by its card's Keep.
   remember: null,
+  // Nor is a team: always a card.
+  team: null,
+  team_act: null,
 };
 
 export interface Verdict {
@@ -120,7 +125,7 @@ const tokensWords = (tokens: number | null) =>
  * cold-send rule asks), a send to a session asleep or not idle, a sleep of a session not idle.
  * Stop, archive, keep awake and rename have none here (the last three have Undo).
  */
-function cheapWhy(
+export function cheapWhy(
   kind: MasterCardKind,
   target: HostedSession,
   now: number,
@@ -189,6 +194,10 @@ export const RIGHT_AWAY: ReadonlySet<MasterCardKind> = new Set<MasterCardKind>([
   'send',
 ]);
 
+/** Why an act waits for a press under "Act right away" while a session's message is in the turn. */
+export const TOLD_WHY =
+  'a session wrote to the master since its last turn, so this turn’s acts wait for your press';
+
 /** The most sessions started or resumed right away in one answer; the rest are cards. */
 export const STARTS_PER_TURN = 3;
 
@@ -207,6 +216,7 @@ export interface Decision extends Verdict {
  *   cold-send rule names the cost on a card; a send, a sleep, a compact or an archive of a session
  *   that is working or waits on the owner is a card), each act on each session once,
  *   ACTS_PER_TURN in all, STARTS_PER_TURN new sessions. Answers for the owner stay cards.
+ *   A turn with a session's own message in front of it (`told`) is decided as `cards`.
  *
  * `target`: the hosted session as the daemon sees it now; null for a new session or one resumed
  * from the board. `key`: what the turn's caps count it under when there is no target.
@@ -221,6 +231,12 @@ export function cardOrNow(
   key?: string,
 ): Decision {
   if (confirm === 'auto' && RIGHT_AWAY.has(kind)) {
+    // A session's own message to the master is no word of the owner's, and nothing in this turn
+    // tells which of the two an act follows: it is decided as under "Ask with a card".
+    if (turn.told) {
+      const asked = cardOrNow(turn, kind, target, now, rule, 'cards', key);
+      return asked.now ? asked : { ...asked, why: TOLD_WHY };
+    }
     const verdict = rightAway(turn, kind, target, now, rule, key);
     return { ...verdict, by: verdict.now ? 'right-away' : null };
   }

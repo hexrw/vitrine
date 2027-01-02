@@ -201,6 +201,13 @@ export async function readLinger({
   return lingerLine(parseLinger(`${ran.out}\n${ran.err}`), user);
 }
 
+/** The built-in battery's share of charge in %; null without one. A peripheral's does not count. */
+export function linuxPercent(supplies: readonly PowerSupply[]): number | null {
+  const battery = supplies.find((s) => s.type.trim() === 'Battery' && s.scope?.trim() !== 'Device');
+  const percent = Number.parseInt(battery?.capacity ?? '', 10);
+  return Number.isNaN(percent) ? null : percent;
+}
+
 async function readLinux({
   run = runCommand,
   now = Date.now,
@@ -213,14 +220,13 @@ async function readLinux({
   // A wireless mouse's or a headset's battery is a supply of its own, with the scope Device.
   const own = supplies().filter((s) => s.scope?.trim() !== 'Device');
   const battery = own.find((s) => s.type.trim() === 'Battery');
-  const percent = Number.parseInt(battery?.capacity ?? '', 10);
   const sessions = await loginSessions(run);
   const session = sessions === null ? null : screenSession(sessions);
   const reads: MachineReads = {
     ...NOTHING_READ,
     container: container(),
     battery: battery !== undefined,
-    batteryPercent: Number.isNaN(percent) ? null : percent,
+    batteryPercent: linuxPercent(own),
     power: linuxPower(own),
     lid: lid(),
     screen: sessions === null ? null : session !== null,

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { contextFigure, contextPercent, contextStep, sendReadsContext } from './context';
+import { contextFigure, contextPercent, contextStep } from './context';
+import { sendReadsContext } from './sends-context';
 
 describe('contextFigure', () => {
   test('short in tokens, exact in the long words, the share of its own window', () => {

@@ -1,10 +1,11 @@
 // Every keyboard shortcut in the app, by screen, in words: what the ? overlay lists and the
 // palette finds. The keys themselves are in keymap.ts.
 
-import { PALETTE_NAME } from './glossary';
+import { MAP_PAGE, PALETTE_NAME, TICKETS } from './glossary';
 import { PANEL } from './glossary-panel';
 import { KEYMAP, type KeyBinding, SCOPES, type ShortcutId, type ShortcutScope } from './keymap';
 
+export { keyLabel } from './key-label';
 export { bindingsFor, type ShortcutId, type ShortcutScope, shortcutFor } from './keymap';
 
 export interface Shortcut extends KeyBinding {
@@ -22,10 +23,15 @@ export interface ShortcutGroup {
 const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   everywhere: { title: 'Everywhere' },
   board: { title: 'Board' },
+  tickets: { title: TICKETS, note: 'On the board of a project’s tickets.' },
   session: { title: 'Session page', note: 'Inside a strip, ← and → move between its exhibits.' },
   terminals: {
     title: 'Sessions',
     note: 'While a terminal has focus every key goes to Claude Code, until Ctrl+\\ hands the keys back to the page. The exceptions: on a Mac the ⌘ keys but ⌘←, ⌘→ and ⌘⌫; elsewhere Ctrl+C with a selection and Ctrl+Shift+C, L, X and V. When Claude Code takes the mouse (its fullscreen view), hold Shift, or ⌥ on a Mac, while dragging to select in the terminal.',
+  },
+  map: {
+    title: MAP_PAGE,
+    note: 'A wheel and a pinch zoom; two fingers and a drag move the map. A drag on the session in focus, or on a region’s name, moves that.',
   },
   skills: { title: 'Skills' },
   inbox: { title: 'Inbox' },
@@ -74,6 +80,7 @@ const LABEL: Record<ShortcutId, string> = {
   goInbox: 'Go to the Inbox, what happened that is worth knowing',
   goMaster: 'Go to the Master, one chat that knows and manages every session',
   goCalendar: 'Go to the Calendar: reminders, events and wake-ups by day, week and month',
+  goMap: 'Go to the Map, all sessions at once and how they relate',
   goRoutines: 'Go to Routines, saved tasks that run on a schedule',
   goImprovements: 'Go to Improvements, what sessions suggest the sessions after them be told',
   goVault: 'Go to the Vault, logins and 2FA secrets in one encrypted file',
@@ -97,6 +104,10 @@ const LABEL: Record<ShortcutId, string> = {
   'board.group': 'Group by ticket, or by session again',
   'board.hide': 'Archive the session, or bring it back',
   'board.pin': 'Pin to the top, or unpin',
+  'tickets.move': 'The ticket beside, above or below',
+  'tickets.open': 'Open the ticket: its page in Vitrine, or the tracker’s while no session had it',
+  'tickets.start': 'Start: New session filled in with the ticket; nothing starts by itself',
+  'tickets.filter': 'Filter the tickets',
   'session.nextRow': 'Next row',
   'session.prevRow': 'Previous row',
   'session.toggleRow': 'Expand or collapse the row',
@@ -198,6 +209,19 @@ const LABEL: Record<ShortcutId, string> = {
   'todo.menu': 'The line’s menu',
   'todo.leave':
     'From an answer or the field back to the list; in the list, clears what is found, then what is selected',
+  'map.move': 'The nearest session that way',
+  'map.put': 'Put the session in focus a place that way (or drag it)',
+  'map.putRegion': 'Put its whole region that way, with any arrow (or drag its name)',
+  'map.enter': 'Closer to the session in focus, then open it',
+  'map.write': 'Write to the session in focus, or to all you chose',
+  'map.choose': 'Choose the session in focus too, or leave it out (Shift and a click, or a drag)',
+  'map.search': 'Search the map',
+  'map.in': 'Zoom in',
+  'map.out': 'Zoom out',
+  'map.all': 'Fit: the whole map',
+  'map.full': 'Zoom to 100%',
+  'map.menu': 'The menu of the session in focus',
+  'map.back': 'Back out: the search, the session, its region, the whole map',
   'calendar.today': 'Today',
   'calendar.prev': 'The previous month, week or day',
   'calendar.next': 'The next month, week or day',
@@ -277,29 +301,6 @@ export const listedHere = (
   onPage: boolean,
   present: (selector: string) => boolean,
 ): boolean => !onPage || shortcut.shownWith === undefined || present(shortcut.shownWith);
-
-const LABELS: Record<string, string> = {
-  ArrowUp: '↑',
-  ArrowDown: '↓',
-  ArrowLeft: '←',
-  ArrowRight: '→',
-  Backspace: '⌫',
-  Escape: 'Esc',
-};
-
-/** A key that prints differently off a Mac. */
-const MAC_LABELS: Record<string, [mac: string, other: string]> = {
-  Shift: ['⇧', 'Shift'],
-};
-
-/** A key as a keyboard prints it; Mod is ⌘ on a Mac and Ctrl elsewhere. */
-export function keyLabel(key: string, mac = true): string {
-  if (key === 'Mod') return mac ? '⌘' : 'Ctrl';
-  if (key === 'Control') return mac ? '⌃' : 'Ctrl';
-  const both = MAC_LABELS[key];
-  if (both) return mac ? both[0] : both[1];
-  return LABELS[key] ?? (key.length === 1 ? key.toUpperCase() : key);
-}
 
 /** Shortcuts whose description (or screen) holds every word of a query, for the palette. */
 export function findShortcuts(query: string): { group: ShortcutGroup; shortcut: Shortcut }[] {

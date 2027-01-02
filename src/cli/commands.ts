@@ -10,12 +10,18 @@ import { BATCH } from './batch.ts';
 import { CAPTURE } from './capture.ts';
 import { COMPACT } from './compact.ts';
 import { CONNECTIONS_COMMANDS } from './connections.ts';
+import { DAEMON } from './daemon.ts';
 import { GUIDE } from './guide.ts';
 import { HOOK } from './hook.ts';
 import { ICON } from './icon.ts';
+import { INSTRUCTIONS } from './instructions.ts';
+import { LIMITS } from './limits.ts';
+import { LONG } from './long.ts';
 import { asksMailHelp, MAIL, mailHelp } from './mail.ts';
 import { MASTER } from './master.ts';
+import { MASTER_TALK } from './master-talk.ts';
 import { MCP } from './mcp.ts';
+import { NEXT } from './next.ts';
 import { NOTIFY } from './notify.ts';
 import { PRESENCE } from './presence.ts';
 import { PUBLISH } from './publish.ts';
@@ -29,38 +35,44 @@ import { SETTINGS_COMMANDS } from './settings.ts';
 import { SLOT } from './slot.ts';
 import { SUGGEST } from './suggest.ts';
 import { SYSTEM, systemHelp } from './system.ts';
+import { TEAM } from './team.ts';
 import { UNINSTALL } from './uninstall.ts';
 import { UPDATE } from './update.ts';
+import { USAGE } from './usage.ts';
 import { VAULT } from './vault.ts';
 import { WAKE } from './wake.ts';
+import { WORKTREES } from './worktrees.ts';
 
+/** The order the help lists the commands in; each has its place (tests/command-order.test.ts). */
 // biome-ignore format: a list
-const ORDER = [
+export const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
   'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
-  'action sweep', 'answer', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
-  'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide', 'presence',
+  'action sweep', 'answer', 'answers', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
+  'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide', 'presence', 'limits', 'usage',
+  'worktrees',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'update', 'uninstall',
   'settings', 'settings get', 'settings set', 'settings reset',
   'connections', 'connections add', 'connections test', 'connections remove', 'connections move',
-  'hooks', 'hook', 'mcp',
+  'hooks', 'hook', 'instructions', 'mcp',
   'slot status', 'slot queue', 'slot acquire', 'slot release', 'slot keep', 'slot unkeep',
   'slot count', 'slot on', 'slot off',
-  'classify', 'compact', 'compact path', 'wake', 'remind', 'routine', 'suggest',
+  'classify', 'compact', 'compact path', 'wake', 'wake-check', 'remind', 'routine', 'suggest',
   'access', 'vault run', 'vault code', 'vault find', 'vault list', 'vault get', 'vault add',
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
-  'system open-url', 'system open-folder', 'system show-file', 'system run', 'system list', 'system log', 'system cancel',
-  'master status', 'master on', 'master off',
+  'system open-url', 'system open-folder', 'system show-file', 'system run', 'system propose', 'system list', 'system log', 'system cancel',
+  'master status', 'master on', 'master off', 'master tell', 'master ask', 'master answer',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
-  'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
-  'session import-herdr', 'session daemon',
+  'session wait', 'session read', 'session review', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session move', 'session ask', 'session wake', 'session rename', 'session rm',
+  'session mode', 'session memory', 'charter', 'lesson', 'next', 'team',
+  'session import-herdr', 'session daemon', 'daemon status', 'daemon restart',
 ];
 // biome-ignore format: a list
 export const COMMANDS: CommandSpec[] = [
-  ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, sessionMoveCommand, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
-  ...GUIDE, ...PRESENCE, ...SYSTEM,
+  ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...INSTRUCTIONS, ...SLOT,
+  ...SESSION, ...DAEMON, sessionMoveCommand, ...LONG, ...NEXT, ...TEAM, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
+  ...GUIDE, ...PRESENCE, ...LIMITS, ...USAGE, ...SYSTEM, ...WORKTREES,
   ...accessCommands(() => COMMANDS),
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),
@@ -109,8 +121,8 @@ async function main(argv: string[]): Promise<void> {
     console.log(sayHere(systemHelp()));
     return;
   }
-  // `vitrine slot` and `vitrine master` alone: their status.
-  const bare = (name === 'slot' || name === 'master') && rest.length === 0;
+  // `vitrine slot`, `vitrine master` and `vitrine daemon` alone: their status.
+  const bare = (name === 'slot' || name === 'master' || name === 'daemon') && rest.length === 0;
   // `vitrine mail` alone, or with options only: the mailboxes in reach.
   const mailBoxes =
     name === 'mail' && (rest.length === 0 || (rest[0]?.startsWith('--') && rest[0] !== '--help'));
@@ -118,6 +130,7 @@ async function main(argv: string[]): Promise<void> {
   const grouped =
     name === 'session' ||
     name === 'slot' ||
+    name === 'daemon' ||
     name === 'master' ||
     name === 'vault' ||
     name === 'system' ||

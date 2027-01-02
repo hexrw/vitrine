@@ -25,8 +25,8 @@ const at = (t: Record<string, string>, name: string): Rgb => {
   if (!value) throw new Error(`no token ${name}`);
   return parseColour(value).rgb;
 };
-/** What a control stands on: the page, a card, a card inside a card. */
-const SURFACES = ['--background', '--card', '--card-nested'] as const;
+/** What a control stands on: the page, the frame's grey, a card, a card inside a card. */
+const SURFACES = ['--background', '--glass', '--card', '--card-nested'] as const;
 
 describe('words: 4.5:1', () => {
   test('a chart’s axes take the muted ink, which holds on a card in both themes', () => {
@@ -100,6 +100,22 @@ describe('a line of any list, on the frame, the page and what floats', () => {
       }
     }
     expect(below).toEqual([]);
+  });
+});
+
+describe('what waits on the owner, at the foot of a chat', () => {
+  test('the edge of what waits holds 3:1 on the grey under it and on its own card, in both themes', () => {
+    const share = Number(
+      /\[data-chat-foot\]:has\([^{]+\{\s*--waiting-edge: color-mix\(in srgb, var\(--mark-waiting\) (\d+)%, var\(--input\)\);/.exec(
+        APP_CSS,
+      )?.[1],
+    );
+    for (const t of [LIGHT, DARK]) {
+      const edge = over(at(t, '--mark-waiting'), share / 100, at(t, '--input'));
+      for (const beside of ['--glass', '--glass-thick'] as const) {
+        expect(contrast(edge, at(t, beside))).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
 });
 

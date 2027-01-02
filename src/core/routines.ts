@@ -24,13 +24,17 @@ import type {
   AppSettings,
   HostedRoutineMark,
   HostedStartOptions,
+  PlanHeld,
   RoutineAction,
   RoutineCalendarItem,
+  RoutineCheck,
   RoutineMissed,
   RoutineNotify,
   RoutineOutcome,
   RoutinePermissionMode,
+  RoutineRunCheck,
   RoutineRunView,
+  RoutineSaid,
   RoutineView,
   RoutineWhen,
   StartEffort,
@@ -39,6 +43,16 @@ import { ACCESS_RULE } from './access.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { redact } from './redact.ts';
 import { resultLine } from './replies.ts';
+import { checkData, checkProblem } from './routine-check.ts';
+import type { FailureCause, FailureKind, FailureStep } from './routine-failure.ts';
+import {
+  checkOf,
+  endOf,
+  keepsMemory,
+  optionsWith,
+  readOptions,
+  withFinished,
+} from './routine-options.ts';
 import { MINUTE, type ScheduleWhy } from './schedule.ts';
 import { cancelEntry, type ScheduleRow } from './schedule-store.ts';
 import * as t from './schema.ts';
@@ -71,15 +85,13 @@ const NEXT_TIMES = 5;
 export const PROPOSALS_PER_SESSION_DAY = 5;
 /** A run waiting on the owner this long raises one Inbox notification. */
 export const WAITING_NOTE_MS = 60 * MINUTE;
-/** A session run that could not start is tried again after these. */
-export const RETRY_AFTER_MS = [5 * MINUTE, 30 * MINUTE] as const;
 /** What a session run past its time or spend is told. */
 export const LIMIT_TEXT = 'Limit reached: write down where you are and stop.';
 
 /** Outcomes of a run still under way. */
 export const OPEN_OUTCOMES: readonly RoutineOutcome[] = ['running', 'waiting'];
 /** Outcomes of a run that ran (counted against the day's caps). */
-const LIVE_STATES = ['proposed', 'active', 'paused'] as const;
+const LIVE_STATES = ['proposed', 'active', 'paused', 'finished'] as const;
 
 // ------------------------------------------------------------------ limits
 
@@ -119,7 +131,7 @@ export function limitsOf(r: RoutineRow, l: RoutineLimits) {
   };
 }
 
-export type StartWhy = 'off' | 'routine-day' | 'day' | 'spend' | 'at-once';
+export type StartWhy = 'off' | 'routine-day' | 'day' | 'spend' | 'at-once' | 'sessions';
 
 export interface StartRefusal {
   why: StartWhy;
@@ -214,6 +226,13 @@ export interface NewRoutine {
   timeoutMinutes?: number | null;
   notify?: RoutineNotify;
   keepRuns?: number;
+  /** For start: the command that says whether its session starts; null or absent: it always does. */
+  check?: RoutineCheck | null;
+  /** Nothing runs by itself after this moment, nor after this many runs; null or absent: no end. */
+  until?: number | null;
+  maxRuns?: number | null;
+  /** For start: its runs share a memory (docs/long-living.md). Absent: they do not. */
+  long?: boolean;
   createdBy: 'owner' | 'session' | 'helper';
   createdByRef?: string | null;
   createdVia: 'page' | 'command' | 'helper' | 'api';
@@ -252,6 +271,24 @@ function startProblem(r: NewRoutine): string | null {
   return null;
 }
 
+/** The first time a schedule gives after `now`; null on demand, and once its one time is gone. */
+function firstTime(w: RoutineWhen, now: number): number | null {
+  if (w.kind === 'demand') return null;
+  if (w.kind === 'once') return w.at > now ? w.at : null;
+  return nextOccurrence(w.repeat as Repeat, w.first, now, w.tz ?? localZone());
+}
+
+/** What is wrong with a routine's end, in words, or null. */
+function endProblem(r: NewRoutine, now: number): string | null {
+  const { until = null, maxRuns = null } = r;
+  if (maxRuns !== null && !(Number.isInteger(maxRuns) && maxRuns >= 1))
+    return 'At most how many runs: a whole number, 1 or more.';
+  if (until === null) return null;
+  if (!Number.isFinite(until) || until <= now) return 'Its end has passed: give a later date.';
+  const first = firstTime(r.when, now);
+  return first !== null && first > until ? 'It ends before its first run.' : null;
+}
+
 /** What is wrong with a routine as given, in words, or null. */
 export function routineProblem(r: NewRoutine, now: number): string | null {
   if (!oneLine(r.name ?? '')) return 'Give the routine a name.';
@@ -263,7 +300,11 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
     if (r.prompt.length > PROMPT_MAX) return `A prompt has at most ${PROMPT_MAX} characters.`;
     const start = startProblem(r);
     if (start) return start;
+    const check = r.check ? checkProblem(r.check, r.cwd || null) : null;
+    if (check) return check;
   } else {
+    if (r.check) return 'Only a routine that starts a session has a check before it.';
+    if (r.long) return 'Only a routine that starts a session keeps a memory.';
     if (!r.command?.trim()) return 'A routine that runs a command needs its command line.';
     if (r.command.length > COMMAND_MAX)
       return `A command line has at most ${COMMAND_MAX} characters.`;
@@ -295,25 +336,7 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
   ]) {
     if (!positive(v)) return 'Limits are positive numbers.';
   }
-  return null;
-}
-
-/** routines.options with this effort; every other key in it, one of another build's too, stays. */
-function withEffort(record: string | null, effort: StartEffort | null): string | null {
-  const { effort: _before, ...rest } = readOptions(record);
-  const next = effort === null ? rest : { effort, ...rest };
-  return Object.keys(next).length > 0 ? JSON.stringify(next) : null;
-}
-
-function readOptions(record: string | null): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(record ?? '{}');
-    return value && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
+  return endProblem(r, now);
 }
 
 const modeOf = (r: Pick<RoutineRow, 'permissionMode'>): RoutinePermissionMode =>
@@ -374,7 +397,17 @@ function rowOf(r: NewRoutine, id: string, now: number): RoutineRow {
     pausedAt: null,
     pausedWhy: null,
     deletedAt: null,
-    options: withEffort(null, r.action === 'start' ? (r.effort ?? null) : null),
+    options: optionsWith(
+      null,
+      {
+        effort: r.action === 'start' ? r.effort : null,
+        check: r.action === 'start' ? r.check : null,
+        until: r.until,
+        maxRuns: r.maxRuns,
+        long: r.action === 'start' ? r.long : null,
+      },
+      now,
+    ),
   };
 }
 
@@ -415,6 +448,7 @@ export function findRoutine(db: Db, ref: string): RoutineRow | 'none' | 'many' {
 /** What a routine is as NewRoutine, for an edit to start from. */
 function asNew(r: RoutineRow): NewRoutine {
   const repeat = readRepeat(r.repeat);
+  const { until, maxRuns } = endOf(r);
   const when: RoutineWhen =
     r.ruleKind === 'once' && r.startAt !== null
       ? { kind: 'once', at: r.startAt }
@@ -440,6 +474,10 @@ function asNew(r: RoutineRow): NewRoutine {
     timeoutMinutes: r.timeoutMinutes,
     notify: notifyOf(r),
     keepRuns: r.keepRuns,
+    check: checkOf(r),
+    until,
+    maxRuns,
+    long: keepsMemory(r),
     createdBy: r.createdBy === 'session' || r.createdBy === 'helper' ? r.createdBy : 'owner',
     createdByRef: r.createdByRef,
     createdVia:
@@ -454,7 +492,8 @@ export type RoutineResult = { routine: RoutineRow } | { error: string; status: 4
 
 /**
  * The owner's edit: any field; the times to come follow the new rule. A routine a session proposed
- * becomes the owner's once edited, so it may then run a command.
+ * becomes the owner's once edited, so it may then run a command. One that was finished runs again
+ * once its end is a later one.
  */
 export function editRoutine(
   db: Db,
@@ -467,9 +506,21 @@ export function editRoutine(
     return { error: 'No such routine.', status: 404 };
   const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
   const merged: NewRoutine = { ...asNew(before), ...defined, createdBy: 'owner', state: 'active' };
+  // A command needs no check before it: turned into one, a routine drops its own.
+  if (merged.action === 'run' && !patch.check) merged.check = null;
+  if (merged.action === 'run' && !patch.long) merged.long = false;
   // A once time that has passed stays as it was when the edit does not move it.
   const sameOnce = merged.when.kind === 'once' && patch.when === undefined;
-  const problem = routineProblem(sameOnce ? { ...merged, when: { kind: 'demand' } } : merged, now);
+  // So does an end that has passed: a finished routine can be renamed.
+  const sameEnd = patch.until === undefined && (merged.until ?? now + 1) <= now;
+  const problem = routineProblem(
+    {
+      ...merged,
+      when: sameOnce ? { kind: 'demand' } : merged.when,
+      until: sameEnd ? null : merged.until,
+    },
+    now,
+  );
   if (problem) return { error: problem, status: 400 };
   const next = rowOf(merged, id, now);
   const row: RoutineRow = {
@@ -488,9 +539,23 @@ export function editRoutine(
       patch.permissionMode === undefined && next.action === 'start'
         ? before.permissionMode
         : next.permissionMode,
-    options: patch.effort === undefined ? before.options : withEffort(before.options, patch.effort),
+    options: optionsWith(
+      before.options,
+      {
+        effort: patch.effort,
+        check: merged.action === 'run' ? null : patch.check,
+        until: patch.until,
+        maxRuns: patch.maxRuns,
+        long: merged.action === 'run' ? null : patch.long,
+      },
+      now,
+    ),
     continueHostedId: merged.sessionMode === 'continued' ? before.continueHostedId : null,
   };
+  if (before.state === 'finished' && endReached(db, row, now) === null) {
+    row.state = 'active';
+    row.options = withFinished(row.options, null);
+  }
   atomic(db, () => {
     db.update(t.routines).set(row).where(eq(t.routines.id, id)).run();
     cancelEntries(db, id, 'edited', now, true);
@@ -511,11 +576,14 @@ function setState(db: Db, id: string, patch: Partial<RoutineRow>, now: number): 
   return getRoutine(db, id);
 }
 
-/** Pauses a routine (the owner, or three failures in a row): its times to come are not runs. */
+/**
+ * Pauses a routine: the owner, three failures in a row, or (blocked) one that cannot pass by itself.
+ * Its times to come are not runs.
+ */
 export function pauseRoutine(
   db: Db,
   id: string,
-  why: 'owner' | 'failures',
+  why: 'owner' | 'failures' | 'blocked',
   now = Date.now(),
 ): RoutineResult {
   const r = getRoutine(db, id);
@@ -534,6 +602,8 @@ export function resumeRoutine(db: Db, id: string, now = Date.now()): RoutineResu
   const r = getRoutine(db, id);
   if (!r || !LIVE_STATES.includes(r.state as (typeof LIVE_STATES)[number]))
     return { error: 'No such routine.', status: 404 };
+  if (r.state === 'finished')
+    return { error: 'It is finished: give it a later end, or none, to run again.', status: 409 };
   if (r.state !== 'paused') return { error: `It is ${r.state}, not paused.`, status: 409 };
   const row = atomic(db, () => {
     const after = setState(
@@ -548,10 +618,26 @@ export function resumeRoutine(db: Db, id: string, now = Date.now()): RoutineResu
   return row ? { routine: row } : { error: 'No such routine.', status: 404 };
 }
 
-/** The owner accepts a session's proposal: it becomes active, made by them from now. */
-export function acceptProposal(db: Db, id: string, now = Date.now()): RoutineResult {
+/**
+ * The owner accepts a session's proposal: it becomes active, made by them from now. A check in it
+ * runs with their rights and nobody there, so `read` is the check's command line as they were shown
+ * it: any other, or none, accepts nothing.
+ */
+export function acceptProposal(
+  db: Db,
+  id: string,
+  now = Date.now(),
+  read: string | null = null,
+): RoutineResult {
   const r = getRoutine(db, id);
   if (r?.state !== 'proposed') return { error: 'No such proposal.', status: 404 };
+  const check = checkOf(r);
+  if (check && check.command !== read)
+    return {
+      error:
+        'It runs a check of its own first: read it on the Routines page, then accept it there.',
+      status: 409,
+    };
   if (r.ruleKind === 'once' && (r.startAt ?? 0) <= now)
     return { error: 'Its time has passed: edit it with a new time, or dismiss it.', status: 409 };
   const row = atomic(db, () => {
@@ -649,7 +735,13 @@ export function restoreRoutine(db: Db, id: string, now = Date.now()): RoutineRes
   if (r.state !== 'deleted' && r.state !== 'dismissed')
     return { error: `It is ${r.state}: there is nothing to put back.`, status: 409 };
   const proposal = r.createdBy !== 'owner' && r.acceptedAt === null;
-  const state = proposal ? 'proposed' : r.pausedAt !== null ? 'paused' : 'active';
+  const state = proposal
+    ? 'proposed'
+    : endOf(r).finished !== null
+      ? 'finished'
+      : r.pausedAt !== null
+        ? 'paused'
+        : 'active';
   const row = atomic(db, () => {
     const after = setState(db, id, { state, deletedAt: null }, now);
     if (after) scheduleNext(db, after, now, now);
@@ -675,6 +767,8 @@ export function proposalRefusal(db: Db, sessionId: string, now: number): string 
 export interface EntryPayload {
   trigger: 'schedule' | 'now' | 'retry';
   attempt: number;
+  /** The plan's kept share held it: told once, and no missed time. */
+  kept?: true;
 }
 
 export function entryPayload(entry: Pick<ScheduleRow, 'payload'>): EntryPayload {
@@ -682,10 +776,19 @@ export function entryPayload(entry: Pick<ScheduleRow, 'payload'>): EntryPayload 
     const v = JSON.parse(entry.payload ?? '{}') as Partial<EntryPayload>;
     const trigger = v.trigger === 'now' || v.trigger === 'retry' ? v.trigger : 'schedule';
     const attempt = Number.isInteger(v.attempt) && (v.attempt ?? 0) > 0 ? (v.attempt as number) : 1;
-    return { trigger, attempt };
+    return { trigger, attempt, ...(v.kept === true ? { kept: true as const } : {}) };
   } catch {
     return { trigger: 'schedule', attempt: 1 };
   }
+}
+
+/** Marks a due entry the plan's kept share holds back. */
+export function markKept(db: Db, entry: ScheduleRow, now: number): void {
+  const payload: EntryPayload = { ...entryPayload(entry), kept: true };
+  db.update(t.schedules)
+    .set({ payload: JSON.stringify(payload), updatedAt: now })
+    .where(eq(t.schedules.id, entry.id))
+    .run();
 }
 
 /** Adds an entry for a routine at a time; one already there is left as it is. */
@@ -737,13 +840,18 @@ function addEntry(
   return db.select().from(t.schedules).where(eq(t.schedules.id, id)).get() ?? null;
 }
 
-/** When the routine next comes after `after` by its rule, or null (on demand, once and passed). */
+/** When the routine next comes after `after` by its rule, or null (on demand, passed, past its end). */
 export function nextTime(r: RoutineRow, after: number): number | null {
   if (r.startAt === null) return null;
-  if (r.ruleKind === 'once') return r.startAt > after ? r.startAt : null;
-  const rule = readRepeat(r.repeat);
-  if (r.ruleKind !== 'repeat' || !rule) return null;
-  return nextOccurrence(rule, r.startAt, after, r.tz ?? localZone());
+  const { until } = endOf(r);
+  const byRule = () => {
+    if (r.ruleKind === 'once') return r.startAt !== null && r.startAt > after ? r.startAt : null;
+    const rule = readRepeat(r.repeat);
+    if (r.ruleKind !== 'repeat' || !rule) return null;
+    return nextOccurrence(rule, r.startAt ?? 0, after, r.tz ?? localZone());
+  };
+  const at = byRule();
+  return at !== null && until !== null && at > until ? null : at;
 }
 
 /** The routine's entries, oldest first. */
@@ -797,8 +905,9 @@ export function nextTimes(
   count = NEXT_TIMES,
 ): number[] {
   const skipped = new Set(skipsAhead(db, r.id, now).map((run) => run.dueAt));
+  const most = Math.min(count, runsLeft(db, r));
   const out: number[] = [];
-  for (let at = nextTime(r, after); at !== null && out.length < count; at = nextTime(r, at))
+  for (let at = nextTime(r, after); at !== null && out.length < most; at = nextTime(r, at))
     if (!skipped.has(at)) out.push(at);
   return out;
 }
@@ -854,7 +963,98 @@ function cancelEntries(
   }
 }
 
+// ------------------------------------------------------------------ its end
+
+/** Its runs against `maxRuns`: each that started, a retry with the run it is of. */
+export function runsCounted(db: Db, r: RoutineRow): number {
+  return runsStartedSince(db, endOf(r).runsFrom, r.id).filter((run) => run.trigger !== 'retry')
+    .length;
+}
+
+/** How many runs it has left; without a number of its own, no end of them. */
+const runsLeft = (db: Db, r: RoutineRow): number => {
+  const { maxRuns } = endOf(r);
+  return maxRuns === null ? Number.POSITIVE_INFINITY : Math.max(0, maxRuns - runsCounted(db, r));
+};
+
+/** Which end it reached, or null. */
+export function endReached(db: Db, r: RoutineRow, now: number): 'until' | 'runs' | null {
+  const { until } = endOf(r);
+  if (until !== null && now > until) return 'until';
+  return runsLeft(db, r) === 0 ? 'runs' : null;
+}
+
+/**
+ * The active routines that reached their end, now finished: no time of theirs comes any more. One
+ * with a run under way, or a retry or a Run now on its way, is left until that ended.
+ */
+export function finishRoutines(
+  db: Db,
+  now: number,
+): { routine: RoutineRow; why: 'until' | 'runs' }[] {
+  const out: { routine: RoutineRow; why: 'until' | 'runs' }[] = [];
+  const active = db
+    .select()
+    .from(t.routines)
+    .where(and(eq(t.routines.state, 'active'), isNotNull(t.routines.options)))
+    .all();
+  for (const r of active) {
+    const why = endReached(db, r, now);
+    if (why === null || openRoutineRuns(db, r.id).length > 0) continue;
+    const coming = routineEntries(db, r.id, ['active']);
+    if (coming.some((e) => entryPayload(e).trigger !== 'schedule')) continue;
+    const routine = atomic(db, () => {
+      cancelEntries(db, r.id, 'passed', now, false);
+      const options = withFinished(r.options, { at: now, why });
+      return setState(db, r.id, { state: 'finished', options }, now);
+    });
+    if (routine) out.push({ routine, why });
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ runs
+
+/** What a run keeps beside its columns, in `routine_runs.data`: JSON whose unknown keys stay. */
+export interface RunData {
+  /** What its check did. */
+  check?: RoutineRunCheck;
+  /** What its session said came of it. */
+  said?: { result: RoutineSaid; why: string | null; at: number };
+  /** How it failed, for what follows from it (src/core/routine-failure.ts). */
+  failure?: { step: FailureStep; cause: FailureCause | null; kind: FailureKind };
+}
+
+export function runData(run: Pick<RoutineRunRow, 'data'>): RunData {
+  const data: unknown = readOptions(run.data);
+  return data as RunData;
+}
+
+export function noteRunData(db: Db, id: string, patch: RunData): void {
+  const run = getRoutineRun(db, id);
+  if (run) updateRoutineRun(db, id, { data: JSON.stringify({ ...runData(run), ...patch }) });
+}
+
+/** The run a session works on now: by its record's id, or its Claude session's. */
+export function ownRun(db: Db, who: { hostedId: string | null; sessionId: string | null }) {
+  const open = openRoutineRuns(db);
+  return (
+    (who.hostedId ? open.find((run) => run.hostedId === who.hostedId) : undefined) ??
+    (who.sessionId ? open.find((run) => run.sessionId === who.sessionId) : undefined) ??
+    null
+  );
+}
+
+/** Runs before this one, in a row, that failed for a reason that passes; their retries not counted. */
+export function passedOver(db: Db, run: RoutineRunRow): number {
+  let n = 0;
+  for (const before of runsOf(db, run.routineId, 20)) {
+    if (before.id === run.id || before.startedAt === null) continue;
+    if (before.outcome !== 'failed' || runData(before).failure?.kind !== 'passes') break;
+    if (before.trigger !== 'retry') n += 1;
+  }
+  return n;
+}
 
 export type NewRoutineRun = Omit<
   Partial<RoutineRunRow>,
@@ -970,6 +1170,7 @@ const OUTCOMES: readonly RoutineOutcome[] = [
   'skipped',
   'refused',
   'missed',
+  'nothing',
 ];
 const outcomeOf = (o: string): RoutineOutcome => OUTCOMES.find((x) => x === o) ?? 'failed';
 
@@ -1007,14 +1208,35 @@ export const isRunPrompt = (text: string): boolean =>
 export const NEWS_RULE =
   'End your last message with a line starting `Result:`. When there is nothing I need to know, write exactly `Result: nothing to report`.';
 
+/** How a run's session says what came of it (`vitrine routine result`); one that does not is done. */
+export const RESULT_RULE =
+  'When the task failed or could not be done, run `vitrine routine result failed "<why, in one line>"` before you end; when there was nothing to do, `vitrine routine result nothing "<why>"`.';
+
+/** How a run of a routine that keeps a memory ends: what it writes is all the next one has of it. */
+export const MEMORY_RULE =
+  'This routine’s runs share a memory; what the last one left came with your start. Before you end, save once what you did, what you found and what the next run must know, in at most 4,000 characters: `vitrine compact --save-only`, with the text as a here-document. Only when something went wrong or surprised you, and a rule would have helped: `vitrine lesson add "<rule>" --happened "<what>" --proof <ref>`, or `vitrine lesson again l4 --proof <ref>` for one that is there.';
+
 /**
- * What a run's session is sent: the routine's prompt, filled, then Vitrine's rule on what is
- * missing (src/core/access.ts), since nobody watches the run to point it at `vitrine access`; and,
- * for notify `news`, how to say that there is nothing to tell.
+ * What a run's session is sent: the routine's prompt, filled, with what its check printed as data;
+ * then Vitrine's rule on what is missing (src/core/access.ts), since nobody watches the run to point
+ * it at `vitrine access`, and how to say that it failed; and, for notify `news`, how to say that
+ * there is nothing to tell.
  */
-export function routineSessionPrompt(filled: string, notify: RoutineNotify = 'always'): string {
-  const prompt = `${filled}\n\n${RULE_INTRO}${ACCESS_RULE}`;
-  return notify === 'news' ? `${prompt}\n\n${NEWS_RULE}` : prompt;
+export function routineSessionPrompt(
+  filled: string,
+  notify: RoutineNotify = 'always',
+  printed: string | null = null,
+  /** Its runs share a memory. */
+  memory = false,
+): string {
+  return [
+    filled,
+    ...(printed === null ? [] : [checkData(printed)]),
+    `${RULE_INTRO}${ACCESS_RULE}`,
+    RESULT_RULE,
+    ...(memory ? [MEMORY_RULE] : []),
+    ...(notify === 'news' ? [NEWS_RULE] : []),
+  ].join('\n\n');
 }
 
 /** A run's session title: "Daily review · Thu 17 Dec 09:00", with the year when it is not `now`'s. */
@@ -1091,42 +1313,6 @@ export function replyNotice(reply: string): string {
     : `${line}\n\n${text}`;
 }
 
-/** What a command run gets of the server's environment: nothing that names a login or a session. */
-const KEPT_ENV = [
-  'PATH',
-  'HOME',
-  'USER',
-  'LOGNAME',
-  'LANG',
-  'LC_ALL',
-  'LC_CTYPE',
-  'TMPDIR',
-  'TZ',
-] as const;
-
-/** The clean environment of a command run: the kept names, and which routine and run it is. */
-export function scriptEnv(
-  base: Record<string, string | undefined>,
-  routineId: string,
-  runId: string,
-): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const key of KEPT_ENV) {
-    const value = base[key];
-    if (value) env[key] = value;
-  }
-  env.PATH ??= '/usr/bin:/bin:/usr/sbin:/sbin';
-  env.VITRINE_ROUTINE = routineId;
-  env.VITRINE_ROUTINE_RUN = runId;
-  return env;
-}
-
-/**
- * The command line as the child runs it: /bin/sh without -l or -i reads no profile (and ENV and
- * BASH_ENV are not in its environment), its standard error joined to its output.
- */
-export const scriptArgv = (command: string): string[] => ['/bin/sh', '-c', `exec 2>&1\n${command}`];
-
 // ------------------------------------------------------------------ views
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -1163,6 +1349,8 @@ export function runView(
     exitCode: run.exitCode,
     output: run.output,
     result: runResult(run),
+    check: runData(run).check ?? null,
+    said: runData(run).said?.result ?? null,
     ...(run.hostedId && archived.has(run.hostedId) ? { archived: true } : {}),
     spendUsd: runSpend(run, spendNow),
     workMinutes: Math.round(run.workMs / MINUTE),
@@ -1175,10 +1363,13 @@ export function routineView(
   settings: Partial<AppSettings>,
   now: number,
   prefs: TimePrefs = {},
+  /** What holds back a run that starts by itself now (src/server/plan-gate.ts). */
+  held: PlanHeld | null = null,
 ): RoutineView {
   const own = limitsOf(r, routineLimits(settings));
   const next = routineEntries(db, r.id, ['active']).find((e) => entryPayload(e).trigger !== 'now');
   const last = newestRun(db, r.id, now);
+  const { until, maxRuns, finished } = endOf(r);
   return {
     id: r.id,
     name: r.name,
@@ -1196,7 +1387,7 @@ export function routineView(
     notify: notifyOf(r),
     keepRuns: r.keepRuns,
     state:
-      (['proposed', 'active', 'paused', 'dismissed', 'deleted'] as const).find(
+      (['proposed', 'active', 'paused', 'finished', 'dismissed', 'deleted'] as const).find(
         (s) => s === r.state,
       ) ?? 'paused',
     failures: r.failures,
@@ -1209,11 +1400,20 @@ export function routineView(
     updatedAt: r.updatedAt,
     acceptedAt: r.acceptedAt,
     nextAt: next?.nextAt ?? null,
+    // It came due and waits for the plan's kept share.
+    ...(next?.why === 'plan-share' && held ? { held } : {}),
     lastRun: last ? runView(last) : null,
     runsToday: runsStartedSince(db, dayStart(now), r.id).length,
     permissionMode: modeOf(r),
     effort: effortOf(r),
     skippedAt: r.state === 'active' ? (skipsAhead(db, r.id, now).at(-1)?.dueAt ?? null) : null,
+    check: checkOf(r),
+    until,
+    maxRuns,
+    ...(maxRuns === null ? {} : { ran: runsCounted(db, r) }),
+    long: keepsMemory(r),
+    finishedAt: r.state === 'finished' ? (finished?.at ?? r.updatedAt) : null,
+    finishedWhy: r.state === 'finished' ? (finished?.why ?? 'until') : null,
   };
 }
 
@@ -1260,7 +1460,9 @@ export function routineCalendar(
   for (const r of all) {
     if (r.state !== 'active') continue;
     let after = Math.max(now, from - 1);
-    for (let i = 0; i < 500; i++) {
+    // From a later page on, the runs that come before it are not taken off.
+    const most = Math.min(500, runsLeft(db, r));
+    for (let i = 0; i < most; i++) {
       const at = nextTime(r, after);
       if (at === null || at >= to || at <= after) break;
       after = at;

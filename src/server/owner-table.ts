@@ -35,6 +35,10 @@ export const NO_SESSION_BRANCHES = refusal(
   'branches a session',
   'ask them to, with Branch in its menu, or with vitrine session branch in their own terminal',
 );
+export const NO_SESSION_STARTS_FRESH = refusal(
+  'starts a session fresh from another’s handoff',
+  'ask them to, on the session’s page, or run vitrine wake --as fresh for this session',
+);
 export const NO_SESSION_REWINDS = refusal(
   'takes a session back or opens its Restore files',
   'ask them to, on the session’s page',
@@ -67,7 +71,7 @@ export const NO_SESSION_SWITCHES = refusal(
 );
 export const NO_SESSION_MOVES = refusal(
   'moves a session to another computer',
-  'ask them to, with Move to in its menu, or with vitrine session move in their own terminal',
+  'ask them to, with vitrine session move in their own terminal',
 );
 /** These a session does with the command, which records who did it and tells the owner. */
 export const NO_SESSION_SENDS = refusal(
@@ -77,6 +81,14 @@ export const NO_SESSION_SENDS = refusal(
 export const NO_SESSION_TERMINALS = refusal(
   'opens a terminal here, and types there as themselves',
   'use vitrine session prompt or keys, which say which session sent it',
+);
+export const NO_SESSION_TEAMS = refusal(
+  'changes a team here',
+  'vitrine team does it for your own team and for the sessions you started',
+);
+export const NO_SESSION_RESTARTS = refusal(
+  'asks for a restart of the session daemon here, or calls it off',
+  'ask in your own name with vitrine daemon restart --when-idle; they see who asked, and can call it off',
 );
 export const NO_SESSION_ROUTINES = refusal(
   'adds, accepts, runs or changes a routine',
@@ -111,6 +123,10 @@ export const NO_SESSION_REMOTE = refusal(
 export const NO_SESSION_LINKS = refusal(
   'links computers, ends a link or sees and uses the sessions of a linked one',
   'ask them to, in Settings, Computers',
+);
+export const NO_SESSION_MAP = refusal(
+  'sees the map, which has the sessions of linked computers on it',
+  'vitrine session list shows those of this computer',
 );
 export const NO_SESSION_LOGINS = refusal(
   'opens or changes the vault, and changes logins and connected apps',
@@ -149,6 +165,22 @@ export const NO_SESSION_QUERIES = refusal(
   'use vitrine sql, which reads the same store but for their own conversations',
 );
 /** The rest, and a route no row names. */
+export const NO_SESSION_LONG = refusal(
+  'makes a session long-living, changes its charter, its playbook and its bounds, and pauses it here',
+  'propose a change with vitrine charter propose, and keep your own notes with vitrine lesson and your own steps with vitrine next',
+);
+export const NO_SESSION_REVIEWS = refusal(
+  'reads and writes the comments on a session’s changes, and sends them',
+  'to review another session’s work in your own name, use vitrine session review',
+);
+export const NO_SESSION_WORKTREES = refusal(
+  'removes a worktree, makes one again or sets a project’s setup command',
+  'ask them to, on the project’s page; vitrine worktrees shows which can go',
+);
+export const NO_SESSION_ASKS_TRACKERS = refusal(
+  'has GitHub and Jira asked for a project’s tickets here',
+  'what was last read of them is open to you (GET /api/projects/:id/tickets), and your own tools read a ticket at its tracker',
+);
 export const NO_SESSION_ACTS = refusal(
   'does this here, on the page',
   'ask them to, or use the vitrine command where it has one for it (vitrine --help), which records it as yours',
@@ -196,6 +228,11 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/system/agent/request'],
     ['POST', '/api/system/agent/requests/:id/cancel'],
   ),
+  ...session(
+    'vitrine master tell and ask: the route finds the session; it writes as itself and takes its own answers',
+    ['POST', '/api/master-talk/messages'],
+    ['POST', '/api/master-talk/messages/:id/take'],
+  ),
   ...session('vitrine mcp: a tool of an app in the session’s scope, checked, capped and recorded', [
     'POST',
     '/api/composio/agent/call',
@@ -234,7 +271,13 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['GET', `${ONE}/asks`],
   ),
   ...owner(NO_SESSION_BRANCHES, ['POST', `${ONE}/branch`]),
-  ...owner(NO_SESSION_REWINDS, ['POST', `${ONE}/rewind`], ['POST', `${ONE}/restore-files`]),
+  ...owner(NO_SESSION_STARTS_FRESH, ['POST', `${ONE}/fresh`]),
+  ...owner(
+    NO_SESSION_REWINDS,
+    ['POST', `${ONE}/rewind`],
+    ['POST', `${ONE}/restore-files`],
+    ['POST', `${ONE}/sdk/files`],
+  ),
   ...owner(NO_SESSION_CONTROLS, ['POST', `${ONE}/sdk/control`]),
   ...owner(NO_SESSION_DRAFTS, ['GET', `${ONE}/chat/kept-draft`], ['PUT', `${ONE}/chat/kept-draft`]),
   // The terminal's unsent text, taken out of its box.
@@ -244,12 +287,15 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     NO_SESSION_ANSWERS,
     ['POST', `${HOSTED}/chat/requests/:request`],
     ['POST', `${HOSTED}/chat/requests/:request/keep`],
+    // What was declined while the owner was away: only they allow it.
+    ['POST', `${HOSTED}/declined/:id/allow`],
     ['POST', `${HOSTED}/answers`],
     ['writes', `${HOSTED}/answers/*`],
     ['POST', `${HOSTED}/dialogs/:session`],
     ['POST', '/api/master/cards/:id'],
     // Allow and Deny on the desktop app's notification of a held request.
     ['POST', '/api/desktop/answer'],
+    ['POST', '/api/desktop/notices/:id/press'],
   ),
   ...owner(NO_SESSION_ACCEPTS, ['PUT', `${ONE}/auto-accept`]),
   // Itself or another; its plan too, which asks the other computer.
@@ -261,6 +307,32 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/sessions/:id/move/keep'],
   ),
   ...owner(NO_SESSION_SWITCHES, ['POST', `${ONE}/backing`]),
+  // What the owner told it, its notes and handoffs: a session reads its own with the command.
+  ...owner(
+    NO_SESSION_LONG,
+    ['GET', '/api/sessions/:id/long'],
+    ['GET', '/api/sessions/:id/long/export'],
+    ['GET', '/api/sessions/:id/long/score'],
+    ['GET', '/api/sessions/:id/long/lessons/:lesson'],
+    ['POST', '/api/sessions/:id/long/mode'],
+    ['POST', '/api/sessions/:id/long/charter'],
+    ['POST', '/api/sessions/:id/long/lessons'],
+    ['POST', '/api/sessions/:id/long/lessons/:lesson'],
+    ['POST', '/api/sessions/:id/long/undo'],
+    ['POST', '/api/sessions/:id/long/next'],
+    ['POST', '/api/sessions/:id/long/next/:item'],
+    ['POST', '/api/sessions/:id/long/pause'],
+    ['POST', '/api/sessions/:id/long/bounds'],
+  ),
+  // The owner's words about its changes: it gets them when they are sent.
+  ...owner(
+    NO_SESSION_REVIEWS,
+    ['GET', '/api/sessions/:id/review'],
+    ['POST', '/api/sessions/:id/review/comments'],
+    ['PATCH', '/api/sessions/:id/review/comments/:comment'],
+    ['DELETE', '/api/sessions/:id/review/comments/:comment'],
+    ['POST', `${ONE}/review/send`],
+  ),
   ...owner(
     NO_SESSION_SENDS,
     ['POST', HOSTED],
@@ -281,6 +353,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', `${ONE}/wake`],
     ['POST', `${ONE}/open`],
     ['POST', `${ONE}/keep-awake`],
+    ['POST', `${ONE}/carry-on-after-limit`],
     ['POST', `${ONE}/continue`],
     ['POST', `${ONE}/compact`],
     ['POST', `${HOSTED}/after-sleep/:id/carry-on`],
@@ -316,6 +389,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['GET', '/api/helper'],
     ['GET', '/api/helper/*'],
   ),
+  ...owner(NO_SESSION_RESTARTS, ['writes', '/api/session-daemon/*']),
+  ...owner(NO_SESSION_TEAMS, ['writes', '/api/teams'], ['writes', '/api/teams/*']),
   ...owner(NO_SESSION_ROUTINES, ['writes', '/api/routines'], ['writes', '/api/routines/*']),
   ...owner(NO_SESSION_IMPROVES, ['writes', '/api/improve/*']),
   ...owner(NO_SESSION_DELETES, ['writes', '/api/suggestions/*']),
@@ -339,6 +414,9 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/providers/sync'],
     ['POST', '/api/usage/limits/forget'],
   ),
+  // Its tickets read anew, which asks GitHub and Jira with the owner's logins.
+  ...owner(NO_SESSION_ASKS_TRACKERS, ['POST', '/api/projects/:id/tickets/read']),
+  ...owner(NO_SESSION_WORKTREES, ['writes', '/api/worktrees/*']),
   ...owner(
     NO_SESSION_REMOVES,
     ['DELETE', '/api/trash'],
@@ -361,8 +439,23 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     // The desktop app takes what was allowed, and says what came of it.
     ['POST', '/api/desktop/work/claim'],
     ['POST', '/api/desktop/work/:id/outcome'],
+    // The saved actions in its menu, and the owner's click on one.
+    ['GET', '/api/desktop/actions'],
+    ['POST', '/api/desktop/actions/:id/run'],
   ),
-  ...owner(NO_SESSION_LEASES, ['POST', '/api/desktop/lease']),
+  ...owner(
+    NO_SESSION_LEASES,
+    ['POST', '/api/desktop/lease'],
+    // A page shows the one it claims, so a session that claimed it would keep it from the owner.
+    ['POST', '/api/notices/:id/claim'],
+  ),
+  ...owner(
+    NO_SESSION_NOTIFIES,
+    ['POST', '/api/notices/test'],
+    // Shown by the iPhone app, to the owner.
+    ['GET', '/api/phone-notices/test'],
+    ['GET', '/api/phone-notices/:id'],
+  ),
   ...owner(
     NO_SESSION_OPENS,
     ['GET', '/api/desktop/sessions/:id/folder'],
@@ -374,6 +467,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/data/query'],
     ['GET', '/api/data/tables/:table/rows'],
     ['GET', '/api/data/tables/:table/row'],
+    // All of them at once, the saved actions' texts too.
+    ['GET', '/api/backup'],
   ),
 
   // -------------------------------------------------------------------- this machine, and Settings
@@ -396,6 +491,13 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/computers/:id/revoke'],
     // Whatever is asked of a linked computer, reads too: refused before anything is sent.
     ['all', '/api/at/:computer/*'],
+  ),
+  ...owner(
+    NO_SESSION_MAP,
+    ['GET', '/api/map'],
+    ['GET', '/api/map/previews'],
+    ['PUT', '/api/map/places'],
+    ['POST', '/api/map/tidy'],
   ),
   ...owner(NO_SESSION_LOGINS, ['writes', '/api/vault/*'], ['writes', '/api/connections/*']),
   ...owner(NO_SESSION_SKILLS, ['writes', '/api/skills/*']),

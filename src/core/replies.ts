@@ -106,7 +106,7 @@ export function readReplies(path: string, tailBytes = TAIL_BYTES): RepliesRead {
 export const RESULT_CHARS = 200;
 
 /** One line of Markdown as plain text: no quote, heading, list or emphasis marks; a link as its text. */
-function plainLine(line: string): string {
+export function plainLine(line: string): string {
   // Code keeps the marks inside it: set aside, and put back once the rest is plain.
   const code: string[] = [];
   return line

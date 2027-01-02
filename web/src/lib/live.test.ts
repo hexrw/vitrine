@@ -80,6 +80,8 @@ describe('isStale', () => {
     expect(isStale(['computers'], null, ['computers'])).toBe(true);
     expect(isStale(['hosted-sessions'], null, ['computers'])).toBe(false);
     expect(isStale(['computers'], ['a'])).toBe(false);
+    expect(isStale(['map'], null, ['map'])).toBe(true);
+    expect(isStale(['map'], ['a'])).toBe(false);
     // After a gap, or a change nobody can name, it is asked with everything else.
     expect(isStale(['computers'], null)).toBe(true);
   });

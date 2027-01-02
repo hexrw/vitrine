@@ -2,7 +2,7 @@
 // child and a clock moved by hand (tests/sdk-fake.ts): prompts, the ring of messages, held
 // requests, the relayed controls, its state, and every way it ends. No process and no socket.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { SDK_NO_BYPASS } from '../src/core/agent/session-options.ts';
 import {
   ABORT_MS,
@@ -165,9 +165,9 @@ describe('prompts', () => {
     runtime.push({ content: 'three' });
     expect(runtime.push({ content: 'again', uuid })).toEqual({ ok: false, why: 'queued already' });
     expect(states.at(-1)?.queued).toBe(5);
-    expect(runtime.withdraw(uuid)).toEqual({ ok: true });
+    expect(await runtime.withdraw(uuid)).toEqual({ ok: true });
     expect(states.at(-1)?.queued).toBe(4);
-    expect(runtime.withdraw(uuid).ok).toBe(false);
+    expect((await runtime.withdraw(uuid)).ok).toBe(false);
     expect(runtime.queued().map(({ content, priority }) => [content, priority])).toEqual([
       ['urgent', 'now'],
       ['urgent too', 'now'],
@@ -179,6 +179,58 @@ describe('prompts', () => {
     expect(contents(sdk)).toEqual(['hi', 'urgent', 'urgent too', 'one', 'three']);
     expect(runtime.queued()).toEqual([]);
     expect(states.at(-1)?.queued).toBe(0);
+  });
+
+  describe('one that waits in Claude Code’s own queue', () => {
+    /** The line Claude Code writes about a prompt; the SDK's types lack it. */
+    const became = (command_uuid: string, state: string): Step => ({
+      do: 'say',
+      message: { type: 'command_lifecycle', command_uuid, state } as unknown as SDKMessage,
+    });
+    const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    const waiting = (runtime: SdkRuntime) => runtime.queued().map(({ content }) => content);
+    const inTurn = async (...steps: Step[]) => {
+      const run = await started([
+        read,
+        became(crypto.randomUUID(), 'started'),
+        read,
+        read,
+        ...steps,
+      ]);
+      run.runtime.push({ content: 'first', uuid: first });
+      run.runtime.push({ content: 'second', uuid: second });
+      await settle();
+      return run;
+    };
+
+    test('is listed until Claude takes it up', async () => {
+      const { runtime, sdk, states } = await inTurn(
+        became(first, 'queued'),
+        became(second, 'queued'),
+        { do: 'interrupted' },
+        became(first, 'started'),
+      );
+      expect(contents(sdk)).toEqual(['hi', 'first', 'second']);
+      expect(waiting(runtime)).toEqual(['first', 'second']);
+      expect(states.at(-1)?.queued).toBe(2);
+      expect(runtime.push({ content: 'again', uuid: first }).ok).toBe(false);
+      await runtime.interrupt();
+      await settle();
+      expect(waiting(runtime)).toEqual(['second']);
+      expect(states.at(-1)?.queued).toBe(1);
+      expect((await runtime.withdraw(first)).ok).toBe(false);
+    });
+
+    test('is taken back by asking Claude Code, unless that was too late', async () => {
+      const { runtime, sdk, states } = await inTurn({ do: 'interrupted' });
+      sdk.control.cancelAsyncMessage = (uuid) => uuid === second;
+      expect(await runtime.withdraw(second)).toEqual({ ok: true });
+      expect(sdk.calls.at(-1)).toEqual({ method: 'cancelAsyncMessage', args: [second] });
+      expect(waiting(runtime)).toEqual(['first']);
+      expect(states.at(-1)?.queued).toBe(1);
+      expect((await runtime.withdraw(first)).ok).toBe(false);
+      expect(waiting(runtime)).toEqual(['first']);
+    });
   });
 
   test('nothing to send, an odd uuid and a session that has ended are refused', async () => {
@@ -428,6 +480,63 @@ describe('held requests', () => {
     expect(sdk.answers.get('r1')).toEqual(answer);
   });
 
+  describe('a dialog of Claude Code’s own', () => {
+    const refusal = {
+      dialogKind: 'refusal_fallback_prompt',
+      payload: { originalModel: 'claude-opus-5-6', fallbackModel: 'claude-sonnet-5-6' },
+    };
+
+    test('the one it can draw is declared and held, with its own answers', async () => {
+      const { runtime, sdk, requests } = await started([
+        read,
+        { do: 'dialog', request: refusal, options: {} },
+      ]);
+      expect(sdk.options?.supportedDialogKinds).toEqual(['refusal_fallback_prompt']);
+      expect(requests[0]).toMatchObject({
+        requestId: 'r1',
+        kind: 'dialog',
+        tool: 'refusal_fallback_prompt',
+        input: refusal.payload,
+      });
+      for (const wrong of [
+        { behavior: 'allow' },
+        { action: 'accept' },
+        { behavior: 'completed', result: 'rm' },
+        { behavior: 'completed' },
+      ]) {
+        expect(runtime.answer('r1', wrong).ok).toBe(false);
+      }
+      const answer = { behavior: 'completed', result: 'retry_fallback' };
+      expect(runtime.answer('r1', answer)).toEqual({ ok: true });
+      await settle();
+      expect(sdk.answers.get('r1')).toEqual(answer);
+    });
+
+    test('one it cannot draw, one withdrawn and one of a session that ends are cancelled', async () => {
+      const other = { dialogKind: 'something_new', payload: {} };
+      const { sdk, requests } = await started([
+        read,
+        { do: 'dialog', request: other, options: {} },
+      ]);
+      expect(requests).toEqual([]);
+      expect(sdk.answers.get('r1')).toEqual({ behavior: 'cancelled' });
+
+      const withdrawn = new AbortController();
+      const two = await started([
+        read,
+        { do: 'dialog', request: refusal, options: {}, signal: withdrawn.signal },
+      ]);
+      withdrawn.abort();
+      await settle();
+      expect(two.settled).toEqual([['r1', 'cancelled']]);
+      expect(two.sdk.answers.get('r1')).toEqual({ behavior: 'cancelled' });
+
+      const three = await started([read, { do: 'dialog', request: refusal, options: {} }]);
+      await three.runtime.close();
+      expect(three.settled).toEqual([['r1', 'lost']]);
+    });
+  });
+
   test('the recorded requests: a Write denied, then a question answered', async () => {
     const { runtime, sdk, requests, messages, exits } = await started([
       ...(await replay(3)),
@@ -463,6 +572,7 @@ describe('held requests', () => {
 
 describe('control', () => {
   const running = [read, ...say(init(), delta('a'))];
+  const PROMPT = '11111111-2222-4333-8444-555555555555';
 
   test('relays each method it knows, with its arguments', async () => {
     const { runtime, sdk } = await started(running);
@@ -481,6 +591,7 @@ describe('control', () => {
     });
     await runtime.control('getContextUsage');
     await runtime.control('getContextUsage', [{ detail: 'summary', more: 1 }]);
+    await runtime.control('rewindFiles', [PROMPT, { dryRun: true, more: 1 }]);
     expect(await runtime.control('interrupt')).toEqual({
       ok: true,
       value: { interrupted: true, stillQueued: [] },
@@ -493,6 +604,7 @@ describe('control', () => {
       { method: 'supportedCommands', args: [] },
       { method: 'getContextUsage', args: [] },
       { method: 'getContextUsage', args: [{ detail: 'summary' }] },
+      { method: 'rewindFiles', args: [PROMPT, { dryRun: true }] },
       { method: 'interrupt', args: [] },
     ]);
     expect(new Set(sdk.calls.map(({ method }) => method))).toEqual(new Set(CONTROLS));
@@ -508,6 +620,11 @@ describe('control', () => {
       ['setPermissionMode', []],
       ['setModel', ['--resume']],
       ['stopTask', []],
+      ['rewindFiles', []],
+      ['rewindFiles', ['p120', { dryRun: true }]],
+      // Never by default: what it does is said, or it does nothing.
+      ['rewindFiles', [PROMPT]],
+      ['rewindFiles', [PROMPT, { dryRun: 'yes' }]],
     ] as const) {
       expect((await runtime.control(method, args)).ok).toBe(false);
     }
@@ -516,6 +633,27 @@ describe('control', () => {
       why: SDK_NO_BYPASS,
     });
     expect(sdk.calls).toEqual([]);
+  });
+
+  test('files are put back between two turns only; what would change is told at any time', async () => {
+    const back = { canRewind: true, filesChanged: ['/Users/me/work/cart.ts'] };
+    const busy = await started(running);
+    busy.sdk.control.rewindFiles = () => back;
+    expect(await busy.runtime.control('rewindFiles', [PROMPT, { dryRun: true }])).toEqual({
+      ok: true,
+      value: back,
+    });
+    expect(await busy.runtime.control('rewindFiles', [PROMPT, { dryRun: false }])).toEqual({
+      ok: false,
+      why: expect.stringContaining('Claude is working'),
+    });
+    const idle = await started([read, ...say(init(), said('done'), result())]);
+    idle.sdk.control.rewindFiles = () => ({ canRewind: true });
+    expect(await idle.runtime.control('rewindFiles', [PROMPT, { dryRun: false }])).toEqual({
+      ok: true,
+      value: { canRewind: true },
+    });
+    expect(idle.sdk.calls).toEqual([{ method: 'rewindFiles', args: [PROMPT, { dryRun: false }] }]);
   });
 
   test('says why when the SDK refuses, when nothing runs and when the session ends first', async () => {

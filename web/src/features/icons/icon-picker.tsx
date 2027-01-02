@@ -1,7 +1,7 @@
-// The icon picker: one dialog for a session's and a project's icon (docs/icons.md). Search across
-// the offered sets (or the icons suggested for it while the field is empty), a set to search in,
+// The icon picker: one dialog for a session's, a project's and a team's icon (docs/icons.md). Search
+// across the offered sets (or the icons suggested for it while the field is empty), a set to search in,
 // the palette's colours, a preview; Save, or back to what the session picks (a session) or the
-// letter (a project). By mouse alone and by keys alone: type, ↓ into the icons, the arrows,
+// letter (a project, a team). By mouse alone and by keys alone: type, ↓ into the icons, the arrows,
 // Enter or Space to choose, Tab to the colours (arrows), Save; ⌘ or Ctrl+Enter saves from
 // anywhere. Every icon's drawing comes from the server (api/icons.ts).
 import { ICON_SETS } from '@shared/icon-sets';
@@ -18,6 +18,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { api, jsonBody } from '@/api/client';
+import { bridgeApi } from '@/api/hosted';
 import { Mark } from '@/components/icon-mark';
 import { Button } from '@/components/ui/button';
 import {
@@ -42,7 +43,7 @@ import { COLOR_NAMES, ICONS } from '@/lib/glossary-icons';
 import { gridStep } from '@/lib/icon-grid';
 import { inkOf } from '@/lib/icons';
 import { cn } from '@/lib/utils';
-import type { PickerProps } from './picker-host';
+import type { PickerProps, PickerTarget } from './picker-host';
 
 const ALL = 'all';
 const DEBOUNCE_MS = 120;
@@ -94,6 +95,21 @@ function useFound(query: string, set: string, suggestPath: string): Found | null
   return found;
 }
 
+/** Keeps a choice, or lets it go (null). A team's is a part of the team, whose writes take the token. */
+function keep(
+  { kind, id }: PickerTarget,
+  icon: { name: string; color: IconColor } | null,
+): Promise<unknown> {
+  const at = encodeURIComponent(id);
+  if (kind === 'team') {
+    return bridgeApi(`/api/teams/${at}`, { method: 'PATCH', body: jsonBody({ icon }) });
+  }
+  return api(
+    `/api/${kind === 'session' ? 'sessions' : 'projects'}/${at}/icon`,
+    icon ? { method: 'PUT', body: jsonBody(icon) } : { method: 'DELETE' },
+  );
+}
+
 export function IconPicker({ target, onClose }: PickerProps) {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState('');
@@ -111,7 +127,6 @@ export function IconPicker({ target, onClose }: PickerProps) {
   const suggestPath = `/api/icons/suggest?${target.kind}=${encodeURIComponent(target.id)}`;
   const found = useFound(query, set, suggestPath);
   const names = found?.names ?? [];
-  const path = `/api/${target.kind === 'session' ? 'sessions' : 'projects'}/${encodeURIComponent(target.id)}/icon`;
 
   // A new list starts at its first icon.
   const listKey = `${found?.kind}:${names.join(',')}`;
@@ -125,10 +140,7 @@ export function IconPicker({ target, onClose }: PickerProps) {
     if (method === 'PUT' && !pick) return;
     setSaving(true);
     try {
-      await api(
-        path,
-        method === 'PUT' ? { method, body: jsonBody({ name: pick, color }) } : { method },
-      );
+      await keep(target, method === 'PUT' && pick ? { name: pick, color } : null);
       await queryClient.invalidateQueries();
       onClose();
     } catch (error) {

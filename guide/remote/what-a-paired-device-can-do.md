@@ -25,6 +25,7 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 - Change skills, plugins, a project's sections, the heavy slot's setup or the logins in Connections. It shows them, except Composio's.
 - Apply approved improvements or undo them, open their rules, or have the master check in now.
 - Let a session accept permission prompts by itself.
+- Show [a project's tickets by status](../projects/tickets-board.md).
 - Remove a session or a ticket for good, delete an item from the trash for good, or empty the trash. Moving to the trash and restoring work.
 - Move a session between a terminal and running without one.
 - Drop a Claude account's last reading on Usage, or dismiss remote access's own notices in the Inbox.
@@ -34,7 +35,7 @@ What only the Mac can do is left out of the device's pages and menus, or shows "
 
 ## Good to know
 
-- Notifications show on the Mac only. The device shows none, so look at **Inbox** and **To do** there.
+- Notifications show on the Mac. A browser on the device shows none, and the iPhone app shows them only while it is open ([how](../iphone/the-iphone-app.md#notifications)), so look at **Inbox** and **To do** there.
 - The phone never resizes the Mac's terminal unless you choose **Fit to this phone**. It goes back to the Mac's size when you choose **Back to the Mac’s size**, leave the terminal, or someone types or resizes it at the Mac ([Vitrine on a phone](vitrine-on-a-phone.md)).
 - A session has one input box. If text was typed in its terminal on the Mac and not sent, what you send from the phone is added to it and both go together. The chat box warns you before sending; clear that text on the Mac first to keep them apart.
 - Everything a device changes is listed under it in the Mac's Settings, **What it changed**, and the last 20 sessions whose terminal or chat it opened under **What it opened**.

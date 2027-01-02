@@ -94,6 +94,9 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   // Self-compaction (src/core/compact-store.ts).
   'compact_reminders.session_id': gone(),
   'compact_requests.session_id': gone(),
+  // A long-living session's memory (src/core/long/memory.ts), with its texts and lessons (removeSteps).
+  'long_memories.session_id': gone(),
+  'long_memories.hosted_id': gone('hosted'),
   // Prompts accepted by themselves, and its switch.
   'auto_accepts.session_id': gone(),
   'auto_accepts.hosted_id': gone('hosted'),
@@ -116,6 +119,18 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   // Project sections and session groups it is in.
   'session_sections.session_id': gone(),
   'session_group_members.hosted_id': gone('hosted'),
+  // The team it is or was in, and the one it made (src/core/teams.ts).
+  'team_members.hosted_id': gone('hosted'),
+  'teams.made_by_hosted_id': unlink('a team outlives the session that made it', 'hosted'),
+  // What its team wrote to it goes; what it wrote stays with who has it, by its title.
+  'team_messages.to_hosted_id': gone('hosted'),
+  'team_messages.from_hosted_id': unlink('what it wrote stays with who got it', 'hosted'),
+  // Its place on the map (src/core/map/places.ts).
+  'map_places.hosted_id': gone('hosted'),
+  // The owner's comments on its changes (src/core/reviews.ts), and what they looked at (reviews/).
+  'reviews.session_id': gone(),
+  // The ticket it was started for (src/core/tickets/start-ticket.ts).
+  'start_tickets.hosted_id': gone('hosted'),
   // What it was branched from. Its own branches keep its id as their parent (parent_id), which
   // then reads as a session Vitrine does not have.
   'session_links.session_id': gone(),
@@ -253,7 +268,26 @@ function removeSteps(s: Scope): Step[] {
     ],
     ['schedules', wakeups],
   ]);
+  // What hangs on its long-living memory, by that one's id.
+  const memories = sqlOf(
+    `SELECT id FROM long_memories WHERE session_id IN ${S().text} OR hosted_id IN ${H().text}`,
+    S().params,
+    H().params,
+  );
+  const ofMemory = sqlOf(`memory_id IN (${memories.text})`, memories.params);
   const steps: Step[] = [
+    {
+      table: 'long_lesson_versions',
+      where: sqlOf(
+        `lesson_id IN (SELECT id FROM long_lessons WHERE ${ofMemory.text})`,
+        ofMemory.params,
+      ),
+    },
+    { table: 'long_lessons', where: ofMemory },
+    { table: 'long_texts', where: ofMemory },
+    { table: 'long_queue', where: ofMemory },
+    { table: 'long_events', where: ofMemory },
+    { table: 'long_days', where: ofMemory },
     {
       table: 'work_record_evidence',
       where: sqlOf(
@@ -452,7 +486,11 @@ export function sessionFiles(sessions: readonly string[], hosted: readonly strin
   return [
     ...sessions
       .filter(usable)
-      .flatMap((id) => [inside(join(home, 'files'), id), inside(join(home, 'hooks'), id)]),
+      .flatMap((id) => [
+        inside(join(home, 'files'), id),
+        inside(join(home, 'hooks'), id),
+        inside(join(home, 'reviews'), id),
+      ]),
     ...hosted
       .filter(usable)
       .flatMap((id) => [inside(join(home, 'attachments'), id), inside(screens, `${id}.screen`)]),

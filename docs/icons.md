@@ -1,5 +1,9 @@
 # Icons
 
+Each session has an icon and a colour, so you find it at once. How to, step by step, and what to do when it does not work: [Rename a session and change its icon](../guide/sessions/name-and-icon.md).
+
+## How it works
+
 Every session and every project has a mark: a chosen icon on a tile of its colour, or, until one is chosen, a default (its first letter in a thin ring, quieter, so a chosen one stands out). A session picks its own early; the owner can change a session's or a project's from any page, and the owner's choice is never overwritten.
 
 ## What an icon is
@@ -50,6 +54,12 @@ Every body is rebuilt tag by tag from an allow list before it is kept (`cleanBod
 `components/icon-mark.tsx` draws a mark at five sizes (14, 16, 20, 28 and 40 px; 18 on a session's card, 22 on a phone's) from `icon`, a label and a seed. The drawings come from `GET /api/icons?names=a,b,c` (`api/icons.ts`): the names that render in the same moment go in one request, sorted, so the same rows ask the same address; an answer where every name drew is `private, max-age=604800, immutable`, so a reload takes it from the browser's cache (an answer with a name still on its way is not kept, and that name is asked again a few times). A list of 24 rows made one request for its 20 chosen icons; a reload made none to the server.
 
 Where it shows: the Sessions list's cards (at the left, without a tile: the card has the icon's colour, thinly, and is its tile; a session with no icon shows its project's, else its letter, in the colour the default gives), the session bar, the board's cards and a ticket's sessions, a session's page beside its title (a button: Change icon…), a project's group heading in the list, the project's page, the Projects list, the sidebar's projects and the board's project filter.
+
+## As a picture
+
+What cannot draw the page's mark, such as a system notification, asks `GET /api/sessions/:id/icon.png?size=` (64, 128, the default, or 256). It is the mark as a light page draws it at its larger sizes: the same drawing in the same colour on the same tile, on white, as the system shows it over any ground. A session with no icon of its own has its project's, as on its card, else Vitrine's sign on the colour its id gives. Whoever may read the session may read it.
+
+`src/core/session-picture.ts` puts the checked drawing into an SVG and draws that with `@resvg/resvg-wasm`, a WebAssembly build of resvg with no native part, whose one file is in the finished program. It loads at the first picture. Each picture is kept in `<data>/icons/drawn` by icon, colour and size. While an icon's set is still on its way the picture shows Vitrine's sign, and the next asks again. The colours stand there a second time, and `tests/session-picture.test.ts` compares them with `app.css`.
 
 ## Choosing one
 

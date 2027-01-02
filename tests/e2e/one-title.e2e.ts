@@ -11,10 +11,13 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 const GIVEN = 'Gift message, as named by hand';
 const ID = SESSIONS.checkout.id;
@@ -30,10 +33,7 @@ async function withGivenTitle(page: Page) {
     return out;
   };
   for (const path of ['**/api/sessions', `**/api/sessions/${ID}`, '**/api/todo?*']) {
-    await page.route(path, async (route) => {
-      const res = await route.fetch();
-      await route.fulfill({ response: res, json: give(await res.json()) });
-    });
+    await page.route(path, (route) => changeAnswer(route, give));
   }
 }
 
@@ -81,58 +81,55 @@ test('renamed on its page by mouse and by keys: the page, the board and the Sess
   const restore = (id: string) =>
     page.request.put(`/api/sessions/${id}/title`, { data: { title: null } });
 
-  try {
-    // A session only on the board, opened from its card.
-    await page.goto('/everything?group=sessions');
-    const card = page.locator(`main a[data-entry="s:${search.id}"]`);
-    await card.click();
-    await expect(heading).toContainText(search.name);
+  afterTest(() => restore(search.id));
+  // A session only on the board, opened from its card.
+  await page.goto('/everything?group=sessions');
+  const card = page.locator(`main a[data-entry="s:${search.id}"]`);
+  await card.click();
+  await expect(heading).toContainText(search.name);
 
-    // By mouse: the button beside the title. The field says what an empty name brings back.
-    await button.click();
-    await expect(field).toBeFocused();
-    await expect(field).toHaveAttribute('placeholder', search.name);
-    await field.fill('Search, renamed by mouse');
-    await field.press('Enter');
-    await expect(heading).toContainText('Search, renamed by mouse');
-    await expect(button).toBeFocused();
+  // By mouse: the button beside the title. The field says what an empty name brings back.
+  await button.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute('placeholder', search.name);
+  await field.fill('Search, renamed by mouse');
+  await field.press('Enter');
+  await expect(heading).toContainText('Search, renamed by mouse');
+  await expect(button).toBeFocused();
 
-    // By keys: R opens it with the name chosen; Esc puts it back, Enter saves.
-    await page.keyboard.press('r');
-    await expect(field).toBeFocused();
-    await expect(field).toHaveValue('Search, renamed by mouse');
-    await page.keyboard.type('Never saved');
-    await page.keyboard.press('Escape');
-    await expect(heading).toContainText('Search, renamed by mouse');
-    await page.keyboard.press('r');
-    await page.keyboard.type('Search, renamed by keys');
-    await page.keyboard.press('Enter');
-    await expect(heading).toContainText('Search, renamed by keys');
+  // By keys: R opens it with the name chosen; Esc puts it back, Enter saves.
+  await page.keyboard.press('r');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('Search, renamed by mouse');
+  await page.keyboard.type('Never saved');
+  await page.keyboard.press('Escape');
+  await expect(heading).toContainText('Search, renamed by mouse');
+  await page.keyboard.press('r');
+  await page.keyboard.type('Search, renamed by keys');
+  await page.keyboard.press('Enter');
+  await expect(heading).toContainText('Search, renamed by keys');
 
-    // The board, without a reload.
-    await page.keyboard.press('u');
-    await expect(card).toContainText('Search, renamed by keys');
-    await expect(card).not.toContainText(search.name);
+  // The board, without a reload.
+  await page.keyboard.press('u');
+  await expect(card).toContainText('Search, renamed by keys');
+  await expect(card).not.toContainText(search.name);
 
-    // The palette offers Rename while the page shows; emptied, Claude Code's title comes back.
-    await card.click();
-    await expect(heading).toContainText('Search, renamed by keys');
-    await page.keyboard.press(`${mod}+k`);
-    const palette = page.getByRole('dialog');
-    await expect(palette.getByRole('combobox')).toBeFocused();
-    await page.keyboard.type('rename');
-    const offered = palette.locator('[cmdk-group]', {
-      has: page.locator('[cmdk-group-heading]', { hasText: 'Search, renamed by keys' }),
-    });
-    await offered.getByRole('option', { name: /^Rename/ }).click();
-    await expect(field).toBeFocused();
-    await page.keyboard.press('Backspace');
-    await page.keyboard.press('Enter');
-    await expect(heading).toContainText(search.name);
-    await expect(heading).not.toContainText('renamed');
-  } finally {
-    await restore(search.id);
-  }
+  // The palette offers Rename while the page shows; emptied, Claude Code's title comes back.
+  await card.click();
+  await expect(heading).toContainText('Search, renamed by keys');
+  await page.keyboard.press(`${mod}+k`);
+  const palette = page.getByRole('dialog');
+  await expect(palette.getByRole('combobox')).toBeFocused();
+  await page.keyboard.type('rename');
+  const offered = palette.locator('[cmdk-group]', {
+    has: page.locator('[cmdk-group-heading]', { hasText: 'Search, renamed by keys' }),
+  });
+  await offered.getByRole('option', { name: /^Rename/ }).click();
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await expect(heading).toContainText(search.name);
+  await expect(heading).not.toContainText('renamed');
 
   // A session Vitrine runs, renamed from its page's menu: the Sessions list names it so.
   const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
@@ -159,50 +156,50 @@ test('renamed on its page by mouse and by keys: the page, the board and the Sess
   await expect
     .poll(async () => (await page.request.get(`/api/sessions/${sid}`)).status())
     .toBe(200);
-  try {
-    await page.goto(`/s/${sid}`);
-    await page.getByRole('button', { name: 'More for this session' }).click();
-    const onPage = page.getByRole('menuitem', { name: 'Rename' });
-    await expect(onPage).toHaveAttribute('aria-keyshortcuts', 'r');
-    await onPage.click();
-    await expect(field).toBeFocused();
-    await page.keyboard.type('Hosted, renamed on its page');
-    await page.keyboard.press('Enter');
-    await expect(heading).toContainText('Hosted, renamed on its page');
+  const cleanUp = afterTest(() =>
+    page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }),
+  );
+  await page.goto(`/s/${sid}`);
+  await page.getByRole('button', { name: 'More for this session' }).click();
+  const onPage = page.getByRole('menuitem', { name: 'Rename' });
+  await expect(onPage).toHaveAttribute('aria-keyshortcuts', 'r');
+  await onPage.click();
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Hosted, renamed on its page');
+  await page.keyboard.press('Enter');
+  await expect(heading).toContainText('Hosted, renamed on its page');
 
-    // Sessions, without a reload: its row, then its bar once it is open.
-    await page.keyboard.press('g');
-    await page.keyboard.press('c');
-    const row = page.locator(`[data-session-row="${session.id}"]`);
-    await expect(row).toContainText('Hosted, renamed on its page');
-    await row.getByRole('link').first().click();
-    const barTitle = page.locator('[data-terminal-title]');
-    await expect(barTitle).toHaveText('Hosted, renamed on its page');
+  // Sessions, without a reload: its row, then its bar once it is open.
+  await page.keyboard.press('g');
+  await page.keyboard.press('c');
+  const row = page.locator(`[data-session-row="${session.id}"]`);
+  await expect(row).toContainText('Hosted, renamed on its page');
+  await row.getByRole('link').first().click();
+  const barTitle = page.locator('[data-terminal-title]');
+  await expect(barTitle).toHaveText('Hosted, renamed on its page');
 
-    // The bar's menu has Rename, with its key.
-    await page
-      .locator('[data-terminal-bar]')
-      .getByRole('button', { name: 'Hosted, renamed on its page: more' })
-      .click();
-    const entry = page.getByRole('menuitem', { name: 'Rename' });
-    await expect(entry).toHaveAttribute('aria-keyshortcuts', 'r');
-    await entry.click();
-    await expect(field).toBeFocused();
-    await page.keyboard.type('Hosted, renamed in the bar');
-    await page.keyboard.press('Enter');
-    await expect(barTitle).toHaveText('Hosted, renamed in the bar');
-    await expect(row).toContainText('Hosted, renamed in the bar');
+  // The bar's menu has Rename, with its key.
+  await page
+    .locator('[data-terminal-bar]')
+    .getByRole('button', { name: 'Hosted, renamed on its page: more' })
+    .click();
+  const entry = page.getByRole('menuitem', { name: 'Rename' });
+  await expect(entry).toHaveAttribute('aria-keyshortcuts', 'r');
+  await entry.click();
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Hosted, renamed in the bar');
+  await page.keyboard.press('Enter');
+  await expect(barTitle).toHaveText('Hosted, renamed in the bar');
+  await expect(row).toContainText('Hosted, renamed in the bar');
 
-    // R on its row renames it there; emptied, the automatic title again.
-    await row.getByRole('link').first().focus();
-    await page.keyboard.press('r');
-    await expect(row.getByRole('textbox', { name: 'Rename' })).toBeFocused();
-    await page.keyboard.press('Backspace');
-    await page.keyboard.press('Enter');
-    await expect(row).not.toContainText('Hosted, renamed');
-    await expect(barTitle).not.toContainText('Hosted, renamed');
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  // R on its row renames it there; emptied, the automatic title again.
+  await row.getByRole('link').first().focus();
+  await page.keyboard.press('r');
+  await expect(row.getByRole('textbox', { name: 'Rename' })).toBeFocused();
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await expect(row).not.toContainText('Hosted, renamed');
+  await expect(barTitle).not.toContainText('Hosted, renamed');
+  await cleanUp();
   expect(problems).toEqual([]);
 });

@@ -4,24 +4,26 @@
 // app waits two seconds in all, so a daemon that does not answer in one counts as down. The four
 // things it says: whether it sends the system notifications (desktop-lease.ts), the button pressed on
 // one, that it takes a piece of work a session asked for (src/core/system-requests.ts), and what came
-// of it. And what it acts on, with a proof that this server said it (desktop-key.ts): a session's
+// of it. A fifth is the owner's click on a saved action in its menu (saved-actions.ts). And what it acts on, with a proof that this server said it (desktop-key.ts): a session's
 // folder, to open it for the person, that work, and whether to start at login.
 //
 // Who may: any process of the owner's on this computer, a session's too, as the session list
-// (`GET /api/sessions`) says the same of each session. A paired device has no use for it
+// (`GET /api/sessions`) says the same of each session. What is asked, whole, and the request it is
+// answered by are for the app alone, which proves itself. A paired device has no use for it
 // (src/server/mac-only.ts). A caller from outside, another account of this computer among them,
 // hears the version and the daemon only: part of the rest is the daemon's list, which such a caller
 // does not get without the board access token either (src/server/terminals.ts). What the app says is
 // the owner's at this computer alone: no session (src/server/owner-table.ts), no paired device, and
-// from outside not with the board access token either. So is what it acts on.
+// from outside not with the board access token either; and it carries the app's proof, as a program
+// below no session could say it too. So is what it acts on.
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Db } from '../core/db.ts';
-import { desktopNow, wholeOf, wholeOfSystem } from '../core/desktop.ts';
+import { desktopNow, requestOf, wholeOf, wholeOfSystem } from '../core/desktop.ts';
 import { getHosted, listHosted, toHosted, withSdkStatus } from '../core/hosted.ts';
 import { MachineReader } from '../core/machine-reads.ts';
-import { ranSaved } from '../core/saved-actions.ts';
+import { menuActions, ranSaved, savedById, workFor } from '../core/saved-actions.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import { answerRequest, claimWork, endWork, requestById, settle } from '../core/system-requests.ts';
@@ -30,17 +32,20 @@ import { call } from '../daemon/client.ts';
 import { FIRST_FOUND } from '../shared/desktop-programs.ts';
 import type {
   ChatAnswerResponse,
+  DesktopActionsResponse,
   DesktopFolderResponse,
   DesktopLoginResponse,
   DesktopStatusResponse,
   DesktopWorkResponse,
   HostedSession,
+  SavedRunResponse,
   SystemOutcome,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
-import { proven, unprovable } from './desktop-key.ts';
+import { byApp, desktopKey, proven } from './desktop-key.ts';
 import type { DesktopLease } from './desktop-lease.ts';
 import { callerOf } from './gate.ts';
+import type { SystemNotices } from './notices.ts';
 import { SavedRuns } from './saved-runs.ts';
 import { presenceNow } from './system-routes.ts';
 
@@ -67,6 +72,7 @@ const folderOf = (db: Db, id: string): string | null =>
   null;
 
 const OUTCOMES: readonly SystemOutcome[] = ['done', 'failed', 'not-here'];
+const NOT_THE_APP = 'Only the desktop app says this, with its proof.';
 const CHANGED = 'That is no longer what is asked: answer it on its page.';
 
 export interface DesktopRouteOptions {
@@ -77,6 +83,8 @@ export interface DesktopRouteOptions {
   machine?: MachineReader;
   /** The runs of saved actions the owner started (saved-runs.ts). */
   runs?: SavedRuns;
+  /** The system notifications this server makes (notices.ts): what the app shows, and a press. */
+  notices?: Pick<SystemNotices, 'forApp' | 'press'>;
   /** Tells open pages which sessions changed. */
   notify?: (sessions?: readonly string[]) => void;
   /** The session daemon's, this install's when not given. */
@@ -91,37 +99,50 @@ export function desktopRoutes(
     lease,
     machine = new MachineReader(),
     runs = new SavedRuns(),
+    notices,
     notify,
     socket,
   }: DesktopRouteOptions,
 ): void {
   const FOLDER = '/api/desktop/sessions/:id/folder';
+  const PRESS = '/api/desktop/notices/:id/press';
   const LOGIN = '/api/desktop/login';
   const OUTCOME = '/api/desktop/work/:id/outcome';
+  const ACTIONS = '/api/desktop/actions';
+  const RUN = '/api/desktop/actions/:id/run';
   for (const path of [
     '/api/desktop/lease',
     '/api/desktop/answer',
+    PRESS,
     FOLDER,
     LOGIN,
     '/api/desktop/work/claim',
     OUTCOME,
+    ACTIONS,
+    RUN,
   ]) {
     app.use(path, async (c, next) => {
       if (callerOf(c).kind !== 'local') {
         return c.json({ error: 'Only the desktop app on this computer asks this.' }, 403);
+      }
+      if (c.req.method === 'POST' && !(await byApp(c))) {
+        // Made now when there is none yet, for the app's next try.
+        desktopKey();
+        return c.json({ error: NOT_THE_APP }, 403);
       }
       await next();
     });
   }
 
   app.post('/api/desktop/lease', async (c) => {
-    const said: { notifying?: unknown; closing?: unknown } | null = await c.req
+    const said: { notifying?: unknown; notices?: unknown; closing?: unknown } | null = await c.req
       .json()
       .catch(() => null);
     if (typeof said?.notifying !== 'boolean') {
       return c.json({ error: 'expected { notifying: boolean }' }, 400);
     }
-    lease.take(said.notifying);
+    // `notices`: it shows those this server makes. An older app makes its own.
+    lease.take(said.notifying, said.notices === true);
     if (said.closing === true) lease.closed();
     return c.body(null, 204);
   });
@@ -149,12 +170,29 @@ export function desktopRoutes(
       notify?.([done.sessionId]);
       return c.json({ outcome: 'answered', ended: null } satisfies ChatAnswerResponse);
     }
-    const asked = live.requests().find((r) => r.id === request);
+    const asked = live.requests().find((r) => r.id === requestOf(request));
     if (!asked || wholeOf(asked, getSettings(db)) !== whole) return c.json({ error: CHANGED }, 409);
     try {
-      const result = await live.respond(request, { kind: answer });
+      const result = await live.respond(asked.id, { kind: answer });
       if (result.outcome === 'gone') return c.json({ error: CHANGED }, 409);
       return c.json(result satisfies ChatAnswerResponse);
+    } catch (error) {
+      if (error instanceof ChatAnswerError) return c.json({ error: error.message }, error.status);
+      throw error;
+    }
+  });
+
+  // A button on a notification this server made. What may be answered, and with what, was decided as
+  // it was made, and is looked at again now (SystemNotices.press).
+  app.post(PRESS, async (c) => {
+    const said: { action?: unknown; text?: unknown } | null = await c.req.json().catch(() => null);
+    if (typeof said?.action !== 'string') {
+      return c.json({ error: 'expected { action, text: what was typed, if anything }' }, 400);
+    }
+    const text = typeof said.text === 'string' ? said.text : null;
+    try {
+      const done = await notices?.press(c.req.param('id'), said.action, text);
+      return done === 'done' ? c.body(null, 204) : c.json({ error: CHANGED }, 409);
     } catch (error) {
       if (error instanceof ChatAnswerError) return c.json({ error: error.message }, error.status);
       throw error;
@@ -178,13 +216,25 @@ export function desktopRoutes(
     proven(c, { open: getSettings(db).openAtLogin === true } satisfies DesktopLoginResponse),
   );
 
+  // The owner's saved actions in the app's menu: their names alone, and only with a proof, as a click
+  // on one runs it.
+  app.get(ACTIONS, (c) => proven(c, { actions: menuActions(db) } satisfies DesktopActionsResponse));
+
+  // That click. One with inputs is asked for them on a page (saved-routes.ts), so never from here.
+  app.post(RUN, (c) => {
+    const action = savedById(db, c.req.param('id'));
+    if (!action) return c.json({ error: 'That saved action is gone.' }, 404);
+    if (action.args.length > 0) return c.json({ error: 'It has inputs: run it on a page.' }, 409);
+    const run = runs.start(workFor(action, [], false), action.id);
+    return run
+      ? c.json({ run } satisfies SavedRunResponse, 202)
+      : c.json({ error: 'A few wait already.' }, 429);
+  });
+
   // A saved action the owner just started, or an allowed request of a session, handed out once:
   // whether that may be done is decided here, as it is taken, and what it comes to is the app's to
   // say.
   app.post('/api/desktop/work/claim', async (c) => {
-    // First: what is taken here is not handed out again.
-    const refused = unprovable(c);
-    if (refused) return refused;
     const own = runs.claim();
     if (own) return proven(c, { work: own } satisfies DesktopWorkResponse);
     const word = await presenceNow(db, machine);
@@ -225,10 +275,13 @@ export function desktopRoutes(
     const { daemon, hosted } = await askDaemon(db, socket);
     const about = { version: packageJson.version, daemon };
     if (callerOf(c).kind !== 'local') return c.json(about satisfies DesktopStatusResponse);
-    const now = desktopNow(db, hosted, live.requests());
+    const app = await byApp(c);
+    const now = desktopNow(db, hosted, live.requests(), { app });
     return c.json({
       ...about,
       ...now,
+      // What they say is for the app alone, as what a session asks it is.
+      ...(app && notices ? { notices: notices.forApp() } : {}),
       work: now.work + runs.waiting(),
     } satisfies DesktopStatusResponse);
   });

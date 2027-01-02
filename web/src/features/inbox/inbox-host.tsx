@@ -2,10 +2,11 @@
 // unread warnings of the last few minutes (BoardResponse.inbox.recent); the toasts' code loads only
 // when one is there and the owner has not turned toasts off. Info and notices never toast.
 import { useQuery } from '@tanstack/react-query';
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { boardQuery, settingsQuery } from '@/api/queries';
+import { quietLazy } from '@/components/quiet-lazy';
 
-const InboxToasts = lazy(() => import('./inbox-toasts'));
+const InboxToasts = quietLazy(() => import('./inbox-toasts'));
 
 /** The server's clock at the board's first answer in this tab: what came before is not new here. */
 let opened: number | null = null;

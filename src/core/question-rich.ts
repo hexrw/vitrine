@@ -28,6 +28,10 @@ export const RICH_LIMITS = {
   /** Options of a question (as `options` already allowed). */
   options: 10,
   label: 200,
+  /** What the session notes for its later self (docs/questions.md, "A late answer"). */
+  remember: 1500,
+  /** What it did without the answer, and why. */
+  wentOn: 1000,
 } as const;
 
 type Fail = (message: string) => never;

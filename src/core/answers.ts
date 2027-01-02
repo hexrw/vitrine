@@ -8,18 +8,35 @@
 //   next  kept as `waiting` until the owner's next prompt to that session: Vitrine's prompt hook
 //         adds it to that prompt as context, once, and marks it `delivered`.
 // The prompt hook also marks a `sent` answer delivered when it sees the prompt that carries it.
-// An answer still waiting can be edited, sent now, or withdrawn (the question opens again). One
+// One that comes late brings, after the owner's words, what the session needs to remember
+// (late-answers.ts); one in time is sent as it always was.
+// An answer still waiting can be edited, sent now, or withdrawn (the question opens again; a changed
+// answer, src/core/changed-answers.ts, gives way to the one before it). One
 // waiting for a session that is gone (archived, or the folder it ran in removed) waits for no
 // prompt: it is no open item, and To do and `vitrine action list` show it apart (goneSessions).
 import { existsSync } from 'node:fs';
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { claim } from '../hooks/state.ts';
-import type { AnswerDelivery, AnswerGone, AnswerVia, QuestionRecord } from '../shared/types.ts';
+import type {
+  AnswerDelivery,
+  AnswerFrom,
+  AnswerGone,
+  AnswerVia,
+  QuestionRecord,
+} from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import type { HostedRow } from './hosted.ts';
 import { raiseQuietly } from './inbox.ts';
+import { LATE_CONTEXT_MAX, lateOf, lateText } from './late-answers.ts';
 import { unarchive } from './lifecycle.ts';
-import { getRecord, ofSessions, RecordError, updateRecord, versionCounts } from './records.ts';
+import {
+  getRecord,
+  ofSessions,
+  RecordError,
+  recordData,
+  updateRecord,
+  versionCounts,
+} from './records.ts';
 import * as t from './schema.ts';
 
 /** Why an answer cannot be given or changed; `status` is the HTTP status it means. */
@@ -36,25 +53,27 @@ export class AnswerError extends Error {
 export const SENDING_STALE_MS = 5 * 60_000;
 /** The most of a question's text a prompt quotes. */
 const QUOTE_MAX = 300;
+/** The most of the owner's reason for a changed answer. */
+export const WHY_MAX = 500;
 
 /** A question's short name in its session (q1), as card.ts names it; not imported, as card.ts reads the store. */
-const refOf = (q: QuestionRecord) => `q${q.position}`;
+export const refOf = (q: QuestionRecord) => `q${q.position}`;
 
 const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 
-function question(db: Db, id: string): QuestionRecord {
+export function question(db: Db, id: string): QuestionRecord {
   const record = /^[\w-]{1,64}$/.test(id) ? getRecord(db, id) : null;
   if (record?.kind !== 'question') throw new AnswerError(`no question ${id}`, 404);
   return record;
 }
 
 /** The question as it is after a write, which only fails when it vanished meanwhile. */
-function written(record: ReturnType<typeof updateRecord>, id: string): QuestionRecord {
+export function written(record: ReturnType<typeof updateRecord>, id: string): QuestionRecord {
   if (record?.kind !== 'question') throw new AnswerError(`no question ${id}`, 404);
   return record;
 }
 
-const delivery = (
+export const delivery = (
   via: AnswerVia,
   state: AnswerDelivery['state'],
   at: number,
@@ -73,7 +92,7 @@ export function isHeld(db: Db, id: string, now = Date.now()): boolean {
 }
 
 /** Bad text (empty, too long) becomes a 400. */
-function guard<T>(fn: () => T): T {
+export function guard<T>(fn: () => T): T {
   try {
     return fn();
   } catch (error) {
@@ -99,6 +118,7 @@ export function giveAnswer(
   text: string,
   via: AnswerVia,
   now = Date.now(),
+  from: AnswerFrom | null = null,
 ): QuestionRecord {
   return atomic(db, () => {
     const q = question(db, id);
@@ -111,6 +131,7 @@ export function giveAnswer(
             delivery: isHeld(db, id, now)
               ? delivery(via, 'waiting', now, null, 'held')
               : delivery(via, via === 'now' ? 'sending' : 'waiting', now),
+            answerFrom: from,
           },
         }),
       ),
@@ -138,18 +159,41 @@ export function editAnswer(db: Db, id: string, text: string, now = Date.now()): 
   });
 }
 
+/** An answer the owner has changed since, as the question's data keeps it (`earlier`). */
+export interface KeptAnswer {
+  answer: string | null;
+  at: number;
+  from: AnswerFrom | null;
+  /** How it had gone to the session, and the change it was itself: back with it when it stands again. */
+  delivery: AnswerDelivery | null;
+  change: { id: string; at: number; why: string | null } | null;
+}
+
 /**
- * Withdraws an answer that still waits: the question is open again, as before the answer. The
- * session never heard of it, so the prompt hook is told not to report the reopening.
+ * Withdraws an answer that still waits: the question is open again, as before the answer; a
+ * changed answer gives way to the one before it, which the session knows, and the question stays
+ * answered. The session never heard of it, so the prompt hook is told not to report the change.
  */
 export function withdrawAnswer(db: Db, id: string, now = Date.now()): QuestionRecord {
   return atomic(db, () => {
-    waitingOne(db, id);
+    const waits = waitingOne(db, id);
+    const earlier = waits.change ? ((recordData(db, id).earlier ?? []) as KeptAnswer[]) : [];
+    const before = earlier.at(-1);
     const q = written(
-      updateRecord(db, id, { state: 'open', answer: null }, 'owner', {
-        now,
-        internal: { delivery: null },
-      }),
+      before
+        ? updateRecord(db, id, { answer: before.answer }, 'owner', {
+            now,
+            internal: {
+              delivery: before.delivery,
+              answerFrom: before.from,
+              change: before.change,
+              earlier: earlier.length > 1 ? earlier.slice(0, -1) : null,
+            },
+          })
+        : updateRecord(db, id, { state: 'open', answer: null }, 'owner', {
+            now,
+            internal: { delivery: null },
+          }),
       id,
     );
     const n = versionCounts(db, [id]).get(id) ?? 1;
@@ -309,14 +353,46 @@ export function waitingCounts(db: Db, sessionIds?: readonly string[]): Map<strin
 
 /** The start of a prompt that carries an answer sent now; the hook knows it by this. */
 const PROMPT_HEAD = 'Vitrine: the owner answers your question';
-const PROMPT_MARK = new RegExp(`^${PROMPT_HEAD} \\S+ \\(record ([\\w-]{8,64})\\)`, 'gm');
+/** The same for one the owner changed, after the session had heard the answer before it. */
+const CHANGED_HEAD = 'Vitrine: the owner changed their answer to your question';
+const PROMPT_MARK = new RegExp(
+  `^(?:${PROMPT_HEAD}|${CHANGED_HEAD}) \\S+ \\(record ([\\w-]{8,64})\\)`,
+  'gm',
+);
+
+/** Text on one line, cut. */
+const oneLine = (text: string, n: number) => clip(text.replace(/\s+/g, ' ').trim(), n);
+
+/** What the session is told of the answer a changed one replaces, and of why. */
+function changedFrom(q: QuestionRecord): string {
+  const before = q.earlier?.at(-1)?.answer;
+  const was = before
+    ? `Their answer before: "${oneLine(before, QUOTE_MAX)}".`
+    : 'Before, they had marked it answered, without words.';
+  return q.change?.why ? `${was} Why they changed it: "${oneLine(q.change.why, WHY_MAX)}".` : was;
+}
+
+/** What to do about an answer that changed; the session cannot un-know the one before. */
+const GO_BY_NEW =
+  'Go by the new answer. Work done on the one before may need redoing: check it, and say what you redo and what cannot be undone.';
 
 /**
  * The prompt typed into the session for an answer sent now: which question (its short name, id
  * and text), the answer, and that it comes from the owner through Vitrine. One line when the
- * answer is one line.
+ * answer is one line. `late`: what follows the answer when it comes late (lateText).
  */
-export function answerPrompt(q: QuestionRecord): string {
+export function answerPrompt(q: QuestionRecord, late: string | null = null): string {
+  return late ? `${promptWords(q)}\n\n${late}` : promptWords(q);
+}
+
+function promptWords(q: QuestionRecord): string {
+  if (q.change) {
+    const told = `${CHANGED_HEAD} ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}". ${GO_BY_NEW} ${changedFrom(q)}`;
+    const now = q.answer ?? '';
+    return now.includes('\n')
+      ? `${told} Their new answer, in their own words:\n\n${now}`
+      : `${told} Their new answer: ${now}`;
+  }
   const head = `${PROMPT_HEAD} ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}"`;
   const answer = q.answer ?? '';
   return answer.includes('\n')
@@ -332,13 +408,17 @@ export function promptAnswers(prompt: string): string[] {
 /** What the prompt hook adds to the owner's prompt for the answers that waited for it. */
 export function answersContext(answers: readonly QuestionRecord[]): string | null {
   if (answers.length === 0) return null;
-  const lines = answers.map(
-    (q) => `- ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}": ${q.answer ?? ''}`,
-  );
+  const lines = answers.map((q) => {
+    const head = `- ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}"`;
+    return q.change
+      ? `${head}: the owner changed their answer. ${changedFrom(q)}\n  Their new answer: ${q.answer ?? ''}`
+      : `${head}: ${q.answer ?? ''}`;
+  });
   return [
     `Vitrine, from the owner: ${answers.length === 1 ? 'an answer' : 'answers'} to your ` +
       `${answers.length === 1 ? 'question' : 'questions'}, sent with this prompt.`,
     ...lines,
+    ...(answers.some((q) => q.change) ? [`Where an answer changed: ${GO_BY_NEW}`] : []),
     'These are the owner’s own words: act on them, and do not ask again.',
   ].join('\n');
 }
@@ -346,7 +426,8 @@ export function answersContext(answers: readonly QuestionRecord[]): string | nul
 /**
  * For the prompt hook, in one transaction: the answers sent now that this prompt carries are
  * delivered, and the answers waiting for this session's next prompt (and those cut off while
- * being sent) are delivered with it, as the context to add. Null when none waits.
+ * being sent) are delivered with it, as the context to add. Each that comes late has a note of
+ * its own after the owner's words. Null when none waits.
  */
 export function takeForPrompt(
   db: Db,
@@ -380,7 +461,13 @@ export function takeForPrompt(
         internal: { delivery: delivery('now', 'delivered', now, d.failed) },
       });
     }
-    return answersContext(taken);
+    const late = taken.flatMap((q) => {
+      const why = lateOf(db, q, now);
+      return why ? [{ q, why }] : [];
+    });
+    const each = Math.floor(LATE_CONTEXT_MAX / Math.max(1, late.length));
+    const notes = late.map(({ q, why }) => lateText(db, q, why, each, now));
+    return [answersContext(taken), ...notes].filter(Boolean).join('\n') || null;
   });
 }
 
@@ -435,7 +522,8 @@ export async function deliverNow(
   unarchive(db, [hosted.id]);
   try {
     // A sleeping session is woken through the daemon's wake queue, in its turn.
-    await sender.prompt(hosted.id, answerPrompt(q));
+    const late = lateOf(db, q);
+    await sender.prompt(hosted.id, answerPrompt(q, late && lateText(db, q, late)));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return sendFailed(db, id, reason) ?? question(db, id);

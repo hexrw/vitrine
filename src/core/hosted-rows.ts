@@ -10,11 +10,18 @@ import { waitingCounts } from './answers.ts';
 import { withArchivedFrom } from './archived-from.ts';
 import { hostedAutoAccept } from './auto-accept.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
+import { sessionAhead } from './calls.ts';
 import { hookPointFile, sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
-import { withSdkStatus } from './hosted.ts';
+import { parseWorkItemUrl } from './forge.ts';
+import { continuedIn, handoffTimes } from './fresh.ts';
+import { getHosted, withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
+import { type LastTurn, lastTurn } from './last-turn.ts';
+import { carriesOn } from './limit-stop.ts';
+import { limitSwitches } from './limit-wake.ts';
+import { longMarks } from './long/keep-view.ts';
 import { withMoves } from './moves.ts';
 import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
@@ -26,9 +33,13 @@ import { openSelf, selfView, withSelfReasons } from './self-control.ts';
 import { groupMembership } from './session-groups.ts';
 import { withThreads } from './session-links.ts';
 import { readLive } from './sessions.ts';
+import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
+import { teamPlaces, teamRules } from './teams.ts';
+import { startTicketsOf } from './tickets/start-ticket.ts';
 import { part } from './timed.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
+import { overlapsWith } from './worktree-overlaps.ts';
 
 /** The Claude sessions whose process runs now, from Claude Code's live session files. */
 export type LiveSessions = () => ReadonlyMap<string, unknown>;
@@ -89,6 +100,38 @@ export function projectHolding(db: Db, cwd: string, now = Date.now()): ProjectRo
   );
 }
 
+/**
+ * The project of each of these sessions as their rows show it (withBoardFacts), by its id alone: its
+ * Claude session's, else the one that holds its folder. Null where no known project does.
+ */
+export function projectIdsOf(
+  db: Db,
+  sessions: readonly Pick<HostedSession, 'id' | 'claudeSessionId' | 'cwd'>[],
+  now = Date.now(),
+): Map<string, string | null> {
+  const claudeIds = sessions.flatMap((s) => (s.claudeSessionId ? [s.claudeSessionId] : []));
+  const ofClaude = new Map(
+    (claudeIds.length === 0
+      ? []
+      : db
+          .select({ id: t.sessions.id, projectId: t.projects.id })
+          .from(t.sessions)
+          .innerJoin(t.projects, eq(t.projects.id, t.sessions.projectId))
+          .where(inArray(t.sessions.id, claudeIds))
+          .all()
+    ).map((r) => [r.id, r.projectId]),
+  );
+  const byFolder = new Map<string, string | null>();
+  return new Map(
+    sessions.map((s) => {
+      const own = s.claudeSessionId ? ofClaude.get(s.claudeSessionId) : undefined;
+      if (own) return [s.id, own];
+      if (!byFolder.has(s.cwd)) byFolder.set(s.cwd, projectHolding(db, s.cwd, now)?.id ?? null);
+      return [s.id, byFolder.get(s.cwd) ?? null];
+    }),
+  );
+}
+
 /** Each key once, the first spelling kept, compared without case. */
 function uniqueKeys(keys: readonly (string | null | undefined)[]): string[] {
   const seen = new Set<string>();
@@ -122,6 +165,34 @@ export function boardFactsFiles(db: Db, sessions: readonly HostedSession[]): str
     ...transcripts,
     ...ids.map(hookPointFile).filter((path): path is string => path !== null),
   ];
+}
+
+/** A promise older than this is history: nobody is waiting for the rest of it. */
+const STOPPED_EARLY_MS = 24 * 3_600_000;
+
+/** At rest: its turn has ended, or nothing runs it, here or elsewhere. */
+const rests = (s: HostedSession, liveElsewhere: boolean): boolean =>
+  s.state === 'running' ? s.status === 'idle' || s.status === 'waiting' : !liveElsewhere;
+
+/**
+ * Whether a session whose last message only promised work may have stopped before the end: at rest
+ * with nothing it waits for, not archived, and the message less than a day old. A wake-up, answers
+ * on their way, a carry-on or a compaction still to come, a restart that cut it off, an error, and
+ * work in the background each say why it rests.
+ */
+function stoppedEarly(
+  s: HostedSession,
+  turn: LastTurn | null,
+  now: number,
+  ahead: () => number,
+): { at: number | null } | null {
+  if (!turn?.promises || (turn.at !== null && now - turn.at > STOPPED_EARLY_MS)) return null;
+  if (s.state === 'running' ? s.status !== 'idle' : s.exitReason === 'crashed') return null;
+  if (s.archivedAt || s.cutBusy || s.answersWaiting || s.wakeUps?.length) return null;
+  if (s.selfControl || s.carryOn || s.moving) return null;
+  // Its work goes on in the session started fresh from its handoff.
+  if (s.continuedIn && (turn.at ?? 0) <= s.continuedIn.at) return null;
+  return s.state === 'running' && ahead() > 0 ? null : { at: turn.at };
 }
 
 /** The start of a prompt, on one line: enough for a name. Null when there is none. */
@@ -211,7 +282,16 @@ export function withBoardFacts(
     db,
     sessions.map((s) => s.id),
   );
+  // The team each is in, and its own word there (docs/teams.md); none while teams are off.
+  const teamOf =
+    teamRules(getSettings(db)).teams === 'off'
+      ? null
+      : teamPlaces(
+          db,
+          sessions.map((s) => s.id),
+        );
   const accepting = part('auto accept', () => hostedAutoAccept(db, sessions));
+  const { declineUnanswered: declines, declineExcept: leftWaiting = [] } = getSettings(db);
   // Each Claude session's own transcript, for how full its context is (read again when it changed).
   const transcriptOf = new Map(
     (claudeIds.length === 0
@@ -281,16 +361,38 @@ export function withBoardFacts(
   const held = new Map<string, CarryOnView>();
   for (const c of heldCarryOns(db)) if (c.targetId) held.set(c.targetId, carryOnView(c, null));
 
+  // Which are carried on by themselves after a plan limit: their own switch, else the setting.
+  const switches = limitSwitches(db);
+  const settings = getSettings(db);
+  const carriedOn = settings.limitCarryOn === true;
+
   // The routine whose run started or prompted each, for its mark (docs/scheduling.md).
   const routines = routineMarks(
     db,
     sessions.map((s) => s.id),
   );
 
+  // The ticket each was started for: shown until its Claude session has it as its own.
+  const startedFor = startTicketsOf(
+    db,
+    sessions.map((s) => s.id),
+  );
+
+  const long = longMarks(db, now);
+  // What a resting session said last: its transcript's end, read once per turn (last-turn.ts).
+  const sayWords = settings.sessionLastWords !== false;
+  const sayStopped = settings.sessionStoppedEarly !== false;
+
+  // Start fresh (docs/compaction.md): which have a handoff, and the session each went on in.
+  const handoffs = handoffTimes(db, claudeIds);
+  const continued = continuedIn(db, claudeIds);
+
   return sessions.map((s): HostedSession => {
+    const wentOn = s.claudeSessionId ? continued.get(s.claudeSessionId) : undefined;
     const row = s.claudeSessionId ? boardRow.get(s.claudeSessionId) : undefined;
     const ref = s.claudeSessionId ? refs.get(s.claudeSessionId) : undefined;
     const project = (row?.projectId ? projects.get(row.projectId) : undefined) ?? holding(s.cwd);
+    const started = startedFor.get(s.id);
     const main = ref?.pullRequests[0];
     let pullRequest: PullRequestRef | null = null;
     if (main) {
@@ -321,7 +423,10 @@ export function withBoardFacts(
         ended ?? 0,
         s.promptedAt ?? 0,
       ) || s.createdAt;
-    return {
+    const path = s.claudeSessionId ? (transcriptOf.get(s.claudeSessionId) ?? null) : null;
+    const turn =
+      (sayWords || sayStopped) && !s.archivedAt && rests(s, liveElsewhere) ? lastTurn(path) : null;
+    const record: HostedSession = {
       ...s,
       project,
       claudeTitle: row?.name?.trim() || null,
@@ -331,9 +436,12 @@ export function withBoardFacts(
           ? startOf(promptOf.get(s.claudeSessionId))
           : null,
       tickets: uniqueKeys([
-        row?.ticket,
+        started?.givenAt === null ? started.key : null,
+        // One set by its address is called by its key, as on its page.
+        parseWorkItemUrl(row?.ticket)?.key ?? row?.ticket,
         ...(ref?.workItems ?? []).map((w) => w.key),
-        deriveTicket(s.title, s.cwd),
+        // Started for a ticket, its name and folder say nothing more: issue-12 is #12, no ISSUE-12.
+        started ? null : deriveTicket(s.title, s.cwd),
       ]),
       pullRequest,
       activeAt,
@@ -346,18 +454,32 @@ export function withBoardFacts(
           : null,
       cache,
       heavy: s.claudeSessionId ? (heavy.get(s.claudeSessionId) ?? null) : null,
+      overlaps: overlapsWith(s.claudeSessionId ?? s.id),
       context,
       answersWaiting: s.claudeSessionId ? (waiting.get(s.claudeSessionId) ?? 0) : 0,
       groupId: groupOf.get(s.id) ?? null,
+      ...(teamOf ? { team: teamOf.get(s.id) ?? null } : {}),
       autoAccept: accepting.get(s.id) ?? null,
+      declinedWhenAway: declines ? !leftWaiting.includes(s.id) : null,
       ...iconField(row?.icon),
       wakeUps: (wakes.get(s.id) ?? []).map((w) => ({
-        ...wakeView(w),
+        ...wakeView(w, (id) => getHosted(db, id)?.title ?? null),
         forecast: wakeForecast(w, { state: s.state, cache, context }),
       })),
       selfControl: selfs.get(s.id) ?? null,
       routine: routines.get(s.id) ?? null,
       carryOn: held.get(s.id) ?? null,
+      lastWords: sayWords ? (turn?.words ?? null) : null,
+      limitCarryOn: carriesOn(switches[s.id] ?? null, carriedOn),
+      long: long.get(s.id) ?? null,
+      handoffAt: s.claudeSessionId ? (handoffs.get(s.claudeSessionId) ?? null) : null,
+      ...(wentOn ? { continuedIn: wentOn } : {}),
     };
+    record.stoppedEarly = sayStopped
+      ? stoppedEarly(record, turn, now, () =>
+          s.claudeSessionId ? sessionAhead(s.claudeSessionId, () => path, { cwd: s.cwd }) : 0,
+        )
+      : null;
+    return record;
   });
 }

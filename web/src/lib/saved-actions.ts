@@ -3,6 +3,7 @@
 import { SAVED_ARG_TYPES, SAVED_KINDS, SAVED_STARTERS } from '@shared/saved-actions';
 import type {
   SavedAction,
+  SavedActionsResponse,
   SavedArg,
   SavedArgType,
   SavedDraft,
@@ -61,6 +62,23 @@ export function moreArgs(args: readonly SavedArg[]): SavedArg[] {
   const names = ['input', 'input2', 'input3', 'input4'];
   const name = names.find((one) => !args.some((arg) => arg.name === one)) ?? 'input';
   return [...args, { name, type: 'text' }];
+}
+
+/** How many the palette lists with nothing typed. */
+const LISTED = 5;
+
+/** Those the palette lists: of the kinds that run here, by the words of their name and their line. */
+export function listed(
+  { actions, kinds }: Pick<SavedActionsResponse, 'actions' | 'kinds'>,
+  query: string,
+): SavedAction[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const here = actions.filter(
+    ({ kind, name, about }) =>
+      kinds.includes(kind) &&
+      words.every((word) => `${name} ${about}`.toLowerCase().includes(word)),
+  );
+  return words.length > 0 ? here : here.slice(0, LISTED);
 }
 
 /** The values typed for these inputs, without what was typed for one that is gone. */

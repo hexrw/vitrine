@@ -34,6 +34,7 @@ describe('what every session gets', () => {
       tools: { type: 'preset', preset: 'claude_code' },
       permissionMode: 'default',
       includePartialMessages: true,
+      enableFileCheckpointing: true,
     });
   });
 

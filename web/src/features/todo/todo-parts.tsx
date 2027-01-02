@@ -16,6 +16,7 @@ import {
   History,
   LayoutGrid,
   type LucideIcon,
+  Pencil,
   RotateCcw,
   SquareTerminal,
   Undo2,
@@ -27,6 +28,7 @@ import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { QuestionAnswerBox } from '@/features/answers/answer-box';
+import { ChangeAnswer } from '@/features/answers/change-answer';
 import { deliveryWord } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { SESSIONS_PAGE } from '@/lib/glossary';
@@ -48,6 +50,7 @@ export const TODO_ICONS: Partial<Record<TodoAction, LucideIcon>> = {
   close: Check,
   drop: X,
   reopen: RotateCcw,
+  change: Pencil,
   default: CheckCheck,
   later: AlarmClock,
   back: Undo2,
@@ -55,6 +58,9 @@ export const TODO_ICONS: Partial<Record<TodoAction, LucideIcon>> = {
   copyText: Copy,
   copyDraft: ClipboardCopy,
 };
+
+/** A detail's row of buttons and links: on a phone each takes a finger, as an answer's buttons do. */
+export const ACT_ROW = 'flex flex-wrap items-center gap-1.5 phone:*:min-h-11';
 
 /** A key as a button shows it after its word; a touch screen has none. */
 export function KeyMark({ shortcut, filled = false }: { shortcut: ShortcutId; filled?: boolean }) {
@@ -82,6 +88,7 @@ export function ActButton({
   icon: Icon,
   main = false,
   disabled,
+  className,
   onClick,
 }: {
   act: string;
@@ -91,6 +98,7 @@ export function ActButton({
   /** The one filled button of the detail. */
   main?: boolean;
   disabled?: boolean;
+  className?: string;
   onClick: () => void;
 }) {
   return (
@@ -100,6 +108,7 @@ export function ActButton({
       variant={main ? 'default' : 'outline'}
       data-act={act}
       disabled={disabled}
+      className={className}
       aria-keyshortcuts={shortcut ? keyShortcut({ shortcut }) : undefined}
       onClick={onClick}
     >
@@ -312,9 +321,10 @@ export function TodoBody({
       {r.kind === 'question' && r.state === 'answered' && r.delivery && (
         <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>
       )}
-      {actions && !(asks && view === 'open') && (
-        <div className="flex flex-wrap items-center gap-1.5">{actions}</div>
+      {r.kind === 'question' && r.state === 'answered' && (
+        <ChangeAnswer question={r} target={item.session} fixed={item.fixed} className="max-w-3xl" />
       )}
+      {actions && !(asks && view === 'open') && <div className={ACT_ROW}>{actions}</div>}
       <TodoMeta item={item} now={now} history={history} onHistory={onHistory} />
     </>
   );

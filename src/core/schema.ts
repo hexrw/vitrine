@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   type AnySQLiteColumn,
   index,
@@ -63,6 +64,8 @@ export const sessions = sqliteTable('sessions', {
   icon: text('icon'),
   /** The name the owner gave it with Rename (src/daemon/rename.ts); null for the automatic title. */
   givenTitle: text('given_title'),
+  /** When Vitrine first had it run through the Agent SDK (src/core/sdk-mark.ts); null for never. */
+  sdkAt: integer('sdk_at'),
 });
 
 export const objects = sqliteTable('objects', {
@@ -958,7 +961,10 @@ export const autoAccepts = sqliteTable(
     tool: text('tool').notNull(),
     /** The command, the file, the address; clipped and redacted. */
     target: text('target'),
-    /** edits, commands or everything: the kind the setting accepted. */
+    /**
+     * edits, commands or everything: the kind the setting accepted. Or a refusal, in the forms of
+     * src/core/refusals.ts.
+     */
     rule: text('rule').notNull(),
   },
   (table) => [index('auto_accepts_session').on(table.sessionId, table.at)],
@@ -1565,7 +1571,7 @@ export const routines = sqliteTable(
     /** always, news, failure or never: when a run's end is told in the Inbox. */
     notify: text('notify').notNull().default('always'),
     keepRuns: integer('keep_runs').notNull().default(10),
-    /** proposed, active, paused, dismissed or deleted. */
+    /** proposed, active, paused, finished, dismissed or deleted. */
     state: text('state').notNull(),
     /** Failed or limited runs in a row; three pause it. */
     failures: integer('failures').notNull().default(0),
@@ -1579,13 +1585,14 @@ export const routines = sqliteTable(
     /** When the owner accepted a proposal. */
     acceptedAt: integer('accepted_at'),
     pausedAt: integer('paused_at'),
-    /** owner or failures. */
+    /** owner; failures or blocked: it paused itself. */
     pausedWhy: text('paused_why'),
     deletedAt: integer('deleted_at'),
     /**
      * What its runs start with beyond permissions and model, and what tidying its old runs
-     * remembers, JSON { effort?, conditions?, worktree?, tidied? }; null when it has none. Keys a
-     * build does not know are kept.
+     * remembers, JSON { effort?, check?, until?, maxRuns?, runsFrom?, finished?, conditions?,
+     * worktree?, tidied? } (src/core/routine-options.ts); null when it has none. Keys a build
+     * does not know are kept.
      */
     options: text('options'),
   },
@@ -1607,7 +1614,7 @@ export const routineRuns = sqliteTable(
     dueAt: integer('due_at').notNull(),
     startedAt: integer('started_at'),
     endedAt: integer('ended_at'),
-    /** running, waiting, done, failed, limit, skipped, refused or missed. */
+    /** running, waiting, done, failed, limit, skipped, refused, missed or nothing. */
     outcome: text('outcome').notNull(),
     why: text('why'),
     attempt: integer('attempt').notNull().default(1),
@@ -1629,6 +1636,8 @@ export const routineRuns = sqliteTable(
     waitingNotedAt: integer('waiting_noted_at'),
     /** When its time or spend limit was reached and it was told to stop. */
     limitedAt: integer('limited_at'),
+    /** What its check did, what its session said of it, how it failed: JSON (RunData, routines.ts). */
+    data: text('data'),
   },
   (table) => [
     index('routine_runs_routine').on(table.routineId, table.dueAt),
@@ -2426,8 +2435,8 @@ export const systemRules = sqliteTable('system_rules', {
 
 /**
  * The owner's saved actions (src/core/saved-actions.ts). `text` is theirs: no route tells a session
- * one, and `vitrine sql` there refuses this table (src/core/data.ts). The store's file and its
- * backup hold it, as they hold all of the store.
+ * one, the download of the backup included, and `vitrine sql` there refuses this table
+ * (src/core/data.ts). The store's file holds it, as it holds all of the store.
  */
 export const systemActions = sqliteTable('system_actions', {
   id: text('id').primaryKey(),
@@ -2448,4 +2457,483 @@ export const systemActions = sqliteTable('system_actions', {
   ranAt: integer('ran_at'),
   outcome: text('outcome'),
   say: text('say'),
+});
+
+// Long-living sessions (src/core/long/; docs/long-living.md). The children hang on the memory's own
+// id: only `long_memories` names a session.
+
+/** A session's lasting memory: one row for a session that is or was long-living. */
+export const longMemories = sqliteTable(
+  'long_memories',
+  {
+    id: text('id').primaryKey(),
+    /** The Claude session whose memory it is now; null until a new one has started. */
+    sessionId: text('session_id'),
+    /** The hosted record it runs in; null for one Vitrine does not run. */
+    hostedId: text('hosted_id'),
+    /** Whose runs share it, in place of a session; its `mode` then stays normal (src/core/long/memory.ts). */
+    routineId: text('routine_id'),
+    /** long or normal (LongMode in src/shared/types.ts); normal keeps everything. */
+    mode: text('mode').notNull().default('long'),
+    modeAt: integer('mode_at').notNull().default(0),
+    /**
+     * How it goes on by itself (LongWord in src/shared/types.ts), why it waits or stopped, and since
+     * when; null before the server's clock first looked at it.
+     */
+    state: text('state'),
+    stoppedWhy: text('stopped_why'),
+    stoppedAt: integer('stopped_at'),
+    /** JSON: what the owner set for this session alone (LongOptions in src/core/long/keep-store.ts). */
+    options: text('options').notNull().default('{}'),
+    lookedAt: integer('looked_at'),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+  },
+  (table) => [
+    index('long_memories_session').on(table.sessionId),
+    index('long_memories_hosted').on(table.hostedId),
+  ],
+);
+
+/** The charter's texts and the session's handoffs, each change a version of its own. */
+export const longTexts = sqliteTable(
+  'long_texts',
+  {
+    id: text('id').primaryKey(),
+    memoryId: text('memory_id').notNull(),
+    /** purpose, words, bounds, idle (LongCharterPart) or state (a handoff). */
+    part: text('part').notNull().default('purpose'),
+    /** Its number in its part: a version, and for `words` which of the owner's sentences. */
+    n: integer('n').notNull().default(1),
+    text: text('text').notNull().default(''),
+    /** owner or session: who wrote it. A session's stands as `proposed` until the owner keeps it. */
+    by: text('by').notNull().default('owner'),
+    /** kept, proposed, dropped or replaced. */
+    state: text('state').notNull().default('kept'),
+    /** The prompt a quote stands in (its item in the transcript), or the handoff's file. */
+    source: text('source'),
+    /** When the owner said it, for a quote. */
+    saidAt: integer('said_at'),
+    at: integer('at').notNull().default(0),
+    decidedAt: integer('decided_at'),
+  },
+  (table) => [index('long_texts_memory').on(table.memoryId, table.part, table.n)],
+);
+
+/** The playbook: what the session learned about its own work, one row a lesson. */
+export const longLessons = sqliteTable(
+  'long_lessons',
+  {
+    id: text('id').primaryKey(),
+    memoryId: text('memory_id').notNull(),
+    /** Its number in this memory: l4. */
+    n: integer('n').notNull().default(1),
+    /** session, proposed or project: who gets it, or may once the owner says so (src/core/long/share.ts). */
+    scope: text('scope').notNull().default('session'),
+    projectId: text('project_id'),
+    /** kept, candidate (waits for the owner), dropped or merged. */
+    state: text('state').notNull().default('kept'),
+    rule: text('rule').notNull().default(''),
+    happened: text('happened').notNull().default(''),
+    /** When it applies (lessonMoment in src/shared/long.ts); null: always. */
+    moment: text('moment'),
+    /** JSON: string[], each a record, a commit or a pull request Vitrine found. */
+    proof: text('proof').notNull().default('[]'),
+    /** How often what it is about was seen. */
+    count: integer('count').notNull().default(1),
+    pinned: integer('pinned').notNull().default(0),
+    by: text('by').notNull().default('session'),
+    /** Why it was dropped. */
+    why: text('why'),
+    mergedInto: text('merged_into'),
+    /** How often its moment came since it was last seen, and when last; nothing counts them yet. */
+    came: integer('came').notNull().default(0),
+    cameAt: integer('came_at'),
+    seenAt: integer('seen_at'),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+  },
+  (table) => [index('long_lessons_memory').on(table.memoryId, table.n)],
+);
+
+/** Every change of a lesson, with who made it. */
+export const longLessonVersions = sqliteTable(
+  'long_lesson_versions',
+  {
+    id: text('id').primaryKey(),
+    lessonId: text('lesson_id').notNull(),
+    n: integer('n').notNull().default(1),
+    /** added, edited, again, pinned, unpinned, dropped, kept or merged. */
+    change: text('change').notNull().default('added'),
+    rule: text('rule').notNull().default(''),
+    happened: text('happened').notNull().default(''),
+    moment: text('moment'),
+    count: integer('count').notNull().default(1),
+    by: text('by').notNull().default('session'),
+    why: text('why'),
+    at: integer('at').notNull().default(0),
+  },
+  (table) => [index('long_lesson_versions_lesson').on(table.lessonId, table.n)],
+);
+
+/** What a long-living session has left to do, in its order (src/core/long/queue.ts). */
+export const longQueue = sqliteTable(
+  'long_queue',
+  {
+    id: text('id').primaryKey(),
+    memoryId: text('memory_id').notNull(),
+    /** Its number in this memory: n4. */
+    n: integer('n').notNull().default(1),
+    /** Its place among the open ones; ties by number. */
+    place: integer('place').notNull().default(0),
+    text: text('text').notNull().default(''),
+    /** open, doing, done or dropped (LongItemState in src/shared/types.ts). */
+    state: text('state').notNull().default('open'),
+    by: text('by').notNull().default('session'),
+    /** The question or action item of the session it waits for: q3, a2. */
+    waits: text('waits'),
+    /** Not before this time. */
+    untilAt: integer('until_at'),
+    /** What shows that it is done: a record, a commit or a pull request. */
+    proof: text('proof'),
+    /** Why it was dropped. */
+    why: text('why'),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+    startedAt: integer('started_at'),
+    closedAt: integer('closed_at'),
+  },
+  (table) => [index('long_queue_memory').on(table.memoryId, table.state, table.place)],
+);
+
+/** What happened to a long-living session, in Vitrine's own words for it (src/core/long/keep-store.ts). */
+export const longEvents = sqliteTable(
+  'long_events',
+  {
+    id: text('id').primaryKey(),
+    memoryId: text('memory_id').notNull(),
+    /** EventKind in src/core/long/keep-store.ts: turn-end, nudge, correction, look-back; an open set. */
+    kind: text('kind').notNull().default(''),
+    at: integer('at').notNull().default(0),
+    /** The queue's item it is about: n4. */
+    item: text('item'),
+    why: text('why'),
+    data: text('data').notNull().default('{}'),
+    /** Its short name for the session, e5, when it is one a look back shows (facts.ts). */
+    n: integer('n'),
+  },
+  (table) => [index('long_events_memory').on(table.memoryId, table.kind, table.at)],
+);
+
+/**
+ * What one finished day of a long-living session counted (src/core/long/score.ts). Kept for good: the
+ * transcripts and rows it was counted from are not.
+ */
+export const longDays = sqliteTable(
+  'long_days',
+  {
+    memoryId: text('memory_id').notNull(),
+    /** The local day: 2026-12-29. */
+    day: text('day').notNull(),
+    workMs: integer('work_ms').notNull().default(0),
+    /** At list price. */
+    usd: real('usd').notNull().default(0),
+    corrections: integer('corrections').notNull().default(0),
+    /** Checks and criteria that had passed and turned out wrong. */
+    passedWrong: integer('passed_wrong').notNull().default(0),
+    /** Idle though a step was left and nothing held it back. */
+    idleMs: integer('idle_ms').notNull().default(0),
+    /** Lessons seen again, and commands that failed three times. */
+    again: integer('again').notNull().default(0),
+    /** Its pull requests, on the day they were first seen merged; steps closed with a proof. */
+    merged: integer('merged').notNull().default(0),
+    steps: integer('steps').notNull().default(0),
+    /** Its own calls that were read, and of those the ones that failed or were refused. */
+    calls: integer('calls').notNull().default(0),
+    wasted: integer('wasted').notNull().default(0),
+    helpers: integer('helpers').notNull().default(0),
+    helpersLost: integer('helpers_lost').notNull().default(0),
+    /** Questions Vitrine had the answer to, and those it took back. */
+    questions: integer('questions').notNull().default(0),
+    checks: integer('checks').notNull().default(0),
+    nudges: integer('nudges').notNull().default(0),
+    wakes: integer('wakes').notNull().default(0),
+    compactions: integer('compactions').notNull().default(0),
+    at: integer('at').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.memoryId, table.day] })],
+);
+
+/**
+ * A team (src/core/teams.ts; docs/teams.md): hosted sessions that work on one goal, with one lead at
+ * most. Dissolved it stays, with who was in it. The limits and the pause are there for later.
+ */
+export const teams = sqliteTable('teams', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().default(''),
+  goal: text('goal'),
+  /** JSON IconChoice (src/core/icon-store.ts); null: the default mark. */
+  icon: text('icon'),
+  /** owner, master or session. */
+  madeBy: text('made_by').notNull().default('owner'),
+  /** The hosted record of the session that made it. */
+  madeByHostedId: text('made_by_hosted_id'),
+  maxRunning: integer('max_running'),
+  budgetUsd: real('budget_usd'),
+  pausedAt: integer('paused_at'),
+  pausedBy: text('paused_by'),
+  pausedWhy: text('paused_why'),
+  dissolvedAt: integer('dissolved_at'),
+  /** owner or session. */
+  dissolvedBy: text('dissolved_by'),
+  position: integer('position').notNull().default(0),
+  createdAt: integer('created_at').notNull().default(0),
+  updatedAt: integer('updated_at').notNull().default(0),
+});
+
+/**
+ * Who is in a team (`leftAt` null), and who was. A session is in one at a time, and a team has one
+ * lead: two unique indexes hold both. No reference to hosted_sessions, which the daemon reads.
+ */
+export const teamMembers = sqliteTable(
+  'team_members',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('team_id')
+      .notNull()
+      .references(() => teams.id, { onDelete: 'cascade' }),
+    hostedId: text('hosted_id').notNull(),
+    /** lead or member. */
+    role: text('role').notNull().default('member'),
+    /** owner, master, session, or start: it was started by a session of the team. */
+    addedBy: text('added_by').notNull().default('owner'),
+    task: text('task'),
+    taskAt: integer('task_at'),
+    /** Its own word on its work: on, blocked or done; null when it said none. */
+    word: text('word'),
+    wordText: text('word_text'),
+    wordAt: integer('word_at'),
+    joinedAt: integer('joined_at').notNull().default(0),
+    leftAt: integer('left_at'),
+    /** owner, self, moved, dissolved or other-team. */
+    leftWhy: text('left_why'),
+  },
+  (table) => [
+    uniqueIndex('team_members_one').on(table.hostedId).where(sql`left_at IS NULL`),
+    uniqueIndex('team_members_lead').on(table.teamId).where(sql`role = 'lead' AND left_at IS NULL`),
+    index('team_members_team').on(table.teamId, table.joinedAt),
+  ],
+);
+
+/**
+ * What a team's sessions and its owner write to one another, a row for each session it goes to
+ * (src/core/team-messages.ts). The newest 500 of a team are kept.
+ */
+export const teamMessages = sqliteTable(
+  'team_messages',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('team_id')
+      .notNull()
+      .references(() => teams.id, { onDelete: 'cascade' }),
+    /** One press or one command, which may reach many. */
+    batch: text('batch').notNull().default(''),
+    /** task, message or report (a member's blocked or done, to its lead). */
+    kind: text('kind').notNull().default('message'),
+    /** owner or session. */
+    fromBy: text('from_by').notNull().default('session'),
+    fromHostedId: text('from_hosted_id'),
+    fromTitle: text('from_title'),
+    toHostedId: text('to_hosted_id').notNull().default(''),
+    toTitle: text('to_title'),
+    /** As it is typed, secrets taken out. */
+    text: text('text').notNull().default(''),
+    /** The hash of the whole prompt it was typed as (sendHash), for the prompt hook. */
+    textHash: text('text_hash'),
+    /** The owner asked to wake who sleeps for it. */
+    wake: integer('wake').notNull().default(0),
+    /** Never typed by itself: given with the session's next prompt. */
+    quiet: integer('quiet').notNull().default(0),
+    /** The press's own id, so that one sent again reaches nobody twice. */
+    sendId: text('send_id'),
+    /** waits, typing, typed, with-next, refused or dropped. */
+    state: text('state').notNull().default('waits'),
+    /** Why it waits, was refused or dropped: a word (TeamMessageWhy) or a sentence. */
+    why: text('why'),
+    createdAt: integer('created_at').notNull().default(0),
+    stateAt: integer('state_at').notNull().default(0),
+    typedAt: integer('typed_at'),
+    /** When the prompt hook knew it. */
+    matchedAt: integer('matched_at'),
+  },
+  (table) => [
+    uniqueIndex('team_messages_once')
+      .on(table.sendId, table.toHostedId)
+      .where(sql`send_id IS NOT NULL`),
+    index('team_messages_team').on(table.teamId, table.createdAt),
+    index('team_messages_to').on(table.toHostedId, table.state),
+  ],
+);
+
+/**
+ * Where each session and each region stands on the map (src/core/map/places.ts; docs/map.md). Only
+ * the server writes it, as sessions come and go; a page that shows the map reads it.
+ */
+export const mapPlaces = sqliteTable(
+  'map_places',
+  {
+    /** `s:` and a session's id, `c:` with a linked computer's session; a region's key (src/shared/map-regions.ts). */
+    key: text('key').primaryKey(),
+    /** The session of this computer that stands there. */
+    hostedId: text('hosted_id'),
+    /** The region a session stands in; null: the row is a region itself. */
+    region: text('region'),
+    /** A region's top left corner; a session's column and row in its region. */
+    x: integer('x').notNull().default(0),
+    y: integer('y').notNull().default(0),
+    /** A region's size in cells. */
+    cols: integer('cols').notNull().default(0),
+    rows: integer('rows').notNull().default(0),
+    /** auto or person. */
+    placedBy: text('placed_by').notNull().default('auto'),
+    updatedAt: integer('updated_at').notNull().default(0),
+  },
+  (table) => [index('map_places_hosted').on(table.hostedId)],
+);
+
+// The owner's comments on a session's changes (docs/reviews.md).
+
+/** One review: comments written together and sent as one prompt. */
+export const reviews = sqliteTable(
+  'reviews',
+  {
+    id: text('id').primaryKey(),
+    /** The Claude session whose changes they are about. */
+    sessionId: text('session_id').notNull().default(''),
+    /** ReviewState: draft, sending, sent. */
+    state: text('state').notNull().default('draft'),
+    /** Why the last try to send it failed, in words. */
+    why: text('why'),
+    /** JSON, a ReviewSnapshot per repository (src/core/review-snapshot.ts). */
+    snapshots: text('snapshots').notNull().default('[]'),
+    createdAt: integer('created_at').notNull().default(0),
+    stateAt: integer('state_at').notNull().default(0),
+    sentAt: integer('sent_at'),
+  },
+  (table) => [
+    uniqueIndex('reviews_draft').on(table.sessionId).where(sql`state = 'draft'`),
+    index('reviews_session').on(table.sessionId, table.sentAt),
+  ],
+);
+
+export const reviewComments = sqliteTable(
+  'review_comments',
+  {
+    id: text('id').primaryKey(),
+    reviewId: text('review_id')
+      .notNull()
+      .references(() => reviews.id, { onDelete: 'cascade' }),
+    /** The repository's folder, absolute. */
+    repository: text('repository').notNull().default(''),
+    path: text('path').notNull().default(''),
+    /** ReviewPlace: where it was written: committed, uncommitted, commit, since. */
+    place: text('place').notNull().default('committed'),
+    /** The commit whose own diff it is on, for `commit`. */
+    sha: text('sha'),
+    /** new: the lines as they are; old: the lines that were removed. */
+    side: text('side').notNull().default('new'),
+    /** First and last line in that version of the file; null: the whole file. */
+    fromLine: integer('from_line'),
+    toLine: integer('to_line'),
+    /** Those lines as they were read. */
+    lines: text('lines').notNull().default(''),
+    /** git's id of the version of the file it was written on; null when it could not be had. */
+    blob: text('blob'),
+    text: text('text').notNull().default(''),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+  },
+  (table) => [index('review_comments_review').on(table.reviewId, table.createdAt)],
+);
+
+// --------------------------------------------------------- a project's tickets
+
+/**
+ * A ticket of a project's board as its tracker last answered (src/core/tickets/;
+ * docs/tickets-board.md). No work item is made for it: one exists once a session has the ticket,
+ * and `ref` is then the same as work_items.ref.
+ */
+export const boardTickets = sqliteTable(
+  'board_tickets',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** github or jira: which source's reading brought it. */
+    source: text('source').notNull(),
+    /** Its identity, as work_items.ref: PRJ-12, github.com/example/shop#12. */
+    ref: text('ref').notNull(),
+    key: text('key').notNull(),
+    title: text('title'),
+    url: text('url'),
+    /** Bug, Story, Issue. */
+    kind: text('kind'),
+    /** The tracker's own word: In Progress, open. */
+    state: text('state'),
+    /** todo, in_progress, done or null. */
+    stateCategory: text('state_category'),
+    /** Its labels' names, as JSON; null when the source gives none. */
+    labels: text('labels'),
+    /** Its place in the tracker's answer, the last changed first. */
+    place: integer('place').notNull().default(0),
+    /** When it last changed and was closed at the tracker. */
+    updatedAt: integer('updated_at'),
+    closedAt: integer('closed_at'),
+    /** When a reading last had it. */
+    readAt: integer('read_at').notNull().default(0),
+    /** When a full answer first came without it; null while it is on the board. */
+    goneAt: integer('gone_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.source, table.ref] }),
+    index('board_tickets_ref').on(table.ref),
+  ],
+);
+
+/** How the last reading of one source of a project's board went. */
+export const boardReads = sqliteTable(
+  'board_reads',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    source: text('source').notNull(),
+    /** What was asked (the repository, the key or the filter and its site): another one starts anew. */
+    scope: text('scope'),
+    /** The last answer, and the last try. */
+    readAt: integer('read_at'),
+    triedAt: integer('tried_at').notNull().default(0),
+    /** Why the last try failed, in words; null when it worked. */
+    problem: text('problem'),
+    /** How many open tickets the tracker says there are; null when it does not say. */
+    total: integer('total'),
+    /** 1: there were more open tickets than are read. */
+    cut: integer('cut').notNull().default(0),
+    /** The names of its statuses in the order they were first seen, as JSON: its columns keep their places. */
+    statuses: text('statuses'),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.source] })],
+);
+
+/**
+ * The ticket a session was started for (src/core/tickets/start-ticket.ts): given to its Claude
+ * session as its own once that is known, and not again, so what the owner sets after stays.
+ */
+export const startTickets = sqliteTable('start_tickets', {
+  hostedId: text('hosted_id').primaryKey(),
+  key: text('key').notNull(),
+  title: text('title'),
+  url: text('url'),
+  createdAt: integer('created_at').notNull().default(0),
+  givenAt: integer('given_at'),
 });

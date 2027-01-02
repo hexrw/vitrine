@@ -17,12 +17,19 @@ export function SkillsTabs({
   updates?: number;
 }) {
   const tab = (on: boolean) =>
-    cn(TAB, on ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground');
+    cn(
+      TAB,
+      // On a phone the open one is the page's name, large, as every list page's.
+      on
+        ? 'font-semibold text-foreground phone:pl-1'
+        : 'text-muted-foreground hover:text-foreground',
+    );
   const skills = (
     <Link
       to="/skills/{-$id}"
       params={{ id: undefined }}
       aria-current={current === 'skills' ? 'page' : undefined}
+      data-large-name={current === 'skills' ? '' : undefined}
       className={tab(current === 'skills')}
     >
       {PLUGINS.skillsTab}
@@ -33,6 +40,7 @@ export function SkillsTabs({
       to="/skills/plugins/{-$plugin}"
       params={{ plugin: undefined }}
       aria-current={current === 'plugins' ? 'page' : undefined}
+      data-large-name={current === 'plugins' ? '' : undefined}
       aria-label={updates ? `${PLUGINS.pluginsTab}${PLUGINS.tabUpdates(updates)}` : undefined}
       className={tab(current === 'plugins')}
     >

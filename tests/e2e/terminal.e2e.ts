@@ -16,12 +16,14 @@ import type {
   HostedSessionResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { openListFilters, showInList } from './column.ts';
 import { eachTestFromNoSessions, openWhere } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 test.use({
   launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] },
@@ -355,113 +357,113 @@ test('copying what Claude wrote: a selection clean or as shown, the Copy panel, 
   const key = (k: string) => page.keyboard.press(`${appMac ? 'Meta' : 'Control'}+${k}`);
   const note = page.locator('[data-copy-note]');
 
-  try {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/sessions/${session.id}`);
-    await shows(page, /fake claude \S+ ready/);
-    await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+  const cleanUp = afterTest(() =>
+    page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/sessions/${session.id}`);
+  await shows(page, /fake claude \S+ ready/);
+  await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
 
-    // The fake draws a reply as Claude Code does: a marker, a quote with a bar on each line,
-    // wrapped at the terminal's width, a code block and a sentence; and writes its transcript.
-    await page.keyboard.type('quote');
-    await page.keyboard.press('Enter');
-    await shows(page, 'That is all.');
-    const replies = async () =>
-      (
-        (await (
-          await page.request.get(`/api/hosted-sessions/${session.id}/replies`, { headers })
-        ).json()) as HostedRepliesResponse
-      ).replies;
-    await expect.poll(async () => (await replies()).length).toBe(1);
-    const reply = (await replies())[0]?.text ?? '';
-    const quote = reply.split('\n')[0]?.replace(/^> /, '') ?? '';
-    expect(quote).toMatch(/^Lighthouses have guided .* beloved landmarks\.$/);
+  // The fake draws a reply as Claude Code does: a marker, a quote with a bar on each line,
+  // wrapped at the terminal's width, a code block and a sentence; and writes its transcript.
+  await page.keyboard.type('quote');
+  await page.keyboard.press('Enter');
+  await shows(page, 'That is all.');
+  const replies = async () =>
+    (
+      (await (
+        await page.request.get(`/api/hosted-sessions/${session.id}/replies`, { headers })
+      ).json()) as HostedRepliesResponse
+    ).replies;
+  await expect.poll(async () => (await replies()).length).toBe(1);
+  const reply = (await replies())[0]?.text ?? '';
+  const quote = reply.split('\n')[0]?.replace(/^> /, '') ?? '';
+  expect(quote).toMatch(/^Lighthouses have guided .* beloved landmarks\.$/);
 
-    // The last reply, from the terminal's key (the page has it once the copy holds it) and from
-    // the bar: its Markdown. A reply written just after the page asked for them is asked for at the
-    // next round, 10 s later (ROUND_MS, web/src/lib/change-rounds.ts).
-    await expect
-      .poll(
-        async () => {
-          await key('Shift+l');
-          return clipboard();
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(reply);
-    await expect(note).toContainText('Copied the last reply');
-    await page.evaluate(() => navigator.clipboard.writeText(''));
-    // Not a button in the bar: its menu's Copy has it.
-    await page
-      .locator('[data-terminal-bar]')
-      .getByRole('button', { name: /: more$/ })
-      .click();
-    await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Last reply(?! as)/ }).click();
-    await expect.poll(clipboard).toBe(reply);
-    await page.locator('.xterm-helper-textarea').focus();
+  // The last reply, from the terminal's key (the page has it once the copy holds it) and from
+  // the bar: its Markdown. A reply written just after the page asked for them is asked for at the
+  // next round, 10 s later (ROUND_MS, web/src/lib/change-rounds.ts).
+  await expect
+    .poll(
+      async () => {
+        await key('Shift+l');
+        return clipboard();
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(reply);
+  await expect(note).toContainText('Copied the last reply');
+  await page.evaluate(() => navigator.clipboard.writeText(''));
+  // Not a button in the bar: its menu's Copy has it.
+  await page
+    .locator('[data-terminal-bar]')
+    .getByRole('button', { name: /: more$/ })
+    .click();
+  await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Last reply(?! as)/ }).click();
+  await expect.poll(clipboard).toBe(reply);
+  await page.locator('.xterm-helper-textarea').focus();
 
-    // The quote on the screen: from its first row's start to its last row's end.
-    const rowsText = await screen(page);
-    const rows = rowsText.split('\n');
-    const first = rows.findIndex((r) => r.includes('⏺ ▎ Lighthouses'));
-    const last = rows.findIndex((r) => r.includes('beloved landmarks.'));
-    expect(last).toBeGreaterThan(first);
-    const shown = rows.slice(first, last + 1).map((r) => r.trimEnd());
-    const rowBox = async (i: number) => {
-      const box = await page.locator('.xterm-rows > div').nth(i).boundingBox();
-      if (!box) throw new Error(`no row ${i}`);
-      return box;
-    };
-    const selectQuote = async () => {
-      const from = await rowBox(first);
-      const to = await rowBox(last);
-      await page.mouse.move(from.x + 1, from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(to.x + to.width - 2, to.y + to.height / 2, { steps: 12 });
-      await page.mouse.up();
-    };
+  // The quote on the screen: from its first row's start to its last row's end.
+  const rowsText = await screen(page);
+  const rows = rowsText.split('\n');
+  const first = rows.findIndex((r) => r.includes('⏺ ▎ Lighthouses'));
+  const last = rows.findIndex((r) => r.includes('beloved landmarks.'));
+  expect(last).toBeGreaterThan(first);
+  const shown = rows.slice(first, last + 1).map((r) => r.trimEnd());
+  const rowBox = async (i: number) => {
+    const box = await page.locator('.xterm-rows > div').nth(i).boundingBox();
+    if (!box) throw new Error(`no row ${i}`);
+    return box;
+  };
+  const selectQuote = async () => {
+    const from = await rowBox(first);
+    const to = await rowBox(last);
+    await page.mouse.move(from.x + 1, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width - 2, to.y + to.height / 2, { steps: 12 });
+    await page.mouse.up();
+  };
 
-    // Selected with the mouse and copied: the quote's own text, no bars, no wrap breaks.
-    await selectQuote();
-    await key('c');
-    await expect.poll(clipboard).toBe(quote);
-    await expect(note).toContainText('Copied clean, as Claude wrote it');
-    // With Shift: exactly as the screen shows it.
-    await selectQuote();
-    await key('Shift+c');
-    await expect.poll(clipboard).toBe(shown.join('\n'));
-    await expect(note).toContainText('Copied as shown');
+  // Selected with the mouse and copied: the quote's own text, no bars, no wrap breaks.
+  await selectQuote();
+  await key('c');
+  await expect.poll(clipboard).toBe(quote);
+  await expect(note).toContainText('Copied clean, as Claude wrote it');
+  // With Shift: exactly as the screen shows it.
+  await selectQuote();
+  await key('Shift+c');
+  await expect.poll(clipboard).toBe(shown.join('\n'));
+  await expect(note).toContainText('Copied as shown');
 
-    // The Copy panel from the keyboard: the quote first, 1 copies it, 2 the code.
-    await key('Shift+x');
-    const panel = page.getByRole('dialog', { name: 'Copy from Claude’s reply' });
-    await expect(panel).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Copy: Quote' })).toBeFocused();
-    await page.keyboard.press('2');
-    await expect.poll(clipboard).toBe('echo "the lamp is lit"');
-    await page.keyboard.press('1');
-    await expect.poll(clipboard).toBe(quote);
-    await expect(panel.getByRole('button', { name: 'Copied: Quote' })).toBeVisible();
-    await panel.getByRole('radio', { name: 'Plain text' }).click();
-    await panel.getByRole('button', { name: 'Copy: Whole reply' }).click();
-    await expect.poll(clipboard).toBe(`${quote}\n\necho "the lamp is lit"\n\nThat is all.`);
-    await page.keyboard.press('Escape');
-    await expect(panel).toHaveCount(0);
-    await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+  // The Copy panel from the keyboard: the quote first, 1 copies it, 2 the code.
+  await key('Shift+x');
+  const panel = page.getByRole('dialog', { name: 'Copy from Claude’s reply' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Copy: Quote' })).toBeFocused();
+  await page.keyboard.press('2');
+  await expect.poll(clipboard).toBe('echo "the lamp is lit"');
+  await page.keyboard.press('1');
+  await expect.poll(clipboard).toBe(quote);
+  await expect(panel.getByRole('button', { name: 'Copied: Quote' })).toBeVisible();
+  await panel.getByRole('radio', { name: 'Plain text' }).click();
+  await panel.getByRole('button', { name: 'Copy: Whole reply' }).click();
+  await expect.poll(clipboard).toBe(`${quote}\n\necho "the lamp is lit"\n\nThat is all.`);
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
 
-    // Off the terminal, c opens the panel and y copies the last reply.
-    await page.locator('.xterm-helper-textarea').focus();
-    await page.keyboard.press('Control+Backslash');
-    await page.keyboard.press('c');
-    await expect(panel).toBeVisible();
-    await page.keyboard.press('Escape');
-    await page.evaluate(() => navigator.clipboard.writeText(''));
-    await page.keyboard.press('y');
-    await expect.poll(clipboard).toBe(reply);
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  // Off the terminal, c opens the panel and y copies the last reply.
+  await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.press('Control+Backslash');
+  await page.keyboard.press('c');
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => navigator.clipboard.writeText(''));
+  await page.keyboard.press('y');
+  await expect.poll(clipboard).toBe(reply);
+  await cleanUp();
   expect(problems).toEqual([]);
 });
 
@@ -605,31 +607,31 @@ test.describe('with a Mac browser', () => {
       expected['Alt+p'] = '1b 70';
     }
 
-    try {
-      await page.goto(`/sessions/${session.id}`);
-      await shows(page, /fake claude \S+ ready/);
-      await expect(textarea).toBeFocused();
-      await page.keyboard.type('keys');
-      await page.keyboard.press('Enter');
-      await shows(page, 'keys: on');
+    const cleanUp = afterTest(() =>
+      page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }),
+    );
+    await page.goto(`/sessions/${session.id}`);
+    await shows(page, /fake claude \S+ ready/);
+    await expect(textarea).toBeFocused();
+    await page.keyboard.type('keys');
+    await page.keyboard.press('Enter');
+    await shows(page, 'keys: on');
 
-      const got: Record<string, string> = {};
-      for (const keys of Object.keys(expected)) got[keys] = await sent(keys.split(' '));
-      expect(got).toEqual(expected);
-      // Ctrl+Z says why nothing was sent.
-      await expect(page.locator('[data-copy-note]')).toContainText('Ctrl+Z');
+    const got: Record<string, string> = {};
+    for (const keys of Object.keys(expected)) got[keys] = await sent(keys.split(' '));
+    expect(got).toEqual(expected);
+    // Ctrl+Z says why nothing was sent.
+    await expect(page.locator('[data-copy-note]')).toContainText('Ctrl+Z');
 
-      // The page's own keys stay the page's: Ctrl+\ hands the keys back and sends nothing.
-      await page.keyboard.press('Control+Backslash');
-      await expect(page.locator('[data-session-link][data-active="true"]')).toBeFocused();
-      await textarea.focus();
-      expect(await sent([])).toBe('');
+    // The page's own keys stay the page's: Ctrl+\ hands the keys back and sends nothing.
+    await page.keyboard.press('Control+Backslash');
+    await expect(page.locator('[data-session-link][data-active="true"]')).toBeFocused();
+    await textarea.focus();
+    expect(await sent([])).toBe('');
 
-      await page.keyboard.press('q');
-      await shows(page, 'keys: off');
-    } finally {
-      await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-    }
+    await page.keyboard.press('q');
+    await shows(page, 'keys: off');
+    await cleanUp();
     expect(problems).toEqual([]);
   });
 
@@ -695,64 +697,62 @@ test.describe('with a Mac browser', () => {
       if (modifier) await page.keyboard.up(modifier);
     };
 
-    try {
-      await page.goto(`/sessions/${session.id}`);
-      await shows(page, /fake claude \S+ ready/);
-      await page.evaluate(() => localStorage.removeItem('vitrine.terminal.dragHint'));
-      await page.keyboard.type('keys mouse');
-      await page.keyboard.press('Enter');
-      await shows(page, 'keys: on');
-      await received();
+    const cleanUp = afterTest(() =>
+      page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }),
+    );
+    await page.goto(`/sessions/${session.id}`);
+    await shows(page, /fake claude \S+ ready/);
+    await page.evaluate(() => localStorage.removeItem('vitrine.terminal.dragHint'));
+    await page.keyboard.type('keys mouse');
+    await page.keyboard.press('Enter');
+    await shows(page, 'keys: on');
+    await received();
 
-      // A plain drag is the program's: it gets the press and the release, the terminal selects
-      // nothing, and a note says once which key selects here.
-      await drag(null);
-      await expect(note).toContainText('Shift');
-      expect(clicks(await received()).length).toBeGreaterThanOrEqual(2);
-      expect(await page.evaluate(() => localStorage.getItem('vitrine.terminal.dragHint'))).toBe(
-        '1',
-      );
+    // A plain drag is the program's: it gets the press and the release, the terminal selects
+    // nothing, and a note says once which key selects here.
+    await drag(null);
+    await expect(note).toContainText('Shift');
+    expect(clicks(await received()).length).toBeGreaterThanOrEqual(2);
+    expect(await page.evaluate(() => localStorage.getItem('vitrine.terminal.dragHint'))).toBe('1');
 
-      // Shift+drag selects in the terminal, and the program hears no click; ⌘⇧C copies it.
+    // Shift+drag selects in the terminal, and the program hears no click; ⌘⇧C copies it.
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await drag('Shift');
+    await page.keyboard.press('Meta+Shift+c');
+    await expect.poll(clipboard).toBe('keys: on');
+    expect(clicks(await received())).toEqual([]);
+
+    // A double-click with Shift selects a word.
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    const box = await words.boundingBox();
+    if (!box) throw new Error('"keys: on" is not on the screen');
+    // The row's text may run on in spaces: the cell of "on" comes from the span's width per letter.
+    const cell = box.width / ((await words.textContent())?.length ?? 1);
+    await page.keyboard.down('Shift');
+    await page.mouse.dblclick(box.x + cell * 6.5, box.y + box.height / 2);
+    await page.keyboard.up('Shift');
+    await page.keyboard.press('Meta+Shift+c');
+    await expect.poll(clipboard).toBe('on');
+    expect(clicks(await received())).toEqual([]);
+
+    if (termMac) {
+      // ⌥-drag selects too; a ⌥-click sends no arrow keys to move a shell's cursor.
       await page.evaluate(() => navigator.clipboard.writeText(''));
-      await drag('Shift');
+      await drag('Alt');
       await page.keyboard.press('Meta+Shift+c');
       await expect.poll(clipboard).toBe('keys: on');
-      expect(clicks(await received())).toEqual([]);
-
-      // A double-click with Shift selects a word.
-      await page.evaluate(() => navigator.clipboard.writeText(''));
-      const box = await words.boundingBox();
-      if (!box) throw new Error('"keys: on" is not on the screen');
-      // The row's text may run on in spaces: the cell of "on" comes from the span's width per letter.
-      const cell = box.width / ((await words.textContent())?.length ?? 1);
-      await page.keyboard.down('Shift');
-      await page.mouse.dblclick(box.x + cell * 6.5, box.y + box.height / 2);
-      await page.keyboard.up('Shift');
-      await page.keyboard.press('Meta+Shift+c');
-      await expect.poll(clipboard).toBe('on');
-      expect(clicks(await received())).toEqual([]);
-
-      if (termMac) {
-        // ⌥-drag selects too; a ⌥-click sends no arrow keys to move a shell's cursor.
-        await page.evaluate(() => navigator.clipboard.writeText(''));
-        await drag('Alt');
-        await page.keyboard.press('Meta+Shift+c');
-        await expect.poll(clipboard).toBe('keys: on');
-        await page.keyboard.down('Alt');
-        await page.mouse.click(box.x + 2, box.y + box.height / 2);
-        await page.keyboard.up('Alt');
-        const bytes = await received();
-        expect(clicks(bytes)).toEqual([]);
-        const arrows = ['A', 'B', 'C', 'D'].flatMap((k) => [`\x1b[${k}`, `\x1bO${k}`]);
-        expect(arrows.filter((arrow) => bytes.includes(arrow))).toEqual([]);
-      }
-
-      await page.keyboard.press('q');
-      await shows(page, 'keys: off');
-    } finally {
-      await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+      await page.keyboard.down('Alt');
+      await page.mouse.click(box.x + 2, box.y + box.height / 2);
+      await page.keyboard.up('Alt');
+      const bytes = await received();
+      expect(clicks(bytes)).toEqual([]);
+      const arrows = ['A', 'B', 'C', 'D'].flatMap((k) => [`\x1b[${k}`, `\x1bO${k}`]);
+      expect(arrows.filter((arrow) => bytes.includes(arrow))).toEqual([]);
     }
+
+    await page.keyboard.press('q');
+    await shows(page, 'keys: off');
+    await cleanUp();
     expect(problems).toEqual([]);
   });
 });
@@ -778,62 +778,59 @@ test('the list narrows with the split and never scrolls sideways', async ({ page
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
 
-  try {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/sessions/${session.id}`);
-    await shows(page, /fake claude \S+ ready/);
-    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    const split = page.getByRole('separator', { name: 'Resize the sidebar' });
-    /** How far the list's panel and the list's own scroller scroll sideways (0: not at all). */
-    const sideways = () =>
-      nav.evaluate((el) => {
-        const body = [...el.children].find((c) => getComputedStyle(c).overflowY === 'auto');
-        const panel = el.parentElement;
-        if (!body || !panel) throw new Error('no list body');
-        return Math.max(body.scrollWidth - body.clientWidth, panel.scrollWidth - panel.clientWidth);
-      });
-    const width = async () => (await nav.boundingBox())?.width ?? 0;
-    const drag = async (by: number) => {
-      // Once it takes the pointer (a page's cross-fade covers it a moment after a navigation).
-      await split.hover();
-      const box = await split.boundingBox();
-      if (!box) throw new Error('no split');
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x + by, y, { steps: 10 });
-      await page.mouse.up();
-    };
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/sessions/${session.id}`);
+  await shows(page, /fake claude \S+ ready/);
+  const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+  const split = page.getByRole('separator', { name: 'Resize the sidebar' });
+  /** How far the list's panel and the list's own scroller scroll sideways (0: not at all). */
+  const sideways = () =>
+    nav.evaluate((el) => {
+      const body = [...el.children].find((c) => getComputedStyle(c).overflowY === 'auto');
+      const panel = el.parentElement;
+      if (!body || !panel) throw new Error('no list body');
+      return Math.max(body.scrollWidth - body.clientWidth, panel.scrollWidth - panel.clientWidth);
+    });
+  const width = async () => (await nav.boundingBox())?.width ?? 0;
+  const drag = async (by: number) => {
+    // Once it takes the pointer (a page's cross-fade covers it a moment after a navigation).
+    await split.hover();
+    const box = await split.boundingBox();
+    if (!box) throw new Error('no split');
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by, y, { steps: 10 });
+    await page.mouse.up();
+  };
 
-    expect(await sideways()).toBe(0);
-    const start = await width();
-    // Narrower, down to the minimum: the rows truncate, nothing scrolls.
-    await drag(-400);
-    await expect.poll(width).toBeLessThan(start - 40);
-    expect(await sideways()).toBe(0);
-    // Wider, then narrower again.
-    await drag(250);
-    await expect.poll(width).toBeGreaterThan(start);
-    await drag(-400);
-    await expect.poll(width).toBeLessThan(start - 40);
-    expect(await sideways()).toBe(0);
-    // The width remembered after a reload.
-    const narrow = await width();
-    await page.reload();
-    await expect.poll(width).toBe(narrow);
-    expect(await sideways()).toBe(0);
-    // A smaller window keeps the list's width.
-    await page.setViewportSize({ width: 1000, height: 800 });
-    await expect.poll(width).toBe(narrow);
-    expect(await sideways()).toBe(0);
-    // A double click puts the window's default width back.
-    await split.dblclick();
-    await expect.poll(width).toBeGreaterThan(narrow);
-    expect(await sideways()).toBe(0);
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  expect(await sideways()).toBe(0);
+  const start = await width();
+  // Narrower, down to the minimum: the rows truncate, nothing scrolls.
+  await drag(-400);
+  await expect.poll(width).toBeLessThan(start - 40);
+  expect(await sideways()).toBe(0);
+  // Wider, then narrower again.
+  await drag(250);
+  await expect.poll(width).toBeGreaterThan(start);
+  await drag(-400);
+  await expect.poll(width).toBeLessThan(start - 40);
+  expect(await sideways()).toBe(0);
+  // The width remembered after a reload.
+  const narrow = await width();
+  await page.reload();
+  await expect.poll(width).toBe(narrow);
+  expect(await sideways()).toBe(0);
+  // A smaller window keeps the list's width.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect.poll(width).toBe(narrow);
+  expect(await sideways()).toBe(0);
+  // A double click puts the window's default width back.
+  await split.dblclick();
+  await expect.poll(width).toBeGreaterThan(narrow);
+  expect(await sideways()).toBe(0);
 });
 
 test('the bar holds still as the terminal takes and loses the focus: one click on Chat switches', async ({
@@ -911,54 +908,51 @@ test('the bar holds still as the terminal takes and loses the focus: one click o
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
 
-  try {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/sessions');
-    await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'terminal'));
-    await page.goto(`/sessions/${session.id}`);
-    await shows(page, /fake claude \S+ ready/);
-    const bar = page.locator('[data-terminal-bar]');
-    await expect(bar.locator('[data-context-meter]')).toBeVisible({ timeout: 30_000 });
-    const input = page.locator('.xterm-helper-textarea');
-    /** Every box of the bar that is there focused or not: its parts, the title's lines, the switch's. */
-    const boxes = () =>
-      bar.evaluate((el) =>
-        [
-          ...el.children,
-          ...el.querySelectorAll(
-            '[data-terminal-title] ~ [data-terminal-line], [data-terminal-title]',
-          ),
-          ...el.querySelectorAll('[data-pane-switch] > *'),
-        ].map((part) => {
-          const r = part.getBoundingClientRect();
-          return `${part.tagName} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
-        }),
-      );
-    const overflow = () => bar.evaluate((el) => el.scrollWidth - el.clientWidth);
-    const chat = bar.getByRole('radio', { name: 'Chat' });
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/sessions');
+  await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'terminal'));
+  await page.goto(`/sessions/${session.id}`);
+  await shows(page, /fake claude \S+ ready/);
+  const bar = page.locator('[data-terminal-bar]');
+  await expect(bar.locator('[data-context-meter]')).toBeVisible({ timeout: 30_000 });
+  const input = page.locator('.xterm-helper-textarea');
+  /** Every box of the bar that is there focused or not: its parts, the title's lines, the switch's. */
+  const boxes = () =>
+    bar.evaluate((el) =>
+      [
+        ...el.children,
+        ...el.querySelectorAll(
+          '[data-terminal-title] ~ [data-terminal-line], [data-terminal-title]',
+        ),
+        ...el.querySelectorAll('[data-pane-switch] > *'),
+      ].map((part) => {
+        const r = part.getBoundingClientRect();
+        return `${part.tagName} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+      }),
+    );
+  const overflow = () => bar.evaluate((el) => el.scrollWidth - el.clientWidth);
+  const chat = bar.getByRole('radio', { name: 'Chat' });
 
-    // One real click on Chat, the terminal focused: the chat shows at once.
-    await input.focus();
-    await expect(bar.getByText('leaves the terminal')).toBeVisible();
-    const box = await chat.boundingBox();
-    if (!box) throw new Error('no Chat');
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(chat).toHaveAttribute('aria-checked', 'true');
+  // One real click on Chat, the terminal focused: the chat shows at once.
+  await input.focus();
+  await expect(bar.getByText('leaves the terminal')).toBeVisible();
+  const box = await chat.boundingBox();
+  if (!box) throw new Error('no Chat');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(chat).toHaveAttribute('aria-checked', 'true');
 
-    // Back to the terminal. It has the focus, then loses it: nothing in the bar moves, and
-    // nothing runs past its end (a control past it would scroll the pane as it takes the focus).
-    await bar.getByRole('radio', { name: 'Terminal' }).click();
-    await input.focus();
-    await expect(bar.getByText('leaves the terminal')).toBeVisible();
-    const focused = await boxes();
-    expect(await overflow()).toBeLessThanOrEqual(0);
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await expect(bar.getByText('leaves the terminal')).toBeHidden();
-    expect(await boxes()).toEqual(focused);
-    expect(await overflow()).toBeLessThanOrEqual(0);
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  // Back to the terminal. It has the focus, then loses it: nothing in the bar moves, and
+  // nothing runs past its end (a control past it would scroll the pane as it takes the focus).
+  await bar.getByRole('radio', { name: 'Terminal' }).click();
+  await input.focus();
+  await expect(bar.getByText('leaves the terminal')).toBeVisible();
+  const focused = await boxes();
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(bar.getByText('leaves the terminal')).toBeHidden();
+  expect(await boxes()).toEqual(focused);
+  expect(await overflow()).toBeLessThanOrEqual(0);
 });
 
 test('a list of sessions: grouped by project, filtered, ordered, folded, and live', async ({
@@ -996,187 +990,187 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
   const [coupon, cart] = made;
   if (!coupon || !cart) throw new Error('not started');
 
-  try {
-    // The page's former address still leads to it, the session and the search kept.
-    await page.goto('/terminals?new=1');
-    await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
-    await expect(page).toHaveURL(/\/sessions$/);
-    await page.keyboard.press('Escape');
-    // ?new without a value opens it too, and leaves the address.
-    await page.goto('/sessions?new');
-    await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
-    await expect(page).toHaveURL(/\/sessions$/);
-    await page.keyboard.press('Escape');
-    await page.goto(`/terminals/${coupon.id}`);
-    await expect(page).toHaveURL(new RegExp(`/sessions/${coupon.id}$`));
-    await shows(page, /fake claude \S+ ready/);
-    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    const headings = nav.locator('[data-group-heading]');
-    const row = (title: string) => nav.locator('[data-session-link]', { hasText: title });
-
-    // Grouped by project by default, each heading with its count (in order of activity).
-    await expect(headings).toHaveCount(2);
-    await expect(headings.filter({ hasText: /^shop, 2 sessions$/ })).toHaveCount(1);
-    await expect(headings.filter({ hasText: /^catalog, 1 session$/ })).toHaveCount(1);
-    await expect(row('Coupon fix')).toHaveAttribute('data-active', 'true');
-    // Ordered by what asks first, rows do not drag.
-    await expect(nav.getByRole('button', { name: /^Drag to reorder/ })).toHaveCount(0);
-
-    // A session that is slow to start shows Claude Code's folder trust dialog after its record's
-    // last write: its row says so while another terminal is open, first in the list.
-    const vendor = join(dirname(shop), 'vendor');
-    mkdirSync(vendor, { recursive: true });
-    writeFileSync(join(vendor, '.untrusted'), '');
-    writeFileSync(join(vendor, '.slow-start'), '3');
-    made.push(await start(vendor, 'Vendor import'));
-    await expect(row('Vendor import')).toContainText('Asks to trust this folder', {
-      timeout: 15_000,
-    });
-    await expect(headings.first()).toHaveText(/^Needs you, 1 asking now$/);
-
-    // Claude asks a question in a session whose terminal is open in another page only.
-    const other = await context.newPage();
-    await other.goto(`/sessions/${cart.id}`);
-    await shows(other, /fake claude \S+ ready/);
-    await other.keyboard.type('ask');
-    await other.keyboard.press('Enter');
-    // What it asks: its state's words, or the permission as a question once its call is known.
-    await expect(row('Cart totals')).toContainText(
-      /Asking now · permission to run Bash|(Run|Allow Bash:) .+\?/,
-    );
-    // The longest wait first; neither stands again under its project.
-    await expect(headings.first()).toHaveText(/^Needs you, 2 asking now$/);
-    const needs = nav.locator('section[data-group="needs"] [data-session-link]');
-    await expect(needs).toHaveText([/Vendor import/, /Cart totals/]);
-    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
-    // From any page, w goes to the next session that asks.
-    await other.goto('/usage');
-    await expect(
-      other
-        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
-        .locator('section[data-group="needs"] [data-session-link]'),
-    ).toHaveCount(2);
-    await other.keyboard.press('w');
-    await expect(other).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
-    await other.close();
-
-    // The keys go back to the page; / filters by text (here a ticket-less title), Esc clears.
-    await page.keyboard.press('Control+Backslash');
-    await page.keyboard.press('/');
-    await expect(page.getByRole('searchbox', { name: /^Filter by/ })).toBeFocused();
-    await page.keyboard.type('cart');
-    await expect(nav.locator('[data-session-link]')).toHaveCount(1);
-    await expect(row('Cart totals')).toBeVisible();
-    await expect(nav.getByText('1 of 4')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
-
-    // What the list shows, in View: what asks the owner, what runs here (all four), everything.
-    await showInList(page, 'needs');
-    await expect(nav.locator('[data-session-link]')).toHaveCount(2);
-    await expect(row('Vendor import')).toBeVisible();
-    await expect(row('Cart totals')).toBeVisible();
-    await expect(nav.getByText('2 of 4')).toBeVisible();
-    await showInList(page, 'running');
-    await expect(nav.getByRole('button', { name: 'Remove the filter Running' })).toBeVisible();
-    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
-    await showInList(page, 'all');
-    await expect(nav.locator('[data-list-chips]')).toHaveCount(0);
-    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
-
-    // A project filter, shown as a chip that takes it off again.
-    await openListFilters(page);
-    await page.getByRole('menuitemcheckbox', { name: /^catalog/ }).click();
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
-    await expect(nav.locator('[data-session-link]')).toHaveText([/Search speed/]);
-    // The open session is hidden now: said once, beside the one Clear filters.
-    await expect(nav.getByText('The open session is hidden by the filters.')).toBeVisible();
-    await expect(nav.getByRole('button', { name: 'Clear filters' })).toHaveCount(1);
-    // Nothing matches as well: said once, in the list, with the one Clear filters.
-    const filterBox = page.getByRole('searchbox', { name: /^Filter by/ });
-    await filterBox.fill('no such session');
-    await expect(nav.getByText('No session matches the filters.')).toBeVisible();
-    await expect(nav.getByText('The open session is hidden by the filters.')).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: 'Clear filters' })).toHaveCount(1);
-    await filterBox.fill('');
-    await nav.getByRole('button', { name: 'Remove the filter catalog' }).click();
-    await expect(nav.locator('[data-session-link]')).toHaveCount(4);
-
-    // By name, the groups and their rows go in alphabetical order; not grouped, one list. What
-    // needs the owner stays first in both.
-    const view = nav.locator('[data-list-view]');
-    await view.click();
-    await page.getByRole('menuitemradio', { name: 'Name' }).click();
-    await page.keyboard.press('Escape');
-    // Gone, not fading: a menu that closes takes the focus back, and one opened meanwhile goes with it.
-    await expect(page.getByRole('menu')).toHaveCount(0);
-    await expect(headings).toHaveText([/^Needs you/, /^catalog/, /^shop/]);
-    await view.click();
-    await page.getByRole('menuitemradio', { name: 'None' }).click();
-    await page.keyboard.press('Escape');
-    await expect(headings).toHaveText([/^Needs you/]);
-    await expect(nav.locator('[data-session-link]')).toHaveText([
-      /Vendor import/,
-      /Cart totals/,
-      /Coupon fix/,
-      /Search speed/,
-    ]);
-
-    // Back to projects, by hand (a second session there that asks nothing): a row drags within its group from the keyboard (dnd-kit: Space,
-    // an arrow, Space), the full order goes to the server and stays after a reload.
-    made.push(await start(shop, 'Gift notes'));
-    await expect(row('Gift notes')).toBeVisible();
-    await view.click();
-    await page.getByRole('menuitemradio', { name: 'Project' }).click();
-    await page.getByRole('menuitemradio', { name: 'By hand' }).click();
-    await page.keyboard.press('Escape');
-    const shopGroup = nav.locator('section[data-group]').filter({ hasText: /^shop/ });
-    const shopOrder = () =>
-      shopGroup
-        .locator('[data-session-link]')
-        .evaluateAll((links) => links.map((l) => l.getAttribute('href')?.split('/').pop()));
-    await expect.poll(async () => (await shopOrder()).length).toBe(2);
-    const [top, second] = await shopOrder();
-    const sent = page.waitForRequest(
-      (r) => r.method() === 'PUT' && r.url().endsWith('/api/hosted-sessions/order'),
-      { timeout: 10_000 },
-    );
-    // dnd-kit measures the rows in the frames after a drag starts and after each move.
-    const frames = () =>
-      page.evaluate(
-        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-      );
-    await shopGroup.locator('li').nth(1).hover();
-    const handle = shopGroup.getByRole('button', { name: /^Drag to reorder/ }).nth(1);
-    await handle.focus();
-    await page.keyboard.press('Space');
-    await expect(handle).toHaveAttribute('aria-pressed', 'true');
-    await frames();
-    await page.keyboard.press('ArrowUp');
-    await frames();
-    await page.keyboard.press('Space');
-    const order = await sent;
-    expect((order.postDataJSON() as { ids: string[] }).ids).toHaveLength(5);
-    await expect.poll(shopOrder).toEqual([second, top]);
-    // Leaving before the server answered would take it back.
-    expect((await order.response())?.ok()).toBe(true);
-    await page.reload();
-    await expect.poll(shopOrder).toEqual([second, top]);
-
-    // A folded group stays folded after a reload.
-    await headings.filter({ hasText: /^shop/ }).click();
-    await expect(headings.filter({ hasText: /^shop/ })).toHaveAttribute('aria-expanded', 'false');
-    await expect(row('Coupon fix')).toHaveCount(0);
-    await page.reload();
-    await expect(headings.filter({ hasText: /^shop/ })).toHaveAttribute('aria-expanded', 'false');
-    await expect(row('Gift notes')).toHaveCount(0);
-    await expect(row('Cart totals')).toBeVisible();
-    await expect(row('Search speed')).toBeVisible();
-  } finally {
+  const cleanUp = afterTest(async () => {
     for (const s of made) {
       await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
     }
-  }
+  });
+  // The page's former address still leads to it, the session and the search kept.
+  await page.goto('/terminals?new=1');
+  await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
+  await expect(page).toHaveURL(/\/sessions$/);
+  await page.keyboard.press('Escape');
+  // ?new without a value opens it too, and leaves the address.
+  await page.goto('/sessions?new');
+  await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
+  await expect(page).toHaveURL(/\/sessions$/);
+  await page.keyboard.press('Escape');
+  await page.goto(`/terminals/${coupon.id}`);
+  await expect(page).toHaveURL(new RegExp(`/sessions/${coupon.id}$`));
+  await shows(page, /fake claude \S+ ready/);
+  const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+  const headings = nav.locator('[data-group-heading]');
+  const row = (title: string) => nav.locator('[data-session-link]', { hasText: title });
+
+  // Grouped by project by default, each heading with its count (in order of activity).
+  await expect(headings).toHaveCount(2);
+  await expect(headings.filter({ hasText: /^shop, 2 sessions$/ })).toHaveCount(1);
+  await expect(headings.filter({ hasText: /^catalog, 1 session$/ })).toHaveCount(1);
+  await expect(row('Coupon fix')).toHaveAttribute('data-active', 'true');
+  // Ordered by what asks first, rows do not drag.
+  await expect(nav.getByRole('button', { name: /^Drag to reorder/ })).toHaveCount(0);
+
+  // A session that is slow to start shows Claude Code's folder trust dialog after its record's
+  // last write: its row says so while another terminal is open, first in the list.
+  const vendor = join(dirname(shop), 'vendor');
+  mkdirSync(vendor, { recursive: true });
+  writeFileSync(join(vendor, '.untrusted'), '');
+  writeFileSync(join(vendor, '.slow-start'), '3');
+  made.push(await start(vendor, 'Vendor import'));
+  await expect(row('Vendor import')).toContainText('Asks to trust this folder', {
+    timeout: 15_000,
+  });
+  await expect(headings.first()).toHaveText(/^Needs you, 1 asking now$/);
+
+  // Claude asks a question in a session whose terminal is open in another page only.
+  const other = await context.newPage();
+  await other.goto(`/sessions/${cart.id}`);
+  await shows(other, /fake claude \S+ ready/);
+  await other.keyboard.type('ask');
+  await other.keyboard.press('Enter');
+  // What it asks: its state's words, or the permission as a question once its call is known.
+  await expect(row('Cart totals')).toContainText(
+    /Asking now · permission to run Bash|(Run|Allow Bash:) .+\?/,
+  );
+  // The longest wait first; neither stands again under its project.
+  await expect(headings.first()).toHaveText(/^Needs you, 2 asking now$/);
+  const needs = nav.locator('section[data-group="needs"] [data-session-link]');
+  await expect(needs).toHaveText([/Vendor import/, /Cart totals/]);
+  await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+  // From any page, w goes to the next session that asks.
+  await other.goto('/usage');
+  await expect(
+    other
+      .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+      .locator('section[data-group="needs"] [data-session-link]'),
+  ).toHaveCount(2);
+  await other.keyboard.press('w');
+  await expect(other).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
+  await other.close();
+
+  // The keys go back to the page; / filters by text (here a ticket-less title), Esc clears.
+  await page.keyboard.press('Control+Backslash');
+  await page.keyboard.press('/');
+  await expect(page.getByRole('searchbox', { name: /^Filter by/ })).toBeFocused();
+  await page.keyboard.type('cart');
+  await expect(nav.locator('[data-session-link]')).toHaveCount(1);
+  await expect(row('Cart totals')).toBeVisible();
+  await expect(nav.getByText('1 of 4')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+
+  // What the list shows, in View: what asks the owner, what runs here (all four), everything.
+  await showInList(page, 'needs');
+  await expect(nav.locator('[data-session-link]')).toHaveCount(2);
+  await expect(row('Vendor import')).toBeVisible();
+  await expect(row('Cart totals')).toBeVisible();
+  await expect(nav.getByText('2 of 4')).toBeVisible();
+  await showInList(page, 'running');
+  await expect(nav.getByRole('button', { name: 'Remove the filter Running' })).toBeVisible();
+  await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+  await showInList(page, 'all');
+  await expect(nav.locator('[data-list-chips]')).toHaveCount(0);
+  await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+
+  // A project filter, shown as a chip that takes it off again.
+  await openListFilters(page);
+  await page.getByRole('menuitemcheckbox', { name: /^catalog/ }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(nav.locator('[data-session-link]')).toHaveText([/Search speed/]);
+  // The open session is hidden now: said once, beside the one Clear filters.
+  await expect(nav.getByText('The open session is hidden by the filters.')).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Clear filters' })).toHaveCount(1);
+  // Nothing matches as well: said once, in the list, with the one Clear filters.
+  const filterBox = page.getByRole('searchbox', { name: /^Filter by/ });
+  await filterBox.fill('no such session');
+  await expect(nav.getByText('No session matches the filters.')).toBeVisible();
+  await expect(nav.getByText('The open session is hidden by the filters.')).toHaveCount(0);
+  await expect(nav.getByRole('button', { name: 'Clear filters' })).toHaveCount(1);
+  await filterBox.fill('');
+  await nav.getByRole('button', { name: 'Remove the filter catalog' }).click();
+  await expect(nav.locator('[data-session-link]')).toHaveCount(4);
+
+  // By name, the groups and their rows go in alphabetical order; not grouped, one list. What
+  // needs the owner stays first in both.
+  const view = nav.locator('[data-list-view]');
+  await view.click();
+  await page.getByRole('menuitemradio', { name: 'Name' }).click();
+  await page.keyboard.press('Escape');
+  // Gone, not fading: a menu that closes takes the focus back, and one opened meanwhile goes with it.
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(headings).toHaveText([/^Needs you/, /^catalog/, /^shop/]);
+  await view.click();
+  await page.getByRole('menuitemradio', { name: 'None' }).click();
+  await page.keyboard.press('Escape');
+  await expect(headings).toHaveText([/^Needs you/]);
+  await expect(nav.locator('[data-session-link]')).toHaveText([
+    /Vendor import/,
+    /Cart totals/,
+    /Coupon fix/,
+    /Search speed/,
+  ]);
+
+  // Back to projects, by hand (a second session there that asks nothing): a row drags within its group from the keyboard (dnd-kit: Space,
+  // an arrow, Space), the full order goes to the server and stays after a reload.
+  made.push(await start(shop, 'Gift notes'));
+  await expect(row('Gift notes')).toBeVisible();
+  await view.click();
+  await page.getByRole('menuitemradio', { name: 'Project' }).click();
+  await page.getByRole('menuitemradio', { name: 'By hand' }).click();
+  await page.keyboard.press('Escape');
+  const shopGroup = nav.locator('section[data-group]').filter({ hasText: /^shop/ });
+  const shopOrder = () =>
+    shopGroup
+      .locator('[data-session-link]')
+      .evaluateAll((links) => links.map((l) => l.getAttribute('href')?.split('/').pop()));
+  await expect.poll(async () => (await shopOrder()).length).toBe(2);
+  const [top, second] = await shopOrder();
+  const sent = page.waitForRequest(
+    (r) => r.method() === 'PUT' && r.url().endsWith('/api/hosted-sessions/order'),
+    { timeout: 10_000 },
+  );
+  // dnd-kit measures the rows in the frames after a drag starts and after each move.
+  const frames = () =>
+    page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  await shopGroup.locator('li').nth(1).hover();
+  const handle = shopGroup.getByRole('button', { name: /^Drag to reorder/ }).nth(1);
+  await handle.focus();
+  await page.keyboard.press('Space');
+  await expect(handle).toHaveAttribute('aria-pressed', 'true');
+  await frames();
+  await page.keyboard.press('ArrowUp');
+  await frames();
+  await page.keyboard.press('Space');
+  const order = await sent;
+  expect((order.postDataJSON() as { ids: string[] }).ids).toHaveLength(5);
+  await expect.poll(shopOrder).toEqual([second, top]);
+  // Leaving before the server answered would take it back.
+  expect((await order.response())?.ok()).toBe(true);
+  await page.reload();
+  await expect.poll(shopOrder).toEqual([second, top]);
+
+  // A folded group stays folded after a reload.
+  await headings.filter({ hasText: /^shop/ }).click();
+  await expect(headings.filter({ hasText: /^shop/ })).toHaveAttribute('aria-expanded', 'false');
+  await expect(row('Coupon fix')).toHaveCount(0);
+  await page.reload();
+  await expect(headings.filter({ hasText: /^shop/ })).toHaveAttribute('aria-expanded', 'false');
+  await expect(row('Gift notes')).toHaveCount(0);
+  await expect(row('Cart totals')).toBeVisible();
+  await expect(row('Search speed')).toBeVisible();
+  await cleanUp();
   expect(problems).toEqual([]);
 });

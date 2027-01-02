@@ -888,7 +888,182 @@ export const MIGRATIONS: readonly Migration[] = [
      sessions INTEGER NOT NULL DEFAULT 0, while_away INTEGER NOT NULL DEFAULT 0,
      created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
      ran_at INTEGER, outcome TEXT, say TEXT);`,
+  // Long-living sessions (src/core/long/; docs/long-living.md): a session's lasting memory, the
+  // texts of its charter and its handoffs in versions, and its lessons with theirs. Children hang on
+  // the memory's own id, so /clear re-points one row. `routine_id`, `state`, `stopped_why`,
+  // `stopped_at`, `options`, `looked_at`, `scope`, `project_id`, `came` and `came_at` are there for
+  // what is still to be built and nothing writes them yet. Tables of their own; nothing the daemon
+  // reads changes.
+  `CREATE TABLE IF NOT EXISTS long_memories (
+     id TEXT PRIMARY KEY, session_id TEXT, hosted_id TEXT, routine_id TEXT,
+     mode TEXT NOT NULL DEFAULT 'long', mode_at INTEGER NOT NULL DEFAULT 0,
+     state TEXT, stopped_why TEXT, stopped_at INTEGER, options TEXT NOT NULL DEFAULT '{}',
+     looked_at INTEGER, created_at INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS long_memories_session ON long_memories (session_id);
+   CREATE INDEX IF NOT EXISTS long_memories_hosted ON long_memories (hosted_id);
+   CREATE TABLE IF NOT EXISTS long_texts (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, part TEXT NOT NULL DEFAULT 'purpose',
+     n INTEGER NOT NULL DEFAULT 1, text TEXT NOT NULL DEFAULT '', by TEXT NOT NULL DEFAULT 'owner',
+     state TEXT NOT NULL DEFAULT 'kept', source TEXT, said_at INTEGER,
+     at INTEGER NOT NULL DEFAULT 0, decided_at INTEGER);
+   CREATE INDEX IF NOT EXISTS long_texts_memory ON long_texts (memory_id, part, n);
+   CREATE TABLE IF NOT EXISTS long_lessons (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1,
+     scope TEXT NOT NULL DEFAULT 'session', project_id TEXT, state TEXT NOT NULL DEFAULT 'kept',
+     rule TEXT NOT NULL DEFAULT '', happened TEXT NOT NULL DEFAULT '', moment TEXT,
+     proof TEXT NOT NULL DEFAULT '[]', count INTEGER NOT NULL DEFAULT 1,
+     pinned INTEGER NOT NULL DEFAULT 0, by TEXT NOT NULL DEFAULT 'session', why TEXT,
+     merged_into TEXT, came INTEGER NOT NULL DEFAULT 0, came_at INTEGER, seen_at INTEGER,
+     created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS long_lessons_memory ON long_lessons (memory_id, n);
+   CREATE TABLE IF NOT EXISTS long_lesson_versions (
+     id TEXT PRIMARY KEY, lesson_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1,
+     change TEXT NOT NULL DEFAULT 'added', rule TEXT NOT NULL DEFAULT '',
+     happened TEXT NOT NULL DEFAULT '', moment TEXT, count INTEGER NOT NULL DEFAULT 1,
+     by TEXT NOT NULL DEFAULT 'session', why TEXT, at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS long_lesson_versions_lesson ON long_lesson_versions (lesson_id, n);`,
+  // What a routine's run keeps beside its columns (src/core/routines.ts, RunData; docs/scheduling.md,
+  // "A check first"): what its check did, what its session said came of it, how it failed. One
+  // nullable column on routine_runs, added when missing; nothing the daemon reads changes.
+  (db) => addRunData(db.sqlite),
+  // Long-living sessions going on by themselves (src/core/long/queue.ts, keep-store.ts;
+  // docs/long-living.md): what each has left to do, in its order, and what happened to it (a turn's
+  // end, a nudge, a stop). Both hang on the memory's own id. Tables of their own; nothing the daemon
+  // reads changes.
+  `CREATE TABLE IF NOT EXISTS long_queue (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1,
+     place INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'open', by TEXT NOT NULL DEFAULT 'session', waits TEXT,
+     until_at INTEGER, proof TEXT, why TEXT, created_at INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0, started_at INTEGER, closed_at INTEGER);
+   CREATE INDEX IF NOT EXISTS long_queue_memory ON long_queue (memory_id, state, place);
+   CREATE TABLE IF NOT EXISTS long_events (
+     id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '',
+     at INTEGER NOT NULL DEFAULT 0, item TEXT, why TEXT, data TEXT NOT NULL DEFAULT '{}');
+   CREATE INDEX IF NOT EXISTS long_events_memory ON long_events (memory_id, kind, at);`,
+  // Long-living sessions looking back (src/core/long/facts.ts, score.ts; docs/long-living.md): the short
+  // number of what was recorded (e5), and one row for each finished day, so that the score outlives the
+  // transcripts. Nothing the daemon reads changes.
+  ({ sqlite }) => addLongDays(sqlite),
+  // Teams (src/core/teams.ts; docs/teams.md): a named group of hosted sessions with one lead, and
+  // who is or was in it. The index on hosted_id where left_at is null holds "one team at a time" for
+  // two processes too, the one on team_id "one lead". Tables of their own; nothing the daemon reads
+  // changes.
+  `CREATE TABLE IF NOT EXISTS teams (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', goal TEXT, icon TEXT,
+     made_by TEXT NOT NULL DEFAULT 'owner', made_by_hosted_id TEXT, max_running INTEGER,
+     budget_usd REAL, paused_at INTEGER, paused_by TEXT, paused_why TEXT, dissolved_at INTEGER,
+     dissolved_by TEXT, position INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE TABLE IF NOT EXISTS team_members (
+     id TEXT PRIMARY KEY, team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     hosted_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member',
+     added_by TEXT NOT NULL DEFAULT 'owner', task TEXT, task_at INTEGER, word TEXT,
+     word_text TEXT, word_at INTEGER, joined_at INTEGER NOT NULL DEFAULT 0, left_at INTEGER,
+     left_why TEXT);
+   CREATE UNIQUE INDEX IF NOT EXISTS team_members_one ON team_members (hosted_id)
+     WHERE left_at IS NULL;
+   CREATE UNIQUE INDEX IF NOT EXISTS team_members_lead ON team_members (team_id)
+     WHERE role = 'lead' AND left_at IS NULL;
+   CREATE INDEX IF NOT EXISTS team_members_team ON team_members (team_id, joined_at);`,
+  // What a team's sessions and its owner write to one another (src/core/team-messages.ts;
+  // docs/teams.md): one row for each session it goes to. `state` says how far it is, `text_hash` is
+  // of the prompt it was typed as, which the prompt hook knows it by. One press never reaches a
+  // session twice: the index on send_id.
+  `CREATE TABLE IF NOT EXISTS team_messages (
+     id TEXT PRIMARY KEY, team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     batch TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'message',
+     from_by TEXT NOT NULL DEFAULT 'session', from_hosted_id TEXT, from_title TEXT,
+     to_hosted_id TEXT NOT NULL DEFAULT '', to_title TEXT, text TEXT NOT NULL DEFAULT '',
+     text_hash TEXT, wake INTEGER NOT NULL DEFAULT 0, quiet INTEGER NOT NULL DEFAULT 0,
+     send_id TEXT, state TEXT NOT NULL DEFAULT 'waits', why TEXT,
+     created_at INTEGER NOT NULL DEFAULT 0, state_at INTEGER NOT NULL DEFAULT 0,
+     typed_at INTEGER, matched_at INTEGER);
+   CREATE UNIQUE INDEX IF NOT EXISTS team_messages_once ON team_messages (send_id, to_hosted_id)
+     WHERE send_id IS NOT NULL;
+   CREATE INDEX IF NOT EXISTS team_messages_team ON team_messages (team_id, created_at);
+   CREATE INDEX IF NOT EXISTS team_messages_to ON team_messages (to_hosted_id, state);`,
+  // That Vitrine ran a session through the Agent SDK (src/core/sdk-mark.ts; docs/sessions.md,
+  // "What Resume lists"): a nullable column on sessions, added when missing, set for those it has a record of
+  // now. Nothing the daemon reads changes.
+  ({ sqlite }) => addSdkMark(sqlite),
+  // Where each session and each region stands on the map (src/core/map/places.ts; docs/map.md). A
+  // region's row has its corner and its size in cells, a session's its region and its cell.
+  // `hosted_id` is that of a session of this computer; a linked computer's has none here.
+  `CREATE TABLE IF NOT EXISTS map_places (
+     key TEXT PRIMARY KEY, hosted_id TEXT, region TEXT,
+     x INTEGER NOT NULL DEFAULT 0, y INTEGER NOT NULL DEFAULT 0,
+     cols INTEGER NOT NULL DEFAULT 0, rows INTEGER NOT NULL DEFAULT 0,
+     placed_by TEXT NOT NULL DEFAULT 'auto', updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS map_places_hosted ON map_places (hosted_id);`,
+  // The owner's comments on a session's changes (src/core/reviews.ts; docs/reviews.md): a review
+  // and its comments. `snapshots` names, per repository, the git tree of what was looked at, kept
+  // in the data folder (reviews/). The index where a review is a draft holds "one at a time" for
+  // two presses too. Tables of their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS reviews (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'draft', why TEXT, snapshots TEXT NOT NULL DEFAULT '[]',
+     created_at INTEGER NOT NULL DEFAULT 0, state_at INTEGER NOT NULL DEFAULT 0,
+     sent_at INTEGER);
+   CREATE UNIQUE INDEX IF NOT EXISTS reviews_draft ON reviews (session_id) WHERE state = 'draft';
+   CREATE INDEX IF NOT EXISTS reviews_session ON reviews (session_id, sent_at);
+   CREATE TABLE IF NOT EXISTS review_comments (
+     id TEXT PRIMARY KEY, review_id TEXT NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+     repository TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '',
+     place TEXT NOT NULL DEFAULT 'committed', sha TEXT, side TEXT NOT NULL DEFAULT 'new',
+     from_line INTEGER, to_line INTEGER, lines TEXT NOT NULL DEFAULT '', blob TEXT,
+     text TEXT NOT NULL DEFAULT '',
+     created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS review_comments_review ON review_comments (review_id, created_at);`,
+  // The board of a project's tickets (src/core/tickets/; docs/tickets-board.md): each ticket as its
+  // tracker last answered, how each source's last reading went, and the ticket a session was
+  // started for, kept until its Claude session is known.
+  `CREATE TABLE IF NOT EXISTS board_tickets (
+     project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+     source TEXT NOT NULL, ref TEXT NOT NULL, key TEXT NOT NULL, title TEXT, url TEXT, kind TEXT,
+     state TEXT, state_category TEXT, labels TEXT, place INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER, closed_at INTEGER, read_at INTEGER NOT NULL DEFAULT 0, gone_at INTEGER,
+     PRIMARY KEY (project_id, source, ref));
+   CREATE INDEX IF NOT EXISTS board_tickets_ref ON board_tickets (ref);
+   CREATE TABLE IF NOT EXISTS board_reads (
+     project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+     source TEXT NOT NULL, scope TEXT, read_at INTEGER, tried_at INTEGER NOT NULL DEFAULT 0,
+     problem TEXT, total INTEGER, cut INTEGER NOT NULL DEFAULT 0, statuses TEXT,
+     PRIMARY KEY (project_id, source));
+   CREATE TABLE IF NOT EXISTS start_tickets (
+     hosted_id TEXT PRIMARY KEY, key TEXT NOT NULL, title TEXT, url TEXT,
+     created_at INTEGER NOT NULL DEFAULT 0, given_at INTEGER);`,
 ];
+
+/** sessions.sdk_at, added when missing, and set for the sessions that run through the Agent SDK. */
+function addSdkMark(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(sessions)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'sdk_at'))
+    sqlite.exec('ALTER TABLE sessions ADD COLUMN sdk_at INTEGER');
+  sqlite.exec(`UPDATE sessions SET sdk_at = CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+     WHERE sdk_at IS NULL AND id IN (SELECT claude_session_id FROM hosted_sessions
+       WHERE backing = 'chat' AND claude_session_id IS NOT NULL)`);
+}
+
+/** The days of a long-living session, and the number of its events, added when missing. */
+function addLongDays(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(long_events)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'n'))
+    sqlite.exec('ALTER TABLE long_events ADD COLUMN n INTEGER');
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS long_days (
+     memory_id TEXT NOT NULL, day TEXT NOT NULL,
+     work_ms INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0,
+     corrections INTEGER NOT NULL DEFAULT 0, passed_wrong INTEGER NOT NULL DEFAULT 0,
+     idle_ms INTEGER NOT NULL DEFAULT 0, again INTEGER NOT NULL DEFAULT 0,
+     merged INTEGER NOT NULL DEFAULT 0, steps INTEGER NOT NULL DEFAULT 0,
+     calls INTEGER NOT NULL DEFAULT 0, wasted INTEGER NOT NULL DEFAULT 0,
+     helpers INTEGER NOT NULL DEFAULT 0, helpers_lost INTEGER NOT NULL DEFAULT 0,
+     questions INTEGER NOT NULL DEFAULT 0, checks INTEGER NOT NULL DEFAULT 0,
+     nudges INTEGER NOT NULL DEFAULT 0, wakes INTEGER NOT NULL DEFAULT 0,
+     compactions INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (memory_id, day))`);
+}
 
 /** routines' column of its run options, added when missing. */
 function addRoutineOptions(sqlite: Database): void {
@@ -902,6 +1077,13 @@ function addDraftPicks(sqlite: Database): void {
   const columns = sqlite.query('PRAGMA table_info(chat_drafts)').all() as { name: string }[];
   if (!columns.some((c) => c.name === 'picks'))
     sqlite.exec("ALTER TABLE chat_drafts ADD COLUMN picks TEXT NOT NULL DEFAULT '[]'");
+}
+
+/** routine_runs.data, added when missing. */
+function addRunData(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(routine_runs)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'data'))
+    sqlite.exec('ALTER TABLE routine_runs ADD COLUMN data TEXT');
 }
 
 /** removed_sessions' columns of step 47, each added when missing. */

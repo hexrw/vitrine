@@ -136,21 +136,22 @@ function SectionHeading({
       )}
     </>
   );
-  // Open: the heading as plain words (on the frame while it floats). Closed: one line, a line above
-  // it, as a folded group of any list.
+  // Open: quiet words over the cards, as a group's heading in the Sessions list, what waits in its
+  // own ink (on the frame while it floats). Closed: one row, a card of its own.
   const shape = open
     ? cn(
-        'flex h-8 w-fit items-center gap-2 rounded-md px-3 font-semibold text-sm',
+        'flex h-8 w-fit items-center gap-2 rounded-md px-3 font-semibold text-xs phone:text-sm',
+        id === 'waiting' ? 'text-waiting-ink' : 'text-muted-foreground',
         collapsible && 'hover:bg-fill',
         stuck && 'glass',
       )
-    : 'flex h-11 w-full min-w-0 items-center gap-2 border-t px-1 text-left font-semibold text-sm hover:bg-fill';
+    : 'card card-press flex h-11 w-full min-w-0 items-center gap-2 px-3 text-left font-semibold text-sm';
   return (
     <>
       <div ref={sentinel} aria-hidden="true" className="h-0" />
       <h2
         id={`section-${id}`}
-        className={cn(open && 'sticky z-20 -ml-3 mb-2 w-fit')}
+        className={cn(open && 'sticky z-20 mb-2 -ml-1 w-fit')}
         style={open ? { top: 'calc(var(--bar-h) + 0.25rem)' } : undefined}
       >
         {collapsible ? (
@@ -159,6 +160,7 @@ function SectionHeading({
             aria-expanded={open}
             aria-controls={open ? `cards-${id}` : undefined}
             data-section-head={id}
+            data-touch=""
             onClick={() => onToggle(id)}
             className={cn(shape, ring)}
           >
@@ -238,7 +240,7 @@ export function BoardFlow({
                         [next]?.focus({ preventScroll: true }),
                     );
                   }}
-                  className="mt-3 flex h-9 items-center gap-1.5 rounded-md bg-fill px-3 font-semibold text-sm outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mt-3 flex h-9 items-center gap-1.5 rounded-md phone:h-11 bg-fill px-3 font-semibold text-sm outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Show all {section.entries.length}
                   <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />

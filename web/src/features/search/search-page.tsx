@@ -6,19 +6,22 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { searchQuery, workItemsQuery } from '@/api/page-queries';
 import { boardQuery } from '@/api/queries';
 import { EmptyLine } from '@/components/empty-state';
-import { IconMark } from '@/components/icon-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { CARDS, GROUP, GROUP_HEADING, GROUP_NOTE } from '@/components/page-group';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PullRequestMark, SyncWarning, WorkItemChips } from '@/components/work-chips';
+import { OwnMark } from '@/features/board/own-mark';
+import { cardTint } from '@/features/terminal/session-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useMarks } from '@/hooks/use-marks';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { EMPTY } from '@/lib/glossary';
-import { groupHits, hitTarget, KIND_TITLE } from '@/lib/hits';
-import { cardMark, hitMark } from '@/lib/icons';
+import { groupHits, hitKind, hitTarget, KIND_TITLE } from '@/lib/hits';
+import { hitMark, type MarkOf } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { Chips } from '../session/insights/parts';
 import { HitSnippet } from './hit-snippet';
@@ -37,10 +40,23 @@ const ICON: Record<SearchKind, typeof Search> = {
 };
 
 /** A hit as a link to the exact place it was found. */
-function HitLink({ hit, children }: { hit: SearchHit; children: ReactNode }) {
+function HitLink({
+  hit,
+  card,
+  children,
+}: {
+  hit: SearchHit;
+  /** On a session's card, which answers the pointer itself. */
+  card: boolean;
+  children: ReactNode;
+}) {
   const target = hitTarget(hit);
-  const className =
-    'grid min-h-(--row-h) content-center rounded-sm px-1 py-1 text-foreground no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
+  const className = cn(
+    'grid content-center py-1.5 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+    card
+      ? 'min-h-(--session-one-h) rounded-(--list-radius) px-(--session-pad)'
+      : 'min-h-(--row-h) rounded-sm px-2 hover:bg-fill',
+  );
   if (!target) return <div className={className}>{children}</div>;
   if (target.kind === 'workItem') {
     return (
@@ -103,49 +119,51 @@ function HitRow({
   now,
   workItems,
   cards,
+  markOf,
 }: {
   hit: SearchHit;
   now: number;
   workItems: ReadonlyMap<string, WorkItemSummary>;
   cards: ReadonlyMap<string, SessionCard>;
+  markOf: (session: SessionCard) => MarkOf;
 }) {
   const Icon = ICON[hit.kind] ?? FileText;
-  // A hit that is a session shows its mark, as the board draws it; any other, its kind's icon.
+  // A hit that is a session is a card in its colour, as in the Sessions list; any other is a row of
+  // its group, with its kind's icon.
   const card = hit.sessionId ? cards.get(hit.sessionId) : undefined;
-  const mark = hitMark(hit, card && cardMark(card));
+  const mark = hitMark(hit, card && markOf(card));
   // A match in the title: the title is the snippet, marked where it matched.
   const titled = hit.inTitle && hit.snippet === hit.title;
-  // The gutter holds a session's state; the group's heading says the kind of every other hit.
-  const status = hit.kind === 'session' ? card?.status : undefined;
   return (
-    <li>
-      <HitLink hit={hit}>
-        <span className="flex min-w-0 items-center gap-1">
-          <span className="grid w-(--gutter-w) shrink-0 place-items-center">
-            {status && <StatusDot status={status} />}
-          </span>
-          {mark?.icon ? (
-            <IconMark {...mark} size="xs" className="mr-1" />
+    <li className={mark ? 'session-card' : undefined} style={mark ? cardTint(mark) : undefined}>
+      <HitLink hit={hit} card={mark !== null}>
+        <span className="flex min-w-0 items-center gap-2">
+          {mark ? (
+            <OwnMark mark={mark} className="size-(--session-icon)" />
           ) : (
-            hit.kind !== 'session' && (
-              <Icon aria-hidden="true" className="mr-1 size-3.5 shrink-0 text-muted-foreground" />
-            )
+            <span className="grid w-(--session-icon) shrink-0 place-items-center">
+              <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
+            </span>
           )}
-          <span className="min-w-0 flex-1 truncate">
+          <span className={cn('min-w-0 flex-1 truncate', mark && 'font-[500] text-base leading-5')}>
             {titled ? (
               <HitSnippet snippet={hit.snippet} highlights={hit.highlights} />
             ) : (
               (hit.title ?? 'Untitled')
             )}
           </span>
+          {hit.recordKind && (
+            <span className="shrink-0 text-muted-foreground text-xs">{hitKind(hit)}</span>
+          )}
           <HitWork hit={hit} workItems={workItems} cards={cards} />
-          {hit.at && <time className="fact ml-2 shrink-0">{ago(hit.at, now)}</time>}
+          {mark && card && <StatusDot status={card.status} />}
+          {hit.at && <time className="fact shrink-0">{ago(hit.at, now)}</time>}
         </span>
         {hit.snippet && !titled && (
           <HitSnippet
             snippet={hit.snippet}
             highlights={hit.highlights}
-            className="line-clamp-2 pl-[calc(var(--gutter-w)+0.25rem)] text-muted-foreground text-xs"
+            className="line-clamp-2 pl-[calc(var(--session-icon)+0.5rem)] text-muted-foreground text-xs"
           />
         )}
       </HitLink>
@@ -162,6 +180,7 @@ export function SearchPage() {
   const search = useSearch({ from: '/search' });
   const navigate = useNavigate({ from: '/search' });
   const now = useNow();
+  const markOf = useMarks().card;
   const id = useId();
   const q = search.q ?? '';
   const kind = search.kind ?? null;
@@ -215,7 +234,7 @@ export function SearchPage() {
     });
 
   return (
-    <PageFrame crumb="Search" underBoard={false}>
+    <PageFrame crumb="Search" underBoard={false} ground="grouped">
       <PageTitle>Search</PageTitle>
       <form
         className="max-w-2xl"
@@ -267,17 +286,17 @@ export function SearchPage() {
 
       <div aria-live="polite" className="mt-3">
         {!enabled ? (
-          <p className="text-muted-foreground">
+          <p className={cn(GROUP_NOTE, 'text-sm')}>
             Type a word or two. Results open the exact place: the session's row, the item or the
             record.
           </p>
         ) : !result.data ? (
           result.error ? (
-            <p className="text-muted-foreground">Search failed: {result.error.message}</p>
+            <p className={cn(GROUP_NOTE, 'text-sm')}>Search failed: {result.error.message}</p>
           ) : (
             <div role="status" aria-label="Searching" className="grid gap-2">
               {[0, 1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-(--row-two-h)" />
+                <Skeleton key={i} className="h-(--session-two-h) rounded-(--list-radius)" />
               ))}
             </div>
           )
@@ -296,17 +315,17 @@ export function SearchPage() {
           </EmptyLine>
         ) : (
           <div className={cn('grid gap-4', result.isFetching && 'opacity-70')}>
-            <p className="px-1 text-muted-foreground text-xs">
+            <p className={GROUP_NOTE}>
               {hits.length === LIMIT ? `The best ${LIMIT}` : hits.length}{' '}
               {hits.length === 1 ? 'result' : 'results'}
               {result.data.engine === 'like' && ', unranked (plain text search)'}
             </p>
             {groups.map((group) => (
               <section key={group.kind} aria-labelledby={`${id}-${group.kind}`}>
-                <h2 id={`${id}-${group.kind}`} className="mb-1 px-1 type-section">
+                <h2 id={`${id}-${group.kind}`} className={GROUP_HEADING}>
                   {group.title} <span className="fact font-normal">{group.hits.length}</span>
                 </h2>
-                <ul className="border-t pt-1">
+                <ul className={group.kind === 'session' ? CARDS : GROUP}>
                   {group.hits.map((hit) => (
                     <HitRow
                       key={`${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}:${hit.workItemId}:${hit.snippet.slice(0, 48)}`}
@@ -314,6 +333,7 @@ export function SearchPage() {
                       now={now}
                       workItems={workItems}
                       cards={cards}
+                      markOf={markOf}
                     />
                   ))}
                 </ul>

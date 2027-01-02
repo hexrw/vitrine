@@ -3,11 +3,13 @@
 // would come and asks once; install.sh then lists what it changes outside the checkout and asks
 // itself. --check only fetches and says whether an update waits. Nothing here runs by itself: the
 // one network call is the fetch a person asked for. The owner's command: an update restarts the
-// server, so inside a Claude Code session it only says what to run.
+// server, so inside a Claude Code session it only says what to run. A release (core/release.ts) has
+// no checkout to pull into: there it says which line fetches the next one.
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitAct, gitEnv, gitRead, gitReadEnv, gitTreeEnv, SUBMODULES_SHUT } from '../core/git.ts';
 import { rootDir } from '../core/paths.ts';
+import { INSTALL_LINE, releaseAt } from '../core/release.ts';
 import { runCommand } from '../core/run.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { insideSession } from './common.ts';
@@ -108,6 +110,13 @@ async function apart(io: UpdateIo): Promise<{ ahead: number; behind: number } | 
 export async function update({ root, yes, check }: UpdateOptions, io: UpdateIo): Promise<number> {
   if (!existsSync(join(root, 'install.sh'))) {
     die(`no install.sh in ${root}: this vitrine is not run from a checkout`, EXIT_FAILED);
+  }
+  const release = releaseAt(root);
+  if (release) {
+    die(
+      `This Vitrine is a release (${release.version}, in ${root}), which has no checkout to update. Run the line that installed it again, in your own terminal; it fetches a newer release when there is one: ${INSTALL_LINE}`,
+      EXIT_REFUSED,
+    );
   }
   const { branch, from } = await followed(root, io);
   if (!check) await unchanged(root, io);
@@ -278,6 +287,7 @@ export const UPDATE: CommandSpec[] = [
         'a remote: the message says what to do. install.sh runs without flags, so an install made ' +
         'with one (--no-hooks, --no-service) is updated by hand: git pull, then ./install.sh with ' +
         'that flag.',
+      'In an install from a release it is refused and prints the line that fetches the next one.',
       'The owner’s command: refused inside a Claude Code session. Exit status: 0 done or nothing ' +
         'new, 1 stopped or failed, 2 refused; with --check 10 while an update waits.',
     ],

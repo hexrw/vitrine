@@ -3,6 +3,8 @@ import type { RoutineRunView, RoutineView } from '@shared/types';
 import { bindingsFor } from './keymap';
 import { ROUTINE_STARTERS } from './routine-starters';
 import {
+  checkExitWords,
+  checkFormProblem,
   comingTimes,
   detailButtons,
   duplicateForm,
@@ -33,6 +35,8 @@ import {
   starterForm,
   stateWord,
   stepLine,
+  triedWords,
+  untilWords,
   whenWords,
 } from './routines';
 
@@ -176,6 +180,23 @@ describe('a row', () => {
   });
 });
 
+test('one held for the plan’s limits says until when and why', () => {
+  const held = {
+    why: 'plan-share' as const,
+    about: 'five-hour' as const,
+    until: NOW + HOUR,
+    left: 12,
+    ahead: null,
+  };
+  const r = routine({ nextAt: NOW - HOUR, held });
+  expect(nextWords(r, NOW, fmt)).toBe(
+    `Held until ${fmt.when(NOW + HOUR)}: 12% of the 5-hour window is left, kept for you`,
+  );
+  expect(nextWords({ ...r, held: { ...held, left: 0, until: null } }, NOW, fmt)).toBe(
+    'Held until the plan has room: the 5-hour window is used up',
+  );
+});
+
 describe('the order', () => {
   test('what needs the owner first (proposals, then paused after failures), then by the next run', () => {
     const list = [
@@ -296,6 +317,16 @@ describe('what is sent', () => {
       command: './scripts/backup.sh',
       timeoutMinutes: 5,
     });
+  });
+
+  test('a memory between its runs: sent when it is switched on, or changed in an edit', () => {
+    expect(routineCreate(form(), NOW)).not.toHaveProperty('long');
+    expect(routineCreate(form({ long: true }), NOW)).toMatchObject({ long: true });
+    const script = form({ action: 'run', command: 'make report', long: true });
+    expect(routineCreate(script, NOW)).not.toHaveProperty('long');
+    const r = routine({ long: true });
+    expect(routineEdit(r, { ...formOf(r), name: 'Other' }, NOW)).not.toHaveProperty('long');
+    expect(routineEdit(r, { ...formOf(r), long: false }, NOW)).toMatchObject({ long: false });
   });
 
   test('Edit sends the schedule and limits only when their words changed', () => {
@@ -622,7 +653,7 @@ describe('the list and its keys', () => {
 });
 
 describe('the detail', () => {
-  const values = (r: RoutineView) => routineFacts(r).map((f) => [f.key, f.value]);
+  const values = (r: RoutineView) => routineFacts(r, fmt).map((f) => [f.key, f.value]);
 
   test('by which rules a session routine runs', () => {
     expect(values(routine())).toEqual([
@@ -661,7 +692,7 @@ describe('the detail', () => {
   });
 
   test('told only when there is something to say', () => {
-    const notify = routineFacts(routine({ notify: 'news' })).find((f) => f.key === 'notify');
+    const notify = routineFacts(routine({ notify: 'news' }), fmt).find((f) => f.key === 'notify');
     expect(notify?.value).toBe('When there is something to say');
     // The form keeps the choice and sends it.
     expect(formOf(routine({ notify: 'news' })).notify).toBe('news');
@@ -704,6 +735,7 @@ describe('a run’s line in the history', () => {
       gist: null,
       trigger: 'Run now',
       duration: '14 min',
+      check: null,
       cost: '$0.42',
       exit: null,
       hostedId: 'h1',
@@ -804,5 +836,161 @@ describe('the form’s project choice', () => {
       { label: 'api (/Users/me/one/api)', path: '/Users/me/one/api' },
       { label: 'api (/Users/me/two/api)', path: '/Users/me/two/api' },
     ]);
+  });
+});
+
+describe('a check before the session', () => {
+  const typed = (over: Partial<RoutineForm> = {}): RoutineForm => ({
+    ...EMPTY_FORM,
+    name: 'Triage',
+    prompt: 'Sort the new ones.',
+    cwd: '~/Work/shop',
+    check: ' gh pr list | grep . ',
+    ...over,
+  });
+  const checked = routine({
+    check: { command: 'gh pr list', seconds: 30, nothingExit: 1 },
+    until: NOW + 48 * HOUR,
+    maxRuns: 5,
+    ran: 2,
+  });
+
+  test('sent as typed, with a time and an exit only when they are named; none is not sent', () => {
+    expect(routineCreate(typed(), NOW)?.check).toEqual({ command: 'gh pr list | grep .' });
+    expect(routineCreate(typed({ checkSeconds: '60', checkNothing: '1' }), NOW)?.check).toEqual({
+      command: 'gh pr list | grep .',
+      seconds: 60,
+      nothingExit: 1,
+    });
+    expect(routineCreate(typed({ check: ' ' }), NOW)).not.toHaveProperty('check');
+    const command = typed({ action: 'run', command: 'true' });
+    expect(routineCreate(command, NOW)).not.toHaveProperty('check');
+  });
+
+  test('what is wrong with it, at its own field; not asked of a command', () => {
+    expect(formProblem(typed(), NOW)).toBeNull();
+    expect(checkFormProblem(typed({ checkSeconds: '301' }))?.field).toBe('checkSeconds');
+    expect(formProblem(typed({ checkNothing: '100' }), NOW)).toMatchObject({
+      field: 'checkNothing',
+    });
+    expect(checkFormProblem(typed({ checkNothing: '-1' }))?.field).toBe('checkNothing');
+    const command = typed({ action: 'run', command: 'true', checkNothing: '100' });
+    expect(formProblem(command, NOW)).toBeNull();
+  });
+
+  test('an edit sends it when it changed, and null once it is emptied', () => {
+    const form = formOf(checked);
+    expect(form).toMatchObject({ check: 'gh pr list', checkSeconds: '30', checkNothing: '1' });
+    expect(routineEdit(checked, { ...form, prompt: 'Another' }, NOW)).not.toHaveProperty('check');
+    expect(routineEdit(checked, { ...form, checkSeconds: '60' }, NOW)?.check).toEqual({
+      command: 'gh pr list',
+      seconds: 60,
+      nothingExit: 1,
+    });
+    expect(routineEdit(checked, { ...form, check: '' }, NOW)).toMatchObject({ check: null });
+  });
+
+  test('what its exits mean, and what came of trying it', () => {
+    expect(checkExitWords({ checkNothing: '' })).toContain('Exit 1 to 99 means nothing to do.');
+    expect(checkExitWords({ checkNothing: '1' })).toContain('Exit 1 means nothing to do.');
+    const tried = { exit: 0, ms: 1234, output: null, why: null } as const;
+    expect(triedWords({ ...tried, verdict: 'start' })).toBe(
+      'Exit 0 after 1.2 s: the session would start.',
+    );
+    expect(triedWords({ ...tried, exit: 1, verdict: 'nothing' })).toBe(
+      'Exit 1 after 1.2 s: nothing to do, so no session would start.',
+    );
+    const late = { ...tried, exit: null, ms: 30_020, why: 'its check was stopped' };
+    expect(triedWords({ ...late, verdict: 'failed' })).toBe(
+      'No exit after 30 s: its check was stopped.',
+    );
+  });
+
+  test('its rules and the end are in the detail; the filter finds its command', () => {
+    const facts = Object.fromEntries(routineFacts(checked, fmt).map((f) => [f.key, f.value]));
+    expect(facts.check).toBe('At most 30 s; exit 1 is nothing to do');
+    expect(facts.ends).toBe('After @19 12:00, after 5 runs (2 so far)');
+    expect(routineFacts(routine(), fmt).map((f) => f.key)).not.toContain('ends');
+    expect(filterRoutines([checked, routine()], 'gh pr')).toEqual([checked]);
+  });
+
+  test('a run with nothing to do: its word, a mark that is no failure, what the check said', () => {
+    const none = run({
+      outcome: 'nothing',
+      startedAt: null,
+      hostedId: null,
+      sessionId: null,
+      spendUsd: null,
+      workMinutes: 0,
+      check: { exit: 1, ms: 1200, output: 'looking\nno open pull requests\n' },
+    });
+    expect(runLine(none, fmt)).toMatchObject({
+      outcome: 'Nothing to do',
+      shape: 'idle',
+      gist: 'no open pull requests',
+      check: { label: 'Check: exit 1, 1.2 s', output: 'looking\nno open pull requests\n' },
+    });
+    expect(routineRow(routine({ lastRun: none }), NOW, fmt).said).toBe(
+      'Nothing to do, 2 h ago: no open pull requests',
+    );
+    expect(monthWords([none, run()], NOW)).toBe('Last 30 days: 1 run, $0.42');
+    expect(runLine(run(), fmt).check).toBeNull();
+  });
+});
+
+describe('an end', () => {
+  const form: RoutineForm = { ...EMPTY_FORM, name: 'Watch', prompt: 'Look.', cwd: '/tmp' };
+
+  test('a last day in words and a number of runs, read back and sent', () => {
+    const f = { ...form, until: '15 jan', maxRuns: '5' };
+    const last = new Date(2027, 0, 15, 23, 59, 59, 999).getTime();
+    expect(formProblem(f, NOW)).toBeNull();
+    expect(untilWords(f, NOW, fmt)).toBe('Ends @15 23:00');
+    expect(untilWords(form, NOW, fmt)).toBeNull();
+    expect(routineCreate(f, NOW)).toMatchObject({ until: last, maxRuns: 5 });
+    expect(routineCreate(form, NOW)).not.toHaveProperty('until');
+  });
+
+  test('what cannot be read is said at its field; one left as it was is not asked again', () => {
+    expect(formProblem({ ...form, until: 'soon' }, NOW)?.field).toBe('until');
+    expect(formProblem({ ...form, maxRuns: '1.5' }, NOW)?.field).toBe('maxRuns');
+    const over = formOf(routine({ until: NOW - 48 * HOUR }));
+    expect(over.until).toBe('2026-12-15');
+    expect(formProblem(over, NOW, { keptWhen: over.when, keptUntil: over.until })).toBeNull();
+    expect(formProblem(over, NOW, { keptWhen: over.when })?.message).toBe(
+      'Last day: that day has passed.',
+    );
+  });
+
+  test('a finished routine: its own group, last; Edit first, no Pause, and why nothing is skipped', () => {
+    const over = routine({
+      id: 'r-2',
+      state: 'finished',
+      nextAt: null,
+      finishedAt: NOW - HOUR,
+      finishedWhy: 'runs',
+    });
+    expect(stateWord(over)).toBe('Finished');
+    expect(nextWords(over, NOW, fmt)).toBe('No more runs since @17 11:00');
+    const groups = routineGroups(sortRoutines([over, routine(), routine({ state: 'paused' })]));
+    expect(groups.map((g) => g.key)).toEqual(['on', 'paused', 'finished']);
+    expect(detailButtons(over).map((b) => b.action)).toEqual(['edit', 'run']);
+    const menu = routineMenu(over);
+    expect(menu.map((e) => e.id)).toEqual([
+      'history',
+      'run',
+      'skip',
+      'edit',
+      'duplicate',
+      'delete',
+    ]);
+    expect(menu.find((e) => e.id === 'skip')?.disabled).toBe('It is finished: no run comes.');
+  });
+
+  test('one that cannot run waits on the owner, in words of its own', () => {
+    const blocked = routine({ state: 'paused', pausedWhy: 'blocked', failures: 0 });
+    expect(stateWord(blocked)).toBe('Paused itself: it cannot run');
+    expect(routineGroups([blocked])[0]?.key).toBe('failures');
+    expect(detailButtons(blocked)[0]).toEqual({ action: 'resume', main: true });
   });
 });

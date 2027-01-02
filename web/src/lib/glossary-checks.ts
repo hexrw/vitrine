@@ -64,8 +64,16 @@ export const CANCEL = 'Cancel';
 /** The owner's word, as the block shows it. */
 export const YOU_SAID = {
   checked: 'You checked it: looks right',
-  /** The session wrote it down from the chat; Looks right beside it makes it the owner's word. */
-  recorded: CHECK_RECORDED,
+  /** The session wrote it down from the chat; Confirm beside it makes it the owner's word. */
+  recorded: `${CHECK_RECORDED}: looks right`,
   wrong: 'You said it is not right',
+  /** The owner's answer to a report that was not what they said. */
+  disputed: 'The session said you checked it, and you said that is not what you said',
 };
+/** The owner's two answers to a check the session reports they did. */
+export const CONFIRM = 'Confirm';
+export const NOT_WHAT_I_SAID = 'That is not what I said';
+/** A report the owner confirmed: who wrote it down and when, and when it became their word. */
+export const REPORTED_THEN_CONFIRMED = (reported: string, confirmed: string) =>
+  `Reported by the session ${reported}, confirmed by you ${confirmed}`;
 export const NOTHING_CHECKED = 'No checks recorded';

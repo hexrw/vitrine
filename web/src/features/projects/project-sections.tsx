@@ -16,6 +16,7 @@ import {
   removeSection,
 } from '@/api/sections';
 import { EmptyLine } from '@/components/empty-state';
+import { GROUP, GROUP_HEADING } from '@/components/page-group';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -74,8 +75,6 @@ import { cn } from '@/lib/utils';
 
 const Markdown = lazy(loadMarkdown);
 
-const HEADING = 'type-section';
-const LIST = 'border-t pt-1';
 /** The part's anchor on the project page: /p/<id>#sections, and #section-<id> for one. */
 export const SECTIONS_ANCHOR = 'sections';
 export const sectionAnchor = (id: string) => `section-${id}`;
@@ -132,7 +131,7 @@ export function ProjectSectionsPart({ project, name }: { project: string; name: 
       data-project-sections=""
     >
       <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 id="project-sections" className={HEADING}>
+        <h2 id="project-sections" className={GROUP_HEADING}>
           {SECTIONS.heading}{' '}
           {sections.length > 0 && (
             <span className="font-normal text-muted-foreground tabular-nums">
@@ -154,7 +153,7 @@ export function ProjectSectionsPart({ project, name }: { project: string; name: 
           </Button>
         </OnMac>
       </div>
-      <p className="mb-3 max-w-[72ch] text-muted-foreground text-sm">{SECTIONS.about}</p>
+      <p className="mb-3 max-w-[72ch] px-3 text-muted-foreground text-xs">{SECTIONS.about}</p>
 
       {query.error ? (
         <InlineError
@@ -164,11 +163,11 @@ export function ProjectSectionsPart({ project, name }: { project: string; name: 
           onTryAgain={() => void query.refetch()}
         />
       ) : !data ? (
-        <Skeleton className="h-(--row-two-h)" />
+        <Skeleton className="h-16 rounded-xl" />
       ) : sections.length === 0 ? (
         <EmptyLine>{SECTIONS.empty}</EmptyLine>
       ) : (
-        <ul className={LIST} aria-label={SECTIONS.heading}>
+        <ul className={GROUP} aria-label={SECTIONS.heading}>
           {sections.map((section, i) => (
             <SectionRow
               key={section.id}
@@ -185,7 +184,7 @@ export function ProjectSectionsPart({ project, name }: { project: string; name: 
         </ul>
       )}
       {data?.folder && (
-        <p className="mt-2 text-muted-foreground text-xs">
+        <p className="mt-2 px-3 text-muted-foreground text-xs">
           {SECTIONS.keptIn} <span className="break-all text-foreground">{data.folder}</span>
         </p>
       )}
@@ -290,7 +289,7 @@ function SectionRow({
     <li
       id={sectionAnchor(section.id)}
       data-section-row={section.title}
-      className="flex min-h-(--row-two-h) scroll-mt-14 items-center gap-2 rounded-sm px-1 hover:bg-fill"
+      className="flex min-h-(--row-two-h) scroll-mt-14 items-center gap-2 rounded-sm px-2 hover:bg-fill"
     >
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-2">

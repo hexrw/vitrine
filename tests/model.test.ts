@@ -2517,3 +2517,390 @@ describe('upgrading to what sessions ask the desktop app to do', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to long-living sessions', () => {
+  // The memory, its texts and its lessons (src/core/long/), one step of new tables alone.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('long_memories'));
+  const TABLES = [
+    ['long_memories', schema.longMemories],
+    ['long_texts', schema.longTexts],
+    ['long_lessons', schema.longLessons],
+    ['long_lesson_versions', schema.longLessonVersions],
+  ] as const;
+
+  test('the step is schema 63 and makes only its four tables', () => {
+    expect(STEP).toBe(62);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(4);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-long.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name]) => `DROP TABLE ${name};`).join(' ')} PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO long_memories (id) VALUES ('m-kept');
+       INSERT INTO long_lessons (id, memory_id) VALUES ('l-kept', 'm-kept');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, mode, session_id FROM long_memories').all()).toEqual([
+      { id: 'm-kept', mode: 'long', session_id: null },
+    ]);
+    expect(again.sqlite.query('SELECT id, state, count FROM long_lessons').all()).toEqual([
+      { id: 'l-kept', state: 'kept', count: 1 },
+    ]);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to what a routine’s run keeps beside its columns', () => {
+  // One nullable column on routine_runs (src/core/routines.ts, RunData).
+  const STEP = MIGRATIONS.findIndex((m) => String(m).includes('addRunData'));
+
+  test('a store from before it gains the column, null, and a second run keeps what it holds', () => {
+    expect(STEP).toBe(63);
+    const path = join(HOME, 'before-run-data.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE routine_runs DROP COLUMN data;
+       INSERT INTO routines (id, name, action, cwd, rule_kind, missed, state, created_by, created_via, created_at, updated_at)
+         VALUES ('r-1', 'Daily review', 'start', '/tmp', 'demand', 'skip', 'active', 'owner', 'page', 1, 1);
+       INSERT INTO routine_runs (id, routine_id, trigger, due_at, outcome)
+         VALUES ('run-1', 'r-1', 'now', 1, 'done');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'routine_runs')).toEqual(describeSchema(schema.routineRuns));
+    const held = 'SELECT id, outcome, data FROM routine_runs';
+    expect(up.sqlite.query(held).all()).toEqual([{ id: 'run-1', outcome: 'done', data: null }]);
+    const data = '{"later":1}';
+    up.sqlite.exec(`UPDATE routine_runs SET data = '${data}'; PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query(held).all()).toEqual([{ id: 'run-1', outcome: 'done', data }]);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to long-living sessions that go on by themselves', () => {
+  // What each has left to do, and what happened to it (src/core/long/), one step of new tables alone.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('long_queue'));
+  const TABLES = [
+    ['long_queue', schema.longQueue],
+    ['long_events', schema.longEvents],
+  ] as const;
+
+  test('the step is schema 65 and makes only its two tables', () => {
+    expect(STEP).toBe(64);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-long-queue.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name]) => `DROP TABLE ${name};`).join(' ')} PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO long_queue (id, memory_id) VALUES ('n-kept', 'm-kept');
+       INSERT INTO long_events (id, memory_id, kind) VALUES ('e-kept', 'm-kept', 'nudge');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state, by FROM long_queue').all()).toEqual([
+      { id: 'n-kept', state: 'open', by: 'session' },
+    ]);
+    expect(again.sqlite.query('SELECT id, kind FROM long_events').all()).toEqual([
+      { id: 'e-kept', kind: 'nudge' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to long-living sessions that look back', () => {
+  // The days their score is made from and the number of an event (src/core/long/score.ts, facts.ts).
+  const STEP = MIGRATIONS.findIndex((m) => typeof m !== 'string' && `${m}`.includes('addLongDays'));
+
+  test('the step is schema 66', () => {
+    expect(STEP).toBe(65);
+  });
+
+  test('a store from before it gains the table and the column, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-long-days.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE long_days; ALTER TABLE long_events DROP COLUMN n;
+       INSERT INTO long_events (id, memory_id, kind) VALUES ('e-kept', 'm-kept', 'nudge');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'long_days')).toEqual(describeSchema(schema.longDays));
+    expect(describeDb(up.sqlite, 'long_events')).toEqual(describeSchema(schema.longEvents));
+    up.sqlite.exec(`INSERT INTO long_days (memory_id, day, corrections) VALUES ('m-kept', '2026-03-02', 2);
+       UPDATE long_events SET n = 5 WHERE id = 'e-kept';
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT day, corrections, work_ms FROM long_days').all()).toEqual([
+      { day: '2026-03-02', corrections: 2, work_ms: 0 },
+    ]);
+    expect(again.sqlite.query('SELECT id, n FROM long_events').all()).toEqual([
+      { id: 'e-kept', n: 5 },
+    ]);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to the map’s places', () => {
+  // Where each session stands on the map (src/core/map/places.ts), one new table.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('map_places'));
+
+  test('the step is schema 70, after the mark of the Agent SDK, and makes its one table', () => {
+    expect(STEP).toBe(69);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains it, and a second run keeps what it holds', () => {
+    const path = join(HOME, 'before-map.db');
+    const before = open(path);
+    before.sqlite.exec(`DROP TABLE map_places; PRAGMA user_version = ${STEP};`);
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'map_places')).toEqual(describeSchema(schema.mapPlaces));
+    up.sqlite.exec(`INSERT INTO map_places (key, x, y, cols, rows) VALUES ('p:shop', 24, 48, 2, 1);
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT key, x, region, placed_by FROM map_places').all()).toEqual([
+      { key: 'p:shop', x: 24, region: null, placed_by: 'auto' },
+    ]);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to team messages', () => {
+  // What a team's sessions write to one another (src/core/team-messages.ts), one new table.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('team_messages'));
+
+  test('the step is schema 68, after the teams, and makes its one table', () => {
+    expect(STEP).toBe(67);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store with teams gains it, a second run keeps what it holds, and one press comes once', () => {
+    const path = join(HOME, 'before-team-messages.db');
+    const before = open(path);
+    before.sqlite.exec(`INSERT INTO teams (id, name) VALUES ('t-1', 'Checkout');
+       DROP TABLE team_messages; PRAGMA user_version = ${STEP};`);
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'team_messages')).toEqual(describeSchema(schema.teamMessages));
+    const press = (id: string) =>
+      `INSERT INTO team_messages (id, team_id, to_hosted_id, send_id) VALUES ('${id}', 't-1', 'h-1', 's-1');`;
+    up.sqlite.exec(`${press('x-1')} PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state, quiet FROM team_messages').all()).toEqual([
+      { id: 'x-1', state: 'waits', quiet: 0 },
+    ]);
+    expect(() => again.sqlite.exec(press('x-2'))).toThrow(/UNIQUE/);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to teams', () => {
+  // A team and who is or was in it (src/core/teams.ts), one step of new tables alone.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('team_members'));
+  const TABLES = [
+    ['team_members', schema.teamMembers],
+    ['teams', schema.teams],
+  ] as const;
+
+  test('the step is schema 67 and makes only its two tables', () => {
+    expect(STEP).toBe(66);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-teams.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name]) => `DROP TABLE ${name};`).join(' ')} PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO teams (id, name) VALUES ('t-kept', 'Checkout');
+       INSERT INTO team_members (id, team_id, hosted_id) VALUES ('m-kept', 't-kept', 'h-1');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, made_by, dissolved_at FROM teams').all()).toEqual([
+      { id: 't-kept', made_by: 'owner', dissolved_at: null },
+    ]);
+    // One team at a time, held by the store itself.
+    expect(() =>
+      again.sqlite.exec(
+        "INSERT INTO team_members (id, team_id, hosted_id) VALUES ('m-2', 't-kept', 'h-1')",
+      ),
+    ).toThrow(/UNIQUE/);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to sessions marked as run through the Agent SDK', () => {
+  // What the Resume list reads once a session's record is gone (src/core/sdk-mark.ts).
+  const STEP = MIGRATIONS.findIndex((m) => typeof m !== 'string' && `${m}`.includes('addSdkMark'));
+
+  test('the step is schema 69', () => {
+    expect(STEP).toBe(68);
+  });
+
+  test('sessions gain sdk_at, set for those with such a record, and a second run keeps it', () => {
+    const path = join(HOME, 'before-sdk-mark.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE sessions DROP COLUMN sdk_at;
+       INSERT INTO sessions (id, name) VALUES ('chat', 'Cart'), ('cli', 'Search'), ('none', 'Emails');
+       INSERT INTO hosted_sessions (id, cwd, claude_session_id, backing, state, origin, created_at, updated_at)
+         VALUES ('h1', '/tmp/shop', 'chat', 'chat', 'sleeping', 'new', 1, 1),
+                ('h2', '/tmp/shop', 'cli', 'terminal', 'sleeping', 'new', 1, 1);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'sessions')).toEqual(describeSchema(schema.sessions));
+    expect(
+      up.sqlite.query('SELECT id, sdk_at > 0 AS marked FROM sessions ORDER BY id').all(),
+    ).toEqual([
+      { id: 'chat', marked: 1 },
+      { id: 'cli', marked: null },
+      { id: 'none', marked: null },
+    ]);
+    up.sqlite.exec(`UPDATE sessions SET sdk_at = 5 WHERE id = 'chat';
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query("SELECT name, sdk_at FROM sessions WHERE id = 'chat'").get()).toEqual(
+      { name: 'Cart', sdk_at: 5 },
+    );
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to comments on a session’s changes', () => {
+  // The owner's reviews of what a session changed (src/core/reviews.ts), two new tables.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('review_comments'));
+
+  test('the step is schema 71, after the map’s places, and makes its two tables', () => {
+    expect(STEP).toBe(70);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, a second run keeps them, and one review is a draft', () => {
+    const path = join(HOME, 'before-reviews.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE review_comments; DROP TABLE reviews; PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(describeDb(up.sqlite, 'reviews')).toEqual(describeSchema(schema.reviews));
+    expect(describeDb(up.sqlite, 'review_comments')).toEqual(describeSchema(schema.reviewComments));
+    up.sqlite.exec(`INSERT INTO reviews (id, session_id) VALUES ('r-1', 's-1');
+       INSERT INTO review_comments (id, review_id, path, text) VALUES ('c-1', 'r-1', 'a.ts', 'Why?');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state, snapshots FROM reviews').all()).toEqual([
+      { id: 'r-1', state: 'draft', snapshots: '[]' },
+    ]);
+    expect(again.sqlite.query('SELECT place, side, text FROM review_comments').all()).toEqual([
+      { place: 'committed', side: 'new', text: 'Why?' },
+    ]);
+    const second = "INSERT INTO reviews (id, session_id) VALUES ('r-2', 's-1')";
+    expect(() => again.sqlite.exec(second)).toThrow(/UNIQUE/);
+    again.sqlite.exec(
+      `UPDATE reviews SET state = 'sent'; ${second}; DELETE FROM reviews WHERE id = 'r-1'`,
+    );
+    // A review goes with its comments.
+    expect(again.sqlite.query('SELECT COUNT(*) AS n FROM review_comments').get()).toEqual({ n: 0 });
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to the board of a project’s tickets', () => {
+  // The tickets as last read, how each reading went, and the ticket a session was started for
+  // (src/core/tickets/), one step of new tables alone.
+  const SCHEMA = 72;
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('board_tickets'));
+  const TABLES = [
+    ['board_tickets', schema.boardTickets],
+    ['board_reads', schema.boardReads],
+    ['start_tickets', schema.startTickets],
+  ] as const;
+
+  test('the step has its place and makes only its three tables', () => {
+    expect(STEP).toBe(SCHEMA - 1);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(3);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, a second run keeps what they hold, a project takes its own', () => {
+    const path = join(HOME, 'before-ticket-board.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name]) => `DROP TABLE ${name};`).join(' ')} PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', 'shop', 1, 1);
+       INSERT INTO board_tickets (project_id, source, ref, key) VALUES ('p', 'jira', 'PRJ-12', 'PRJ-12');
+       INSERT INTO board_reads (project_id, source, problem) VALUES ('p', 'jira', 'not reached');
+       INSERT INTO start_tickets (hosted_id, key) VALUES ('h-1', '#12');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    const all = (table: string) => again.sqlite.query(`SELECT * FROM ${table}`).all();
+    expect(all('board_tickets')).toMatchObject([{ key: 'PRJ-12', place: 0, gone_at: null }]);
+    expect(all('board_reads')).toMatchObject([{ problem: 'not reached', cut: 0, statuses: null }]);
+    expect(all('start_tickets')).toMatchObject([{ key: '#12', given_at: null }]);
+    again.sqlite.exec("DELETE FROM projects WHERE id = 'p'");
+    expect([all('board_tickets'), all('board_reads')]).toEqual([[], []]);
+    again.sqlite.close();
+  });
+});

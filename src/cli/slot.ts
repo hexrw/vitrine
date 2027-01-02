@@ -3,9 +3,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { open } from '../core/db.ts';
+import { lastLoad } from '../core/load-file.ts';
 import { claudeDir, dbPath } from '../core/paths.ts';
+import { rest } from '../core/rest.ts';
 import { getSettings } from '../core/settings.ts';
 import {
+  commandDeps,
   describeHold,
   describeSlots,
   REAP_EVERY_MS,
@@ -19,9 +22,12 @@ import {
 import { MAX_COUNT, parseCount, readConfig, writeConfig } from '../core/slot-config.ts';
 import { countReason, RULE } from '../core/slot-count.ts';
 import { slotNames, slotView, viewSessions } from '../core/slot-view.ts';
+import { waitTurn } from '../core/slot-wait.ts';
+import { tellHeld } from '../core/start-held.ts';
 import { followSlot } from '../hooks/follow-settings.ts';
-import { installedHooks } from '../hooks/settings.ts';
-import type { SlotHolder, SlotResponse } from '../shared/types.ts';
+import { slotHooked } from '../hooks/settings.ts';
+import { LEVEL_WORD, loadNumbers } from '../shared/load-words.ts';
+import type { MachineLoad, SlotHistoryEvent, SlotHolder, SlotResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { refuseInSession } from './common.ts';
 
@@ -81,7 +87,7 @@ function countLine(v: SlotResponse): string {
   return `${holders.length} of ${n} slots held${why}${over}`;
 }
 
-function statusLines(v: SlotResponse): string[] {
+export function statusLines(v: SlotResponse): string[] {
   const lines = [
     `heavy slot: ${v.enabled ? 'on' : 'off (vitrine slot on, then vitrine hooks install)'}; ${countLine(v)}`,
   ];
@@ -102,24 +108,47 @@ function statusLines(v: SlotResponse): string[] {
       `  queue ${i + 1}: ${w.name} (session ${w.session.slice(0, 8)}), waiting ${span(v.now - w.since)}`,
     );
   });
+  for (const e of droppedLately(v)) {
+    lines.push(
+      `  dropped: ${e.name} (session ${e.session?.slice(0, 8)}), stopped asking ${span(v.now - e.at)} ago`,
+    );
+  }
   return lines;
 }
 
+/** The sessions dropped from the queue in the last hour that neither wait again nor hold a slot. */
+export function droppedLately(v: SlotResponse): SlotHistoryEvent[] {
+  const seen = new Set([...v.queue, ...(v.holders ?? [])].map((x) => x.session));
+  return v.history.filter((e) => {
+    if (e.what !== 'dropped' || !e.session || seen.has(e.session)) return false;
+    seen.add(e.session);
+    return v.now - e.at < 3600_000;
+  });
+}
+
+/** "the machine is critical: load 31 over 1 min ..."; nothing while no server says. */
+export function machineLines(load: MachineLoad | null): string[] {
+  if (!load?.level) return [];
+  const held = load.heldSince === null ? '' : '; no new hold is given and nothing starts by itself';
+  return [`  the machine is ${LEVEL_WORD[load.level]}: ${loadNumbers(load)}${held}`];
+}
+
 async function status(input: Input): Promise<void> {
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     await slot.measure({ fresh: true });
     await slot.reap({ force: true });
     const v = view(slot, slot.state());
-    if (input.flag('json')) console.log(JSON.stringify(v, null, 2));
-    else console.log(statusLines(v).join('\n'));
+    const load = lastLoad();
+    if (input.flag('json')) console.log(JSON.stringify(load ? { ...v, load } : v, null, 2));
+    else console.log([...statusLines(v), ...machineLines(load)].join('\n'));
   } finally {
     slot.close();
   }
 }
 
 async function queue(input: Input): Promise<void> {
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     await slot.reap();
     const v = view(slot, slot.state());
@@ -140,17 +169,17 @@ async function queue(input: Input): Promise<void> {
 
 async function acquire(input: Input): Promise<void> {
   const who = me(input);
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   if (slot.config().count === 'auto') await slot.measure();
-  let ticket: number | null = null;
+  const place: { ticket: number | null } = { ticket: null };
   const leave = () => {
-    if (ticket === null) return;
+    if (place.ticket === null) return;
     try {
-      slot.dequeue(ticket);
+      slot.dequeue(place.ticket);
     } catch {
       // the next pass drops a waiter whose process is gone
     }
-    ticket = null;
+    place.ticket = null;
   };
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
     process.on(signal, () => {
@@ -159,28 +188,28 @@ async function acquire(input: Input): Promise<void> {
     });
   }
   try {
-    ticket = slot.enqueue(who, process.pid);
-    let told = 0;
-    for (;;) {
-      if (slot.reapDue()) await slot.reap();
-      const tried = slot.take(ticket, who);
-      if (tried.take !== 'waiting') {
-        ticket = null;
-        say(tried.text);
-        return;
-      }
-      if (input.flag('no-wait')) {
-        leave();
-        say(tried.text.replace(/^waiting; /, ''));
-        process.exitCode = 3;
-        return;
-      }
-      if (Date.now() - told >= 60_000) {
-        say(tried.text);
-        told = Date.now();
-      }
-      await Bun.sleep(pollMs());
+    place.ticket = slot.enqueue(who, process.pid);
+    const got = await waitTurn({
+      slot,
+      who,
+      pid: process.pid,
+      place,
+      once: input.flag('no-wait'),
+      pollMs: pollMs(),
+      now: Date.now,
+      rest,
+      say,
+      held: (gate) => {
+        if (gate.why === 'load') tellHeld(open(), gate, `the heavy slot, for ${who.label}`);
+      },
+    });
+    if (got.take !== 'waiting') {
+      say(got.text);
+      return;
     }
+    leave();
+    say(got.text.replace(/^waiting; /, ''));
+    process.exitCode = 3;
   } finally {
     leave();
     slot.close();
@@ -190,7 +219,7 @@ async function acquire(input: Input): Promise<void> {
 async function release(input: Input): Promise<void> {
   const who = me(input);
   const force = input.flag('force');
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     const done = await slot.release(
       force ? { all: true } : { session: who.session },
@@ -224,7 +253,7 @@ async function release(input: Input): Promise<void> {
 async function keep(input: Input): Promise<void> {
   const raw = input.str('minutes');
   const who = me(input);
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     let minutes: number | null = slot.config().limits.keepMinutes;
     if (raw === 'forever') minutes = null;
@@ -256,7 +285,7 @@ async function keep(input: Input): Promise<void> {
 
 function unkeep(input: Input): void {
   const who = me(input);
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     const hold = slot.unkeep({ session: who.session, orOnly: true });
     const runs = hold ? runsOf(slot.state().runs, hold) : [];
@@ -274,7 +303,7 @@ const ownersSlot = (what: string) =>
 async function count(input: Input): Promise<void> {
   const raw = input.str('count');
   if (raw !== undefined) ownersSlot('the number of heavy slots');
-  const slot = new Slot();
+  const slot = new Slot({ deps: commandDeps() });
   try {
     if (raw !== undefined) {
       const setting = parseCount(raw);
@@ -319,7 +348,7 @@ function toggle(on: boolean): void {
   const file = join(claudeDir(), 'settings.json');
   let hooked = false;
   try {
-    hooked = installedHooks(readFileSync(file, 'utf8')).includes('PreToolUse');
+    hooked = slotHooked(readFileSync(file, 'utf8'));
   } catch {
     hooked = false;
   }
@@ -352,7 +381,8 @@ export const SLOT: CommandSpec[] = [
         '(the patterns are in Settings, or <data>/slot/config.json). While "Coordinate heavy ' +
         'commands" is on, a hook before every shell command of every Claude Code session grants ' +
         'a slot while one is free and refuses a heavy command once every slot is held by other ' +
-        'sessions. A pass of the reaper runs first.',
+        'sessions. A pass of the reaper runs first. The last line says how loaded this machine is: ' +
+        'while it is critical no session is given a slot it does not hold yet.',
     ],
     options: [{ name: 'json', type: 'boolean', help: 'the state as JSON' }],
     examples: ['vitrine slot status', 'vitrine slot status --json'],

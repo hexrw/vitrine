@@ -1,5 +1,9 @@
 # The helper
 
+A quick chat on every page that finds sessions, changes settings and says how to do something. How to, step by step, and what to do when it does not work: [The helper](../guide/agents/the-helper.md), [Settings: Helper](../guide/settings/helper.md).
+
+## How it works
+
 The master agent ([master.md](master.md)) is its larger sibling: a page of its own, one long-lived chat on Sonnet that knows every session through short digests and acts on them (at once when the owner picks the session with @ and asks, otherwise as a card), sharing the helper's driver and read tools. The helper stays the quick box for questions about the app and its settings on every page.
 
 A small Claude conversation of the app's own, on every page: it finds sessions, tells about one, opens pages, changes the owner's preferences (with Undo) and proposes new sessions, resumes, wakes and stops as cards the owner presses. It runs in the web server through the Agent SDK, with the machine's own `claude`, and keeps its context small: a short system prompt, Vitrine's tools and nothing else.
@@ -36,7 +40,7 @@ A write here is refused, in words, to a request made below a Claude Code session
 |---|---|---|
 | `find_sessions` | By words (the Resume search over transcripts, then the board's own search over notes, items, records, titles and summaries), project, ticket, state (running, needs you, sleeping, ended), time ("yesterday", "last week", a date), prompt cache alive or not. Rows to open | read |
 | `get_session` | One session: state, project, folder, branch, what it waits on, summary, last reply, open questions and action items, pull request | read |
-| `open_page` | A page of the app by name (board, a session, Sessions, To do, Inbox, Skills, Plugins, Settings at one setting, Projects, a project, Usage, Days, Search, Trash, Storage, Data): a link, or opened at once for "take me to" | page |
+| `open_page` | A page of the app by name (board, a session, Sessions, To do, Inbox, Skills, Plugins, Settings at one setting, Projects, a project, Usage, Days, the Map (at a session), Search, Trash, Storage, Data): a link, or opened at once for "take me to" | page |
 | `list_settings` | The registry's settings with their values now, defaults and what they take | read |
 | `change_settings`, `reset_settings` | Several at once, checked by the registry, applied in every open page; each change is a line with Undo | change |
 | `undo_last_change` | "Undo that": the latest change in this conversation | change |

@@ -30,7 +30,7 @@ The `vitrine` role installs Vitrine for one user per host: the same install `./i
 | Step | Done by |
 |---|---|
 | Bun (into `~/.bun` when none is found), the checkout at `vitrine_version` on other hosts, the data folder, `secrets.env`, the tailnet address and `tailscale serve`, the kind of computer (`vitrine_kind`), lingering where the user may turn it on (`vitrine_linger`), the nightly backup's timer (`vitrine_backup_nightly`) | The role |
-| Build (only when the sources changed), the `vitrine` link, skills, the `CLAUDE.md` block, the hooks in `settings.json`, `config.json`, the launchd or systemd services (server and session daemon) | `install.sh --yes`, run by the role (`--yes`: it asks nothing before changing the person's setup). Each `changed:` line it prints makes the task changed; under `--check` it runs with `--dry-run` |
+| Build (only when the sources changed), the `vitrine` link, skills, the hooks in `settings.json`, `config.json`, the launchd or systemd services (server and session daemon) | `install.sh --yes`, run by the role (`--yes`: it asks nothing before changing the person's setup). Each `changed:` line it prints makes the task changed; under `--check` it runs with `--dry-run` |
 
 A second run with nothing new reports `changed=0`.
 
@@ -50,7 +50,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 | `vitrine_data_dir` | `<vitrine_dir>/data` | Database, files, `config.json`, `secrets.env`. Elsewhere, `<vitrine_dir>/data` links to it |
 | `vitrine_data_mode` | `0700` | Mode of the data folder |
 | `vitrine_bin_dir` | `~/.local/bin` | Where `vitrine` is linked |
-| `vitrine_claude_dir` | `~/.claude` | Claude Code's folder: skills, `CLAUDE.md` and the hooks in `settings.json` |
+| `vitrine_claude_dir` | `~/.claude` | Claude Code's folder: skills and the hooks in `settings.json` |
 | `vitrine_xdg_config_home` | `""` | Linux: an absolute path passed to `install.sh` as `XDG_CONFIG_HOME`, so the systemd units go to its `systemd/user`. Set it where the user's own shell sets the variable, so a deploy and an install by hand use one folder; empty passes nothing (`~/.config`) |
 | `vitrine_host` / `vitrine_port` | `127.0.0.1` / `4747` | Where the server listens |
 | `vitrine_url` | `""` | Address agents print; empty is `http://localhost:<port>`, or the tailnet one |

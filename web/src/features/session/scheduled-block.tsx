@@ -1,15 +1,17 @@
 // The Scheduled block of a session's page (docs/scheduling.md): first the sleep or the archive it
 // asked for itself and waits for its turn to end (docs/sessions.md, "A session ends itself"), with
 // Cancel; then each wake-up the session asked for
-// and still has pending, with its time, its note, who set it and when, how it will wake and what
+// and still has pending, with its time (or what it waits for, until when, and what the last look
+// saw), its note, who set it and when, how it will wake and what
 // that will re-read, and its two actions as visible buttons: Wake now and Cancel. Under them, its
 // carry-ons after the Mac slept: a held one's words with its Carry on button, and those typed in
 // the last week. Nothing when it has none. The wake-ups' actions are in the session's menus and the
 // palette on the Sessions page too.
 import type { CarryOnView, SelfControlView, WakeUpView } from '@shared/types';
-import { AlarmClock, Archive, Moon, MoonStar } from 'lucide-react';
+import { Archive, Moon, MoonStar } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCancelSelfControl, useWakeUpAction } from '@/api/lifecycle';
+import { GROUP, GROUP_HEADING } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { carryOnLine } from '@/lib/after-sleep';
@@ -17,8 +19,23 @@ import { ago, clockTime } from '@/lib/format';
 import { AFTER_SLEEP, SELF_CONTROL, WAKE_UP } from '@/lib/glossary-terminal';
 import { selfControlLine } from '@/lib/self-control';
 import { cn } from '@/lib/utils';
-import { costSentence, inWords, stateWords, whenWords, wokenWords } from '@/lib/wake-ups';
+import {
+  costSentence,
+  inWords,
+  lastLook,
+  limitWords,
+  stateWords,
+  waitWords,
+  wakeUpActs,
+  whenWords,
+  wokenWords,
+} from '@/lib/wake-ups';
 import { useCarryOnAction } from './use-carry-on';
+
+/** One of them: its words, and what can be done with it under them. */
+const ITEM = 'grid min-w-0 gap-1 px-3 py-2.5';
+/** 44 px to a finger. */
+const TOUCH = 'pointer-coarse:min-h-11';
 
 export function ScheduledBlock({
   selfControl,
@@ -51,14 +68,13 @@ export function ScheduledBlock({
       },
     );
   return (
-    <section aria-labelledby="session-scheduled" className="card mt-4 card-pad-compact">
-      <h2 id="session-scheduled" className="flex items-center gap-2 type-section">
-        <AlarmClock aria-hidden="true" className="size-5 text-muted-foreground" />
+    <section aria-labelledby="session-scheduled" className="mt-4 min-w-0">
+      <h2 id="session-scheduled" className={GROUP_HEADING}>
         {WAKE_UP.scheduled}
       </h2>
-      <ul className="mt-3 grid gap-3">
+      <ul className={GROUP}>
         {selfControl && (
-          <li data-self-control={selfControl.action} className="grid gap-1">
+          <li data-self-control={selfControl.action} className={ITEM}>
             <p className="flex items-start gap-2 text-sm">
               {selfControl.action === 'archive' ? (
                 <Archive aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -74,6 +90,7 @@ export function ScheduledBlock({
               <Button
                 size="sm"
                 variant="outline"
+                className={TOUCH}
                 disabled={undo.isPending}
                 onClick={() => cancelSelf(selfControl)}
               >
@@ -86,15 +103,25 @@ export function ScheduledBlock({
           .sort((a, b) => a.at - b.at)
           .map((w) => {
             const state = stateWords(w, now);
+            const acts = wakeUpActs(w, now);
+            const waits = waitWords(w, now);
+            const seen = lastLook(w, now);
             return (
-              <li key={w.id} data-wake-up={w.id} className="grid gap-1">
+              <li key={w.id} data-wake-up={w.id} className={ITEM}>
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                  <span className="font-semibold tabular-nums">
-                    {WAKE_UP.wakes(whenWords(w.at, now))}
+                  <span className="wrap-anywhere font-semibold tabular-nums">
+                    {waits ?? (w.limit ? limitWords(w, now) : WAKE_UP.wakes(whenWords(w.at, now)))}
                   </span>
                   <span className="text-muted-foreground">
-                    {inWords(w.at, now)} · {WAKE_UP.as[w.as] ?? WAKE_UP.as.same} ·{' '}
-                    {WAKE_UP.chain(w.chain)}
+                    {w.limit
+                      ? inWords(w.at, now)
+                      : [
+                          inWords(w.at, now),
+                          WAKE_UP.as[w.as] ?? WAKE_UP.as.same,
+                          w.chain > 0 ? WAKE_UP.chain(w.chain) : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                   </span>
                 </p>
                 {state && (
@@ -102,25 +129,52 @@ export function ScheduledBlock({
                     {state}
                   </p>
                 )}
+                {w.waits?.command && (
+                  <p className="text-muted-foreground text-xs">
+                    {WAKE_UP.waitCheck}{' '}
+                    <code className="wrap-anywhere font-mono">{w.waits.command}</code>
+                  </p>
+                )}
+                {seen && (
+                  <p className="wrap-anywhere whitespace-pre-line text-muted-foreground text-xs">
+                    {seen}
+                  </p>
+                )}
                 <p className="text-sm">“{w.note}”</p>
                 <p className="text-muted-foreground text-xs">
-                  {[WAKE_UP.setBy(w.setBy, ago(w.setAt, now)), costSentence(w)]
+                  {[
+                    w.limit
+                      ? WAKE_UP.limit.setBy(ago(w.setAt, now))
+                      : WAKE_UP.setBy(w.setBy, ago(w.setAt, now)),
+                    waits ? WAKE_UP.waitNote : null,
+                    costSentence(w),
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
                 <div className="mt-1 flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => run(w, 'now')}>
-                    {WAKE_UP.wakeNow}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className={TOUCH}
+                    onClick={() => run(w, 'now')}
+                  >
+                    {acts.now}
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => run(w, 'cancel')}>
-                    {WAKE_UP.cancelName}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={TOUCH}
+                    onClick={() => run(w, 'cancel')}
+                  >
+                    {waits || w.limit || w.as === 'start' ? acts.cancel : WAKE_UP.cancelName}
                   </Button>
                 </div>
               </li>
             );
           })}
         {carried.map((c) => (
-          <li key={c.id} data-carry-on={c.id} data-state={c.state} className="grid gap-1">
+          <li key={c.id} data-carry-on={c.id} data-state={c.state} className={ITEM}>
             <p
               className={cn(
                 'flex items-start gap-2 text-sm',
@@ -135,6 +189,7 @@ export function ScheduledBlock({
                 <Button
                   size="sm"
                   variant="outline"
+                  className={TOUCH}
                   title={AFTER_SLEEP.carryOnNote}
                   disabled={carry.pending}
                   onClick={() => carryOn(c)}

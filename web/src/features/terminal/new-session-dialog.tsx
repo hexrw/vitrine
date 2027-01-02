@@ -14,6 +14,8 @@
 //            or a new worktree made as `claude --worktree <name>` makes one, from a base the server
 //            checks as it is typed. Its button opens and closes these choices; they are open by
 //            themselves while they ask for something (WhereFact);
+//   Team     none, one of the teams, or a new one named under the row, which it leads
+//            (team-field.tsx, docs/teams.md);
 //   Ticket   the project's own (open ones first where states are known, else most recently active)
 //            and what its ticket sources (GitHub, Jira) find as it is typed (ticket-field.tsx; an
 //            unknown key typed is taken; cleared with its button, Backspace or No ticket), which
@@ -33,6 +35,7 @@
 // chosen yet it goes to that choice instead. A combobox opens with the arrow keys or by typing, on
 // the entry chosen. Closed without starting, it gives the focus back to what opened it.
 
+import { loadWords } from '@shared/load-words';
 import { settingOf } from '@shared/settings-registry';
 import { fitSnippet } from '@shared/snippet';
 import type {
@@ -48,7 +51,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Link } from '@tanstack/react-router';
 import {
   Check,
-  ChevronDown,
+  ChevronRight,
   CloudDownload,
   CornerDownLeft,
   Folder,
@@ -84,7 +87,9 @@ import {
   useCreateHosted,
   useCreateWorktree,
 } from '@/api/hosted';
+import { machineLoadQuery } from '@/api/machine-load';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
+import { CopyButton } from '@/components/copy-button';
 import { IconMark } from '@/components/icon-mark';
 import { LINE_GRID, Line } from '@/components/line';
 import { StateShape } from '@/components/state-shape';
@@ -124,7 +129,9 @@ import { useStayInView } from '@/hooks/use-stay-in-view';
 import { modEnter } from '@/lib/composing';
 import { chooseFolder, desktopBridge } from '@/lib/desktop-app';
 import { ago } from '@/lib/format';
+import { LOAD } from '@/lib/glossary-load';
 import { TERMINAL } from '@/lib/glossary-terminal';
+import { WORKTREES } from '@/lib/glossary-worktrees';
 import { folderName, hostedTitle, shortPath } from '@/lib/hosted';
 import {
   defaultProject,
@@ -183,37 +190,38 @@ import { HitSnippet } from '../search/hit-snippet';
 import {
   Chosen,
   Combo,
-  FACT,
   Field,
   matches,
   Note,
   PathLine,
+  PathText,
+  ROW,
+  ROW_VALUE,
+  RowName,
+  RowWaits,
   SEARCH_FIELD,
   TEXT_FIELD,
 } from './dialog-parts';
 import { type Cloned, GitHubSource, useGitHubSource } from './github-source';
-import {
-  ModeNote,
-  StartFacts,
-  StartOptionsPart,
-  useFolderWhy,
-  useStartOptions,
-} from './start-options-part';
+import { StartFacts, StartOptionsPart, useFolderWhy, useStartOptions } from './start-options-part';
+import { TeamFact, useTeamChoice } from './team-field';
 import { type Ticket, TicketField } from './ticket-field';
 
-/** How long typing rests before the server checks a folder or a base. */
 /** The setting that holds a ticket's first prompt, by its name on the Settings page. */
 const TICKET_WORDS = settingOf('ticketStartPrompt')?.label ?? '';
 
+/** How long typing rests before the server checks a folder or a base. */
 const CHECK_MS = 300;
 /** How long typing rests before a folder typed that is not there is said to be so. */
 const PAUSE_MS = 700;
 /**
  * The actions stay at the dialog's foot, below what scrolls (never over it), beside what Enter
- * does, the primary one always on screen; on a phone, one full-width button a row. Each tab's form
- * puts them there through a portal (Footer); its submit button names the form.
+ * does, in one row with the primary one last and always on screen; on a phone they share the row's
+ * width. Each tab's form puts them there through a portal (Footer); its submit button names the
+ * form.
  */
-const FOOTER = 'shrink-0 sm:items-center';
+const FOOTER =
+  'shrink-0 flex-row flex-wrap items-center justify-end max-sm:[&>button]:min-w-fit max-sm:[&>button]:flex-1';
 
 /** Where the tab shown puts its actions: the dialog's foot, outside the part that scrolls. */
 const FooterSlot = createContext<HTMLElement | null>(null);
@@ -223,6 +231,17 @@ function Footer({ children }: { children: ReactNode }) {
   const slot = useContext(FooterSlot);
   const footer = <DialogFooter className={FOOTER}>{children}</DialogFooter>;
   return slot ? createPortal(footer, slot) : footer;
+}
+
+/** What a person starts is never held: they are told, on a line of its own under the foot's row. */
+function UnderLoad() {
+  const load = useQuery({ ...machineLoadQuery, retry: false }).data?.load;
+  if (!load || load.heldSince === null) return null;
+  return (
+    <p data-load-warning="" className="w-full text-muted-foreground text-xs sm:text-right">
+      {LOAD.startAnyway(loadWords(load))}
+    </p>
+  );
 }
 
 /** What the page knows when the dialog opens without a project: the open session, the filter. */
@@ -283,17 +302,19 @@ export function NewSessionDialog({
           const target = returnFocus?.();
           if (target?.isConnected) target.focus();
         }}
-        // Everything but the actions scrolls; the actions stay at the foot, below it.
-        // Held by its top at a desk, so New and Resume, and what opens in them, do not move it.
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 pointer-coarse:[&>[data-slot=dialog-close]]:top-2 pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
+        // Everything between the title and the actions scrolls; the actions stay at the foot.
+        // Held by its top at a desk, so New and Resume, and what opens in them, do not move it. On a
+        // phone it is the whole screen; its Close stands level with the title on each.
+        className="grouped-float flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-(--group-ground) p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 max-sm:top-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:left-0 max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] [&>[data-slot=dialog-close]]:top-[1.3125rem] pointer-coarse:[&>[data-slot=dialog-close]]:top-[0.4375rem] max-sm:pointer-coarse:[&>[data-slot=dialog-close]]:top-[calc(env(safe-area-inset-top)+0.1875rem)] pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
       >
+        {/* Its title stays over what scrolls, so nothing passes under the Close beside it. */}
+        <DialogHeader className="shrink-0 px-5 pt-5 pb-3 max-sm:px-4 max-sm:pt-4">
+          <DialogTitle>{TERMINAL.newSession}</DialogTitle>
+        </DialogHeader>
         <div
           data-dialog-body=""
-          className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain p-6 pb-5 max-sm:p-4"
+          className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto overscroll-contain px-5 pb-5 max-sm:px-4 max-sm:pb-4"
         >
-          <DialogHeader>
-            <DialogTitle>{TERMINAL.newSession}</DialogTitle>
-          </DialogHeader>
           {/* A new form per opening: nothing typed carries over. */}
           {open && (
             <FooterSlot.Provider value={foot}>
@@ -311,7 +332,7 @@ export function NewSessionDialog({
             </FooterSlot.Provider>
           )}
         </div>
-        <div className="flex shrink-0 flex-col gap-3 border-t px-6 py-3 sm:flex-row sm:items-center max-sm:px-4">
+        <div className="flex shrink-0 flex-col gap-3 border-t px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center max-sm:px-4">
           <DialogDescription className="min-w-0 flex-1 text-xs phone:sr-only">
             <span className="sr-only">{TERMINAL.newDescription}</span>
             {/* A phone's keyboard starts nothing: its button does. */}
@@ -321,6 +342,7 @@ export function NewSessionDialog({
             </span>
           </DialogDescription>
           <div ref={setFoot} className="shrink-0 empty:hidden" />
+          <UnderLoad />
         </div>
       </DialogContent>
     </Dialog>
@@ -335,20 +357,31 @@ interface FormProps {
   onCancel: () => void;
 }
 
-/** The projects a session can start in here, and the one the dialog opens on. */
+/**
+ * The projects a session can start in here, and the one the dialog opens on. That one stays: which
+ * project was used last changes while the dialog is open, as sessions of others start and work, and
+ * what is being written would start in another folder.
+ */
 function useProjects(seed: NewSessionSeed, context: NewSessionContext) {
   const board = useQuery(boardQuery).data;
   const host = board?.host ?? null;
-  const hosted = useQuery(hostedSessionsQuery).data?.sessions ?? [];
+  const hostedRead = useQuery(hostedSessionsQuery);
+  const hosted = hostedRead.data?.sessions ?? [];
   const projectsData = useQuery(projectsQuery).data;
   const projects = startableProjects(projectsData?.projects ?? [], hosted, host);
-  const seedProject = defaultProject({
+  const first = defaultProject({
     seed,
     current: context.current,
     filterKeys: context.filterKeys,
     projects,
     host,
   });
+  const [openedOn, setOpenedOn] = useState<string | null>(null);
+  // Both lists say which was used last: kept once both are read.
+  if (openedOn === null && first !== null && projectsData && hostedRead.isFetched) {
+    setOpenedOn(first);
+  }
+  const seedProject = projects.some((p) => p.id === openedOn) ? openedOn : first;
   return { board, host, hosted, projectsData, projects, seedProject };
 }
 
@@ -574,11 +607,11 @@ interface ProjectProps {
   onEnter: () => void;
 }
 
-/** The project, as the first button of the line. */
+/** The project, as the first row of its group. */
 function ProjectFact({ ids, tab, known, choice, onEnter }: ProjectProps) {
   const mode = modeOn(tab, choice.mode);
   const resume = tab === 'resume';
-  if (!known.projectsData) return <Skeleton className="h-7 w-32 pointer-coarse:h-11" />;
+  if (!known.projectsData) return <RowWaits />;
   return (
     <ProjectCombo
       id={ids.project}
@@ -598,14 +631,15 @@ function ProjectFact({ ids, tab, known, choice, onEnter }: ProjectProps) {
   );
 }
 
-/** What the project's choice needs besides, under the line: a folder's path, a repository. */
+/** What the project's choice needs besides, under its row: a folder's path, a repository. */
 function ProjectSource({ ids, tab, known, choice, onEnter }: ProjectProps) {
   const mode = modeOn(tab, choice.mode);
   const resume = tab === 'resume';
   const placeNow = choice.placeNow;
   const repositoryProblem = placeNow?.repositoryProblem ?? null;
+  if (mode !== 'github' && mode !== 'other' && !choice.clonedHere) return null;
   return (
-    <>
+    <div className="grid min-w-0 gap-2.5 p-(--group-pad)">
       {mode === 'github' && (
         <GitHubSource
           source={choice.github}
@@ -636,7 +670,7 @@ function ProjectSource({ ids, tab, known, choice, onEnter }: ProjectProps) {
       {choice.clonedHere && (
         <Note icon={Check}>{TERMINAL.cloned(choice.clonedHere.name, choice.clonedHere.path)}</Note>
       )}
-    </>
+    </div>
   );
 }
 
@@ -836,6 +870,7 @@ function NewTab({
   const createWorktree = useCreateWorktree();
   const create = useCreateHosted();
   const startOptions = useStartOptions();
+  const team = useTeamChoice(useQuery(hostedSessionsQuery).data?.teams, seed.team);
   const busy = createWorktree.isPending || create.isPending;
   const error = createWorktree.error ?? create.error;
   // Refused for what it runs in: said under that row, while the row shows.
@@ -878,7 +913,7 @@ function NewTab({
   }, [opening]);
 
   const submit = async () => {
-    if (!ready || !cwd) return;
+    if (!ready || !cwd || team.asks()) return;
     let folder = cwd;
     if (where?.kind === 'new' && where.folder) {
       if (made === cwd) folder = made;
@@ -906,7 +941,8 @@ function NewTab({
         // A ticket's prompt is made by the server; a typed one goes as typed.
         ...promptRequest(following, ticket),
         trust,
-        ...startOptions.request(),
+        ...startOptions.request(prompt),
+        ...team.request(),
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
       },
       {
@@ -995,7 +1031,7 @@ function NewTab({
     >
       {/* What Claude starts on comes first, with the focus. */}
       {mode !== 'github' && !opening && (
-        <div className="grid min-w-0 gap-1.5">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
           <div className="relative">
             <Textarea
               ref={promptBox}
@@ -1021,17 +1057,17 @@ function NewTab({
                   enter();
                 }
               }}
-              className="max-h-[40dvh] min-h-26 pr-11 text-base md:text-base phone:min-h-28"
+              className="max-h-[40dvh] min-h-26 resize-none rounded-(--card-radius) bg-(--group-card) py-2.5 pr-11 text-base md:text-base phone:min-h-28 dark:bg-(--group-card)"
             />
             <VoiceButton
               field={promptBox}
               text={prompt}
-              className="absolute right-1 bottom-1 size-9"
+              className="absolute right-1.5 bottom-1.5 size-9"
             />
           </div>
           {promptIsTickets(following, ticketWords) && (
             // One quiet line: what the words do, and where they are set.
-            <p className="text-muted-foreground text-xs">
+            <p className="px-(--group-pad) text-muted-foreground text-xs">
               {TERMINAL.ticketStarts}{' '}
               <Link
                 to="/settings"
@@ -1046,28 +1082,108 @@ function NewTab({
         </div>
       )}
 
-      {/* Where and how it starts, one line of buttons. Opening the session already there takes only
-          the project, where and the ticket: they chose it. */}
+      {/* Where and how it starts, one group: a row for each, what a choice needs under its row.
+          Opening the session already there takes only the project, where and the ticket: they
+          chose it. */}
       <fieldset
         aria-label={TERMINAL.startFacts}
         data-start-facts=""
-        className="flex min-w-0 flex-wrap items-center gap-1.5"
+        className="grouped grouped-rows min-w-0"
       >
         <ProjectFact ids={projectIds} tab="new" known={known} choice={choice} onEnter={enter} />
+        <ProjectSource ids={projectIds} tab="new" known={known} choice={choice} onEnter={enter} />
         {hasWhere &&
           (mode === 'project' && info.isPending ? (
-            <Skeleton className="h-7 w-24 pointer-coarse:h-11" />
+            <RowWaits />
           ) : (
-            <WhereFact
-              controls={`${ids.where}-choices`}
-              where={where}
-              name={name}
-              tree={allWorktrees.find((w) => w.tree.path === where?.worktree)?.tree ?? null}
-              open={whereShown}
-              onToggle={() => setWhereOpen(!whereShown)}
-            />
+            <div className="min-w-0">
+              <WhereFact
+                controls={`${ids.where}-choices`}
+                where={where}
+                name={name}
+                tree={allWorktrees.find((w) => w.tree.path === where?.worktree)?.tree ?? null}
+                open={whereShown}
+                onToggle={() => setWhereOpen(!whereShown)}
+              />
+            </div>
           ))}
-        {mode !== 'github' && !opening && <StartFacts state={startOptions} />}
+        {hasWhere && whereShown && !(mode === 'project' && info.isPending) && (
+          <fieldset
+            id={`${ids.where}-choices`}
+            aria-label={TERMINAL.where}
+            className="min-w-0 p-(--group-pad)"
+          >
+            {mode === 'project' && info.error ? (
+              <p role="alert" className="text-destructive text-sm">
+                {info.error.message}
+              </p>
+            ) : mode === 'project' && project && !info.isPending && folders.length === 0 ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-muted-foreground text-sm">
+                <span>{TERMINAL.noFolderHere(project.name)}</span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  onClick={() => otherFolder('')}
+                >
+                  <FolderPlus aria-hidden="true" /> {TERMINAL.anotherFolder}
+                </Button>
+              </div>
+            ) : (
+              <WherePicker
+                ids={ids}
+                where={where}
+                folders={folders}
+                allWorktrees={allWorktrees}
+                runningIn={runningIn}
+                name={name}
+                nameTaken={nameTaken}
+                base={base}
+                baseProblem={baseProblem}
+                baseChecking={baseChecking && !!baseNow}
+                nameProblem={nameProblem}
+                ticket={ticket?.key ?? null}
+                here={here}
+                opening={opening}
+                namePlaceholder={TERMINAL.worktreeNamePlaceholder(
+                  mode === 'project' ? keyPrefixOf(ticketList) : null,
+                )}
+                folderPath={mode === 'other' ? placeNow?.path : null}
+                onEnter={enter}
+                onWhere={(next) => {
+                  setWhere(next);
+                  setWhereBefore(undefined);
+                  setMade(null);
+                }}
+                onName={setName}
+                onBase={setBase}
+                onInside={
+                  mode === 'project' ? (folder) => otherFolder(`${shortPath(folder)}/`) : null
+                }
+              />
+            )}
+          </fieldset>
+        )}
+        {/* What the project's new worktrees need first: shown, and never run by Vitrine. */}
+        {mode === 'project' && where?.kind === 'new' && info.data?.setup && (
+          <div data-worktree-setup="" className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="text-muted-foreground text-xs">{WORKTREES.setupHint}</p>
+              <code className="block truncate font-mono text-xs" title={info.data.setup}>
+                {info.data.setup}
+              </code>
+            </div>
+            <CopyButton
+              text={info.data.setup}
+              what="the setup command"
+              label={WORKTREES.setupCopy}
+              className="pointer-coarse:size-11"
+            />
+          </div>
+        )}
+        {mode !== 'github' && !opening && <TeamFact choice={team} />}
+        {mode !== 'github' && !opening && <StartFacts state={startOptions} prompt={prompt} />}
         {mode !== 'github' && (
           <TicketField
             id={ids.ticket}
@@ -1086,103 +1202,20 @@ function NewTab({
           />
         )}
       </fieldset>
-      {mode !== 'github' && !opening && <ModeNote state={startOptions} />}
-      <ProjectSource ids={projectIds} tab="new" known={known} choice={choice} onEnter={enter} />
-
-      {hasWhere && whereShown && !(mode === 'project' && info.isPending) && (
-        <fieldset id={`${ids.where}-choices`} aria-label={TERMINAL.where} className="min-w-0">
-          {mode === 'project' && info.error ? (
-            <p role="alert" className="text-destructive text-sm">
-              {info.error.message}
-            </p>
-          ) : mode === 'project' && project && !info.isPending && folders.length === 0 ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-muted-foreground text-sm">
-              <span>{TERMINAL.noFolderHere(project.name)}</span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="pointer-coarse:h-11"
-                onClick={() => otherFolder('')}
-              >
-                <FolderPlus aria-hidden="true" /> {TERMINAL.anotherFolder}
-              </Button>
-            </div>
-          ) : (
-            <WherePicker
-              ids={ids}
-              where={where}
-              folders={folders}
-              allWorktrees={allWorktrees}
-              runningIn={runningIn}
-              name={name}
-              nameTaken={nameTaken}
-              base={base}
-              baseProblem={baseProblem}
-              baseChecking={baseChecking && !!baseNow}
-              nameProblem={nameProblem}
-              ticket={ticket?.key ?? null}
-              here={here}
-              opening={opening}
-              namePlaceholder={TERMINAL.worktreeNamePlaceholder(
-                mode === 'project' ? keyPrefixOf(ticketList) : null,
-              )}
-              folderPath={mode === 'other' ? placeNow?.path : null}
-              onEnter={enter}
-              onWhere={(next) => {
-                setWhere(next);
-                setWhereBefore(undefined);
-                setMade(null);
-              }}
-              onName={setName}
-              onBase={setBase}
-              onInside={
-                mode === 'project' ? (folder) => otherFolder(`${shortPath(folder)}/`) : null
-              }
-            />
-          )}
-        </fieldset>
-      )}
 
       {mode !== 'github' && !opening && asksTrust && (
-        <Trust id={ids.trust} checked={trust} asks onChange={setTrust} />
+        <div className="grouped grouped-rows min-w-0">
+          <Trust
+            id={ids.trust}
+            checked={trust}
+            asks
+            onChange={setTrust}
+            className="p-(--group-pad)"
+          />
+        </div>
       )}
       {mode !== 'github' && !opening && (
-        <div className="grid min-w-0 gap-1">
-          {recent.length > 0 && (
-            // The latest first prompts, one line each: a click takes one. A phone shows the latest
-            // alone until the rest are asked for.
-            <ul aria-label={TERMINAL.recentPrompts} className="grid min-w-0">
-              {recentShown.map((text) => (
-                <li key={text} className="min-w-0">
-                  <button
-                    type="button"
-                    title={text}
-                    aria-label={TERMINAL.takePrompt(text)}
-                    aria-pressed={prompt === text}
-                    onClick={() => setPrompt(text)}
-                    className="flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left text-muted-foreground text-sm outline-none hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-tint aria-pressed:text-tint-ink pointer-coarse:h-11"
-                  >
-                    <History aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
-                    <span className="min-w-0 truncate">{text.replace(/\s+/g, ' ')}</span>
-                  </button>
-                </li>
-              ))}
-              {recentShown.length < recent.length && (
-                <li>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="px-2 text-muted-foreground"
-                    onClick={() => setEveryRecent(true)}
-                  >
-                    {TERMINAL.moreRecent(recent.length - 1)}
-                  </Button>
-                </li>
-              )}
-            </ul>
-          )}
+        <div className="grid min-w-0 gap-3">
           {/* The title leads the rest of how it starts. */}
           <StartOptionsPart
             state={startOptions}
@@ -1204,11 +1237,60 @@ function NewTab({
               <Trust id={ids.trust} checked={trust} asks={false} onChange={setTrust} />
             )}
           </StartOptionsPart>
+          {/* Last: what a press fills in, not what there is to decide. */}
+          {recent.length > 0 && (
+            <div className="grid min-w-0 gap-1">
+              <p
+                aria-hidden="true"
+                className="grouped-head font-semibold text-muted-foreground text-xs"
+              >
+                {TERMINAL.recentPrompts}
+              </p>
+              {/* The latest first prompts, one line each: a click takes one. A phone shows the latest
+                alone until the rest are asked for. */}
+              <ul aria-label={TERMINAL.recentPrompts} className="grouped grouped-rows min-w-0">
+                {recentShown.map((text) => (
+                  <li key={text} className="min-w-0">
+                    <button
+                      type="button"
+                      title={text}
+                      aria-label={TERMINAL.takePrompt(text)}
+                      aria-pressed={prompt === text}
+                      onClick={() => setPrompt(text)}
+                      className="flex h-(--group-row-h) w-full min-w-0 items-center gap-2 px-(--group-pad) text-left text-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-tint aria-pressed:text-tint-ink"
+                    >
+                      <History
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <span className="min-w-0 truncate">{text.replace(/\s+/g, ' ')}</span>
+                    </button>
+                  </li>
+                ))}
+                {recentShown.length < recent.length && (
+                  <li>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-(--group-row-h) w-full justify-start rounded-none px-(--group-pad) text-muted-foreground"
+                      onClick={() => setEveryRecent(true)}
+                    >
+                      {TERMINAL.moreRecent(recent.length - 1)}
+                    </Button>
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 
       {error && !refusal && (
-        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-destructive text-sm">
+        <p
+          role="alert"
+          className="rounded-(--card-radius) bg-destructive/10 px-(--group-pad) py-2 text-destructive text-sm"
+        >
           {error.message}
         </p>
       )}
@@ -1218,12 +1300,17 @@ function NewTab({
         {noPlace && !opening && (
           <p
             id={ids.place}
-            className="text-muted-foreground text-xs max-sm:order-last max-sm:text-center"
+            className="text-muted-foreground text-xs max-sm:w-full max-sm:text-center"
           >
             {TERMINAL.chooseFirst}
           </p>
         )}
-        <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="secondary"
+          className="pointer-coarse:h-11"
+          onClick={onCancel}
+        >
           {TERMINAL.cancel}
         </Button>
         {mode === 'github' ? (
@@ -1293,7 +1380,7 @@ function NewTab({
                 : create.isPending
                   ? TERMINAL.starting2
                   : TERMINAL.start}
-              {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60" />}
+              {!busy && <CornerDownLeft aria-hidden="true" className="opacity-60 phone:hidden" />}
             </Button>
           </>
         )}
@@ -1302,7 +1389,7 @@ function NewTab({
   );
 }
 
-/** Where in the project, as a button of the line: it shows and hides the choices under it. */
+/** Where in the project, as a row: it shows and hides the choices under it. */
 function WhereFact({
   controls,
   where,
@@ -1321,6 +1408,7 @@ function WhereFact({
   onToggle: () => void;
 }) {
   const kind = where?.kind ?? 'folder';
+  const path = kind === 'folder' && where?.folder ? shortPath(where.folder) : null;
   const words =
     kind === 'worktree' && tree
       ? tree.name
@@ -1329,19 +1417,28 @@ function WhereFact({
   return (
     <Button
       type="button"
-      variant="outline"
-      aria-label={TERMINAL.whereIs(words)}
+      variant="ghost"
+      aria-label={TERMINAL.whereIs(path ? `${words} ${path}` : words)}
+      title={path ?? undefined}
       aria-expanded={open}
       aria-controls={open ? controls : undefined}
       data-where-fact=""
-      className={FACT}
+      className={ROW}
       onClick={onToggle}
     >
-      <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-      <span className="min-w-0 truncate">{words}</span>
-      <ChevronDown
+      <RowName>{TERMINAL.where}</RowName>
+      <span className={ROW_VALUE}>
+        <Icon aria-hidden="true" className="size-3.5" />
+        {/* Open, its choices say the path under it. */}
+        {path && !open ? (
+          <PathText path={path} />
+        ) : (
+          <span className="min-w-0 truncate">{words}</span>
+        )}
+      </span>
+      <ChevronRight
         aria-hidden="true"
-        className={cn('size-3.5 shrink-0 opacity-80', open && 'rotate-180')}
+        className={cn('size-3.5 shrink-0 text-muted-foreground', open && 'rotate-90')}
       />
     </Button>
   );
@@ -1429,7 +1526,8 @@ function WherePicker({
             const kind = kinds.find((k) => k === next);
             if (kind) choose(kind);
           }}
-          className="segmented grid w-full auto-cols-fr grid-flow-col"
+          // Each as wide as its words ask: of three equal ones the longest filled its own on a phone.
+          className="segmented grid w-full auto-cols-auto grid-flow-col"
         >
           {kinds.map((kind) => (
             <ToggleGroupItem
@@ -1869,7 +1967,7 @@ function ResumeTab({
       }}
     >
       {/* Whose sessions are listed. */}
-      <div className="flex min-w-0">
+      <div className="grouped grouped-rows min-w-0">
         <ProjectFact
           ids={projectIds}
           tab="resume"
@@ -1877,20 +1975,20 @@ function ResumeTab({
           choice={choice}
           onEnter={() => form.current?.requestSubmit()}
         />
+        <ProjectSource
+          ids={projectIds}
+          tab="resume"
+          known={known}
+          choice={choice}
+          onEnter={() => form.current?.requestSubmit()}
+        />
       </div>
-      <ProjectSource
-        ids={projectIds}
-        tab="resume"
-        known={known}
-        choice={choice}
-        onEnter={() => form.current?.requestSubmit()}
-      />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
         <Command
           loop
           shouldFilter={false}
           label={TERMINAL.resumeLabel}
-          className="rounded-md border pointer-coarse:**:data-[slot=command-input-wrapper]:h-11"
+          className="rounded-(--card-radius) border pointer-coarse:**:data-[slot=command-input-wrapper]:h-11"
         >
           <CommandInput
             ref={searchField}
@@ -2061,21 +2159,33 @@ function ResumeTab({
       )}
       {cwd && (
         <>
-          <Field id={ids.title} label={TERMINAL.title}>
-            <Input
-              id={ids.title}
-              autoComplete="off"
-              value={title}
-              placeholder={folderName(cwd)}
-              onChange={(event) => setTitle(event.target.value)}
-              className={TEXT_FIELD}
-            />
-          </Field>
-          {!trustDefault && <Trust id={ids.trust} checked={trust} asks onChange={setTrust} />}
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <div className="grouped grouped-rows min-w-0">
+            <div className="flex min-w-0 items-center gap-3 px-(--group-pad) py-1.5">
+              <Label htmlFor={ids.title} className="shrink-0 font-normal text-sm">
+                {TERMINAL.title}
+              </Label>
+              <Input
+                id={ids.title}
+                autoComplete="off"
+                value={title}
+                placeholder={folderName(cwd)}
+                onChange={(event) => setTitle(event.target.value)}
+                className={cn(TEXT_FIELD, 'min-w-0 flex-1')}
+              />
+            </div>
             <StartFacts state={startOptions} />
           </div>
-          <ModeNote state={startOptions} />
+          {!trustDefault && (
+            <div className="grouped grouped-rows min-w-0">
+              <Trust
+                id={ids.trust}
+                checked={trust}
+                asks
+                onChange={setTrust}
+                className="p-(--group-pad)"
+              />
+            </div>
+          )}
           <StartOptionsPart state={startOptions} refusal={refusal ?? folderWhy}>
             {trustDefault && (
               <Trust id={ids.trust} checked={trust} asks={false} onChange={setTrust} />
@@ -2084,12 +2194,20 @@ function ResumeTab({
         </>
       )}
       {(createWorktree.error ?? create.error) && !refusal && (
-        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-destructive text-sm">
+        <p
+          role="alert"
+          className="rounded-(--card-radius) bg-destructive/10 px-(--group-pad) py-2 text-destructive text-sm"
+        >
           {(createWorktree.error ?? create.error)?.message}
         </p>
       )}
       <Footer>
-        <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="secondary"
+          className="pointer-coarse:h-11"
+          onClick={onCancel}
+        >
           {TERMINAL.cancel}
         </Button>
         <Button type="submit" form={ids.form} disabled={!ready} className="pointer-coarse:h-11">
@@ -2115,12 +2233,14 @@ function Trust({
   checked,
   asks,
   onChange,
+  className,
 }: {
   id: string;
   checked: boolean;
   /** No known project holds the folder: asked in the waiting ink; left unticked, Claude Code asks. */
   asks: boolean;
   onChange: (checked: boolean) => void;
+  className?: string;
 }) {
   const hint = asks && !checked;
   // What it answers, on demand: a click (or a tap) on the sign beside it.
@@ -2164,7 +2284,7 @@ function Trust({
   );
   // What happens else, under it: its words start under the label's.
   return (
-    <div className="grid gap-1">
+    <div className={cn('grid gap-1', className)}>
       {row}
       {hint && (
         <p id={`${id}-hint`} className="pl-7 text-muted-foreground text-xs">
@@ -2230,7 +2350,7 @@ function ProjectCombo({
         ) : other && cloned ? (
           <>
             <CloudDownload aria-hidden="true" className={FACT_ICON} />
-            <span title={shortPath(cloned.path)} className="min-w-0 truncate font-medium">
+            <span title={shortPath(cloned.path)} className="min-w-0 truncate">
               {cloned.name}
             </span>
           </>
@@ -2245,7 +2365,7 @@ function ProjectCombo({
             {TERMINAL.allProjects}
           </>
         ) : value ? (
-          <span title={shortPath(pathOf(value))} className="min-w-0 truncate font-medium">
+          <span title={shortPath(pathOf(value))} className="min-w-0 truncate">
             {value.name}
           </span>
         ) : null

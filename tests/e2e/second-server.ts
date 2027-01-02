@@ -18,6 +18,7 @@ Object.assign(process.env, {
   VITRINE_LINK_LOOPBACK: '1',
   VITRINE_PROVIDER_SYNC: 'off',
   VITRINE_TOKEN_HELPERS: 'off',
+  VITRINE_SWITCHER_HOME: `${home}/no-switcher`,
   VITRINE_TAILSCALE_BIN: `${home}/no-such-program`,
   VITRINE_IOREG_BIN: `${home}/no-such-program`,
   VITRINE_PMSET_BIN: `${home}/no-such-program`,

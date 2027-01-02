@@ -7,10 +7,16 @@
 //     within 7 days; target that project.
 //   - Auto memories: the same feedback memory (by its name) in 2 projects' auto memory
 //     (<claude>/projects/*/memory/*.md, read only); target the global instructions.
+// A lesson a long-living session saw a third time is asked about too (proposeRepeatedLessons): kept
+// as one for its project, it reaches the other sessions without an instruction file, so it waits as a
+// lesson to share (src/core/long/share.ts), also while Improvements are off.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { and, eq, gte, ne } from 'drizzle-orm';
+import { SUGGEST_FROM } from '../shared/long-facts.ts';
 import type { Db } from './db.ts';
+import { LongError } from './long/memory.ts';
+import { inUse, proposeShare } from './long/share.ts';
 import { claudeDir } from './paths.ts';
 import { DAY } from './schedule.ts';
 import * as t from './schema.ts';
@@ -172,6 +178,39 @@ const keyOf = (s: {
   projectId?: string | null;
   text: string;
 }) => `${s.target}\0${s.scope ?? ''}\0${s.projectId ?? ''}\0${normalized(s.text)}`;
+
+/**
+ * Proposes each lesson that was seen a third time to its owner: keep it for the whole project? Once:
+ * one they turned down is not asked about again. How many it proposed.
+ */
+export function proposeRepeatedLessons(db: Db, now: number): number {
+  const l = t.longLessons;
+  const rows = db
+    .select()
+    .from(l)
+    .where(and(eq(l.state, 'kept'), eq(l.scope, 'session'), gte(l.count, SUGGEST_FROM)))
+    .all();
+  let proposed = 0;
+  for (const row of rows) {
+    const memory = inUse(db, row.memoryId);
+    if (!memory) continue;
+    const times = row.count === 3 ? 'a third time' : `${row.count} times`;
+    try {
+      proposeShare(
+        db,
+        memory,
+        row,
+        { by: 'vitrine', why: `This came up ${times}: keep it as a lesson for the whole project?` },
+        now,
+      );
+      proposed++;
+    } catch (error) {
+      // Of no project, turned down, or enough wait already.
+      if (!(error instanceof LongError)) throw error;
+    }
+  }
+  return proposed;
+}
 
 /** Files what the signals say that no suggestion says yet; at most PER_SCAN. */
 export function fileVitrineSuggestions(

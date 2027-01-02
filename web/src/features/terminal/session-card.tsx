@@ -1,8 +1,10 @@
 // A session as a card of the Sessions list, for this computer's sessions (session-list.tsx) and a
-// linked one's (computer-group.tsx). At its left who it is: its mark, in the middle of the card's
-// height, and its title on one line. At its right how it is: the state's mark and its age, in one
-// column down the list. A second line only when it has something to say. The card's colour is its
-// mark's (lib/session-tint.ts), laid on thinly by the `session-card` utility in styles/app.css.
+// linked one's (computer-group.tsx), of the home pane, the needs-you panel, the palette, the switcher
+// and a project's page; the rows of To do and its like (components/group-list.tsx) hold the same parts.
+// At its left who it is: its mark, in the middle of the card's height, and its title on one line. At
+// its right how it is: the state's mark and its age, in one column down the list. A second line only
+// when it has something to say. The card's colour is its mark's (lib/session-tint.ts), laid on thinly
+// by the `session-card` utility in styles/app.css.
 import type { CSSProperties, ReactNode } from 'react';
 import { IconMark } from '@/components/icon-mark';
 import type { LineTone } from '@/components/line';
@@ -30,6 +32,7 @@ const TONE: Record<LineTone, string> = {
   plain: 'text-muted-foreground',
   waiting: 'text-waiting-ink',
   failed: 'text-destructive',
+  blocked: 'text-foreground',
 };
 
 /** The card's menu button takes the age's place on hover and focus; a finger has both. */
@@ -43,6 +46,7 @@ export function CardFace({
   state,
   children,
   about,
+  part,
   warning,
   age,
   second,
@@ -50,8 +54,9 @@ export function CardFace({
   quiet,
   unread = false,
 }: {
-  mark: MarkOf;
-  /** In the mark's place: the tick of a card chosen for an action on several. */
+  /** Whose it is; null for a row that belongs to no session and no project. */
+  mark: MarkOf | null;
+  /** In the mark's place: the tick of a card chosen for an action on several, or such a row's sign. */
   picked?: ReactNode;
   /** The state's shape, beside the age: "waits" and "since 34 minutes" are one fact. */
   state: ReactNode;
@@ -59,6 +64,8 @@ export function CardFace({
   children: ReactNode;
   /** Everything known, on hover over the facts. */
   about?: string;
+  /** The session's part in its team, first at the right: beside the title it reads as its last word. */
+  part?: ReactNode;
   /** One warning at most, before the state. */
   warning?: ReactNode;
   /** How long since it last did something: a `time`, or what stands in its place. */
@@ -82,7 +89,7 @@ export function CardFace({
           second ? 'row-span-2' : 'in-data-[list-density=comfortable]:row-span-2',
         )}
       >
-        {picked || <IconMark {...mark} size="line" className="size-(--session-icon)" />}
+        {picked || (mark && <IconMark {...mark} size="line" className="size-(--session-icon)" />)}
       </span>
       <span
         data-line-words=""
@@ -99,6 +106,7 @@ export function CardFace({
         title={about}
         className="flex min-h-5 items-center gap-1.5 text-muted-foreground text-xs tabular-nums"
       >
+        {part}
         {warning && (
           <span data-row-warning="" className={UNDER_MENU}>
             {warning}
@@ -107,7 +115,7 @@ export function CardFace({
         <span data-line-mark="" className="grid place-items-center">
           {state}
         </span>
-        <span className={cn('min-w-6 text-right phone:min-w-7', UNDER_MENU)}>{age}</span>
+        <span className={cn('min-w-7 text-right', UNDER_MENU)}>{age}</span>
       </span>
       {(second ?? quiet) && (
         <span

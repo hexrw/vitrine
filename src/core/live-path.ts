@@ -233,6 +233,15 @@ export class LivePath {
     return this.#far.beside ? this.#far.want : null;
   }
 
+  /**
+   * Prompts lie beside the path in the oldest lines seen: `parent` is the line that tells. Where it
+   * stands further back, every line seen before `before` was rewound. Null when nothing does.
+   */
+  get doubt(): { parent: string; before: number } | null {
+    const { first, child, want } = this.#far;
+    return first && child && !child.compact && want ? { parent: want, before: child.offset } : null;
+  }
+
   /** The stretches found so far, the newest first. */
   get ranges(): readonly Rewound[] {
     return this.#ranges;

@@ -172,19 +172,29 @@ export interface StubIssue {
   state?: 'OPEN' | 'CLOSED' | 'MERGED';
   /** Hours since it was last updated. */
   updatedHoursAgo?: number;
+  /** A closed one's: hours since it was closed; else as updated. */
+  closedHoursAgo?: number;
+  labels?: string[];
 }
 
 export interface StubGitHub {
   fetch: FetchLike;
   /** The requests made: where, and whether the stub's token went with them. */
   requests: { url: string; query: string; token: boolean }[];
+  /**
+   * Makes the next answers fail: 401 (a login not accepted), 500, or partial (what it can of the
+   * data, with an error beside it, as GraphQL does when a part could not be read).
+   */
+  fail: '401' | '500' | 'partial' | null;
 }
 
 /**
  * GitHub's GraphQL API as the stub answers it: the viewer and its organisations, the viewer's
  * repositories `pageSize` at a time in the order given, and one repository by owner and name
  * (`others` are found that way too, but not listed); `issues` found by a search (repo:, words in
- * the title, is:open; the most recently updated first) or by number. Refuses anything but a query.
+ * the title, is:open; the most recently updated first), by number, or as a repository's issues
+ * (no pull requests) of one state, `first` at a time, updated at or after `since` when that is
+ * asked, with how many there are. Refuses anything but a query.
  */
 export function stubGitHub({
   login,
@@ -204,6 +214,7 @@ export function stubGitHub({
   now?: number;
 }): StubGitHub {
   const requests: StubGitHub['requests'] = [];
+  const stub: StubGitHub = { fetch: (url, init) => fetch(url, init), requests, fail: null };
   const node = (r: StubRepository) => ({
     name: r.name,
     owner: { login: r.owner },
@@ -233,6 +244,10 @@ export function stubGitHub({
     if (url !== 'https://api.github.com/graphql' || /\bmutation\b/.test(query)) {
       return new Response('{"message":"not stubbed"}', { status: 404 });
     }
+    if (stub.fail === '401') {
+      return new Response('{"message":"Bad credentials"}', { status: 401 });
+    }
+    if (stub.fail === '500') return new Response('{"message":"Server Error"}', { status: 500 });
     if (/organizations\(/.test(query)) {
       return answer({
         data: {
@@ -257,6 +272,7 @@ export function stubGitHub({
         },
       });
     }
+    const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
     const issueNode = (i: StubIssue) => ({
       __typename: i.pull ? 'PullRequest' : 'Issue',
       number: i.number,
@@ -264,7 +280,10 @@ export function stubGitHub({
       state: i.state === 'MERGED' ? 'MERGED' : (i.state ?? 'OPEN'),
       ...(i.pull ? { merged: i.state === 'MERGED', isDraft: false } : {}),
       url: `https://github.com/${i.owner}/${i.name}/${i.pull ? 'pull' : 'issues'}/${i.number}`,
-      updatedAt: new Date(now - (i.updatedHoursAgo ?? 1) * 3_600_000).toISOString(),
+      updatedAt: ago(i.updatedHoursAgo ?? 1),
+      closedAt:
+        (i.state ?? 'OPEN') === 'OPEN' ? null : ago(i.closedHoursAgo ?? i.updatedHoursAgo ?? 1),
+      labels: { nodes: (i.labels ?? []).slice(0, 5).map((name) => ({ name })) },
     });
     if (/\bsearch\(/.test(query)) {
       const terms = String(body.variables?.q ?? '').split(/\s+/);
@@ -297,9 +316,38 @@ export function stubGitHub({
     if (/repository\(owner/.test(query)) {
       const owner = String(body.variables?.owner ?? '').toLowerCase();
       const name = String(body.variables?.name ?? '').toLowerCase();
-      const found = [...repositories, ...others].find(
-        (r) => r.owner.toLowerCase() === owner && r.name.toLowerCase() === name,
-      );
+      const of = (r: { owner: string; name: string }) =>
+        r.owner.toLowerCase() === owner && r.name.toLowerCase() === name;
+      const found = [...repositories, ...others].find(of);
+      const wanted = /\bissues\(states: (OPEN|CLOSED)\b/.exec(query)?.[1];
+      if (wanted && (found || issues.some(of))) {
+        const { since, after, first } = body.variables ?? {};
+        const from = typeof since === 'string' ? Date.parse(since) : 0;
+        const all = issues
+          .filter((i) => of(i) && !i.pull && (i.state ?? 'OPEN') === wanted)
+          .filter((i) => now - (i.updatedHoursAgo ?? 1) * 3_600_000 >= from)
+          .sort((a, b) => (a.updatedHoursAgo ?? 1) - (b.updatedHoursAgo ?? 1));
+        const start = typeof after === 'string' ? Number(after.replace('cursor-', '')) : 0;
+        const page = all.slice(start, start + Math.min(Number(first ?? 0), 100));
+        const end = start + page.length;
+        return answer({
+          data: {
+            repository: {
+              issues: {
+                totalCount: all.length,
+                pageInfo: {
+                  hasNextPage: end < all.length,
+                  endCursor: page.length > 0 ? `cursor-${end}` : null,
+                },
+                nodes: page.map(issueNode),
+              },
+            },
+          },
+          ...(stub.fail === 'partial'
+            ? { errors: [{ message: 'Something went wrong while executing your query.' }] }
+            : {}),
+        });
+      }
       return found
         ? answer({ data: { repository: node(found) } })
         : answer({
@@ -315,5 +363,5 @@ export function stubGitHub({
     }
     return new Response('{"message":"not stubbed"}', { status: 400 });
   };
-  return { fetch, requests };
+  return stub;
 }

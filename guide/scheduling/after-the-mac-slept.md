@@ -3,7 +3,7 @@ title: Carry on after the Mac slept
 summary: What happens to a session that was in the middle of a response when the Mac went to sleep, and the Carry on button.
 section: Reminders, routines and wake-ups
 order: 740
-keywords: [mac slept, sleep, lid closed, stopped mid-response, carry on, computer went to sleep, nothing happened, resume after sleep]
+keywords: [mac slept, sleep, lid closed, session stopped, stopped when the mac slept, stopped mid-response, carry on, computer went to sleep, nothing happened, resume after sleep]
 ---
 
 When the Mac sleeps while a session Vitrine runs is in the middle of a response, Claude Code stops it, and the session waits for you once the Mac is back.

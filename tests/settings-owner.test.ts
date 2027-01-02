@@ -106,6 +106,7 @@ describe('vitrine settings', () => {
     ['askSpendUsd', '50'],
     ['sdkSessions', 'true'],
     ['masterConfirm', 'auto'],
+    ['daemonRestartAnyway', 'true'],
   ];
 
   test('inside a session set refuses what loosens its hold, whichever variable names the session', async () => {

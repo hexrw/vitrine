@@ -9,6 +9,7 @@ import {
   type ComponentProps,
   createContext,
   Fragment,
+  type ReactElement,
   type ReactNode,
   useContext,
   useLayoutEffect,
@@ -47,6 +48,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { opensMenu } from '@/lib/menu-keys';
@@ -68,13 +70,15 @@ export interface RowMenuState<T> extends MenuOpening {
   target: T;
   /** Each opening anew, so a menu moved to another row is placed afresh. */
   seq: number;
+  /** A phone's menu closed with no entry chosen. */
+  onLeft?: () => void;
 }
 
 /** What a menu shows and where: a list's own (useRowMenu), or one kept in a store (the board's). */
 export interface RowMenuControl<T> {
   state: RowMenuState<T> | null;
   /** Opens it for `target`, at `place`, from `el` (a row or its button). */
-  openAt(target: T, el: HTMLElement | null, place: MenuPlace): void;
+  openAt(target: T, el: HTMLElement | null, place: MenuPlace, onLeft?: () => void): void;
   close(): void;
   /** The handlers a row takes so every way of asking opens its menu. */
   triggers(target: T): RowMenuTriggers;
@@ -86,11 +90,11 @@ export interface RowMenuControl<T> {
 export function useRowMenu<T>(same: (a: T, b: T) => boolean): RowMenuControl<T> {
   const [state, setState] = useState<RowMenuState<T> | null>(null);
   const seq = useRef(0);
-  const openAt: RowMenuControl<T>['openAt'] = (target, el, place) => {
+  const openAt: RowMenuControl<T>['openAt'] = (target, el, place, onLeft) => {
     seq.current += 1;
     const opening = openingOf(el, place);
     menuOpenedOn(opening.from);
-    setState({ target, seq: seq.current, ...opening });
+    setState({ target, seq: seq.current, onLeft, ...opening });
   };
   return {
     state,
@@ -192,7 +196,14 @@ export function RowMenu<T>({
   };
   if (phone) {
     return (
-      <SheetMenu key={state.seq} open onOpenChange={close} label={label(state.target)}>
+      <SheetMenu
+        key={state.seq}
+        open
+        onOpenChange={close}
+        onLeft={state.onLeft}
+        label={label(state.target)}
+        ofRow
+      >
         {children(state.target)}
       </SheetMenu>
     );
@@ -341,6 +352,14 @@ export function MenuEntries<Id extends string>({
 }) {
   const mac = onMac();
   const kit = useContext(Kit);
+  // The menu follows its row, so an entry may come or go above the pointer. The one whose submenu is
+  // open would move from under it, and the menu closes a submenu whose entry the pointer has left:
+  // while one is open the entries stay as they were when it opened.
+  const [held, setHeld] = useState<{
+    id: string;
+    entries: readonly MenuEntry<Id>[];
+    about?: readonly string[] | undefined;
+  } | null>(null);
   // In a sheet (a phone's menus): the same entries as the sheet's buttons.
   const inSheet = useInSheet();
   if (inSheet) {
@@ -348,21 +367,24 @@ export function MenuEntries<Id extends string>({
       <SheetEntries entries={entries} run={run} heading={heading} about={about} icons={icons} />
     );
   }
-  const groups = grouped(entries);
+  const groups = grouped(held?.entries ?? entries);
+  const known = held ? held.about : about;
+  const onSub = (id: string, open: boolean) =>
+    setHeld((now) => (open ? { entries, about, ...now, id } : now?.id === id ? null : now));
   return (
     <>
       {heading && <kit.Label className="text-muted-foreground text-xs">{heading}</kit.Label>}
-      {about && about.length > 0 && (
+      {known && known.length > 0 && (
         <kit.Label
           data-row-about=""
           className="max-w-80 whitespace-pre-line font-normal text-muted-foreground text-xs"
         >
-          {about.join('\n')}
+          {known.join('\n')}
         </kit.Label>
       )}
       {groups.map((group, i) => (
         <Fragment key={group[0]?.group ?? i}>
-          {(i > 0 || heading || about) && <kit.Separator />}
+          {(i > 0 || heading || known) && <kit.Separator />}
           <kit.Group>
             {group.map((entry) => (
               <Entry
@@ -373,6 +395,7 @@ export function MenuEntries<Id extends string>({
                 icons={icons}
                 mac={mac}
                 kit={kit}
+                onSub={onSub}
               />
             ))}
           </kit.Group>
@@ -382,6 +405,31 @@ export function MenuEntries<Id extends string>({
   );
 }
 
+/** An entry with what it does and does not do beside it, while it is pointed at or has the focus. */
+function About({ text, children }: { text: string; children: ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent
+        side="right"
+        sideOffset={6}
+        collisionPadding={12}
+        className="max-w-64 text-pretty text-left"
+      >
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * Whether a line stands between two entries of a submenu: after those run with an argument (the
+ * groups by name), and where the kind of entry changes (More's switches, then what organises).
+ */
+const apart = (before: MenuEntry | undefined, entry: MenuEntry): boolean =>
+  before !== undefined &&
+  ((!entry.arg && before.arg !== undefined) || before.group !== entry.group);
+
 function Entry<Id extends string>({
   entry,
   run,
@@ -389,6 +437,7 @@ function Entry<Id extends string>({
   icons,
   mac,
   kit,
+  onSub,
 }: {
   entry: MenuEntry<Id>;
   run: (id: Id, arg?: string) => void;
@@ -397,6 +446,8 @@ function Entry<Id extends string>({
   icons?: Partial<Record<Id, LucideIcon>>;
   mac: boolean;
   kit: MenuKit;
+  /** Its submenu opened or closed, by the entry's id. */
+  onSub?: (id: string, open: boolean) => void;
 }) {
   const hint = keyHint(entry, mac);
   const off = Boolean(entry.disabled);
@@ -415,9 +466,18 @@ function Entry<Id extends string>({
       run(entry.id, entry.arg);
     },
   };
+  const shortcut = hint && (
+    <kit.Shortcut aria-hidden="true" className="pl-4 tracking-normal pointer-coarse:hidden">
+      {hint}
+    </kit.Shortcut>
+  );
+  // Beside its label: what stands under the two has the entry's whole width.
   const words = (
     <span className="grid min-w-0 flex-1">
-      <span className="truncate">{entry.label}</span>
+      <span className="flex min-w-0">
+        <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+        {below && shortcut}
+      </span>
       {below && (
         <span className="text-muted-foreground text-xs leading-4">
           {entry.disabled ?? entry.note}
@@ -425,26 +485,24 @@ function Entry<Id extends string>({
       )}
     </span>
   );
-  const shortcut = hint && (
-    <kit.Shortcut aria-hidden="true" className="pl-4 tracking-normal pointer-coarse:hidden">
-      {hint}
-    </kit.Shortcut>
-  );
   // A submenu, unless the entry cannot run now: then it is an entry saying why, like any other.
   if (entry.sub && !off) {
     return (
-      <kit.Sub>
+      <kit.Sub onOpenChange={(open) => onSub?.(entry.id, open)}>
         {/* gap-2 as every other entry has it (the stock context menu's trigger lacks one). */}
         <kit.SubTrigger className={cn(ITEM, 'gap-2')}>
           {Icon ? <Icon aria-hidden="true" /> : <span className="w-4" />}
           <span className="min-w-0 flex-1 truncate">{entry.label}</span>
         </kit.SubTrigger>
         <kit.Portal>
-          <kit.SubContent data-row-menu="" className={cn(SIZE, TALL, 'overflow-y-auto')}>
+          <kit.SubContent
+            collisionPadding={EDGE}
+            data-row-menu=""
+            className={cn(SIZE, TALL, 'overflow-y-auto')}
+          >
             {entry.sub.map((sub, i) => (
               <Fragment key={`${sub.id}:${sub.arg ?? ''}`}>
-                {/* Entries run with an argument (the groups by name), then the rest. */}
-                {i > 0 && !sub.arg && entry.sub?.[i - 1]?.arg !== undefined && <kit.Separator />}
+                {apart(entry.sub?.[i - 1], sub) && <kit.Separator />}
                 <Entry
                   entry={sub}
                   run={run}
@@ -460,22 +518,27 @@ function Entry<Id extends string>({
       </kit.Sub>
     );
   }
+  const explained = (item: ReactElement) =>
+    entry.about ? <About text={entry.about}>{item}</About> : item;
   if (entry.checked !== undefined) {
-    return (
+    return explained(
       <kit.CheckboxItem {...props} checked={entry.checked}>
         {/* In the tick's place while there is none, on the line of the other entries' icons. */}
         {Icon && !entry.checked && (
           <Icon
             aria-hidden="true"
-            className={cn('absolute left-2', below ? 'top-2' : 'top-1/2 -translate-y-1/2')}
+            className={cn(
+              'absolute left-2 text-muted-foreground',
+              below ? 'top-2' : 'top-1/2 -translate-y-1/2',
+            )}
           />
         )}
         {words}
-        {shortcut}
-      </kit.CheckboxItem>
+        {!below && shortcut}
+      </kit.CheckboxItem>,
     );
   }
-  return (
+  return explained(
     <kit.Item
       {...props}
       variant={entry.group === 'danger' || entry.group === 'erase' ? 'destructive' : 'default'}
@@ -486,8 +549,8 @@ function Entry<Id extends string>({
         <span className="w-4" />
       )}
       {words}
-      {shortcut}
-    </kit.Item>
+      {!below && shortcut}
+    </kit.Item>,
   );
 }
 

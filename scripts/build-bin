@@ -11,10 +11,49 @@
 # build. Nothing may change the file after that.
 #
 #   scripts/build-bin [outfile]      default: dist/vitrine
+#
+# For a release (scripts/release):
+#   --target <bun's name>   for another system or processor, such as bun-linux-arm64: Bun fetches its
+#                           own build for it. Such a binary is not started here, so nothing checks
+#                           what it says. One for a Mac must be built on a Mac, which signs it.
+#   --without-sdk           leaves the Claude Agent SDK out; the program loads it from the folder it
+#                           is in (src/core/agent/sdk-module.ts)
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${1:-$ROOT/dist/vitrine}
+TARGET=
+APART=
+OUT=$ROOT/dist/vitrine
+while [ $# -gt 0 ]; do
+  case $1 in
+    --target)
+      TARGET=${2:-}
+      [ -n "$TARGET" ] || { echo "build-bin: --target needs a name, such as bun-linux-arm64" >&2; exit 2; }
+      shift
+      ;;
+    --without-sdk) APART=1 ;;
+    -*) echo "build-bin: unknown option $1" >&2; exit 2 ;;
+    *) OUT=$1 ;;
+  esac
+  shift
+done
+
+# The machine's own target, in Bun's words. One built for it is started below.
+case $(uname -s)-$(uname -m) in
+  Darwin-arm64) OWN=bun-darwin-arm64 ;;
+  Darwin-x86_64) OWN=bun-darwin-x64 ;;
+  Linux-aarch64 | Linux-arm64) OWN=bun-linux-arm64 ;;
+  Linux-x86_64) OWN=bun-linux-x64 ;;
+  *) OWN= ;;
+esac
+case ${TARGET:-$OWN} in "$OWN" | "$OWN-baseline") RUNS=1 ;; *) RUNS= ;; esac
+case $TARGET in bun-linux-*) SIGN= ;; *) SIGN=1 ;; esac
+if [ "$(uname -s)" != Darwin ]; then
+  case $TARGET in
+    bun-darwin-*) echo "build-bin: a program for a Mac must be signed, which only a Mac does: build $TARGET there" >&2; exit 1 ;;
+  esac
+fi
+
 PIN=$("$ROOT/scripts/pinned-bun" --pin)
 BUN=$("$ROOT/scripts/pinned-bun" --path)
 
@@ -28,11 +67,13 @@ fi
 
 rm -f "$OUT"
 cd "$ROOT"
+[ -z "$TARGET" ] || set -- "--target=$TARGET"
+[ -z "$APART" ] || set -- "$@" --external @anthropic-ai/claude-agent-sdk --define VITRINE_SDK_APART=true
 # The program is started in folders that are not its own (a hook runs in the repository a session
 # works in), so it takes nothing from a `.env` or a `bunfig.toml` there.
-"$BUN" build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --define "VITRINE_COMMIT=\"$COMMIT\"" src/cli/main.ts --outfile "$OUT"
+"$BUN" build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --define "VITRINE_COMMIT=\"$COMMIT\"" "$@" src/cli/main.ts --outfile "$OUT"
 
-if [ "$(uname -s)" = Darwin ]; then
+if [ "$(uname -s)" = Darwin ] && [ -n "$SIGN" ]; then
   if ! SIGNED=$(codesign --force --sign - --identifier vitrine "$OUT" 2>&1 &&
     codesign --verify --strict "$OUT" 2>&1); then
     rm -f "$OUT"
@@ -41,6 +82,10 @@ if [ "$(uname -s)" = Darwin ]; then
   fi
 fi
 
+if [ -z "$RUNS" ]; then
+  echo "$OUT: built for $TARGET with Bun $PIN, and not started: this machine cannot run it"
+  exit 0
+fi
 SAYS=$("$OUT" --version 2>&1) || SAYS="exit $?: $SAYS"
 case $SAYS in
   *"built with Bun $PIN") echo "$SAYS" ;;

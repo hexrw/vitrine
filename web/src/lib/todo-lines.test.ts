@@ -10,6 +10,7 @@ import type {
   TodoItem,
   TodoSession,
 } from '@shared/types';
+import { marksOf } from './card-mark';
 import type { Ask } from './panel';
 import { groupTodo } from './todo';
 import {
@@ -18,6 +19,8 @@ import {
   dialogWords,
   groupSections,
   lineLook,
+  lineMark,
+  lineSessionId,
   openSections,
   searchLines,
   stepLine,
@@ -147,6 +150,24 @@ describe('the open view’s sections', () => {
     expect(countLines(openSections(OPEN, NOW))).toBe(9);
   });
 
+  test('a question its session went on without stands apart, says with what, and is not counted', () => {
+    const wentOn = { text: 'Kept it under the items.', at: NOW };
+    const quiet = item('w', { kind: 'question', defaultAction: 'wait', wentOn });
+    const groups = groupTodo([quiet, item('a')], 'session');
+    const sections = openSections({ ...OPEN, groups }, NOW);
+    expect(sections.map((s) => [s.key, s.lines.map((l) => l.key)])).toContainEqual([
+      'went-on',
+      ['w'],
+    ]);
+    expect(sections.find((s) => s.key === 'session-s')?.lines.map((l) => l.key)).toEqual(['a']);
+    expect(countLines(sections)).toBe(8);
+    const look = lineLook({ kind: 'item', key: 'w', item: quiet }, NOW, false);
+    expect(look.second).toBe('Went on with: Kept it under the items');
+    // Alone in its group, it leaves no empty heading behind.
+    const alone = openSections({ ...OPEN, groups: groupTodo([quiet], 'session') }, NOW);
+    expect(alone.map((s) => s.key)).not.toContain('session-s');
+  });
+
   test('nothing listed, no section', () => {
     const none = { asks: [], screens: [], system: [], automation: [], reminders: [], groups: [] };
     const rest = { checks: [], improvements: [], waiting: [], waitingGone: [] };
@@ -221,7 +242,8 @@ describe('a line’s look', () => {
   });
 
   test('a dialog in one line: the question, the call, or what it waits for', () => {
-    expect(dialogWords(dialog())).toBe('Bash: git push');
+    // As the session's row in the Sessions list asks it (lib/session-row.ts).
+    expect(dialogWords(dialog())).toBe('Run git push?');
     const asking = { questions: [{ question: 'Which port?', options: [] }] };
     expect(
       dialogWords(dialog({ kind: 'question', tool: null, action: null, asking: asking as never })),
@@ -229,11 +251,17 @@ describe('a line’s look', () => {
     expect(dialogWords(dialog({ tool: null, action: null }))).toBe('permission prompt');
     // A file is named by its end; a plan says that it is one.
     expect(dialogWords(dialog({ tool: 'Edit', action: '/srv/shop/src/price/round.ts' }))).toBe(
-      'Edit: price/round.ts',
+      'Edit round.ts?',
     );
     expect(dialogWords(dialog({ kind: 'other', tool: 'ExitPlanMode', action: null }))).toBe(
       'Claude has a plan for you to approve',
     );
+  });
+
+  test('a held permission reads as one, whatever Claude Code calls what it waits for', () => {
+    const other = dialog({ kind: 'other', tool: null, action: null });
+    const held = { kind: 'permission', tool: 'Bash', target: 'git push', questions: null } as const;
+    expect(dialogWords(other, held)).toBe('Run git push?');
   });
 
   test('a request held here says its question before the list read last knows it', () => {
@@ -248,8 +276,77 @@ describe('a line’s look', () => {
         notes: null,
       },
     ];
-    expect(dialogWords(early, { kind: 'question', questions })).toBe('Where to?');
-    expect(dialogWords(early, { kind: 'plan', questions: null })).toMatch(/^Claude has a plan/);
+    const held = { kind: 'question', tool: 'AskUserQuestion', target: null, questions } as const;
+    expect(dialogWords(early, held)).toBe('Where to?');
+    expect(dialogWords(early, { ...held, kind: 'plan', questions: null })).toMatch(
+      /^Claude has a plan/,
+    );
+  });
+
+  test('a permission held here says its call before the list read last knows it', () => {
+    const early = dialog({ tool: null, action: null, waitingFor: 'permission to run Bash' });
+    expect(dialogWords(early)).toBe('permission to run Bash');
+    const held = { kind: 'permission', tool: 'Bash', questions: null } as const;
+    expect(dialogWords(early, { ...held, target: 'cd /srv/shop && bun run build' })).toBe(
+      'Run bun run build?',
+    );
+    // Nothing one line can say of it: what its card asks.
+    expect(dialogWords(early, { ...held, target: null })).toBe('Run a command?');
+  });
+
+  test('open under its line, an item says there what its detail does not', () => {
+    const open = (it: TodoItem, named: boolean) =>
+      lineLook({ kind: 'item', key: it.record.id, item: it }, NOW, named, true).second;
+    const of = session('s', { name: 'Fix the cart' });
+    const asks = item('q', { kind: 'question', defaultAction: 'keep it' }, of);
+    // What it does meanwhile stands over its answer field, with the button that agrees to it.
+    expect(open(asks, false)).toBe('Question');
+    expect(open(item('a', { to: 'Design' }, of), false)).toBe('Send a message, to Design');
+    expect(open(item('a', {}, of), true)).toBe('Fix the cart');
+    const entry = { key: 'a', kind: 'missed', title: 'T', why: 'W', at: NOW } as TodoAutomation;
+    const line = { kind: 'automation', key: 'a', entry } as const;
+    expect(lineLook(line, NOW, true, true).second).toBe('Missed run');
+  });
+});
+
+describe('whose a line is, as the mark at its left', () => {
+  const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+  const marks = marksOf(
+    [{ id: 'd', name: 'Session d', cwd: '/x', ticket: null, icon: bug } as unknown as SessionCard],
+    [],
+  );
+  const lines = openSections(OPEN, NOW).flatMap((s) => s.lines);
+  const of = (kind: string) => {
+    const line = lines.find((l) => l.kind === kind);
+    if (!line) throw new Error(`no ${kind}`);
+    return lineMark(line, marks);
+  };
+
+  test('its session’s, with the icon the board has for it', () => {
+    expect(of('dialog')).toEqual({ icon: bug, label: 'Session d', seed: 'd' });
+    expect(of('item')).toEqual({ icon: null, label: 'Session s', seed: 's' });
+    expect(of('system')?.seed).toBe('y');
+    expect(of('check')?.seed).toBe('c');
+    expect(of('answers')?.seed).toBe('w');
+  });
+
+  test('the session a line leads to is the one it is marked with', () => {
+    for (const line of lines) {
+      expect(lineSessionId(line) ?? undefined).toBe(lineMark(line, marks)?.seed);
+    }
+  });
+
+  test('a session that asks before Claude has started: the mark of its card', () => {
+    expect(of('screen')).toEqual({ icon: null, label: 'Print the labels', seed: 'h1' });
+  });
+
+  test('none for a routine, a batch and a reminder about no session', () => {
+    expect(of('automation')).toBeNull();
+    expect(of('improvement')).toBeNull();
+    expect(of('reminder')).toBeNull();
+    const about = { sessionId: 'd', sessionTitle: 'Session d' };
+    const entry = { ...OPEN.reminders[0], links: about } as unknown as ReminderEntry;
+    expect(lineMark({ kind: 'reminder', key: 'r', entry }, marks)?.icon).toEqual(bug);
   });
 });
 

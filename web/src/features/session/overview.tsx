@@ -1,5 +1,7 @@
+import { waitsOnOwner } from '@shared/late-answer';
 import type {
   ActivityResponse,
+  ContinuedSession,
   Item,
   LinkedPullRequest,
   LinkedWorkItem,
@@ -20,14 +22,17 @@ import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
 import { StateShape } from '@/components/state-shape';
 import { StatusDot } from '@/components/status-dot';
+import { TextParts } from '@/components/text-parts';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { prNumber, RecordTitle } from '@/components/work-chips';
 import { PullRequestHover, WorkItemHover } from '@/components/work-hover';
+import { SessionAnswered } from '@/features/answers/answered-list';
 import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { archivedLine } from '@/lib/archived';
 import { STATUS_LABEL } from '@/lib/board';
 import { splitPath } from '@/lib/diff';
@@ -35,6 +40,7 @@ import { ago, stamp } from '@/lib/format';
 import { EVIDENCE, NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
 import { CHECK_LABEL, DID_NOT_PASS, NOTHING_CHECKED, VERIFIED } from '@/lib/glossary-checks';
 import { ANSWER } from '@/lib/glossary-story';
+import { LATE } from '@/lib/glossary-todo';
 import { displayTitle, lastActive } from '@/lib/names';
 import {
   type CriterionLine,
@@ -45,6 +51,7 @@ import {
   overviewSummary,
   proofTiles,
   summaryParts,
+  tileColumns,
 } from '@/lib/overview';
 import { criteriaMet } from '@/lib/rows';
 import { duration, sessionStart } from '@/lib/timeline';
@@ -54,6 +61,7 @@ import { stateLine, verifiedView } from '@/lib/verified';
 import { pullRequestChips, type StatusChip, workItemChips, worstChip } from '@/lib/work-status';
 import { Tile } from './evidence-strip';
 import { NeedsBadge, NeedsDetail } from './needs-panel';
+import { GROUP_NAME } from './row-look';
 import { useHideSession } from './session-actions';
 import { SessionHeading } from './session-heading';
 import { type SessionTodo, SessionTodoRows } from './session-todo';
@@ -70,12 +78,18 @@ const openRow = (key: string) => () => {
 const ROW_LINK =
   'rounded-sm text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
 
-/** A line of the answer block: the gutter, the words, the facts at one right edge. */
+/** A row of the answer block: its icon, the words, the facts at one right edge. */
 const LINE =
-  'grid min-h-(--row-h) min-w-0 grid-cols-[var(--gutter-w)_minmax(0,1fr)_auto] items-center gap-x-2 text-sm pointer-coarse:min-h-11';
+  'grid min-h-(--group-row-h) min-w-0 grid-cols-[var(--gutter-w)_minmax(0,1fr)_auto] items-center gap-x-2 px-(--group-pad) text-sm';
+/** The last row of a group, which leads to all of it. */
+const MORE_ROW =
+  'flex h-(--group-row-h) w-full items-center px-(--group-pad) text-left text-link text-xs outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
 
-/** The one summary, six lines (four on a phone) until asked for the rest, and where it came from. */
-function Summary({ summary }: { summary: OverviewSummary }) {
+/**
+ * The one summary, six lines (four on a phone) until asked for the rest, and where it came from.
+ * `beside`: the criteria stand beside it where there is room, which makes its lines shorter.
+ */
+function Summary({ summary, beside }: { summary: OverviewSummary; beside: boolean }) {
   const [all, setAll] = useState(false);
   const [cut, setCut] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -121,28 +135,21 @@ function Summary({ summary }: { summary: OverviewSummary }) {
         data-answer-summary=""
         className={cn(
           'max-w-(--chat-prose) whitespace-pre-line break-words text-base [&>*+*]:mt-1',
-          // Six lines at a desk: its last point says that it works. A phone's first screen has room
-          // for four.
-          !all && 'line-clamp-6 phone:line-clamp-4',
+          // Six lines at a desk: its last point says that it works. Beside the criteria that takes
+          // eight, and their column is as tall. A phone's first screen has room for four.
+          !all && cn('line-clamp-6 phone:line-clamp-4', beside && '@2xl:line-clamp-8'),
         )}
       >
-        {summaryParts(summary.text).map((part) =>
-          part.kind === 'list' ? (
-            <ul key={part.lines[0]?.at} className="list-disc pl-5">
-              {part.lines.map((line) => (
-                <li key={line.at}>{line.text}</li>
-              ))}
-            </ul>
-          ) : (
-            <p key={part.lines[0]?.at}>{part.lines.map((line) => line.text).join('\n')}</p>
-          ),
-        )}
+        <TextParts parts={summaryParts(summary.text)} />
       </div>
     </div>
   );
 }
 
-/** What the session is for, in one line over its summary; its goal and criteria are a press away. */
+/**
+ * What the session is for, in one line over its summary, two on a phone; its goal and criteria are a
+ * press away.
+ */
 function Goal({ text }: { text: string }) {
   return (
     <p data-answer-goal="" className="mb-2 flex min-w-0 items-baseline gap-x-1.5 text-sm">
@@ -152,9 +159,9 @@ function Goal({ text }: { text: string }) {
         data-touch=""
         title={text}
         onClick={openRow('goal')}
-        className={cn(ROW_LINK, 'min-w-0 font-semibold')}
+        className={cn(ROW_LINK, 'min-w-0 text-left font-semibold')}
       >
-        <span className="block truncate">{text}</span>
+        <span className="block truncate phone:line-clamp-2 phone:whitespace-normal">{text}</span>
       </button>
     </p>
   );
@@ -209,7 +216,7 @@ function WorkLines({
       : null,
   ].filter((p) => p !== null);
   return (
-    <div data-answer-work="" className="grid min-w-0">
+    <div data-answer-work="" className="grouped-rows min-w-0">
       {ownPr && (
         <div className={LINE}>
           <GitPullRequest
@@ -255,7 +262,7 @@ function WorkLines({
           type="button"
           data-touch=""
           onClick={openRow('links')}
-          className={cn(ROW_LINK, 'ml-[calc(var(--gutter-w)+0.5rem)] w-fit py-1 text-xs')}
+          className={cn(MORE_ROW, 'pl-[calc(var(--group-pad)+var(--gutter-w)+0.5rem)]')}
         >
           {rest.join(', ')}
         </button>
@@ -359,29 +366,43 @@ function Proof({
   );
 }
 
-/** The newest evidence as tiles, a video first; the rest a press away. */
+const TILE_COLUMNS = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' } as const;
+
+/**
+ * The newest evidence as tiles, a video first; the rest a press away. On a phone two beside each
+ * other, the first as wide as both where their number is odd.
+ */
 function EvidenceTiles({ items }: { items: readonly Item[] }) {
   const tiles = proofTiles(items);
   if (tiles.length === 0) return null;
   return (
-    <div className="grid min-w-0 gap-2">
-      <div className="flex items-baseline gap-2">
-        <h2 className="type-section">{EVIDENCE}</h2>
+    <div className="min-w-0">
+      <div className={cn(GROUP_NAME, 'flex items-baseline gap-2')}>
+        <h2>{EVIDENCE}</h2>
         {items.length > tiles.length && (
           <button
             type="button"
             data-touch=""
             onClick={openRow('evidence')}
-            className={cn(ROW_LINK, 'text-xs')}
+            className={cn(ROW_LINK, 'font-normal text-xs')}
           >
             {ANSWER.showAll(items.length)}
           </button>
         )}
       </div>
-      <div data-hero-proof="" className="grid min-w-0 grid-cols-4 gap-2 phone:grid-cols-2">
-        {tiles.map((item) => (
-          <Tile key={item.id} item={item} />
-        ))}
+      <div className="grouped grouped-rows min-w-0 p-(--group-pad)">
+        <div
+          data-hero-proof=""
+          className={cn(
+            'grid min-w-0 gap-3 phone:grid-cols-2',
+            TILE_COLUMNS[tileColumns(tiles.length)],
+            tiles.length % 2 === 1 && 'phone:*:first:col-span-2',
+          )}
+        >
+          {tiles.map((item) => (
+            <Tile key={item.id} item={item} />
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -401,38 +422,37 @@ function FilesChanged({
   const { files, more } = changedFiles(diff);
   if (files.length === 0) return null;
   return (
-    <div data-answer-files="" className="grid min-w-0">
-      <h2 className="type-section pb-1">{ANSWER.files}</h2>
-      <ul className="grid min-w-0">
-        {files.map((file) => {
-          const { dir, name } = splitPath(file.path);
-          return (
-            <li key={file.path} className={LINE}>
-              <span aria-hidden="true" />
-              <span title={file.path} className="flex min-w-0 font-mono text-xs">
-                <span className="min-w-0 truncate text-muted-foreground">{dir}</span>
-                <span className="shrink-0">{name}</span>
-              </span>
-              <span className="fact grid grid-cols-[repeat(2,minmax(5ch,auto))] gap-1 text-right">
-                <span className="text-(--code-inserted)">
-                  {file.added === null ? '' : `+${file.added}`}
+    <div data-answer-files="" className="min-w-0">
+      <h2 className={GROUP_NAME}>{ANSWER.files}</h2>
+      <div className="grouped grouped-rows min-w-0">
+        <ul className="grouped-rows min-w-0">
+          {files.map((file) => {
+            const { dir, name } = splitPath(file.path);
+            return (
+              <li
+                key={file.path}
+                className="grid min-h-(--group-row-h) min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-(--group-pad)"
+              >
+                <span title={file.path} className="flex min-w-0 font-mono text-xs">
+                  <span className="min-w-0 truncate text-muted-foreground">{dir}</span>
+                  <span className="shrink-0">{name}</span>
                 </span>
-                <span className="text-(--code-deleted)">
-                  {file.removed === null ? '' : `−${file.removed}`}
+                <span className="fact grid grid-cols-[repeat(2,minmax(5ch,auto))] gap-1 text-right">
+                  <span className="text-(--code-inserted)">
+                    {file.added === null ? '' : `+${file.added}`}
+                  </span>
+                  <span className="text-(--code-deleted)">
+                    {file.removed === null ? '' : `−${file.removed}`}
+                  </span>
                 </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      <button
-        type="button"
-        data-touch=""
-        onClick={openRow('changes')}
-        className={cn(ROW_LINK, 'ml-[calc(var(--gutter-w)+0.5rem)] w-fit py-1 text-xs')}
-      >
-        {more > 0 ? ANSWER.moreFiles(more) : ANSWER.changes}
-      </button>
+              </li>
+            );
+          })}
+        </ul>
+        <button type="button" data-touch="" onClick={openRow('changes')} className={MORE_ROW}>
+          {more > 0 ? ANSWER.moreFiles(more) : ANSWER.changes}
+        </button>
+      </div>
     </div>
   );
 }
@@ -458,6 +478,8 @@ export function Overview({
   branches = [],
   rewoundFrom = [],
   rewoundTo = null,
+  continuedIn,
+  continuedFrom,
 }: {
   session: Session;
   /** Its thread: what it was branched from, and its branches (SessionResponse). */
@@ -466,6 +488,9 @@ export function Overview({
   /** What a rewind left of it, and the session that went on in its place. */
   rewoundFrom?: readonly RewoundSession[];
   rewoundTo?: RewoundSession | null;
+  /** The other session of a fresh start from a handoff. */
+  continuedIn?: ContinuedSession | undefined;
+  continuedFrom?: ContinuedSession | undefined;
   /**
    * What it asks of the owner as To do has it (useSessionTodo): its rows answered and acted on
    * here. Null shows the request alone.
@@ -494,7 +519,8 @@ export function Overview({
   const open: readonly WorkRecord[] = todo?.loaded
     ? todo.items.map((i) => i.record)
     : (work?.records ?? []).filter((r) => r.state === 'open');
-  const questions = open.filter((r) => r.kind === 'question').length;
+  const questions = open.filter((r) => r.kind === 'question' && waitsOnOwner(r)).length;
+  const wentOn = open.some((r) => !waitsOnOwner(r));
   const actions = open.filter((r) => r.kind === 'action').length;
   const reminders = todo?.reminders.length ?? 0;
   const summary = overviewSummary(session.summary, activity?.facts ?? null);
@@ -513,10 +539,15 @@ export function Overview({
   // Archived: a quiet line with Bring back. Opening the page leaves it archived.
   const archived = archivedLine(session, archiveAfterDays, now);
   const hide = useHideSession(session);
+  const proof = (
+    <Proof records={records} checksLinked={work?.checksLinked === true} activity={activity} />
+  );
+  // One under the other on a phone: whether it is done comes before what it says of itself.
+  const proofFirst = usePhoneLayout() && proved;
 
   return (
-    <section aria-labelledby="overview-title" className="grid min-w-0 gap-4">
-      <div className="min-w-0">
+    <section aria-labelledby="overview-title" className="grid min-w-0 gap-5">
+      <div className="min-w-0 px-1">
         <div className="flex items-center gap-2">
           <ChangeIconButton
             target={{
@@ -586,6 +617,8 @@ export function Overview({
           branches={branches}
           rewoundFrom={rewoundFrom}
           rewoundTo={rewoundTo}
+          continuedIn={continuedIn}
+          continuedFrom={continuedFrom}
         />
         {archived && (
           <p
@@ -609,23 +642,30 @@ export function Overview({
           todo={todo}
         />
       )}
-      <SessionWaitingAnswers
-        sessionId={session.id}
-        className="rounded-lg border bg-(--card-nested) px-3 py-2.5"
-      />
+      {wentOn && todo && (
+        <section aria-labelledby="went-on-title" className="card card-pad-compact text-sm">
+          <h2 id="went-on-title" className="type-section">
+            {LATE.section}
+          </h2>
+          <SessionTodoRows todo={todo} quiet />
+        </section>
+      )}
+      <SessionWaitingAnswers sessionId={session.id} className="card card-pad-compact" />
 
-      {/* The claim, and beside it what stands behind it; then where the work is. */}
-      <div data-answer-line="" className="@container grid min-w-0 gap-4">
+      {/* One group: the claim, and beside it what stands behind it, over it on a phone; then where
+          the work is. */}
+      <div data-answer-line="" className="grouped grouped-rows @container min-w-0">
         <div
           className={cn(
-            'grid min-w-0 gap-x-8 gap-y-3',
+            'grid min-w-0 gap-x-8 gap-y-3 p-(--group-pad)',
             proved && '@2xl:grid-cols-[minmax(0,1fr)_17rem]',
           )}
         >
+          {proofFirst && proof}
           <div className="min-w-0">
             {goal && <Goal text={goal} />}
             {summary ? (
-              <Summary key={summary.source} summary={summary} />
+              <Summary key={summary.source} summary={summary} beside={proved} />
             ) : !activity ? (
               <div role="status" aria-label="Loading the summary" className="grid gap-2">
                 <p className="text-muted-foreground text-xs">{SUMMARY}</p>
@@ -638,10 +678,12 @@ export function Overview({
               </p>
             )}
           </div>
-          <Proof records={records} checksLinked={work?.checksLinked === true} activity={activity} />
+          {!proofFirst && proof}
         </div>
         <WorkLines items={work?.workItems ?? []} prs={work?.pullRequests ?? []} />
       </div>
+      {/* What was asked and settled comes after what the session is for. */}
+      <SessionAnswered sessionId={session.id} />
       <EvidenceTiles items={items} />
       <FilesChanged sessionId={session.id} activity={activity} />
     </section>
@@ -671,7 +713,12 @@ function WaitingBlock({
     actions > 0 ? count(actions, 'action item', 'action items') : null,
   ].filter((c) => c !== null);
   return (
-    <CardFrame as="section" tone="waiting" aria-labelledby="waiting-title" className="text-sm">
+    <CardFrame
+      as="section"
+      tone="waiting"
+      aria-labelledby="waiting-title"
+      className="rounded-(--card-radius) py-3 text-sm"
+    >
       <h2 id="waiting-title" className="type-section">
         {NEEDS_YOU}
         {counts.length > 0 && (
@@ -685,7 +732,7 @@ function WaitingBlock({
           hostedId={todo?.hostedId}
         />
       )}
-      {todo && <SessionTodoRows todo={todo} />}
+      {todo && <SessionTodoRows todo={todo} below={waiting} />}
     </CardFrame>
   );
 }

@@ -7,130 +7,33 @@
 // being recorded; the hooks, the heavy slot and archiving run as before.
 //
 // Advanced mode is the `advancedMode` setting (src/shared/settings-registry.ts); a browser may
-// keep its own choice, and a phone is always simple, paired or not (lib/device.ts). Loads with the column: types only
-// from the modules it names.
+// keep its own choice, and a phone is always simple, paired or not (lib/device.ts). The mode itself
+// and the answers the column needs (pages, its buttons, keys, parts of a page) are in modes-shell.ts,
+// which the first load carries; this file, with the rest, exports them too. Types only from the
+// other modules it names.
 
-import type { AppSettings, SettingGroupId, SidebarItem } from '@shared/types';
+import type { AppSettings, SettingGroupId } from '@shared/types';
 import type { ReminderAction } from './agenda';
 import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
 import type { InboxAction, InboxPageAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
+import type { LessonAction, StepAction } from './long';
+import {
+  type Belongs,
+  KEYS,
+  type ModeContext,
+  type PagePath,
+  shows,
+  type Table,
+} from './modes-shell';
 import type { PreparedAction } from './prepared-prompts';
 import type { SavedAction } from './saved-prompts';
 import type { BarAction, ChoiceAction, HeadingAction, PageAction } from './session-menu';
+import type { MemberAction, TeamPageAction } from './team-page';
 import type { TodoAction } from './todo-menu';
 
-export type Mode = 'simple' | 'advanced';
-
-/**
- * Where something belongs: in both modes, in Advanced mode only, in Advanced mode and, while the
- * vault is on (its setting), in the simple mode too, in Advanced mode and on a phone or a paired
- * device whatever its mode, or in Advanced mode at the Mac only ('mac': all it does is on the
- * Mac-only list, src/server/mac-only.ts, so no paired device is offered it).
- */
-export type Belongs = 'both' | 'advanced' | 'vault' | 'device' | 'mac';
-
-type Table<K extends string> = Readonly<Record<K, Belongs>>;
-
-/** What decides whether something shows: the mode on this screen and whether the vault is on. */
-export interface ModeContext {
-  mode: Mode;
-  vault: boolean;
-  /** This is a phone or a paired device; absent: neither. */
-  device?: boolean;
-  /** This is a paired device, whatever its screen; absent: it is not. */
-  paired?: boolean;
-}
-
-/** The vault opens only on the Mac, so on a paired device it counts as off whatever its setting. */
-export const modeContext = (
-  mode: Mode,
-  vaultOn: boolean,
-  paired: boolean,
-  phone = false,
-): ModeContext => ({
-  mode,
-  vault: vaultOn && !paired,
-  device: paired || phone,
-  ...(paired ? { paired } : {}),
-});
-
-/** Every route of web/src/router.tsx, by its path. */
-export const PAGES = {
-  // Where `/` goes: the start page, which is never Everything in the simple mode (startIn).
-  '/': 'both',
-  '/everything': 'advanced',
-  // A session's own page (its videos, screenshots, checks): reached from the session's menu, its
-  // Overview and a search hit, with no entry in the column.
-  '/s/$id': 'both',
-  // A ticket's and a work item's page: reached from a session, a search hit or To do.
-  '/t/$ticket': 'both',
-  '/w/$id': 'both',
-  '/sessions/{-$id}': 'both',
-  // The old address of Sessions, which sends on to it.
-  '/terminals/{-$id}': 'both',
-  '/todo': 'both',
-  // What waits on the owner, one at a time: To do's own cards, reached from To do and the palette.
-  '/panel': 'both',
-  // A box for a prompt, in a small window of the desktop app.
-  '/capture': 'both',
-  '/inbox': 'both',
-  '/search': 'both',
-  '/settings': 'both',
-  '/usage': 'both',
-  '/guide': 'both',
-  '/vault': 'vault',
-  '/calendar': 'advanced',
-  '/agenda': 'advanced',
-  '/routines': 'advanced',
-  '/improvements': 'advanced',
-  '/master': 'advanced',
-  '/master/memory': 'advanced',
-  '/days': 'advanced',
-  '/projects': 'advanced',
-  '/p/$id': 'advanced',
-  '/skills/{-$id}': 'advanced',
-  '/skills/plugins/{-$plugin}': 'advanced',
-  '/data': 'mac',
-  '/storage': 'advanced',
-  '/trash': 'advanced',
-} as const satisfies Table<string>;
-
-export type PagePath = keyof typeof PAGES;
-
-/** The column's parts that are not pages of the owner's order. */
-export type ColumnPart = 'search' | 'master' | 'helper' | 'shortcuts' | 'theme' | 'mode';
-
-/** The column: its pages (the owner's order, lib/sidebar.ts) and its other buttons. */
-export const COLUMN: Table<SidebarItem | ColumnPart> = {
-  board: 'advanced',
-  unread: 'advanced',
-  inbox: 'both',
-  todo: 'both',
-  calendar: 'advanced',
-  routines: 'advanced',
-  improvements: 'advanced',
-  vault: 'vault',
-  sessions: 'both',
-  skills: 'advanced',
-  days: 'advanced',
-  projects: 'advanced',
-  usage: 'both',
-  data: 'mac',
-  storage: 'advanced',
-  trash: 'advanced',
-  // How to do something in the app: a newcomer's page as much as anyone's.
-  guide: 'both',
-  settings: 'both',
-  search: 'both',
-  master: 'advanced',
-  // The helper is how a newcomer finds and changes things (the plan keeps it).
-  helper: 'both',
-  shortcuts: 'both',
-  theme: 'both',
-  mode: 'both',
-};
+export * from './modes-shell';
 
 /** The palette's pages and actions (features/palette/command-palette.tsx), by id; `x:` ids by prefix. */
 export const PALETTE = {
@@ -151,13 +54,18 @@ export const PALETTE = {
   days: 'advanced',
   projects: 'advanced',
   usage: 'both',
+  limits: 'both',
   data: 'mac',
   storage: 'advanced',
+  worktrees: 'advanced',
   guide: 'both',
   settings: 'both',
+  notifications: 'both',
   // Settings' Remote access, and Pair a device there: in both modes, as the group is.
   'remote-access': 'both',
   'remote-pair': 'both',
+  'keep-mac-awake': 'both',
+  'restart-session-daemon': 'both',
   // Settings' Computers, and the two halves of linking there (left out on a paired device).
   computers: 'both',
   'computer-link': 'both',
@@ -175,6 +83,9 @@ export const PALETTE = {
   // Reminders live on the Calendar page.
   remind: 'advanced',
   calendar: 'advanced',
+  map: 'both',
+  // Places are made at a desk.
+  'map-tidy': 'advanced',
   routines: 'advanced',
   'new-routine': 'advanced',
   agenda: 'advanced',
@@ -185,6 +96,8 @@ export const PALETTE = {
   'improve-apply-all': 'mac',
   'improve-prune-now': 'mac',
   vault: 'vault',
+  // Offered while a session is long-living.
+  'long-pause-all': 'both',
   'vault-lock': 'vault',
   'vault-new-entry': 'vault',
   'vault-new-mailbox': 'vault',
@@ -211,9 +124,14 @@ export const PALETTE = {
   keys: 'both',
   // The switch between the modes.
   mode: 'both',
-  // A project's page, and a new session in a project's folder.
+  // A project's page, its tickets, and a new session in its folder.
   'project:': 'advanced',
+  'tickets:': 'mac',
   'new-in:': 'both',
+  // A team's page; making one is arranging the list, as a group is.
+  'team:': 'both',
+  'new-team': 'advanced',
+  'message-team:': 'both',
   // Carry on after the Mac slept, one entry per session with a held carry-on.
   'carry-on:': 'both',
 } as const satisfies Table<string>;
@@ -228,6 +146,8 @@ export const MENUS: {
   session: Table<BarAction>;
   choice: Table<ChoiceAction>;
   heading: Table<HeadingAction>;
+  team: Table<TeamPageAction>;
+  member: Table<MemberAction>;
   page: Table<PageAction>;
   todo: Table<TodoAction>;
   inbox: Table<InboxAction>;
@@ -237,7 +157,23 @@ export const MENUS: {
   prepared: Table<PreparedAction>;
   message: Table<MessageAction>;
   saved: Table<SavedAction>;
+  lesson: Table<LessonAction>;
+  longStep: Table<StepAction>;
 } = {
+  // A lesson of a long-living session, on its page (lib/long.ts).
+  lesson: {
+    edit: 'both',
+    pin: 'both',
+    unpin: 'both',
+    keep: 'both',
+    drop: 'both',
+    suggest: 'both',
+    share: 'both',
+    unshare: 'both',
+    versions: 'both',
+  },
+  // A step a long-living session has left, on its page: in both modes, as its memory is.
+  longStep: { first: 'both', later: 'both', edit: 'both', done: 'both', drop: 'both' },
   // The Sessions list's rows and the open session's bar.
   session: {
     open: 'both',
@@ -267,8 +203,10 @@ export const MENUS: {
     stop: 'both',
     interrupt: 'both',
     continue: 'both',
+    keepGoing: 'both',
     // Self-compaction and accepting prompts by themselves: their settings are Advanced mode's.
     compact: 'advanced',
+    startFresh: 'advanced',
     wakeUpNow: 'both',
     cancelWakeUp: 'both',
     // A sleep or an archive the session asked for itself, taken back.
@@ -279,7 +217,14 @@ export const MENUS: {
     // Its page, Routines, is Advanced mode's.
     makeRoutine: 'advanced',
     keepAwake: 'both',
+    limitCarryOn: 'both',
     autoAccept: 'advanced',
+    declineAway: 'advanced',
+    // A session of days or weeks; a phone, always simple, makes one normal again.
+    makeLong: 'both',
+    backToNormal: 'both',
+    pauseLong: 'both',
+    goOnLong: 'both',
     // What an Agent SDK session runs with, which its header shows in both modes.
     setMode: 'both',
     setModel: 'both',
@@ -297,6 +242,16 @@ export const MENUS: {
     moveToGroup: 'advanced',
     newGroup: 'advanced',
     leaveGroup: 'advanced',
+    // Teams: making and arranging them is Advanced mode's; what a session made can be opened, and a
+    // session taken out of it, in both.
+    // The submenu, which goes with its entries.
+    team: 'both',
+    addToTeam: 'advanced',
+    newTeam: 'advanced',
+    makeLead: 'advanced',
+    leaveTeam: 'both',
+    showOnMap: 'both',
+    openTeam: 'both',
     choose: 'both',
     markRead: 'both',
     done: 'both',
@@ -322,6 +277,11 @@ export const MENUS: {
     moveToGroup: 'advanced',
     newGroup: 'advanced',
     leaveGroup: 'advanced',
+    // The submenu, which goes with its entries.
+    team: 'both',
+    addToTeam: 'advanced',
+    newTeam: 'advanced',
+    leaveTeam: 'both',
     leaveOut: 'both',
     clear: 'both',
     removeForGoodAll: 'both',
@@ -333,11 +293,43 @@ export const MENUS: {
     newHere: 'both',
     newGroup: 'advanced',
     openProject: 'advanced',
+    openTickets: 'mac',
     changeIcon: 'both',
     rename: 'both',
     moveUp: 'advanced',
     moveDown: 'advanced',
     remove: 'both',
+    // A team's heading, whoever made the team.
+    openTeam: 'both',
+    newInTeam: 'both',
+    renameTeam: 'both',
+    endTeam: 'both',
+    messageTeam: 'both',
+    pauseTeam: 'both',
+    goOnTeam: 'both',
+    teamOfGroup: 'advanced',
+  },
+  // A team's page. A session can make a team by itself, so whoever meets one can write to it, hold it
+  // and stop all of it, whatever the mode.
+  team: {
+    newInTeam: 'both',
+    messageTeam: 'both',
+    pauseTeam: 'both',
+    goOnTeam: 'both',
+    stopTeam: 'both',
+    archiveTeam: 'both',
+    renameTeam: 'both',
+    changeIcon: 'both',
+    endTeam: 'both',
+  },
+  // A member's card there. Who leads it is arranging the team, as on the list.
+  member: {
+    open: 'both',
+    sessionPage: 'both',
+    giveTask: 'both',
+    messageMember: 'both',
+    makeLead: 'advanced',
+    leaveTeam: 'both',
   },
   // A session's own page.
   page: {
@@ -353,6 +345,10 @@ export const MENUS: {
     // Its page, Routines, is Advanced mode's.
     makeRoutine: 'advanced',
     carryOn: 'both',
+    makeLong: 'both',
+    backToNormal: 'both',
+    pauseLong: 'both',
+    goOnLong: 'both',
     continueHere: 'both',
     archive: 'both',
     bringBack: 'both',
@@ -364,6 +360,7 @@ export const MENUS: {
     close: 'both',
     drop: 'both',
     reopen: 'both',
+    change: 'both',
     default: 'both',
     later: 'both',
     back: 'both',
@@ -379,6 +376,12 @@ export const MENUS: {
     decline: 'both',
     wake: 'both',
     carryOn: 'both',
+    allow: 'both',
+    // A team a session made: opened, or ended again.
+    endTeam: 'both',
+    openTeam: 'both',
+    // A restart of the session daemon that a session asked for, called off.
+    cancelRestart: 'both',
     open: 'both',
     go: 'both',
     read: 'both',
@@ -435,6 +438,7 @@ export const PAGE_MENUS = {
   improvement: '/improvements',
   change: '/improvements',
   memory: '/master/memory',
+  ticket: '/p/$id/tickets',
 } as const satisfies Record<string, PagePath>;
 
 /**
@@ -445,8 +449,10 @@ export const PAGE_MENUS = {
 export const KEY_SCOPES: Table<ShortcutScope> = {
   everywhere: 'both',
   board: 'advanced',
+  tickets: 'advanced',
   session: 'both',
   terminals: 'both',
+  map: 'both',
   skills: 'advanced',
   inbox: 'both',
   todo: 'both',
@@ -458,46 +464,6 @@ export const KEY_SCOPES: Table<ShortcutScope> = {
   settings: 'both',
   player: 'both',
   lightbox: 'both',
-};
-
-/**
- * Every key that answers on every page, which goes to a page or opens a panel, and the keys of
- * a shown screen that the simple mode leaves out. A key not named here follows its screen.
- */
-export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
-  help: 'both',
-  palette: 'both',
-  helper: 'both',
-  sidebar: 'both',
-  switcher: 'both',
-  speak: 'both',
-  leaveBox: 'both',
-  search: 'both',
-  nextNeeds: 'both',
-  lineMenu: 'both',
-  filters: 'both',
-  goSettings: 'both',
-  goTerminals: 'both',
-  goTodo: 'both',
-  goInbox: 'both',
-  goUsage: 'both',
-  goVault: 'vault',
-  goBoard: 'advanced',
-  goUnread: 'advanced',
-  goTrash: 'advanced',
-  goDays: 'advanced',
-  goProjects: 'advanced',
-  goData: 'mac',
-  goStorage: 'advanced',
-  goSkills: 'advanced',
-  goMaster: 'advanced',
-  goCalendar: 'advanced',
-  goRoutines: 'advanced',
-  goImprovements: 'advanced',
-  // Back to the board, which the simple mode has not.
-  'session.back': 'advanced',
-  // The Activity panel.
-  'terminals.activity': 'advanced',
 };
 
 /** The Settings page's own sections, which are not groups of the registry. */
@@ -512,6 +478,7 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   mode: 'both',
   appearance: 'both',
   sessions: 'both',
+  notifications: 'both',
   inbox: 'both',
   'chat-hooks': 'both',
   // Remote access: how anyone sets a phone up, so in both modes; on a device only This device.
@@ -532,6 +499,8 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   composio: 'advanced',
   improvements: 'advanced',
   slot: 'advanced',
+  // When this machine is loaded, what waits, and how many sessions run.
+  load: 'advanced',
   providers: 'advanced',
   // Whoever added the app looks here for its keys.
   desktop: 'both',
@@ -546,7 +515,7 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
 export const SIMPLE_SETTINGS: Readonly<
   Partial<Record<SettingGroupId, readonly (keyof AppSettings)[]>>
 > = {
-  sessions: ['sessionDefaultView', 'systemNotifications', 'sessionSleepAfterHours'],
+  sessions: ['sessionDefaultView', 'sessionSleepAfterHours', 'keepMacAwake'],
 };
 
 /** Whether a setting of a group that shows stands on the page here, nothing being searched. */
@@ -554,42 +523,6 @@ export function settingShows(group: string, key: string, ctx: ModeContext): bool
   if (ctx.mode === 'advanced' || ctx.device === true) return true;
   const kept: readonly string[] | undefined = SIMPLE_SETTINGS[group as SettingGroupId];
   return kept === undefined || kept.includes(key);
-}
-
-/** Parts of pages the simple mode shows that it leaves out (each reads this, not the mode). */
-export const PARTS: Table<'activity' | 'slot' | 'listView' | 'herdr'> = {
-  // The Activity panel beside a session.
-  activity: 'advanced',
-  // The heavy slot's mark over the Sessions list and its panel.
-  slot: 'advanced',
-  // The Sessions list's grouping and ordering (its view options).
-  listView: 'advanced',
-  // Bringing sessions over from herdr (Settings' Sessions group).
-  herdr: 'advanced',
-};
-
-/** Whether something that belongs where it does shows; one with no answer shows in Advanced mode only. */
-export function shows(belongs: Belongs | undefined, ctx: ModeContext): boolean {
-  if (belongs === 'both') return true;
-  // The Mac's alone, and the vault, which opens only there: never on a paired device.
-  if (ctx.paired && (belongs === 'mac' || belongs === 'vault')) return false;
-  return (
-    ctx.mode === 'advanced' ||
-    (belongs === 'vault' && ctx.vault) ||
-    (belongs === 'device' && ctx.device === true)
-  );
-}
-
-/** Whether a page opens only on the Mac: on a paired device it says so itself. */
-export const macPage = (path: string | undefined): boolean => {
-  const belongs = (PAGES as Readonly<Record<string, Belongs>>)[path ?? ''];
-  return belongs === 'mac' || belongs === 'vault';
-};
-
-/** Whether a route (its path, as router.tsx names it) shows; the root and not found always do. */
-export function pageShows(path: string | undefined, ctx: ModeContext): boolean {
-  if (!path || !(path in PAGES)) return true;
-  return shows(PAGES[path as PagePath], ctx);
 }
 
 /** Whether a palette entry shows: `project:<id>` by its prefix. */
@@ -619,74 +552,6 @@ export function menuIn<E extends { id: string; sub?: readonly E[] }>(
 export const keyShows = (id: ShortcutId, scope: ShortcutScope, ctx: ModeContext): boolean =>
   shows(KEYS[id] ?? KEY_SCOPES[scope], ctx);
 
-/**
- * Whether a pressed key answers: one named in KEYS by its answer; any other belongs to a screen,
- * which answers only while that screen shows, so a hidden page opened by its address keeps its keys.
- */
-export const keyAnswers = (id: ShortcutId, ctx: ModeContext): boolean => {
-  const own = KEYS[id];
-  return own === undefined || shows(own, ctx);
-};
-
 /** Whether a group of the Settings page shows. */
 export const settingsGroupShows = (id: string, ctx: ModeContext): boolean =>
   shows((SETTINGS_GROUPS as Readonly<Record<string, Belongs>>)[id], ctx);
-
-/** Whether a page or button of the column shows. */
-export const columnShows = (part: SidebarItem | ColumnPart, ctx: ModeContext): boolean =>
-  shows(COLUMN[part], ctx);
-
-/** Whether a part of a shown page shows. */
-export const partShows = (part: keyof typeof PARTS, ctx: ModeContext): boolean =>
-  shows(PARTS[part], ctx);
-
-/** Where `/` goes in a mode: the start page, but Sessions in place of Everything when simple. */
-export function startIn<T extends string>(to: T, mode: Mode): T | '/sessions' {
-  return mode === 'simple' && to === '/everything' ? '/sessions' : to;
-}
-
-/** This browser's own choice, kept in it; absent, it follows the install's setting. */
-export type OwnMode = Mode | null;
-
-export const OWN_MODE_KEY = 'vitrine.mode';
-
-export function parseOwnMode(raw: string | null | undefined): OwnMode {
-  return raw === 'simple' || raw === 'advanced' ? raw : null;
-}
-
-/** What decides the mode on this screen. */
-export interface ModeInputs {
-  /** The install's `advancedMode` setting; undefined while the settings are not read yet. */
-  setting: boolean | undefined;
-  /** This browser's own choice. */
-  own: OwnMode;
-  /** The device always shows the simple view (lib/device.ts alwaysSimple): a phone, first of all. */
-  phone: boolean;
-  /** A device paired through remote access: the install's setting is the Mac's own mode, not its. */
-  paired?: boolean;
-}
-
-/** What a browser with no choice of its own shows: the install's setting; simple on a paired device. */
-const startsAdvanced = (setting: boolean | undefined, paired: boolean): boolean =>
-  !paired && setting === true;
-
-/**
- * The mode here: a phone is always simple; else this browser's choice, else the install's. A paired
- * computer starts simple whatever the install says, and is in Advanced mode only by its own choice.
- */
-export function modeOf({ setting, own, phone, paired = false }: ModeInputs): Mode {
-  if (phone) return 'simple';
-  if (own) return own;
-  return startsAdvanced(setting, paired) ? 'advanced' : 'simple';
-}
-
-/**
- * What a quick switch (the column's foot, the palette, the line on a hidden page) keeps: this
- * browser's own choice, or none once it matches the install's setting again, so the browser goes
- * back to following the install. Settings changes the install's setting itself. A paired device
- * follows nothing: Advanced mode there is always kept as its own choice.
- */
-export function ownChoice(setting: boolean | undefined, on: boolean, paired = false): OwnMode {
-  if (on === startsAdvanced(setting, paired)) return null;
-  return on ? 'advanced' : 'simple';
-}

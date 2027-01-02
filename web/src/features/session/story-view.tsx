@@ -48,16 +48,16 @@ function Step({
     <li
       data-story-step={step.kind}
       data-tone={step.tone}
-      className="grid grid-cols-[3.75rem_0.75rem_minmax(0,1fr)] gap-x-3 pb-3 last:pb-0"
+      className="grid grid-cols-[3.75rem_0.75rem_minmax(0,1fr)] gap-x-3 pb-3.5 last:pb-0 phone:gap-x-2"
     >
       <time
         dateTime={new Date(step.at).toISOString()}
         title={stamp(step.at, now)}
-        className="self-start whitespace-nowrap pt-0.5 fact text-right"
+        className="self-start whitespace-nowrap pt-[3px] fact text-right"
       >
         {clockTime(step.at)}
       </time>
-      <span aria-hidden="true" className="flex justify-center pt-1">
+      <span aria-hidden="true" className="flex justify-center pt-[5px]">
         {node ? (
           <StateShape shape={node} />
         ) : (
@@ -72,7 +72,7 @@ function Step({
       {/* One column no wider than the step: the pictures' auto-fill row would otherwise make it
           as wide as four tiles, and the page would scroll sideways on a phone. */}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-        <p className="min-w-0 break-words text-sm">
+        <p className="min-w-0 break-words text-base">
           <span className="font-semibold">{line.text ? `${line.lead}:` : line.lead}</span>
           {line.text && ` ${line.text}`}
           {line.answer && (
@@ -166,12 +166,22 @@ export function StoryView({
     <div data-story="" className="grid gap-5">
       {storyDays(steps, now).map(({ day, title, steps: ofDay }) => (
         <div key={day} data-story-day={day} className="min-w-0">
-          <h2 className="mb-3 font-semibold text-muted-foreground text-xs">{title}</h2>
-          <ol aria-label={`${STORY.title}, ${title}`} className="grid">
-            {ofDay.map((step) => (
-              <Step key={step.key} step={step} items={items} now={now} control={control?.(step)} />
-            ))}
-          </ol>
+          <h2 className="grouped-head pb-1.5 font-semibold text-muted-foreground text-xs">
+            {title}
+          </h2>
+          <div className="grouped grouped-rows min-w-0 px-(--group-pad) py-3.5">
+            <ol aria-label={`${STORY.title}, ${title}`} className="grid">
+              {ofDay.map((step) => (
+                <Step
+                  key={step.key}
+                  step={step}
+                  items={items}
+                  now={now}
+                  control={control?.(step)}
+                />
+              ))}
+            </ol>
+          </div>
         </div>
       ))}
     </div>

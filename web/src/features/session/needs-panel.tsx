@@ -9,7 +9,7 @@ import { loadMarkdown } from '@/lazy';
 import { toolName } from '@/lib/decisions';
 import { stamp } from '@/lib/format';
 import { ANSWER } from '@/lib/glossary-todo';
-import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
+import { needsTitle, waitedFor } from '@/lib/needs';
 
 const Markdown = lazy(loadMarkdown);
 
@@ -124,11 +124,10 @@ export function NeedsBadge({
   const kind = needs?.kind ?? brief?.kind ?? null;
   const since = needs?.since ?? brief?.since ?? null;
   const waited = waitedFor(since, now);
-  const title = kind ? NEEDS_TITLE[kind] : needsLine(null, waitingFor);
   return (
     <span className="inline-flex items-center gap-1.5 font-sans text-waiting-ink">
       <StatusDot status="waiting" />
-      {title}
+      {needsTitle(kind, waitingFor)}
       {waited && (
         <span className="font-normal" title={since ? `Since ${stamp(since, now)}` : undefined}>
           · {waited}

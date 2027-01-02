@@ -59,6 +59,8 @@ export const WRITE_MS = 60_000;
 const THERE_MS = 5_000;
 /** The link is this computer's, not the way in's: it stands also while remote access is off. */
 const DIRECT = { direct: true };
+/** The most of a JSON answer that is read here before it is sent on. */
+const JSON_MAX = 64 * 1024 * 1024;
 
 /** What of a page's request a route reads. */
 const SENT = [
@@ -85,7 +87,7 @@ export interface LinkDoorOptions {
   db: Db;
   /** The gate's switch: what is held open ends with the link. */
   gate: RemoteSwitch;
-  client: Pick<LinkClient, 'view'>;
+  client: Pick<LinkClient, 'stands'>;
   fetch?: LinkFetch;
   now?: () => number;
   /** Tests make them short. */
@@ -159,9 +161,9 @@ export class LinkDoor {
       const value = c.req.header(name);
       if (value !== undefined) headers[name] = value;
     }
-    // While its line is not live, a write is not sent on trust: a computer that is off would leave
-    // the page not knowing whether it arrived.
-    if (!read && client.view(row.id).state !== 'live' && !(await this.#there(row, authorization))) {
+    // While its line does not stand, a write is not sent on trust: a computer that is off would
+    // leave the page not knowing whether it arrived.
+    if (!read && !client.stands(row.id) && !(await this.#there(row, authorization))) {
       return fail('away');
     }
     return this.#send(row, authorization, {
@@ -303,6 +305,8 @@ export class LinkDoor {
           headers,
           body: body === undefined || body.byteLength === 0 ? undefined : body,
           timeoutMs: read ? readMs : writeMs,
+          // By its one-time id; a draft or a read mark is the same however often.
+          repeatable: true,
           signal,
         }),
         DIRECT,
@@ -311,7 +315,12 @@ export class LinkDoor {
       if (!res) return fail(read ? 'unlinked' : 'unknown');
       status = res.status;
       if (res.headers.get(RELAYED_HEADER) !== null) {
-        return heldAnswer(gate, row.id, passed(res, about), DIRECT);
+        if (!res.body || !isJson(res, about)) {
+          return heldAnswer(gate, row.id, passed(res, about), DIRECT);
+        }
+        const whole = await this.#readWhole(row.id, res.body);
+        if (typeof whole !== 'string') return passed(res, about, whole);
+        return fail(read ? (whole === 'ended' ? 'unlinked' : 'away') : 'unknown');
       }
       // No route's answer: its gate's, or that of what stands before it.
       res.body?.cancel().catch(() => {});
@@ -321,6 +330,48 @@ export class LinkDoor {
       return fail(read || !error.sent ? 'away' : 'unknown');
     } finally {
       this.#record(row.id, method, about, status);
+    }
+  }
+
+  /**
+   * A JSON answer's body, read whole while the link stands, then sent in one piece. It is not wrapped
+   * in a stream that ends with the link: with such answers among them Bun 1.3.14 can crash the whole
+   * server as a page hangs up (sentWhileOn in gate.ts). 'broken': the line broke under it, or it is
+   * larger than any answer of a route.
+   */
+  async #readWhole(
+    computer: string,
+    body: ReadableStream<Uint8Array>,
+  ): Promise<Uint8Array<ArrayBuffer> | 'ended' | 'broken'> {
+    const reader = body.getReader();
+    let ended = false;
+    const stop = () => reader.cancel().catch(() => {});
+    const release = this.#options.gate.hold(
+      computer,
+      () => {
+        ended = true;
+        stop();
+      },
+      DIRECT,
+    );
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (ended) return 'ended';
+        if (done) return new Uint8Array(Buffer.concat(chunks));
+        size += value.byteLength;
+        if (size > JSON_MAX) {
+          stop();
+          return 'broken';
+        }
+        chunks.push(value);
+      }
+    } catch {
+      return ended ? 'ended' : 'broken';
+    } finally {
+      release();
     }
   }
 
@@ -369,8 +420,13 @@ function whyOf(status: number, read: boolean): Failure {
   return read || status < 500 ? 'away' : 'unknown';
 }
 
+/** What a route there says in JSON; a stored file is sent as it comes, whatever is in it. */
+const isJson = (res: Response, path: string): boolean =>
+  !path.startsWith('/files/') &&
+  /^application\/json\b/i.test(res.headers.get('content-type') ?? '');
+
 /** A route's answer there, for a page here: what a page reads of it, and nothing that could act. */
-function passed(res: Response, path: string): Response {
+function passed(res: Response, path: string, body: Bun.BodyInit | null = res.body): Response {
   const headers = new Headers();
   for (const name of PASSED) {
     const value = res.headers.get(name);
@@ -393,7 +449,7 @@ function passed(res: Response, path: string): Response {
     headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
   }
   const bodyless = res.status === 204 || res.status === 304;
-  return new Response(bodyless ? null : res.body, { status: res.status, headers });
+  return new Response(bodyless ? null : body, { status: res.status, headers });
 }
 
 // ------------------------------------------------------------------ the words

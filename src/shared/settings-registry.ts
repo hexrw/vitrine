@@ -3,9 +3,12 @@
 // it (src/core/settings.ts), `vitrine settings --json` prints it, and the Settings page draws its
 // rows from it, so a new setting is added here once. The labels and descriptions are the
 // settings' words on every screen (the glossary rule): the page takes them from here.
+import { AUTO_ACCEPT_KINDS, AUTO_ACCEPT_LABEL } from './auto-accept-words.ts';
 import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
 import { type DesktopProgram, EDITORS, FIRST_FOUND, TERMINALS } from './desktop-programs.ts';
 import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS, QUIET_BY_DEFAULT } from './inbox-kinds.ts';
+import { NEVER_RUN, NEVER_RUN_CHARS, NEVER_RUN_MAX } from './never-run-list.ts';
+import { NOTICE_GROUPS, NOTICES_ON } from './notice-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import {
   ADD_DIRS_OPTION,
@@ -15,6 +18,7 @@ import {
   EFFORT_OPTION,
   FOLDER_PATTERN,
   PERMISSION_OPTION,
+  SDK_ABOUT,
 } from './start-options.ts';
 import { TICKET_START_TEMPLATE } from './ticket-start.ts';
 import type {
@@ -79,6 +83,11 @@ export const SETTING_GROUPS: SettingGroup[] = [
       'One chat that knows every session and manages them: it starts, wakes, stops, puts to sleep, archives and renames sessions, at once when you picked the session with @ and asked, otherwise as a card you press.',
   },
   {
+    id: 'notifications',
+    label: 'Notifications',
+    description: 'What the system tells you while you do something else.',
+  },
+  {
     id: 'inbox',
     label: 'Inbox',
     description: 'What happened and is worth knowing: which kinds come in, how long they stay.',
@@ -99,7 +108,13 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'permissions',
     label: 'Permission prompts',
     description:
-      'Accept Claude Code’s permission prompts by themselves after a wait, so a session nobody watches does not stand still. Off until you choose what to accept.',
+      'What becomes of Claude Code’s permission prompts while nobody watches: accepted by themselves after a wait, or declined while you are away, each off until you turn it on. And the commands no session runs at all.',
+  },
+  {
+    id: 'load',
+    label: 'This machine’s load',
+    description:
+      'When this machine counts as strained or critical, what waits then, and how many sessions may run at once. Storage and backup shows the load now.',
   },
   {
     id: 'scheduling',
@@ -123,7 +138,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     id: 'desktop',
     label: 'Desktop app',
     description:
-      'Used by Vitrine’s own app on this computer (its window, its icon in the menu bar or the tray, the needs-you panel, its notifications, the programs it opens a session’s folder in and its start at login), wherever you change them.',
+      'Used by Vitrine’s own app on this computer (its window, its icon in the menu bar or the tray, the needs-you panel, the programs it opens a session’s folder in and its start at login), wherever you change them.',
   },
   {
     id: 'improvements',
@@ -142,6 +157,7 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'improvements', label: 'Improvements' },
   { value: 'vault', label: 'Vault' },
   { value: 'sessions', label: 'Sessions' },
+  { value: 'map', label: 'Map' },
   { value: 'skills', label: 'Skills' },
   { value: 'days', label: 'Day by day' },
   { value: 'projects', label: 'Projects' },
@@ -233,7 +249,7 @@ const DEFINITIONS: {
     type: 'boolean',
     label: 'Advanced mode',
     description:
-      'Every page: Everything, Day by day, Projects, Skills, Routines, Improvements and the rest. Off, Vitrine shows Sessions, To do, the Inbox, Search, Usage and the Settings a newcomer needs. A phone always shows those only.',
+      'Every page: Everything, Day by day, Projects, Skills, Routines, Improvements and the rest. Off, Vitrine shows Sessions, the Map, To do, the Inbox, Search, Usage and the Settings a newcomer needs. A phone always shows those only.',
     default: false,
   },
   // ------------------------------------------------------------------ appearance
@@ -608,6 +624,26 @@ const DEFINITIONS: {
       { value: 'comfortable', label: 'Comfortable' },
     ],
   },
+  sessionLastWords: {
+    group: 'sessions',
+    of: 'person',
+    section: 'The list',
+    type: 'boolean',
+    label: 'Say what a resting session said last',
+    description:
+      'A session that rests shows the first sentence of its last message under its title, unless its row has something more pressing to say. Off: a resting row shows its title alone.',
+    default: true,
+  },
+  sessionStoppedEarly: {
+    group: 'sessions',
+    of: 'person',
+    section: 'The list',
+    type: 'boolean',
+    label: 'Say when a session may have stopped before the end',
+    description:
+      'A turn that ends on a promise (“I’ll now run the tests.”) with nothing after it is marked on the session’s row and page, with a Keep going button. Vitrine never presses it by itself.',
+    default: true,
+  },
   sessionDefaultView: {
     group: 'sessions',
     of: 'person',
@@ -678,14 +714,49 @@ const DEFINITIONS: {
     default: true,
   },
   systemNotifications: {
-    group: 'sessions',
+    group: 'notifications',
     of: 'computer',
-    section: 'When a session wants you',
     type: 'boolean',
     label: 'System notifications',
     description:
-      'A notification on the Mac when a session Vitrine runs needs you, or finishes a turn after working a while. The desktop app sends them while it runs, if you let it (Settings, Desktop app).',
+      'A notification on this computer when a session Vitrine runs needs you, or finishes a turn after working a while, with the session’s own icon and colour. A click opens the session.',
     default: true,
+  },
+  desktopNotifications: {
+    group: 'notifications',
+    of: 'computer',
+    section: 'Where they show',
+    type: 'boolean',
+    label: 'Notifications from the desktop app',
+    description:
+      'While the desktop app runs, it shows them, with buttons to answer. Counts once the system lets the app send any, and only with System notifications on.',
+    default: true,
+    helper: 'never',
+  },
+  notifyKinds: {
+    group: 'notifications',
+    of: 'computer',
+    section: 'Notify me about',
+    type: 'list',
+    label: 'Notify me about',
+    description:
+      'What is off here still waits in To do or comes into the Inbox. A kind you muted or made quiet there is not told here either.',
+    default: [...NOTICES_ON],
+    ordered: false,
+    options: NOTICE_GROUPS.map((g) => ({ value: g.id, label: g.label })),
+    maxItems: NOTICE_GROUPS.length,
+    helper: 'never',
+  },
+  notificationSound: {
+    group: 'notifications',
+    of: 'computer',
+    section: 'How they come',
+    type: 'boolean',
+    label: 'Sound',
+    description:
+      'A notification that waits for your answer makes the system’s sound. One about a finished turn or from the Inbox never does.',
+    default: false,
+    helper: 'never',
   },
   sessionSleepAfterHours: {
     group: 'sessions',
@@ -708,7 +779,7 @@ const DEFINITIONS: {
     type: 'number',
     label: 'Resume after a forced restart',
     description:
-      'When the computer restarted or Vitrine’s session daemon was cut off (not stopped on purpose), this many of the sessions that were running resume by themselves, one at a time: those cut off while working first, and only while their prompt cache is alive. 0: none.',
+      'When the computer restarted, Vitrine’s session daemon was cut off (not stopped on purpose), or it was restarted at a quiet moment you or a session asked for, this many of the sessions that were running resume by themselves, one at a time: those cut off while working first, and only while their prompt cache is alive. Resuming sends them nothing. 0: none.',
     default: 3,
     min: 0,
     max: 10,
@@ -740,6 +811,19 @@ const DEFINITIONS: {
       'A session resumed after a forced restart that was cut off while working gets a short prompt to continue, without waiting for Continue.',
     default: false,
   },
+  // The owner's alone, and for what they asked for themselves: a session may ask for a restart at a
+  // quiet moment, and must not turn that into one that ends what works.
+  daemonRestartAnyway: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'After a restart',
+    type: 'boolean',
+    label: 'Restart anyway at the latest moment',
+    description:
+      'A restart of the session daemon that you asked for, to be done when nothing works, goes ahead at its latest moment even while sessions work, which cuts off their turns. Off: it is given up and the Inbox says so. One a session asked for never goes ahead.',
+    default: false,
+    helper: 'never',
+  },
   // What this computer is (docs/machine.md): agents hear of it through `vitrine presence`. Mac-only,
   // never the helper's or the master's: it changes what every session is told.
   thisComputer: {
@@ -768,14 +852,14 @@ const DEFINITIONS: {
     type: 'choice',
     label: 'Keep this Mac awake',
     description:
-      'Stops this Mac from going to sleep when it is idle, so sessions keep working and a paired phone can reach it. The display may still turn off. A closed lid, Sleep in the Apple menu, a low battery or heat still put it to sleep. A restart of Vitrine lets go for a few seconds.',
+      'Stops this Mac from going to sleep when it is idle, so sessions keep working and a paired phone can reach it. While sessions work: as long as one is in a turn, a routine runs or a wake-up is due within 5 minutes, and for 5 minutes after. The display may still turn off. A closed lid, Sleep in the Apple menu, a low battery or heat still put it to sleep. A restart of Vitrine lets go for a few seconds.',
     default: 'off',
     options: [
       { value: 'off', label: 'Off' },
-      { value: 'sessions', label: 'While a session is working' },
-      { value: 'remote', label: 'While remote access is on' },
-      { value: 'both', label: 'While a session works or remote access is on' },
+      { value: 'sessions', label: 'While sessions work' },
       { value: 'always', label: 'Always' },
+      { value: 'both', label: 'While sessions work or remote access is on' },
+      { value: 'remote', label: 'While remote access is on' },
     ],
     helper: 'never',
   },
@@ -786,7 +870,48 @@ const DEFINITIONS: {
     type: 'boolean',
     label: 'Keep this Mac awake on battery too',
     description:
-      'Off: this Mac is kept awake only while it is plugged in. On: on battery too, which costs charge; a low battery still puts it to sleep.',
+      'Without this, it is kept awake only while it is plugged in. On battery it costs charge.',
+    default: false,
+    helper: 'never',
+  },
+  keepAwakeBatteryFloor: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'The Mac’s own sleep',
+    type: 'number',
+    label: 'Let it sleep under',
+    description:
+      'On battery, this Mac is no longer kept awake once its charge is under this. Counts only while it is kept awake on battery too. 0: no floor.',
+    default: 20,
+    min: 0,
+    max: 90,
+    step: 5,
+    unit: '% battery',
+    helper: 'never',
+  },
+  keepAwakeUntil: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'The Mac’s own sleep',
+    type: 'text',
+    label: 'Keep it awake until',
+    description:
+      'When keeping this Mac awake ends, once, such as for 2 hours or until 08:00. After that it sleeps as usual until you choose a new time or No end.',
+    default: '',
+    maxLength: 16,
+    hint: 'a date and time, such as 2027-01-31 08:00',
+    empty: 'no end',
+    pattern: '^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01]) ([01]\\d|2[0-3]):[0-5]\\d$',
+    helper: 'never',
+  },
+  keepAwakeLong: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'The Mac’s own sleep',
+    type: 'boolean',
+    label: 'Long-living sessions keep it awake',
+    description:
+      'With While sessions work, a long-living session that is about to go on by itself counts as working. Off: only its turns count, so the Mac may sleep between two of them.',
     default: false,
     helper: 'never',
   },
@@ -843,8 +968,7 @@ const DEFINITIONS: {
     section: 'Starting a session',
     type: 'boolean',
     label: 'Sessions through the Agent SDK',
-    description:
-      'A second kind of session: Claude Code runs without a terminal and you work with it in the chat. The choice shows in New session, and can be made only when the session daemon can run it.',
+    description: SDK_ABOUT.join(' '),
     default: false,
     helper: 'never',
   },
@@ -858,6 +982,216 @@ const DEFINITIONS: {
       'What a new session runs in unless you choose otherwise for it in New session. Has no effect while sessions through the Agent SDK are off or cannot run.',
     default: 'terminal',
     options: BACKINGS.map(({ value, label }) => ({ value, label })),
+    helper: 'never',
+  },
+  teams: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Teams',
+    type: 'choice',
+    label: 'Teams',
+    description:
+      'Sessions that work on one goal, under a heading of their own in the Sessions list and on a page of their own. A session may make a team of itself and of sessions it started; you are told in the Inbox, with Undo. The sessions of a team write to its lead and to one another through Vitrine; none can stop, answer or change another by being in it.',
+    default: 'on',
+    options: [
+      { value: 'on', label: 'On' },
+      { value: 'owner', label: 'On, only you make them' },
+      { value: 'off', label: 'Off' },
+    ],
+    helper: 'never',
+  },
+  teamJoinStarted: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Teams',
+    type: 'boolean',
+    label: 'A started session joins its starter’s team',
+    description:
+      'A session that a session of a team starts is in that team from the start. You can take it out on the team’s page.',
+    default: true,
+    helper: 'never',
+  },
+  teamMembersMax: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Teams',
+    type: 'number',
+    label: 'Members of a team at most',
+    description: 'How many sessions one team may have. One more is refused, with the reason.',
+    default: 12,
+    min: 2,
+    max: 40,
+    step: 1,
+    unit: 'sessions',
+    helper: 'never',
+  },
+  teamMessagesDay: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Teams',
+    type: 'number',
+    label: 'Messages in a team a day at most',
+    description:
+      'How often the sessions of one team may write to one another in a day; one message to all counts once. One more is refused, and the Inbox says so once. What you write yourself is never counted.',
+    default: 60,
+    min: 5,
+    max: 500,
+    step: 5,
+    unit: 'messages',
+    helper: 'never',
+  },
+  teamWakes: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Teams',
+    type: 'boolean',
+    label: 'A teammate’s message wakes a sleeping session',
+    description:
+      'Off, a session that sleeps gets what its team wrote with its next prompt. On, it is woken for it, as far as the numbers of running sessions allow.',
+    default: false,
+    helper: 'never',
+  },
+  mapLines: {
+    group: 'sessions',
+    of: 'person',
+    section: 'Map',
+    type: 'list',
+    label: 'Lines on the map',
+    description:
+      'The lines the Map draws between sessions: who started whom, and who changes the same files.',
+    default: ['started', 'files'],
+    ordered: false,
+    options: [
+      { value: 'started', label: 'Started by' },
+      { value: 'files', label: 'Same files' },
+    ],
+    maxItems: 2,
+  },
+  longDefault: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Long-living sessions',
+    type: 'boolean',
+    label: 'Type of new sessions',
+    description:
+      'Short-living is for one piece of work. Long-living is for days or weeks: the session keeps a memory of its own, which comes back to it after every compaction, and goes on by itself while it has steps left. New session and a session’s menu change it for one.',
+    default: false,
+    names: { on: 'Long-living', off: 'Short-living' },
+    helper: 'never',
+  },
+  longPaused: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Long-living sessions',
+    type: 'boolean',
+    label: 'Pause all long-living sessions',
+    description:
+      'Nothing is typed into a long-living session and none is woken until this is off again. A turn that runs ends by itself.',
+    default: false,
+    helper: 'never',
+  },
+  longQuiet: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Long-living sessions',
+    type: 'text',
+    label: 'Quiet hours',
+    description:
+      'Hours in which long-living sessions do not go on by themselves, such as 23:00-07:00. Empty: none, since the night is when they get most done.',
+    default: '',
+    maxLength: 11,
+    hint: 'two times of the day, such as 23:00-07:00',
+    empty: 'none',
+    pattern: '^([01]?\\d|2[0-3]):[0-5]\\d-([01]?\\d|2[0-3]):[0-5]\\d$',
+    helper: 'never',
+  },
+  longNudgesPerDay: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Long-living sessions',
+    type: 'number',
+    label: 'Times a day it goes on by itself',
+    description:
+      'How often in a day Vitrine has one long-living session go on with what is left. At least 10 minutes lie between two.',
+    default: 40,
+    min: 1,
+    max: 500,
+    step: 1,
+    unit: 'times',
+    helper: 'never',
+  },
+  longDigestAt: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Long-living sessions',
+    type: 'text',
+    label: 'Daily digest at',
+    description:
+      'When the Inbox gets one line for each long-living session that worked: what it did, what it learned, where it is stuck, what it spent. Also for each routine whose runs learned something. Empty: none.',
+    default: '08:00',
+    maxLength: 5,
+    hint: 'a time of the day, such as 08:00',
+    empty: 'none',
+    pattern: '^([01]?\\d|2[0-3]):[0-5]\\d$',
+    helper: 'never',
+  },
+  longWakesPerDay: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Long-living sessions',
+    type: 'number',
+    label: 'Wake-ups a day, long-living',
+    description:
+      'How many wake-ups a long-living session may set in a day. They are not counted among those of the other sessions.',
+    default: 40,
+    min: 1,
+    max: 500,
+    step: 1,
+    unit: 'wake-ups',
+    helper: 'never',
+  },
+  longDayUsd: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'What long-living sessions spend',
+    type: 'number',
+    label: 'Budget a day',
+    description:
+      'What one long-living session may spend in a day at list price, counting only turns you did not start. When it is used up the session stops until the next day and the Inbox says so. Its page can set another for it alone.',
+    default: 40,
+    min: 0,
+    max: 1000,
+    step: 5,
+    unit: 'USD',
+    helper: 'never',
+  },
+  longAllDayUsd: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'What long-living sessions spend',
+    type: 'number',
+    label: 'Budget a day, all together',
+    description: 'The same for all long-living sessions together.',
+    default: 80,
+    min: 0,
+    max: 5000,
+    step: 10,
+    unit: 'USD',
+    helper: 'never',
+  },
+  longWeekAhead: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'What long-living sessions spend',
+    type: 'number',
+    label: 'Ahead of the week',
+    description:
+      'How far your plan’s weekly use may run ahead of the week itself before long-living sessions stop: 10 means 40% used after 30% of the week. 0: they never stop for it. Counts only while Vitrine knows your plan’s limits.',
+    default: 10,
+    min: 0,
+    max: 100,
+    step: 1,
+    unit: 'points',
     helper: 'never',
   },
   coldSendWarn: {
@@ -1129,6 +1463,17 @@ const DEFINITIONS: {
       { value: 'cards', label: 'Ask with a card' },
       { value: 'auto', label: 'Act right away' },
     ],
+  },
+  masterTalk: {
+    group: 'master',
+    of: 'computer',
+    section: 'What it may do',
+    type: 'boolean',
+    label: 'Sessions may write to the master',
+    description:
+      'A session can leave the master a message, or ask it what your other sessions work on and get an answer. The master never acts on one because a session asked. An answer costs a model call, at most 3 an hour for a session, 20 a day in all and a third of the daily limit. Off: both are refused.',
+    default: true,
+    helper: 'never',
   },
   masterEventsPerHour: {
     group: 'master',
@@ -1512,6 +1857,28 @@ const DEFINITIONS: {
     step: 1,
     unit: '%',
   },
+  planLimitsTell: {
+    group: 'usage',
+    of: 'computer',
+    section: 'Plan limits',
+    type: 'boolean',
+    label: 'Tell sessions when use runs ahead',
+    description:
+      'One line with a prompt when the 5-hour window runs out before its reset at this rate, or the week runs ahead of an even pace, so the session spends less. Once per session and period.',
+    default: true,
+    helper: 'never',
+  },
+  planLimitsFindAccounts: {
+    group: 'usage',
+    of: 'computer',
+    section: 'Plan limits',
+    type: 'boolean',
+    label: 'Show every subscription an account switcher knows',
+    description:
+      'When a tool Vitrine knows switches you between several Claude subscriptions, each one’s limits are read from the file that tool keeps them in, at its usual place; Plan limits, under Usage, says which. Names, shares and reset times only, at most once a minute, and nothing is written. Off: only what Claude Code said while it was logged in as each.',
+    default: true,
+    helper: 'never',
+  },
   planLimitsAccountsFile: {
     group: 'usage',
     of: 'computer',
@@ -1519,7 +1886,7 @@ const DEFINITIONS: {
     type: 'text',
     label: 'Accounts file',
     description:
-      'The file in which a tool that switches between several Claude accounts keeps every account’s limits, so the Usage page shows each. Example: /Users/me/switcher/usage.json. Read-only, at most once a minute. Empty: off.',
+      'The file in which a tool that switches between several Claude accounts keeps every account’s limits, when it is not at its usual place. Example: /Users/me/switcher/usage.json. Read-only, at most once a minute. Work that starts by itself then counts every account’s room too. Empty: the usual place, when the setting above is on.',
     default: '',
     pattern: '^(~|/)[^\\u0000-\\u001f]*$',
     maxLength: 512,
@@ -1531,22 +1898,19 @@ const DEFINITIONS: {
   autoAccept: {
     group: 'permissions',
     of: 'computer',
+    section: 'Accepting prompts',
     type: 'choice',
-    label: 'Accept by themselves',
+    label: AUTO_ACCEPT_LABEL,
     description:
       'Which permission prompts Vitrine answers Allow once for you after the wait. Questions, plans and commands that ask to run outside the sandbox always wait for you.',
     default: 'nothing',
-    options: [
-      { value: 'nothing', label: 'Nothing: ask me every time' },
-      { value: 'edits', label: 'File edits and new files' },
-      { value: 'edits-commands', label: 'File edits, new files and commands' },
-      { value: 'everything', label: 'Everything Claude Code asks' },
-    ],
+    options: AUTO_ACCEPT_KINDS,
     helper: 'never',
   },
   autoAcceptWaitSeconds: {
     group: 'permissions',
     of: 'computer',
+    section: 'Accepting prompts',
     type: 'number',
     label: 'Wait first',
     description:
@@ -1561,6 +1925,7 @@ const DEFINITIONS: {
   autoAcceptSessions: {
     group: 'permissions',
     of: 'computer',
+    section: 'Accepting prompts',
     type: 'choice',
     label: 'For which sessions',
     description:
@@ -1576,6 +1941,7 @@ const DEFINITIONS: {
   autoAcceptNever: {
     group: 'permissions',
     of: 'computer',
+    section: 'Accepting prompts',
     type: 'list',
     label: 'Never accept',
     description:
@@ -1587,6 +1953,63 @@ const DEFINITIONS: {
     helper: 'never',
   },
 
+  declineUnanswered: {
+    group: 'permissions',
+    of: 'computer',
+    section: 'Declining while you are away',
+    type: 'boolean',
+    label: 'Decline what nobody answers',
+    description:
+      'While you are away from this Mac, a permission prompt nobody answered is answered with No, so the session goes on with what needs no permission. The Inbox says what was declined and lets you allow it then. Never a question, a plan or a prompt that is accepted by itself.',
+    default: false,
+    helper: 'never',
+  },
+  declineAfterMinutes: {
+    group: 'permissions',
+    of: 'computer',
+    section: 'Declining while you are away',
+    type: 'number',
+    label: 'Decline after',
+    description:
+      'How long a prompt waits for you before that. Claude Code lets go of a prompt in a terminal after 10 minutes, so there it is declined just before that when this is longer.',
+    default: 15,
+    min: 1,
+    max: 240,
+    step: 1,
+    unit: 'minutes',
+    helper: 'never',
+  },
+  declineExcept: {
+    group: 'permissions',
+    of: 'computer',
+    section: 'Declining while you are away',
+    type: 'list',
+    label: 'Sessions left waiting',
+    description:
+      'Sessions (their ids) whose prompts wait for you however long you are away: switched in a session’s menu.',
+    default: [],
+    ordered: false,
+    pattern: '^[\\w-]{1,64}$',
+    itemWords: 'session ids',
+    maxItems: 500,
+    helper: 'never',
+  },
+  neverRun: {
+    group: 'permissions',
+    of: 'computer',
+    section: 'Commands never run',
+    type: 'list',
+    label: 'Never run',
+    description:
+      'Commands no session on this Mac runs, one with Bypass permissions neither: it is told to ask you.',
+    default: [...NEVER_RUN],
+    ordered: false,
+    pattern: `^[^\\u0000-\\u001f]{1,${NEVER_RUN_CHARS}}$`,
+    itemWords: 'commands',
+    maxItems: NEVER_RUN_MAX,
+    helper: 'never',
+  },
+
   // ------------------------------------------------------------------ scheduling
   schedulerRuns: {
     group: 'scheduling',
@@ -1595,7 +2018,7 @@ const DEFINITIONS: {
     type: 'boolean',
     label: 'Let Vitrine wake and start sessions by itself',
     description:
-      'Off: no session is woken at the time it asked for; each wake-up due is held, with its note in the Inbox, until you wake the session or cancel it. No routine runs at its time either (Run now still does).',
+      'Off: no session is woken at the time it asked for, and nothing a session waits for is looked at; each wake-up due is held, with its note in the Inbox, until you wake the session or cancel it. No routine runs at its time either (Run now still does).',
     default: true,
     helper: 'never',
   },
@@ -1746,6 +2169,126 @@ const DEFINITIONS: {
     unit: 'wake-ups',
     helper: 'never',
   },
+  planKeepFrom: {
+    group: 'scheduling',
+    of: 'computer',
+    section: 'Your plan’s limits',
+    type: 'number',
+    label: 'Keep the rest of the 5-hour window for me from',
+    description:
+      'Once this much of the 5-hour window is used on every account Vitrine knows, work that starts by itself (routines, wake-ups, sessions another session starts, long-living sessions) waits for the reset and runs then. The Inbox says so once. What you start yourself never waits. 0: nothing waits.',
+    default: 85,
+    min: 0,
+    max: 99,
+    step: 1,
+    unit: '%',
+    helper: 'never',
+  },
+  planKeepWeekAhead: {
+    group: 'scheduling',
+    of: 'computer',
+    section: 'Your plan’s limits',
+    type: 'number',
+    label: 'Hold it too when the week is ahead by',
+    description:
+      'Work that starts by itself also waits while the weekly limit is used this many points faster than an even pace, until the pace has caught up: at 60% used with 40% of the week gone it is 20 points ahead. 0: the week holds nothing until it is spent.',
+    default: 0,
+    min: 0,
+    max: 90,
+    step: 5,
+    unit: 'points',
+    helper: 'never',
+  },
+  limitCarryOn: {
+    group: 'scheduling',
+    of: 'computer',
+    section: 'Your plan’s limits',
+    type: 'boolean',
+    label: 'Carry on after a limit',
+    description:
+      'When a plan limit stops a session Vitrine runs, one wake-up a minute after the reset tells it to go on from where it stopped, once per stop. Off: only sessions you marked with Carry on after a limit in their menu. A session’s own switch wins over this.',
+    default: false,
+    helper: 'never',
+  },
+  loadHoldsStarts: {
+    group: 'load',
+    of: 'computer',
+    type: 'boolean',
+    label: 'Start nothing by itself while critical',
+    description:
+      'While this machine is critical and for a minute after, routines, wake-ups, sessions that sessions or the Master start, and the heavy slot for a new session wait; you are told once. What you start yourself is never held.',
+    default: true,
+    helper: 'never',
+  },
+  loadStrainedPerCore: {
+    group: 'load',
+    of: 'computer',
+    type: 'number',
+    label: 'Strained from this load per core',
+    description:
+      'The 1-minute load divided by the performance cores, for 2 minutes. Memory pressure and a fast growing swap count too.',
+    default: 2,
+    min: 0.5,
+    max: 50,
+    step: 0.5,
+    unit: 'per core',
+    helper: 'never',
+  },
+  loadCriticalPerCore: {
+    group: 'load',
+    of: 'computer',
+    type: 'number',
+    label: 'Critical from this load per core',
+    description:
+      'The same for a minute; also when the system itself says that memory is critical. Never under the line for strained.',
+    default: 4,
+    min: 0.5,
+    max: 100,
+    step: 0.5,
+    unit: 'per core',
+    helper: 'never',
+  },
+  startedSessionsAtOnce: {
+    group: 'load',
+    of: 'computer',
+    type: 'number',
+    label: 'Running sessions that others started',
+    description:
+      'The most sessions running at once that sessions, routines and the Master started, together. One more is refused with the reason, and nothing is queued.',
+    default: 6,
+    min: 1,
+    max: 100,
+    step: 1,
+    unit: 'sessions',
+    helper: 'never',
+  },
+  startedSessionsEach: {
+    group: 'load',
+    of: 'computer',
+    type: 'number',
+    label: 'Of these, started by one',
+    description: 'The most that one session, one routine or the Master may have running at once.',
+    default: 3,
+    min: 1,
+    max: 100,
+    step: 1,
+    unit: 'sessions',
+    helper: 'never',
+  },
+  sessionsAtOnce: {
+    group: 'load',
+    of: 'computer',
+    type: 'number',
+    label: 'Running sessions, yours too',
+    description:
+      'The most sessions Vitrine runs at once, whoever starts them; 0 for no cap. Waking one that sleeps is not counted against it.',
+    default: 0,
+    min: 0,
+    max: 200,
+    step: 1,
+    unit: 'sessions',
+    helper: 'never',
+  },
   afterSleep: {
     group: 'scheduling',
     of: 'computer',
@@ -1894,7 +2437,7 @@ const DEFINITIONS: {
     default: true,
     helper: 'never',
   },
-  // ------------------------- Vitrine's block in CLAUDE.md (src/hooks/follow-settings.ts writes it)
+  // ------------------------- what a hook tells a session at its start (src/core/instructions/)
   instructions: {
     group: 'sessions',
     of: 'computer',
@@ -1902,11 +2445,27 @@ const DEFINITIONS: {
     type: 'choice',
     label: 'Instructions for Claude',
     description:
-      'What Vitrine writes into your CLAUDE.md, which every Claude Code session on this computer reads. Full: how to show work, keep the session’s card, ask and verify. Short: only what Vitrine’s own features need. Off: nothing; its hooks and skills stay. New sessions read the change.',
+      'What Vitrine tells each session it runs, when it starts and again after a compaction. Full: how to show work, keep the session’s card, ask and verify. Short: only what Vitrine’s own features need. Off: nothing, in any session; its skills and reminders stay. Your CLAUDE.md is not touched. New sessions get the change.',
     default: 'full',
     options: [
       { value: 'full', label: 'Full' },
       { value: 'short', label: 'Short' },
+      { value: 'off', label: 'Off' },
+    ],
+    helper: 'never',
+  },
+  instructionsOutside: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Instructions',
+    type: 'choice',
+    label: 'Sessions started outside Vitrine',
+    description:
+      'What a Claude Code session you start yourself, in a terminal or an editor, is told. Pointer: three sentences, where to look for what is missing and how to show you something. Full: the whole text. Off: nothing. Nothing either while Instructions for Claude is off.',
+    default: 'pointer',
+    options: [
+      { value: 'pointer', label: 'Pointer' },
+      { value: 'full', label: 'Full' },
       { value: 'off', label: 'Off' },
     ],
     helper: 'never',
@@ -1947,6 +2506,66 @@ const DEFINITIONS: {
     max: 100,
     step: 1,
     unit: 'seconds',
+    helper: 'never',
+  },
+  remindAfterMinutes: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Questions',
+    type: 'number',
+    label: 'Tell me again after',
+    description:
+      'A question or a permission prompt still open after this long is told once more, with a notification and in the Inbox. Not while you are at this Mac with it on the screen. 0: never.',
+    default: 15,
+    min: 0,
+    max: 1440,
+    step: 1,
+    unit: 'minutes',
+    helper: 'never',
+  },
+  remindLastHours: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Questions',
+    type: 'number',
+    label: 'And a last time after',
+    description:
+      'Still open after this long, it is told a last time, and then never again: it waits in To do. 0: no last time.',
+    default: 4,
+    min: 0,
+    max: 168,
+    step: 1,
+    unit: 'hours',
+    helper: 'never',
+  },
+  answerLateAfterMinutes: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Questions',
+    type: 'number',
+    label: 'An answer is late after',
+    description:
+      'A late answer reaches its session with the whole question, its own notes and what it did since, so it can remember. One given after a compaction or a sleep, or once the session went on, is always late.',
+    default: 30,
+    min: 1,
+    max: 1440,
+    step: 1,
+    unit: 'minutes',
+    helper: 'never',
+  },
+  questionNoteAfterHours: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Questions',
+    type: 'number',
+    label: 'Ask for a note on an open question after',
+    description:
+      'A session whose question is open this long is told once, as a turn starts, to note what a late answer will need, or to say that it went on. 0 never does.',
+    default: 2,
+    min: 0,
+    max: 168,
+    step: 1,
+    unit: 'hours',
     helper: 'never',
   },
 
@@ -2260,34 +2879,27 @@ const DEFINITIONS: {
     ],
     helper: 'never',
   },
-  // Who notifies, and what a notification may answer and show (docs/desktop.md, "Notifications").
-  desktopNotifications: {
-    group: 'desktop',
-    of: 'computer',
-    type: 'boolean',
-    label: 'Notifications from the desktop app',
-    description:
-      'While the desktop app runs, it sends the system notifications itself: a click opens the session. Counts once the system lets the app send any, and only with System notifications on (Settings, Sessions).',
-    default: true,
-    helper: 'never',
-  },
+  // What a notification may answer and show (docs/notifications.md).
   notificationAnswers: {
-    group: 'desktop',
+    group: 'notifications',
     of: 'computer',
+    section: 'How they come',
     type: 'boolean',
-    label: 'Allow and Deny in a notification',
+    label: 'Answer in a notification',
     description:
-      'On a Mac a notification about a permission has Allow and Deny when all it asks fits in it: a command, an address or a file to read. A change to a file, anything longer, and what cannot be taken back are answered on its page. On Linux every one is: another program could press the button there.',
+      'On a Mac the desktop app’s notifications have buttons: Allow once and Deny when all that is asked fits in one (a command, an address or a file to read), the choices of a question when they are few and short, else Reply. A change to a file, anything longer, and what cannot be taken back are answered on the session’s page. On Linux everything is: another program could press the button there.',
     default: true,
     helper: 'never',
   },
   notificationsHide: {
-    group: 'desktop',
+    group: 'notifications',
     of: 'computer',
+    section: 'How they come',
     type: 'boolean',
-    label: 'Hide what a session asks',
+    label: 'What the session said',
     description:
-      'The desktop app’s notifications name the session alone, for a screen others can see. They then have no Allow and Deny.',
+      'Hidden, a notification says the session’s title and the kind alone, for a screen others can see, and has no buttons to answer.',
+    names: { on: 'Hidden', off: 'Shown' },
     default: false,
     helper: 'never',
   },

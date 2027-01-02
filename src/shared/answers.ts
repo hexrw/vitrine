@@ -2,7 +2,7 @@
 // session: whether Vitrine hosts it, the hosted session's state, and its prompt cache. The web
 // app shows these (web/src/lib/answers.ts); `vitrine answer` takes the first as its default.
 import { coldSend } from './cold-send.ts';
-import type { CacheStatus, HostedState } from './types.ts';
+import type { AnswerGone, CacheStatus, HostedState } from './types.ts';
 
 /**
  * answer: send it now; the cache is alive, so the session reads its context cheaply. next: keep it
@@ -19,8 +19,11 @@ export type AnswerAction = 'answer' | 'next' | 'wake';
 export interface AnswerChoice {
   /** The actions offered, the default first. */
   actions: AnswerAction[];
-  /** Why the answer can only go with the next prompt: Vitrine does not host the session, or it runs in another terminal. */
-  only: 'not-hosted' | 'elsewhere' | null;
+  /**
+   * Why the answer can only go with the next prompt: Vitrine does not host the session, or it runs
+   * in another terminal; `gone`: its folder is gone, so it is kept and nobody is told.
+   */
+  only: 'not-hosted' | 'elsewhere' | 'gone' | null;
   /** Sending now wakes the session first (it sleeps or has ended). */
   wakes: boolean;
   /** Sending now with the cache expired or unknown: the tokens the session reads again, when known. */
@@ -34,6 +37,8 @@ export interface AnswerTarget {
   cache?: CacheStatus | null;
   /** The session is archived: sending now brings it back. */
   archived?: boolean;
+  /** Answers can no longer reach it (TodoSession.gone). */
+  gone?: AnswerGone | null;
   /** How full its context is, when known: what a cold send reads again. */
   context?: { tokens: number } | null;
 }
@@ -44,6 +49,8 @@ export const cacheAlive = (cache: CacheStatus | null | undefined, now: number): 
 
 export function answerChoice(target: AnswerTarget, now: number): AnswerChoice {
   const state = target.hostedState ?? null;
+  if (target.gone === 'folder')
+    return { actions: ['next'], only: 'gone', wakes: false, tokens: null };
   if (!target.hostedId)
     return { actions: ['next'], only: 'not-hosted', wakes: false, tokens: null };
   if (target.liveElsewhere && state !== 'running') {

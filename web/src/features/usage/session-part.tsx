@@ -16,7 +16,7 @@ import { allTokens, figure, money, reasonWords, tokensShort } from '@/lib/usage-
 
 const SHOWN_AGENTS = 8;
 
-const LINE = 'flex min-h-(--row-h) min-w-0 items-center gap-3';
+const LINE = 'flex min-h-9 min-w-0 items-center gap-3 phone:min-h-11';
 
 export function SessionPart({
   sessionId,
@@ -32,7 +32,7 @@ export function SessionPart({
     <section
       aria-labelledby="usage-session"
       data-usage-session={sessionId}
-      className="mt-4 border-y py-3"
+      className="card mt-4 p-3"
     >
       <div className="flex min-w-0 items-start gap-3">
         <div className="min-w-0 flex-1">
@@ -110,7 +110,7 @@ export function SessionPart({
           )}
           {data.reasons.length > 0 && (
             <div>
-              <h3 className="type-section">{USAGE.sessionWhy}</h3>
+              <h3 className="font-semibold text-muted-foreground text-xs">{USAGE.sessionWhy}</h3>
               <ul className="mt-1 grid list-disc gap-0.5 pl-5 text-sm">
                 {data.reasons.map((r) => (
                   <li key={r.kind}>{reasonWords(r, cost)}</li>
@@ -120,8 +120,8 @@ export function SessionPart({
           )}
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <h3 className="type-section">{USAGE.sessionAgents}</h3>
-              <ul className="mt-1 border-t text-sm">
+              <h3 className="font-semibold text-muted-foreground text-xs">{USAGE.sessionAgents}</h3>
+              <ul className="divide-y text-sm">
                 <li className={LINE}>
                   <span className="min-w-0 flex-1 truncate">{USAGE.sessionOwn}</span>
                   <span className="shrink-0 font-mono text-xs tabular-nums">
@@ -143,8 +143,8 @@ export function SessionPart({
               </ul>
             </div>
             <div>
-              <h3 className="type-section">{USAGE.sessionModels}</h3>
-              <ul className="mt-1 border-t text-sm">
+              <h3 className="font-semibold text-muted-foreground text-xs">{USAGE.sessionModels}</h3>
+              <ul className="divide-y text-sm">
                 {data.byModel.map((m) => (
                   <li key={m.key} className={LINE}>
                     <span className="min-w-0 flex-1 truncate">{m.label ?? m.key}</span>

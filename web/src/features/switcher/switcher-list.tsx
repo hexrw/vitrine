@@ -1,20 +1,19 @@
 // The session switcher's list (session-switcher.tsx), a chunk of its own: the column's Sessions list
 // from the same data (the hosted sessions, the view this browser keeps for the list, the owner's
 // groups), filtered, ordered and grouped by the same function (lib/session-switcher.ts listShown),
-// every group open. A row is the column's line (components/line.tsx, use-row-facts.ts): the state's
-// mark in the gutter, ticket and title, semibold while unread, how long ago it was
-// active, and a second line only where it has something to say. Typing narrows it by the
-// column's words, the arrow keys move, Enter opens; New session and All sessions are at its foot.
+// every group open. A row is the column's card, drawn by the same pieces (picks.tsx,
+// features/terminal/session-card.tsx, use-row-facts.ts): the session's mark and colour, ticket and
+// title, bold while unread, the state's mark beside how long ago it was active, and a second line
+// only where it has something to say. Typing narrows it by the column's words, the arrow keys move,
+// Enter opens; New session and All sessions are at its foot.
 import type { HostedSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import { Check, Plus, SquareTerminal } from 'lucide-react';
+import { Plus, SquareTerminal } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { doingFrom, useNowData } from '@/api/now';
 import { boardQuery, settingsQuery } from '@/api/queries';
-import { IconMark } from '@/components/icon-mark';
-import { LINE_GRID, Line } from '@/components/line';
 import {
   Command,
   CommandEmpty,
@@ -24,6 +23,7 @@ import {
   CommandList,
   CommandSeparator,
 } from '@/components/ui/command';
+import { CardFace, cardTint } from '@/features/terminal/session-card';
 import { StateMark } from '@/features/terminal/state-mark';
 import { useRowFacts } from '@/features/terminal/use-row-facts';
 import { useReadMarks } from '@/features/terminal/use-seen';
@@ -40,6 +40,9 @@ import {
   switcherSections,
   switcherView,
 } from '@/lib/session-switcher';
+import { sessionMark } from '@/lib/session-tint';
+import { springs } from '@/lib/spring-open';
+import { teamFilter, teamOfKey } from '@/lib/team';
 import {
   activeAtOf,
   DEFAULT_VIEW,
@@ -49,7 +52,7 @@ import {
   stateOf,
   ticketTitles,
 } from '@/lib/terminal-list';
-import { cn } from '@/lib/utils';
+import { PICK_CARDS, PICK_ROW, PickIcon, PickTitle, pickCard } from './picks';
 
 export default function SwitcherList({ onDone }: { onDone: () => void }): ReactNode {
   const navigate = useNavigate();
@@ -68,10 +71,14 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
   const [typed, setTyped] = useState('');
   const { groups } = listShown({
     sessions: list.data?.sessions ?? [],
-    view: switcherView(view, typed),
+    view: switcherView(
+      { ...view, filters: { ...view.filters, team: teamFilter(view.filters.team, list.data) } },
+      typed,
+    ),
     sessionGroups: list.data?.groups,
     stateLabel: TERMINAL.state,
     titles: ticketTitles(cards ?? []),
+    teams: list.data?.teams,
     now,
   });
   const sections = switcherSections(groups);
@@ -94,19 +101,33 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
   };
 
   return (
-    <Command shouldFilter={false} loop label={SWITCHER.name} data-switcher-list="">
+    <Command
+      shouldFilter={false}
+      loop
+      label={SWITCHER.name}
+      data-switcher-list=""
+      className="bg-transparent **:data-[slot=command-input-wrapper]:h-11"
+    >
       <CommandInput value={typed} onValueChange={setTyped} placeholder={SWITCHER.find} />
-      <CommandList className="max-h-[min(26rem,60dvh)]">
+      <CommandList className="max-h-[min(28rem,60dvh)] overscroll-contain p-1">
         <CommandEmpty>{list.isPending ? SWITCHER.loading : SWITCHER.none}</CommandEmpty>
         {sections.map((section) => (
-          <CommandGroup key={section.key} heading={section.label || undefined}>
+          <CommandGroup
+            key={section.key}
+            heading={section.label || undefined}
+            className={PICK_CARDS}
+          >
             {section.sessions.map((s) => (
               <SwitcherRow
                 key={s.id}
                 session={s}
                 current={isCurrent(s)}
                 unseen={isUnseen(s)}
-                byProject={view.group === 'project' && section.key !== NEEDS_KEY}
+                byProject={
+                  view.group === 'project' &&
+                  section.key !== NEEDS_KEY &&
+                  teamOfKey(section.key) === null
+                }
                 now={now}
                 onOpen={() => open(s)}
               />
@@ -115,13 +136,27 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
         ))}
       </CommandList>
       <CommandSeparator className="mx-0" />
-      <CommandGroup>
-        <CommandItem value="switcher:new" data-switcher-new="" onSelect={openNew}>
-          <Plus aria-hidden="true" />
+      <CommandGroup className="px-2">
+        <CommandItem
+          value="switcher:new"
+          data-switcher-new=""
+          onSelect={openNew}
+          className={PICK_ROW}
+        >
+          <PickIcon>
+            <Plus aria-hidden="true" />
+          </PickIcon>
           {NEW_SESSION}
         </CommandItem>
-        <CommandItem value="switcher:all" data-switcher-all="" onSelect={openAll}>
-          <SquareTerminal aria-hidden="true" />
+        <CommandItem
+          value="switcher:all"
+          data-switcher-all=""
+          onSelect={openAll}
+          className={PICK_ROW}
+        >
+          <PickIcon>
+            <SquareTerminal aria-hidden="true" />
+          </PickIcon>
           {SWITCHER.all}
         </CommandItem>
       </CommandGroup>
@@ -129,7 +164,7 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
   );
 }
 
-/** A session, as its row in the column draws it; the one on screen has a tick before its time. */
+/** A session, as its card in the column; the one on screen is the open card. */
 function SwitcherRow({
   session: s,
   current,
@@ -151,56 +186,37 @@ function SwitcherRow({
   const look = hostedLook(s);
   const { ticket, name } = rowTitle(s);
   const activeAt = activeAtOf(s);
+  const mark = sessionMark(s, name);
   return (
     <CommandItem
       value={s.id}
       data-switcher-row={s.id}
+      {...springs('session', s.id)}
+      data-pick=""
       data-current={current}
+      data-active={current}
       data-needs={look.needsYou}
+      data-long={Boolean(s.long)}
       aria-current={current ? 'page' : undefined}
       onSelect={onOpen}
-      className={cn(
-        LINE_GRID,
-        'gap-y-0 py-0',
-        second ? 'min-h-(--row-two-h)' : 'min-h-(--row-h) pointer-coarse:min-h-11',
-      )}
+      style={cardTint(mark)}
+      className={pickCard(!!second)}
     >
-      <Line
-        mark={<StateMark state={stateOf(s)} failed={rowFailed(s, now)} label={look.label} />}
+      <CardFace
+        mark={mark}
+        state={<StateMark state={stateOf(s)} failed={rowFailed(s, now)} label={look.label} />}
         unread={unseen}
         second={second?.text}
         tone={second?.tone}
         quiet={line.text}
-        facts={
-          <>
-            {current && (
-              // Over the stock item's size and ink for an icon.
-              <>
-                <Check aria-hidden="true" className="size-3.5! text-link!" />
-                <span className="sr-only">, {SWITCHER.current}</span>
-              </>
-            )}
-            <time dateTime={new Date(activeAt).toISOString()}>{shortAgo(activeAt, now)}</time>
-          </>
-        }
+        age={<time dateTime={new Date(activeAt).toISOString()}>{shortAgo(activeAt, now)}</time>}
       >
-        {s.icon && (
-          <IconMark
-            icon={s.icon}
-            label={name}
-            seed={s.claudeSessionId ?? s.id}
-            size="line"
-            className="mr-1 inline-grid align-[-2px]"
-          />
-        )}
-        {ticket && (
-          <>
-            <span className="font-mono text-muted-foreground text-xs">{ticket}</span>{' '}
-          </>
-        )}
-        {name}
-        {unseen && <span className="sr-only">, {SWITCHER.unseen}</span>}
-      </Line>
+        <PickTitle ticket={ticket} long={s.long}>
+          {name}
+          {unseen && <span className="sr-only">, {SWITCHER.unseen}</span>}
+          {current && <span className="sr-only">, {SWITCHER.current}</span>}
+        </PickTitle>
+      </CardFace>
     </CommandItem>
   );
 }

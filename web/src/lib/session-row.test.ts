@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { HostedSession, SessionsNowResponse, TodoDialog } from '@shared/types';
+import type { HostedSession, LongWord, SessionsNowResponse, TodoDialog } from '@shared/types';
 import { CONTEXT } from './glossary-context';
-import { LIFECYCLE } from './glossary-terminal';
+import { LIFECYCLE, STOPPED_EARLY, TERMINAL } from './glossary-terminal';
 import {
   asksNow,
   doesNow,
@@ -53,6 +53,24 @@ const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   activeAt: 1,
   statusAt: null,
   ...over,
+});
+
+test('files another session changes too: after what it does now, alone while idle, never over what it asks', () => {
+  const overlaps = [{ session: { id: 'b', title: 'Pay' }, files: ['src/a.ts'], count: 2 }];
+  const shared = 'Same files as “Pay”';
+  const said = { text: 'Runs bun test', tone: 'plain' as const };
+  const row = (over: Partial<HostedSession>) =>
+    secondLine(hosted({ state: 'running', overlaps, ...over }), said, NOW);
+  expect(row({ status: 'busy' })?.text).toBe(`Runs bun test · ${shared}`);
+  expect(row({ status: 'idle' })).toEqual({ text: shared, tone: 'plain' });
+  const waits = { for: 'run 77 to end', kind: 'run', until: NOW + HOUR, result: null };
+  const wakeUps = [
+    { id: 'w-1', at: NOW + HOUR, as: 'same', state: 'active', note: 'Go on', waits },
+  ] as unknown as HostedSession['wakeUps'];
+  expect(row({ status: 'idle', wakeUps })?.text).toEndWith(` · ${shared}`);
+  expect(row({ status: 'idle', overlaps: null })).toBeNull();
+  expect(row({ status: 'waiting' })).toEqual({ text: 'Runs bun test', tone: 'waiting' });
+  expect(row({ state: 'sleeping', archivedAt: 5 })).toBeNull();
 });
 
 describe('secondLine: only a session with something to say has one', () => {
@@ -114,10 +132,116 @@ describe('secondLine: only a session with something to say has one', () => {
           { id: 'w-1', at, as: 'same', state: 'active', note: 'Check the deploy' },
         ] as unknown as HostedSession['wakeUps'],
       });
-    expect(due(NOW + HOUR)).toBeNull();
+    // One still to come says when, and nothing of its note.
+    expect(due(NOW + HOUR)?.text).toMatch(/^Wakes \d+:\d\d( [AP]M)?$/);
     expect(due(NOW - HOUR)).toEqual({ text: 'Wake-up due: Check the deploy', tone: 'plain' });
     const cut = { state: 'running', status: 'idle', restartResumedAt: NOW, cutBusy: true } as const;
     expect(line(cut)).toEqual({ text: LIFECYCLE.interrupted, tone: 'plain' });
+  });
+
+  test('at rest, what it said last; that it may have stopped too early before that', () => {
+    const said = 'The total is rounded once.';
+    for (const rest of [
+      { state: 'running', status: 'idle' },
+      { state: 'sleeping' },
+      { state: 'exited', exitReason: 'stopped', exitedAt: NOW },
+    ] as const) {
+      expect(line({ ...rest, lastWords: said })).toEqual({ text: said, tone: 'plain' });
+      expect(line({ ...rest, lastWords: said, stoppedEarly: { at: NOW } })).toEqual({
+        text: STOPPED_EARLY.row,
+        tone: 'plain',
+      });
+    }
+    expect(line({ archivedAt: NOW, archivedWhy: 'owner', lastWords: said })).toBeNull();
+  });
+
+  test('what is more pressing keeps its place over what it said last', () => {
+    const lastWords = 'The total is rounded once.';
+    const more = { lastWords, stoppedEarly: { at: NOW } };
+    const pressing: [Partial<HostedSession>, string | RegExp][] = [
+      [{ state: 'running', status: 'waiting' }, /Asking now/],
+      [{ state: 'running', status: 'busy' }, 'Working'],
+      [{ state: 'exited', exitReason: 'crashed', exitCode: 1, exitedAt: NOW }, 'Crashed, code 1'],
+      [{ state: 'sleeping', liveElsewhere: true }, /elsewhere/i],
+      [
+        { state: 'running', status: 'idle', cutBusy: true, restartResumedAt: NOW },
+        LIFECYCLE.interrupted,
+      ],
+      [
+        {
+          state: 'running',
+          status: 'idle',
+          wakeUps: [
+            { id: 'w-1', at: NOW - HOUR, as: 'same', state: 'active', note: 'Check the deploy' },
+          ] as unknown as HostedSession['wakeUps'],
+        },
+        'Wake-up due: Check the deploy',
+      ],
+    ];
+    for (const [over, words] of pressing) expect(line({ ...over, ...more })?.text).toMatch(words);
+  });
+
+  test('both stand in full in the row’s details', () => {
+    const s = hosted({
+      state: 'running',
+      status: 'idle',
+      lastWords: 'Done.',
+      stoppedEarly: { at: 1 },
+    });
+    const details = rowDetails(s, {}, null, true, NOW);
+    expect(details).toContain(TERMINAL.saidLast('Done.'));
+    expect(details.some((d) => d.startsWith(STOPPED_EARLY.row))).toBe(true);
+    expect(rowDetails(hosted(), {}, null, true, NOW).join()).not.toContain('Said last');
+  });
+
+  test('a long-living one about to go on says so; one its keeper holds back does not', () => {
+    const rest = { state: 'running', status: 'idle', stoppedEarly: { at: NOW } } as const;
+    const long = (state: LongWord) => line({ ...rest, long: { mode: 'long', state } })?.text;
+    expect(long('going')).toBe('May have stopped before the end, goes on by itself');
+    for (const held of ['waiting', 'paused', 'stopped'] as const)
+      expect(long(held)).toBe(STOPPED_EARLY.row);
+  });
+
+  test('continued in the one started fresh from its handoff, until it is written to again', () => {
+    const continuedIn = { id: 'c9', hostedId: 'h9', title: 'Cart (fresh)', at: NOW };
+    const rest = { state: 'sleeping', lastWords: 'Done.', continuedIn } as const;
+    expect(line({ ...rest, promptedAt: NOW - HOUR })?.text).toBe('Continued in “Cart (fresh)”');
+    expect(line({ ...rest, promptedAt: NOW + 1 })?.text).toBe('Done.');
+    const untitled = { ...continuedIn, title: null };
+    expect(line({ ...rest, continuedIn: untitled })?.text).toBe('Continued in a new session');
+    expect(rowDetails(hosted({ ...rest, promptedAt: NOW + 1 }), {}, null, true, NOW)).toContain(
+      'Continued in “Cart (fresh)”',
+    );
+  });
+
+  test('what a session waits for, while it rests or sleeps; not while it works', () => {
+    const waits = { for: 'run 77 to end', kind: 'run', until: NOW + HOUR, result: null };
+    const wakeUps = [
+      { id: 'w-1', at: NOW + HOUR, as: 'same', state: 'active', note: 'Go on', waits },
+    ] as unknown as HostedSession['wakeUps'];
+    const said = { text: expect.stringMatching(/^Waits for run 77 to end, until /), tone: 'plain' };
+    expect(line({ state: 'running', status: 'idle', wakeUps })).toEqual(said as never);
+    expect(line({ sleptWhy: 'wake-up', sleptAt: NOW, wakeUps })).toEqual(said as never);
+    expect(line({ state: 'running', status: 'busy', wakeUps })?.text).not.toContain('Waits for');
+  });
+
+  test('a member of a team that is blocked says so whatever it does, but what it asks comes first', () => {
+    const team = { id: 't', role: 'member', word: 'blocked', said: 'no sandbox key' } as const;
+    const said = { text: 'Blocked: no sandbox key', tone: 'blocked' } as const;
+    const at = (over: Partial<HostedSession>) => {
+      const s = hosted({ team, ...over });
+      return secondLine(s, rowLine(s, null, true, NOW), NOW);
+    };
+    expect(at({})).toEqual(said);
+    expect(at({ state: 'running', status: 'idle' })).toEqual(said);
+    expect(at({ state: 'running', status: 'busy' })).toEqual(said);
+    expect(at({ state: 'running', status: 'waiting' })?.tone).toBe('waiting');
+    expect(at({ archivedAt: NOW })).toBeNull();
+    // Another word is in the details only.
+    const done = hosted({ team: { ...team, role: 'lead', word: 'done', said: null } });
+    expect(secondLine(done, rowLine(done, null, true, NOW), NOW)).toBeNull();
+    expect(rowDetails(done, {}, null, true, NOW)).toContain('Leads the team');
+    expect(rowDetails(done, {}, null, true, NOW)).toContain('Done');
   });
 
   test('no second line, and no line of a comfortable list, says Idle or Sleeping', () => {

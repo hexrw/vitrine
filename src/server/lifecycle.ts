@@ -45,6 +45,9 @@ import {
   setKeepAwake,
   unarchive,
 } from '../core/lifecycle.ts';
+import { setLimitSwitch } from '../core/limit-wake.ts';
+import { goingHosted } from '../core/long/keep-store.ts';
+import { openedAt } from '../core/read-marks.ts';
 import { previewRemoval, removeSessions } from '../core/removal.ts';
 import { runCommand } from '../core/run.ts';
 import * as t from '../core/schema.ts';
@@ -169,6 +172,35 @@ function outputTimes(db: Db, claudeIds: string[]): Map<string, number> {
 }
 
 /**
+ * What a running session would lose if its process ended now, beside a turn or a prompt that waits:
+ * text typed in its box and not sent, and what it runs in the background. Costly to read, so asked
+ * last; the processes are listed once for all the sessions one reader is asked about.
+ */
+export function looseEndsOf(
+  options: IdleSweepOptions = {},
+): (s: HostedSession) => Promise<{ draft: string | null | undefined; background: string | null }> {
+  let processes: Promise<ProcessLine[]> | null = null;
+  return async (s) => {
+    // An older daemon does not say what is typed: undefined, and the idle rule keeps it awake.
+    // One without a terminal has no box to type in.
+    const draft = hasTerminal(s)
+      ? (await call('read', { id: s.id, lines: 1 }, options)).draft
+      : null;
+    let background: string | null = null;
+    if (s.sdk?.background) background = `${s.sdk.background} background tasks`;
+    if (!background && s.claudeSessionId) {
+      const tasks = (options.background ?? stateBackground)(s.claudeSessionId, s.cwd);
+      if (tasks > 0) background = `${tasks} background tasks`;
+    }
+    if (!background && s.pid) {
+      processes ??= (options.processes ?? allProcesses)();
+      background = backgroundCommand(await processes, s.pid);
+    }
+    return { draft, background };
+  };
+}
+
+/**
  * Rule B: every running session that both the owner and Claude have left alone for the limit,
  * and that has nothing waiting, typed or running in the background, and no Keep awake, goes to
  * sleep. Returns what it decided for each running session.
@@ -195,7 +227,8 @@ export async function sleepIdle(
     db,
     sessions.flatMap((s) => (s.claudeSessionId ? [s.claudeSessionId] : [])),
   );
-  let processes: Promise<ProcessLine[]> | null = null;
+  const goesOn = goingHosted(db);
+  const looseEnds = looseEndsOf(options);
   const out: { id: string; verdict: IdleVerdict }[] = [];
   for (const s of sessions) {
     const row = rows.get(s.id);
@@ -204,10 +237,11 @@ export async function sleepIdle(
       state: s.state,
       status: s.status,
       keepAwake: row.keepAwake === 1,
+      goesOn: goesOn.has(s.id),
       archived: row.archivedAt !== null,
       touchedAt: Math.max(
         row.startedAt ?? 0,
-        row.lastAttachedAt ?? 0,
+        openedAt(db, row),
         row.promptedAt ?? 0,
         s.inputAt ?? 0,
       ),
@@ -215,21 +249,7 @@ export async function sleepIdle(
     };
     let verdict = idleRule({ ...facts, draft: undefined, background: undefined }, now, limitMs);
     if (!verdict.sleep && verdict.why === 'unknown') {
-      // An older daemon does not say what is typed: undefined, and the session stays awake.
-      // One without a terminal has no box to type in.
-      const draft = hasTerminal(s)
-        ? (await call('read', { id: s.id, lines: 1 }, options)).draft
-        : null;
-      let background: string | null = null;
-      if (s.sdk?.background) background = `${s.sdk.background} background tasks`;
-      if (!background && s.claudeSessionId) {
-        const tasks = (options.background ?? stateBackground)(s.claudeSessionId, s.cwd);
-        if (tasks > 0) background = `${tasks} background tasks`;
-      }
-      if (!background && s.pid) {
-        processes ??= (options.processes ?? allProcesses)();
-        background = backgroundCommand(await processes, s.pid);
-      }
+      const { draft, background } = await looseEnds(s);
       verdict = idleRule({ ...facts, draft, background }, now, limitMs);
     }
     if (verdict.sleep) await putToSleep(db, s.id, 'idle', options);
@@ -403,6 +423,19 @@ export function lifecycleRoutes(
     const row = getHosted(db, c.req.param('id'));
     if (!row) return c.json({ error: 'no such session' }, 404);
     setKeepAwake(db, row.id, b.on);
+    const [session] = (await hostedViews(db, opts)).filter((s) => s.id === row.id);
+    notify();
+    return c.json({ session: facts([session ?? toHosted(row)])[0] } as HostedSessionResponse);
+  });
+
+  // Carry on after a limit (docs/scheduling.md, "After a plan limit"): this session's own switch,
+  // over the setting limitCarryOn. The scheduler's next tick acts on it.
+  app.post(`${PREFIX}/:id/carry-on-after-limit`, async (c) => {
+    const b = await body(c.req.raw);
+    if (typeof b.on !== 'boolean') return c.json({ error: 'expected { on: boolean }' }, 400);
+    const row = getHosted(db, c.req.param('id'));
+    if (!row) return c.json({ error: 'no such session' }, 404);
+    setLimitSwitch(db, row.id, b.on);
     const [session] = (await hostedViews(db, opts)).filter((s) => s.id === row.id);
     notify();
     return c.json({ session: facts([session ?? toHosted(row)])[0] } as HostedSessionResponse);

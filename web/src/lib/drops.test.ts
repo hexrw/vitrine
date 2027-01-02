@@ -1,8 +1,8 @@
 // Files dropped on the desktop app's window (web/src/lib/drops.ts), and what the page asks the app of
 // them (web/src/lib/desktop-app.ts).
 import { describe, expect, test } from 'bun:test';
-import { DROPPED, droppedFiles, placeIn, readDropped, takesDrops } from './desktop-app';
-import { canCopy, pathWords, shellWords, spaced, taken, typeOf, within, without } from './drops';
+import { droppedFiles, knowsDrops } from './desktop-app';
+import { canCopy, pathWords, shellWords, spaced, taken, within, without } from './drops';
 
 const file = (path: string, more: { size?: number; folder?: boolean } = {}) => ({
   n: 0,
@@ -46,15 +46,6 @@ describe('what a chat makes of a drop', () => {
     expect(within(shop, shop)).toBeNull();
     expect(within('/', '/a.ts')).toBeNull();
   });
-
-  test('its type by its name', () => {
-    expect(['a.jpg', 'b.PDF', 'c.ts', 'png'].map(typeOf)).toEqual([
-      'image/jpeg',
-      'application/pdf',
-      '',
-      'image/png',
-    ]);
-  });
 });
 
 describe('a path in the message', () => {
@@ -88,57 +79,54 @@ describe('a path in a terminal', () => {
 });
 
 describe('what the app says of a drop', () => {
-  const app = (dropped: unknown, read: unknown = async () => new ArrayBuffer(0)) => ({
-    __VITRINE_DESKTOP_BRIDGE__: { droppedFiles: async () => dropped, readDropped: read },
+  const app = (said: unknown) => ({
+    __VITRINE_DESKTOP_BRIDGE__: { droppedFiles: async () => said },
   });
-  const a = file('/srv/a.ts');
+  const told = (path: string, size = 10, folder = false) => {
+    const { n: _, ...rest } = file(path, { size, folder });
+    return rest;
+  };
 
-  test('nothing in a browser or an older app, whose own drops then come', async () => {
+  test('nothing in a browser or an older app: every file is then a copy', async () => {
     for (const page of [{}, { __VITRINE_DESKTOP_BRIDGE__: { programs: async () => null } }]) {
-      expect(takesDrops(page)).toBe(false);
-      expect(await droppedFiles(page)).toBeNull();
+      expect(knowsDrops(page)).toBe(false);
+      expect(await droppedFiles(page, [{ name: 'a.ts', size: 10 }])).toEqual([]);
     }
+    const fails = {
+      __VITRINE_DESKTOP_BRIDGE__: { droppedFiles: () => Promise.reject('not allowed') },
+    };
+    expect(await droppedFiles(fails, [{ name: 'a.ts', size: 10 }])).toEqual([]);
   });
 
-  test('its files, those that are whole', async () => {
-    const said = { drop: 3, files: [a, { ...a, path: 'a.ts' }, { n: 1 }, null] };
-    expect(await droppedFiles(app(said))).toEqual({ drop: 3, files: [a] });
-    for (const none of [null, { drop: 3, files: [] }, { files: [a] }, 'x']) {
-      expect(await droppedFiles(app(none))).toBeNull();
+  test('each file the page was handed finds its path by its name and its size, once', async () => {
+    const said = [
+      told('/srv/one/a.ts', 5),
+      told('/srv/two/a.ts', 6),
+      told('/srv/caf\u00e9.txt'),
+      told('/srv/photos', 0, true),
+      told('/srv/grew.log', 99),
+    ];
+    const given = [
+      { name: 'a.ts', size: 6 },
+      { name: 'a.ts', size: 5 },
+      { name: 'a.ts', size: 5 },
+      { name: 'grew.log', size: 98 },
+      { name: 'cafe\u0301.txt', size: 10 },
+      { name: 'photos', size: 96 },
+    ];
+    const found = await droppedFiles(app(said), given);
+    expect(found.map((f) => [f.n, f.path, f.folder])).toEqual([
+      [0, '/srv/two/a.ts', false],
+      [1, '/srv/one/a.ts', false],
+      [4, '/srv/caf\u00e9.txt', false],
+      [5, '/srv/photos', true],
+    ]);
+  });
+
+  test('only what is whole', async () => {
+    const odd = [{ ...told('/srv/a.ts'), path: 'a.ts' }, { name: 'a.ts' }, null];
+    for (const said of [odd, null, 'x', { files: [told('/srv/a.ts')] }]) {
+      expect(await droppedFiles(app(said), [{ name: 'a.ts', size: 10 }])).toEqual([]);
     }
-  });
-
-  test('a file’s bytes, however they come, or the app’s own sentence', async () => {
-    const bytes = new Uint8Array([1, 2, 255]);
-    expect(
-      await readDropped(
-        app(null, async () => bytes.buffer),
-        3,
-        0,
-      ),
-    ).toEqual(bytes);
-    expect(
-      await readDropped(
-        app(null, async () => [1, 2, 255]),
-        3,
-        0,
-      ),
-    ).toEqual(bytes);
-    const late = app(null, () => Promise.reject('That was dropped too long ago: drop it again.'));
-    expect(readDropped(late, 3, 0)).rejects.toThrow('too long ago');
-    expect(
-      readDropped(
-        app(null, async () => null),
-        3,
-        0,
-      ),
-    ).rejects.toThrow('cannot be read');
-  });
-
-  test('the place, from its event', () => {
-    const event = (detail: unknown) => Object.assign(new Event(DROPPED), { detail });
-    expect(placeIn(event({ x: 4, y: 6 }))).toEqual({ x: 4, y: 6 });
-    expect(placeIn(event(null))).toBeNull();
-    expect(placeIn(event({ x: '4' }))).toBeNull();
   });
 });

@@ -251,6 +251,8 @@ describe('items', () => {
         compactMetadata: { trigger: 'manual', postTokens: 15169 },
       },
       L.typed(7, '/skill-x'),
+      // Claude Code's own words after a turn that was cut off: no reply of anyone's.
+      L.said(8, 'msg_c', 'No response requested.', { model: '<synthetic>' }),
     ]);
     const r = read();
     expect(kinds(r.items)).toEqual([

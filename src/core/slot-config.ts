@@ -12,13 +12,18 @@
 // A kind's `patterns` is null while the owner has not edited it: the defaults below apply, and
 // a newer release's defaults reach it. Each pattern is a regular expression matched against one
 // simple command of the shell line, as `normalisations` leaves it (wrappers and `VAR=value`
-// dropped, the program's folder dropped, past wrapper scripts given by path). Nothing here
-// starts a process or opens a database.
+// dropped, the program's folder dropped, past wrapper scripts given by path). A repository can
+// name test files of its own that are heavy (heavy-tests.ts). Nothing here starts a process or
+// opens a database.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { dropLeading, placedCommands, SHELL, shellRun, textsOf } from '../shared/shell-line.ts';
+import { readCommand } from './command-forms.ts';
+import { fileAfter, folderAfter, isListed, onlyLists, runsHeavyTest } from './heavy-tests.ts';
 import { homeDir } from './paths.ts';
-import { type SimpleCommand, simpleCommands } from './shell-line.ts';
-import { isWrapperScript, runtimeOf } from './wrapper-script.ts';
+import { MAX_FILES, packageScript, shellScript } from './repo-scripts.ts';
+import { isChoice, setsVariables, variants } from './shell-variables.ts';
 
 export const KIND_IDS = ['server', 'e2e', 'tests', 'build', 'install', 'deploy'] as const;
 export type SlotKindId = (typeof KIND_IDS)[number];
@@ -37,56 +42,82 @@ const PM = '(npm|pnpm|yarn|bun)';
 const END = '( |$)';
 /** A script run through a shell by name: `sh install.sh`. */
 const SH = '((ba|z)?sh )?';
+const RUNTIME = '(bun|node|deno|tsx|ts-node|python3?|ruby)';
 
 /** Common tools' heavy commands. Anchored at the start of one simple command. */
 export const DEFAULT_PATTERNS: Record<SlotKindId, readonly string[]> = {
   server: [
     `^${PM} (run )?(dev|start|serve|preview)(:\\S+)?${END}`,
-    `^(next|vite|astro|nuxt|nuxi|remix|wrangler|ng|webpack-dev-server|parcel) (dev|start|serve|preview)${END}`,
+    `^(next|vite|astro|nuxt|nuxi|remix|wrangler|ng|webpack-dev-server|webpack|parcel|storybook) (dev|start|serve|preview)${END}`,
     '^vite(?! (build|optimize)( |$))( |$)',
-    `^(tsx|node) (watch|--watch)${END}`,
+    `^(tsx|node|bun) (watch|--watch|--hot)${END}`,
+    // A server by its file's name (`node server.js`, `bun tests/e2e/server.ts`), a program's `serve`.
+    `^${RUNTIME} (run )?(\\S*/)?((dev|app|web|api|test|mock)[-_.]?)?(server|serve)\\.\\w+${END}`,
+    `^${RUNTIME} (run )?\\S+\\.\\w+ serve${END}`,
+    `^(vitrine|mkdocs|hugo|php artisan) serve${END}`,
     `^nodemon${END}`,
     `^(python3? )?manage\\.py runserver${END}`,
     `^rails (s|server)${END}`,
     `^(flask|uvicorn|gunicorn|hugo server|jekyll serve)${END}`,
+    `^(foreman|overmind|hivemind) start${END}`,
+    `^(cargo )?tauri dev${END}`,
+    `^(turbo|nx)( \\S+)* (\\S+:)?(dev|serve)${END}`,
     `^(docker compose|docker-compose) up${END}`,
   ],
-  e2e: [`^playwright test${END}`, `^cypress run${END}`, `^${PM} (run )?(test:)?e2e(:\\S+)?${END}`],
+  e2e: [
+    `^playwright test(?!.* --list( |$))${END}`,
+    `^cypress run${END}`,
+    `^${PM} (run )?(test:)?e2e(:\\S+)?${END}`,
+  ],
   tests: [
     `^${PM} (run )?test:integration\\S*${END}`,
     '^(vitest|jest|pytest|go test|cargo test|(npm|pnpm|yarn|bun) (run )?test)( .*)? \\S*integration\\S*( |$)',
+    // These compile the project first.
+    `^(cargo (test|bench|nextest run)|swift test)${END}`,
+    `^(gradle|gradlew|mvn|mvnw)( \\S+)* (test|check|verify)${END}`,
   ],
   build: [
     `^${PM} (run )?build(:\\S+)?${END}`,
-    `^(next|vite|astro|nuxt|nuxi|ng|remix) build${END}`,
+    `^(next|vite|astro|nuxt|nuxi|ng|remix|storybook) build${END}`,
     `^(cargo|go|swift) build${END}`,
+    `^(cargo (check|clippy|run|rustc|doc)|swift run)${END}`,
     `^(cargo )?tauri build${END}`,
-    `^xcodebuild${END}`,
-    `^(gradle|gradlew|mvn|mvnw) (build|assemble|package|install)${END}`,
-    `^docker (build|compose build|buildx build)${END}`,
+    // Not what only asks it: `xcodebuild -version`, `-list`.
+    `^xcodebuild(?!.* -(version|list|showsdks|showBuildSettings|showdestinations|usage|license)( |$))${END}`,
+    `^(gradle|gradlew|mvn|mvnw)( \\S+)* (build|assemble\\w*|bundle\\w*|package|install\\w*)${END}`,
+    `^docker (build|compose build|(buildx|builder|image) (build|bake))${END}`,
+    `^docker-compose build${END}`,
+    `^(webpack|rollup (-c|--config))${END}`,
+    `^(turbo|nx|lerna)( \\S+)* (\\S+:)?build(:\\S+)?${END}`,
+    '^make$',
+    `^make( [^-\\s]\\S*)* (all|build)${END}`,
+    `^(just|task) build${END}`,
+    `^(cmake --build|ninja)${END}`,
     // A project's own build script (`desktop/build`, `scripts/build.sh`): a bare `build` is one.
     `^${SH}build(\\.sh)?${END}`,
   ],
   install: [
-    `^${PM} (ci|install|i|add)${END}`,
+    `^${PM} (ci|install|i|add|a|update|up|upgrade|remove|rm|uninstall|create|dedupe|rebuild)${END}`,
     '^(yarn|pnpm i)$',
-    `^(pip3?|uv pip) install${END}`,
-    `^uv sync${END}`,
-    `^(poetry|bundle|bundler|composer|cargo) install${END}`,
+    `^(pip3?|uv pip|uv tool|pipx) install${END}`,
+    `^uv (sync|add|remove)${END}`,
+    `^(poetry|pdm|pipenv|bundle|bundler|composer|pod|gem) (install|update|add|require)${END}`,
+    `^(cargo|go) install${END}`,
     `^brew (install|upgrade|reinstall)${END}`,
+    `^create-[\\w-]+${END}`,
     // A project's own install script, by its common names (`./install.sh`, `script/bootstrap`);
     // a bare `install` is the system's file copier.
     `^${SH}(install|setup|bootstrap)\\.sh${END}`,
     `^(setup|bootstrap)${END}`,
-    `^make install${END}`,
+    `^make( [^-\\s]\\S*)* install${END}`,
   ],
   // A project's own deploy, by its common names (`./deploy`, `scripts/deploy.sh`), its package
   // script, make target or playbook: it builds, installs and restarts on this machine.
   deploy: [
     `^${SH}deploy(\\.sh)?${END}`,
     `^${PM} (run )?deploy(:\\S+)?${END}`,
-    `^make deploy${END}`,
-    `^ansible-playbook${END}`,
+    `^make( [^-\\s]\\S*)* deploy${END}`,
+    `^ansible-playbook(?!.* --(syntax-check|list-(hosts|tasks|tags))( |$))${END}`,
   ],
 };
 
@@ -317,234 +348,22 @@ export const patternsOf = (kind: SlotKind): readonly string[] =>
 
 // ------------------------------------------------------------------- matching
 
-/** Words that run the command after them: `nohup npm run dev` is `npm run dev`. */
-const WRAPPERS = new Set([
-  'nohup',
-  'time',
-  'exec',
-  'env',
-  'command',
-  'sudo',
-  'npx',
-  'bunx',
-  'pnpx',
-  'caffeinate',
-  'nice',
-  'timeout',
-  'gtimeout',
-  'xargs',
-  '--',
-]);
-
 /** The override for one call: `VITRINE_SLOT=light <command>` or `VITRINE_SLOT=heavy <command>`. */
 export const OVERRIDE = 'VITRINE_SLOT';
 
-/** Reserved words the shell reads before a command: `if ./x; then ./y; fi`, `{ ./x; }`, `! ./x`. */
-const RESERVED = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{']);
+/** The options that have a program run in another folder. */
+const IN_FOLDER = /^(?:--prefix|-C|--cwd|--dir)(?:=(.*))?$/;
 
-const TIMEOUT_VALUED = ['-s', '--signal', '-k', '--kill-after'];
-
-/** Wrappers' options whose value is the next word: `env -u NAME`, `timeout -s KILL 600`. */
-const VALUED = new Map<string, readonly string[]>([
-  ['env', ['-u', '--unset', '-C', '--chdir', '-P']],
-  ['timeout', TIMEOUT_VALUED],
-  ['gtimeout', TIMEOUT_VALUED],
-  ['nice', ['-n', '--adjustment']],
-  ['time', ['-o', '--output', '-f', '--format']],
-  ['exec', ['-a']],
-  ['caffeinate', ['-t', '-w']],
-  ['xargs', ['-I', '-J', '-L', '-n', '-P', '-R', '-S', '-s', '-E', '-d', '-a']],
-  ['npx', ['-p', '--package', '-w', '--workspace']],
-  ['bunx', ['-p', '--package']],
-  ['pnpx', ['-p', '--package']],
-  [
-    'sudo',
-    ['-u', '--user', '-g', '--group', '-C', '-D', '--chdir', '-p', '--prompt', '-r', '-t', '-U'],
-  ],
-]);
-
-/**
- * Leading `VAR=value` words, reserved words, wrappers (by name or by path: `/usr/bin/env`), their
- * options and those options' values, `timeout 600`'s duration.
- */
-function dropLeading(words: readonly string[]): string[] {
-  let wrapper = '';
-  let i = 0;
-  while (i < words.length) {
-    const first = words[i] ?? '';
-    const name = first.replace(/^.*\//, '');
-    if (/^\w+=/.test(first) || RESERVED.has(first)) i++;
-    else if (WRAPPERS.has(name)) {
-      wrapper = name;
-      i++;
-    } else if (first.startsWith('-')) i += VALUED.get(wrapper)?.includes(first) ? 2 : 1;
-    else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && i + 1 < words.length)
-      i++; // timeout 600 ...
-    else break;
-  }
-  return words.slice(i);
+/** The folder a simple command runs in, when an option of its own names one (`--cwd web`). */
+function folderOf(words: readonly string[], dir: string): string | null {
+  const at = words.findIndex((word) => IN_FOLDER.test(word));
+  if (at < 0) return dir;
+  return folderAfter(dir, IN_FOLDER.exec(words[at] ?? '')?.[1] || (words[at + 1] ?? '.')) ?? dir;
 }
 
-/**
- * Where the command after a wrapper script may start when one of the script's own options takes
- * the next word as its value (`with-lock --name web bun run build`: at `bun`). Only a word right
- * after an option is ever passed over.
- */
-function pastOptionValues(words: readonly string[]): number[] {
-  const starts: number[] = [];
-  let i = 1;
-  while (i + 1 < words.length && (words[i] ?? '').startsWith('-')) {
-    if ((words[i] ?? '').includes('=') || (words[i + 1] ?? '').startsWith('-')) i++;
-    else {
-      starts.push(i + 2);
-      i += 2;
-    }
-  }
-  return starts;
-}
-
-/** The program's folder dropped, a runtime under another name named so, `--prefix DIR` out. */
-function shape(words: readonly string[]): string {
-  const program = (words[0] ?? '').replace(/^.*\//, '');
-  const out: string[] = [runtimeOf(program) ?? program];
-  let skip = false;
-  for (const word of words.slice(1)) {
-    if (skip) skip = false;
-    else if (
-      ['--prefix', '-C', '--cwd', '--dir', '--filter', '-F', '-w', '--workspace'].includes(word)
-    ) {
-      skip = true;
-    } else if (!/^--(prefix|cwd|dir|filter|workspace)=/.test(word)) out.push(word);
-  }
-  return out.join(' ');
-}
-
-/** A word the shell expands from a variable the line does not set: its program is unknown. */
-const UNRESOLVED = /\$(\w|\{)/;
-
-const SHELL = /^(?:ba|da|k|z)?sh$/;
-
-interface ShellRun {
-  /** `-n`: the shell reads the commands for their syntax and runs none. */
-  syntaxOnly: boolean;
-  /** Where `-c`'s command text is in the words, or null. */
-  text: number | null;
-  /** Where the script file it runs is (`bash ./setup.sh --yes`), or null. */
-  script: number | null;
-  /** It runs what comes on its input: no script and no `-c`, or `-s`. */
-  input: boolean;
-}
-
-/** How a shell (`sh`, `bash`, `zsh`, `dash`, `ksh`) as `words[0]` runs; null for another program. */
-function shellRun(words: readonly string[]): ShellRun | null {
-  if (!SHELL.test((words[0] ?? '').replace(/^.*\//, ''))) return null;
-  let text = false;
-  let syntaxOnly = false;
-  let input = false;
-  let i = 1;
-  for (; i < words.length; i++) {
-    const word = words[i] ?? '';
-    if (word === '--' || word === '-') {
-      i++;
-      break;
-    }
-    if (word.startsWith('--')) {
-      if (word === '--rcfile' || word === '--init-file') i++; // its file follows
-      continue;
-    }
-    if (!/^[-+]\w/.test(word)) break; // the first operand
-    if (word.startsWith('-')) {
-      text ||= word.includes('c');
-      syntaxOnly ||= word.includes('n');
-      input ||= word.includes('s');
-    }
-    if (/[oO]/.test(word)) i++; // `-o pipefail`: the option's name follows
-  }
-  const operand = i < words.length ? i : null;
-  return {
-    syntaxOnly,
-    text: text ? operand : null,
-    script: text || input ? null : operand,
-    input: !text && (input || operand === null),
-  };
-}
-
-/**
- * The forms one simple command takes for the patterns: the command as it stands, then, while
- * its program is a script given by path (`/opt/x/with-lock scripts/pinned-bun run build`), what
- * that script runs. Each form has leading `VAR=value` words, wrappers and their options dropped,
- * the program's folder dropped, a program named for a runtime read as it (`pinned-bun` is `bun`)
- * and `--prefix DIR` / `-C DIR` / `--cwd DIR` taken out (`npm --prefix web run dev` is
- * `npm run dev`). A program the shell takes from a variable the line does not set (`$LOCK`,
- * `$S/one-at-a-time`) cannot be known: each run of words after it is a form of its own, so the
- * command it may run decides (`$LOCK --wait 30 npm run dev` is `npm run dev`); when only its
- * folder is unknown, its name is read too (`$(pwd)/node_modules/.bin/vite build` is a build).
- * A shell's script is the command after it (`bash ./setup.sh --yes` is `setup.sh --yes`); a
- * shell given `-n` only checks the syntax and runs nothing (`sh -n install.sh` has no form).
- */
-export function normalisations(segment: string, depth = 0): string[] {
-  const forms: string[] = [];
-  let words = segment.trim().split(/\s+/).filter(Boolean);
-  for (let guard = 0; guard < 4; guard++) {
-    words = dropLeading(words);
-    const program = words[0];
-    if (program === undefined) break;
-    if (UNRESOLVED.test(program)) {
-      if (!UNRESOLVED.test(program.replace(/^.*\//, ''))) forms.push(shape(words));
-      if (depth < 3) {
-        for (let i = 1; i < Math.min(words.length, 32); i++) {
-          forms.push(...normalisations(words.slice(i).join(' '), depth + 1));
-        }
-      }
-      break;
-    }
-    const shell = shellRun(words);
-    if (shell?.syntaxOnly) break;
-    forms.push(shape(words));
-    const script = shell?.script ?? null;
-    if (script !== null) {
-      words = words.slice(script);
-      continue;
-    }
-    if (words.length < 2 || !isWrapperScript(program)) break;
-    if (depth < 3) {
-      for (const start of pastOptionValues(words)) {
-        forms.push(...normalisations(words.slice(start).join(' '), depth + 1));
-      }
-    }
-    words = words.slice(1);
-  }
-  return forms;
-}
-
-/** Words that set variables for what follows them: `export S=/opt/x`, a bare `S=/opt/x`. */
-const DECLARE = new Set(['export', 'local', 'declare', 'typeset', 'readonly']);
-
-/**
- * A simple command that only sets variables (`S=/opt/x`, `export S=/opt/x`) records them and
- * gives null; any other has the variables recorded so far put in where it uses them (`$S`,
- * `${S}`), as the shell would expand them.
- */
-function expandVariables(segment: string, vars: Map<string, string>): string | null {
-  const words = segment.trim().split(/\s+/).filter(Boolean);
-  const put = (word: string) =>
-    word.replace(/\$(?:\{(\w+)\}|(\w+))/g, (whole, braced?: string, bare?: string) => {
-      const value = vars.get(braced ?? bare ?? '');
-      return value ?? whole;
-    });
-  const sets = words.filter((w, i) => !(i === 0 && DECLARE.has(w)) && !w.startsWith('-'));
-  if (words.length > 0 && sets.length > 0 && sets.every((w) => /^\w+=/.test(w))) {
-    for (const word of sets) {
-      const at = word.indexOf('=');
-      vars.set(word.slice(0, at), put(word.slice(at + 1)));
-    }
-    return null;
-  }
-  return words.map(put).join(' ');
-}
-
-/** One simple command as the patterns see it first (see `normalisations`). */
-export const normalise = (segment: string): string => normalisations(segment)[0] ?? '';
+/** One simple command as the patterns see it first (see `readCommand`). */
+export const normalise = (segment: string): string =>
+  readCommand(segment.trim().split(/\s+/).filter(Boolean)).forms[0] ?? '';
 
 export interface Compiled {
   id: SlotKindId;
@@ -574,22 +393,21 @@ export interface Heavy {
   phrase: string;
 }
 
-const HELP = /(^| )(--help|-h|--version|-V)( |$)/;
-
-/** A word as the patterns see it: quoted text with a space in it (`echo "npm run dev"`) is Q. */
-const asWord = (word: string) => (/\s/.test(word) || word === '' ? 'Q' : word);
+/** Asks a program about itself. `-h` before an address is a host (`flask run -h 0.0.0.0`). */
+const HELP = /(^| )(--help|--version|-version|-V|-h(?! (?:\d|localhost|::)))( |$)|^\S+ -v$/;
 
 /**
  * The command lines a simple command has a shell run, each read as a line of its own:
  * - a shell's `-c` text, wherever the shell stands in the words (`find . -exec sh -c '...' \;`,
  *   `xargs sh -c '...'`), but not past an `ssh`: that runs on another machine;
  * - `eval`'s words, when eval is the command;
+ * - a line given as one word to a program that has a shell run it (`textsOf`);
  * - the here-document or here-string a shell reads as its script (`sh <<EOF`, `bash -s <<'EOF'`),
  *   whatever its delimiter's quoting: the quoting only says whether this shell expands it first.
  * A shell given `-n` runs none of it. A here-document fed to any other program (`cat`,
  * `python3 -`) is that program's data: nothing in it is a command here.
  */
-function nestedLines({ words, input }: SimpleCommand): string[] {
+function nestedLines(words: readonly string[], input: readonly string[]): string[] {
   const lines: string[] = [];
   for (let i = 0; i < words.length; i++) {
     const name = (words[i] ?? '').replace(/^.*\//, '');
@@ -602,48 +420,164 @@ function nestedLines({ words, input }: SimpleCommand): string[] {
   if (command[0] === 'eval') lines.push(command.slice(1).join(' '));
   const shell = shellRun(command);
   if (shell?.input && !shell.syntaxOnly) lines.push(...input);
+  lines.push(...textsOf(words));
   return lines;
+}
+
+/** The command `find` starts for what it found, or `fd`: `find tests -exec bun test {} \;`. */
+function startedByFind(words: readonly string[]): string[] | null {
+  const starts =
+    words[0] === 'find' ? /^-(exec|execdir|ok|okdir)$/ : /^(-x|-X|--exec|--exec-batch)$/;
+  const at = words.findIndex((word) => starts.test(word));
+  if (at < 0 || !/^(find|fd)$/.test(words[0] ?? '')) return null;
+  const end = words.findIndex((word, i) => i > at && (word === ';' || word === '+'));
+  return words.slice(at + 1, end < 0 ? undefined : end);
 }
 
 /**
  * Whether a shell command line starts heavy work, and what kind. Reads the line as the shell
- * does (`shell-line.ts`): only a word in a command's place is a program, so a script named as
+ * does (`src/shared/shell-line.ts`): only a word in a command's place is a program, so a script named as
  * another program's argument (`grep -n x install.sh`, `sed -n 1,40p setup.sh`) never counts, and
  * single quotes and quoted here-documents are data. Looks into what a shell is given to run
  * (`nestedLines`), puts in the variables the line sets itself, and checks each simple command.
- * `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy` heavy.
+ * `VITRINE_SLOT=light` anywhere makes the line light, `VITRINE_SLOT=heavy` heavy. `cwd` is the
+ * folder the line starts in: a test file that repository lists as heavy is a test run.
  */
-export function classify(command: string, kinds: readonly Compiled[]): Heavy | null {
+export function classify(
+  command: string,
+  kinds: readonly Compiled[],
+  cwd: string | null = null,
+): Heavy | null {
   if (new RegExp(`(^|\\s)${OVERRIDE}=(light|off|0)(\\s|$)`).test(command)) return null;
   if (new RegExp(`(^|\\s)${OVERRIDE}=(heavy|on|1)(\\s|$)`).test(command)) {
     return { kind: null, phrase: 'a command marked heavy' };
   }
-  return classifyLine(command, kinds, new Map(), 0);
+  return classifyLine(command, kinds, cwd);
 }
 
-function classifyLine(
-  line: string,
-  kinds: readonly Compiled[],
-  vars: Map<string, string>,
-  depth: number,
-): Heavy | null {
-  for (const command of simpleCommands(line)) {
-    if (depth < 4) {
-      for (const inner of nestedLines(command)) {
-        const heavy = classifyLine(inner, kinds, vars, depth + 1);
-        if (heavy) return heavy;
-      }
+function classifyLine(line: string, kinds: readonly Compiled[], cwd: string | null): Heavy | null {
+  const tests = kinds.some((kind) => kind.id === 'tests');
+  for (const { form, file, folder } of formsOf(line, newReading(cwd, MAX_FILES))) {
+    if (form !== null && onlyLists(form)) continue;
+    if (tests && folder && form !== null && runsHeavyTest(form, folder)) {
+      return { kind: 'tests', phrase: KIND_NAMES.tests.phrase };
     }
-    const segment = expandVariables(command.words.map(asWord).join(' '), vars);
-    if (segment === null) continue;
-    for (const seg of normalisations(segment)) {
-      if (HELP.test(seg)) break;
-      for (const kind of kinds) {
-        if (kind.rules.some((rule) => rule.test(seg))) {
-          return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
-        }
+    if (tests && file !== null && isListed(file)) {
+      return { kind: 'tests', phrase: 'a heavy script of this repository' };
+    }
+    if (form === null) continue;
+    for (const kind of kinds) {
+      if (kind.rules.some((rule) => rule.test(form))) {
+        return { kind: kind.id, phrase: KIND_NAMES[kind.id].phrase };
       }
     }
   }
   return null;
 }
+
+/** A simple command as the patterns see it, or a file it runs, and the folder it runs in, where known. */
+interface Form {
+  form: string | null;
+  file: string | null;
+  folder: string | null;
+}
+
+/** How a line is read: what is known where it starts. */
+interface Reading {
+  /** The variables the line sets, each with every value it takes: in a loop, several. */
+  vars: Map<string, readonly string[]>;
+  cwd: string | null;
+  /** Lines in lines and scripts in scripts, so far. */
+  depth: number;
+  /** How many files may still be read for it, and the scripts read already. */
+  files: { left: number; seen: Set<string> };
+  /** The line is a script's text: what its arguments choose (`case $1 in`) is not known. */
+  script: boolean;
+}
+
+function newReading(cwd: string | null, files: number): Reading {
+  const vars = new Map<string, readonly string[]>([['HOME', [homedir()]]]);
+  if (cwd) vars.set('PWD', [cwd]);
+  return { vars, cwd, depth: 0, files: { left: files, seen: new Set() }, script: false };
+}
+
+function* formsOf(line: string, reading: Reading): Generator<Form> {
+  const { vars, depth, files } = reading;
+  const inside = (more: Partial<Reading>): Reading => ({ ...reading, depth: depth + 1, ...more });
+  /** The folder each subshell is in: a `cd` in one ends with it. */
+  const folders = new Map<number, string | null>([[0, reading.cwd]]);
+  let cases = 0;
+  for (const command of placedCommands(line)) {
+    const scopes = [0, ...command.scope];
+    const dir = folders.get(scopes.findLast((scope) => folders.has(scope)) ?? 0) ?? null;
+    const start = dropLeading(command.words);
+    if (reading.script && isChoice(start, vars)) cases++;
+    else if (cases > 0 && start[0] === 'case') cases++;
+    if (cases > 0) {
+      if (start[0] === 'esac') cases--;
+      continue;
+    }
+    if (setsVariables(command.words, vars)) continue;
+    for (const { whole, split } of variants(command.words, vars)) {
+      if (depth < MAX_DEPTH) {
+        for (const inner of nestedLines(whole, command.input)) {
+          yield* formsOf(inner, inside({ cwd: dir }));
+        }
+      }
+      const own = dropLeading(split);
+      if (own[0] === 'cd' || own[0] === 'pushd') {
+        const target = own.slice(1).find((word) => word === '-' || !word.startsWith('-'));
+        folders.set(scopes.at(-1) ?? 0, folderAfter(dir, target) ?? dir);
+      }
+      const folder = dir && folderOf(split, dir);
+      const found = startedByFind(own);
+      const read = readCommand(split);
+      if (found) readCommand(found, read);
+      let asks = false;
+      for (const form of read.forms) {
+        asks = HELP.test(form);
+        if (asks) break;
+        yield { form, file: null, folder };
+      }
+      if (asks) continue;
+      for (const { name, args } of read.scripts) {
+        const script = folder && depth < MAX_DEPTH && files.left-- > 0;
+        const text = script ? packageScript(folder, name, args) : null;
+        if (text) {
+          const key = `${text.dir}#${name}`;
+          if (files.seen.has(key)) continue;
+          files.seen.add(key);
+          for (const inner of text.lines) yield* formsOf(inner, inside({ cwd: text.dir }));
+          files.seen.delete(key);
+        } else {
+          for (const form of readCommand([name, ...args]).forms) {
+            yield { form, file: null, folder };
+          }
+        }
+      }
+      if (!folder) continue;
+      for (const named of read.files) {
+        const file = fileAfter(folder, named);
+        if (file === null || files.left <= 0) continue;
+        yield { form: null, file, folder };
+        if (depth >= MAX_DEPTH || files.seen.has(file)) continue;
+        files.left--;
+        files.seen.add(file);
+        const text = shellScript(file);
+        if (text !== null) {
+          yield* formsOf(text, inside({ vars: new Map(vars), cwd: folder, script: true }));
+        }
+      }
+    }
+  }
+}
+
+/** Lines in lines and scripts in scripts are read this deep. */
+const MAX_DEPTH = 4;
+
+/**
+ * Each simple command a shell command line runs, as the patterns see it (`classify`); no file is
+ * read for it.
+ */
+export const commandForms = (line: string): string[] =>
+  [...formsOf(line, newReading(null, 0))].flatMap(({ form }) => form ?? []);

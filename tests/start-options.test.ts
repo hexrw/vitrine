@@ -33,6 +33,7 @@ import {
   RESTART_FIRST,
   readStartOptions,
   remoteStartRefusal,
+  SDK_ABOUT,
   START_OPTION_SETTINGS,
   START_OPTIONS,
   StartOptionsError,
@@ -121,6 +122,9 @@ describe('the registry', () => {
 
   test('what a session runs in: off and a terminal by default, the owner’s alone', () => {
     expect(settingOf('sdkSessions')?.default).toBe(false);
+    // What it is, what it gives and what it takes: the page draws a line for each.
+    expect(SDK_ABOUT).toHaveLength(3);
+    expect(settingOf('sdkSessions')?.description).toBe(SDK_ABOUT.join(' '));
     expect(settingOf('startBacking')?.default).toBe('terminal');
     for (const key of ['sdkSessions', 'startBacking'] as const) {
       expect(MAC_ONLY_SETTINGS.has(key)).toBe(true);

@@ -836,6 +836,32 @@ export function heldAnswer(
   });
 }
 
+/**
+ * A device's or a linked computer's answer as it is sent. JSON is read whole while it is held, then
+ * sent in one piece: nothing of it is left to end. Anything else, and what declares its length, has
+ * its body held (heldAnswer).
+ *
+ * JSON is not wrapped in a stream of ours: with such answers among them, Bun 1.3.14 took a request
+ * for done that was still open, once the server had ended another one's stream, and the whole server
+ * crashed as that caller hung up (RequestContext.onAbort, a null pointer).
+ */
+export async function sentWhileOn(
+  remote: RemoteSwitch,
+  device: string,
+  res: Response,
+  options?: HoldOptions,
+): Promise<Response> {
+  const json = /^application\/json\b/.test(res.headers.get('content-type') ?? '');
+  if (!res.body || !json || res.headers.has('content-length')) {
+    return heldAnswer(remote, device, res, options);
+  }
+  const { status, statusText, headers } = res;
+  const whole = res
+    .arrayBuffer()
+    .then((bytes) => new Response(bytes, { status, statusText, headers }));
+  return (await answerWhileOn(remote, device, whole, options)) ?? endedAnswer();
+}
+
 // ------------------------------------------------------------------ the log
 
 /** Lines a minute for one value, and in all. */

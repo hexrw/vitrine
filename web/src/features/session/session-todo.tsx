@@ -2,6 +2,7 @@
 // items with the same controls: its open action items and questions, the dialog of Claude Code's
 // it waits on, the reminders tied to it that came due. One runner for its rows' buttons, their
 // menus and the palette (features/todo/todo-run.ts).
+import { waitsOnOwner } from '@shared/late-answer';
 import type { ReminderEntry, TodoDialog, TodoItem } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { answersQuery } from '@/api/answers';
@@ -9,6 +10,8 @@ import { todoQuery } from '@/api/queries';
 import { useNow } from '@/hooks/use-now';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import { ANSWER } from '@/lib/glossary-story';
+import { LATE } from '@/lib/glossary-todo';
+import { cn } from '@/lib/utils';
 import { ReminderList } from '../reminders/reminder-rows';
 import { TodoRow } from '../todo/todo-row';
 import { focusNextTodo, type TodoRunner, useTodoChange, useTodoRun } from '../todo/todo-run';
@@ -64,15 +67,29 @@ export function useSessionTodo(sessionId: string): SessionTodo {
 
 /** Lines in the waiting card, not a card in it: from its title's edge, a line between two of them. */
 const LIST = 'grid divide-y [&+ul]:border-t [&+ul]:pt-2.5';
+/** The same line over the first, where Claude Code's own request stands above it. */
+const LINE_OVER = 'border-t pt-2.5';
 
 /**
  * The session's open questions and action items as To do's rows (`place` 'session'): each
  * answered, marked done, dropped, copied or opened right here, its menu and history with it.
+ * `quiet`: the questions the session went on without, and nothing else; without it, the rest.
+ * `below`: they stand under what Claude Code asks, a line between.
  */
-export function SessionTodoRows({ todo }: { todo: SessionTodo }) {
+export function SessionTodoRows({
+  todo,
+  quiet = false,
+  below = false,
+}: {
+  todo: SessionTodo;
+  quiet?: boolean;
+  below?: boolean;
+}) {
   const now = useNow();
-  const questions = todo.items.filter((i) => i.record.kind === 'question');
-  const actions = todo.items.filter((i) => i.record.kind === 'action');
+  const listed = todo.items.filter((i) => waitsOnOwner(i.record) !== quiet);
+  const questions = listed.filter((i) => i.record.kind === 'question');
+  const actions = listed.filter((i) => i.record.kind === 'action');
+  const over = (first: boolean) => below && first && LINE_OVER;
   const row = (item: TodoItem) => (
     <TodoRow
       key={item.record.id}
@@ -87,17 +104,20 @@ export function SessionTodoRows({ todo }: { todo: SessionTodo }) {
   return (
     <>
       {questions.length > 0 && (
-        <ul aria-label={ANSWER.openQuestions} className={LIST}>
+        <ul
+          aria-label={quiet ? LATE.section : ANSWER.openQuestions}
+          className={cn(LIST, over(true))}
+        >
           {questions.map(row)}
         </ul>
       )}
       {actions.length > 0 && (
-        <ul aria-label={ANSWER.openActions} className={LIST}>
+        <ul aria-label={ANSWER.openActions} className={cn(LIST, over(questions.length === 0))}>
           {actions.map(row)}
         </ul>
       )}
-      {todo.reminders.length > 0 && (
-        <div className="text-foreground">
+      {!quiet && todo.reminders.length > 0 && (
+        <div className={cn('text-foreground', over(listed.length === 0))}>
           <ReminderList items={todo.reminders} now={now} label={REMINDERS.todoSection} />
         </div>
       )}

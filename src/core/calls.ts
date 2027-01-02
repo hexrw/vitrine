@@ -240,6 +240,10 @@ function resultText(content: unknown): { text: string; images: number } {
 const STOPPED =
   /^(?:The user doesn't want to proceed|Permission to use|\[Request interrupted|\[Tool call interrupted)/;
 
+/** Of those, the ones a person turned down or cut off, or that ended with the session. */
+const BY_PERSON =
+  /^(?:The user doesn't want to proceed|\[Request interrupted|\[Tool call interrupted)/;
+
 function onAssistant(state: SessionCalls, cursor: FileCursor, rec: Obj): void {
   const content = obj(rec.message)?.content;
   if (!Array.isArray(content)) return;
@@ -835,6 +839,18 @@ export function sessionCompactions(
   return stateOf(sessionId, locate, 700)?.reader.compactionHistory() ?? [];
 }
 
+/** How much a live session has running in the background or scheduled: what an idle one waits for. */
+export function sessionAhead(
+  sessionId: string,
+  locate: () => string | null,
+  live: { waitingFor?: string | null; cwd?: string | null } = {},
+): number {
+  const state = stateOf(sessionId, locate, 700);
+  if (!state) return 0;
+  const marks = marksOf(stateView(state, true, live.waitingFor ?? null, live.cwd ?? null));
+  return marks.background + marks.scheduled;
+}
+
 /** What a live session does now (see SessionNow), and the marks its row shows. */
 export function sessionNow(
   sessionId: string,
@@ -877,6 +893,56 @@ export function sessionNow(
     browserAt,
     browserRunning,
     marks,
+  };
+}
+
+/** What a session did and what still runs for it, for the clock that has it go on by itself. */
+export interface SessionDoings {
+  /** Its own calls, oldest first, as far back as the reader keeps them. */
+  calls: {
+    name: string;
+    target: string | null;
+    at: number | null;
+    failed: boolean;
+    /** A hook or a rule refused it; not the person at a prompt. */
+    refused?: boolean;
+  }[];
+  background: SessionState['background'];
+  /** Claude Code's own goal is active. */
+  goal: boolean;
+  /** The permission mode it is in, as the transcript last said. */
+  mode: string | null;
+  /** When a prompt it scheduled in Claude Code comes next. */
+  nextAt: number | null;
+}
+
+export function sessionDoings(
+  sessionId: string,
+  locate: () => string | null,
+  live: { running: boolean; waitingFor?: string | null; cwd?: string | null },
+): SessionDoings | null {
+  const state = stateOf(sessionId, locate, 700);
+  if (!state) return null;
+  const view = stateView(state, live.running, live.waitingFor ?? null, live.cwd ?? null);
+  const marks = marksOf(view);
+  return {
+    calls: [...state.calls.values()]
+      .filter((c) => c.agent === null)
+      .map((c) => {
+        const end = endOf(state, c, live.running);
+        return {
+          name: c.name,
+          target: c.target,
+          at: c.at,
+          failed: end.state === 'failed',
+          refused: end.state === 'stopped' && !BY_PERSON.test(c.output?.trimStart() ?? ''),
+        };
+      })
+      .sort((a, b) => (a.at ?? 0) - (b.at ?? 0)),
+    background: view.background,
+    goal: marks.goal !== null,
+    mode: view.modes.permission,
+    nextAt: marks.nextAt,
   };
 }
 

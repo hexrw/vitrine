@@ -3,7 +3,7 @@
 // button), the menu for several rows chosen at once, and the terminal bar's. What each offers is
 // lib/session-menu.ts; every entry runs the page's own function for it (SessionListActions), the
 // one its key or button runs.
-import { settingOf } from '@shared/settings-registry';
+import { AUTO_ACCEPT_LABEL } from '@shared/auto-accept-words';
 import type { AutoAcceptVia, HostedSession, SessionDefaultView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -17,6 +17,7 @@ import {
   ArrowUp,
   Bell,
   BellPlus,
+  Bot,
   ChevronsDownUp,
   CircleStop,
   ClipboardCopy,
@@ -24,15 +25,19 @@ import {
   Coffee,
   Copy,
   Cpu,
+  Crown,
   Ellipsis,
   Eye,
+  FastForward,
   FileCode,
+  FilePlus,
   FolderInput,
   FolderKanban,
   FolderOpen,
   FolderOutput,
   FolderPlus,
   FoldVertical,
+  Infinity as InfinityIcon,
   Keyboard,
   LayoutGrid,
   type LucideIcon,
@@ -42,7 +47,9 @@ import {
   MessageSquareCode,
   MessageSquareReply,
   MoonStar,
+  Network,
   PanelLeftClose,
+  Pause,
   Pencil,
   Play,
   Plus,
@@ -53,6 +60,7 @@ import {
   Shapes,
   ShieldCheck,
   ShieldQuestion,
+  ShieldX,
   Smartphone,
   Split,
   Square,
@@ -60,8 +68,13 @@ import {
   SquareCheck,
   SquareTerminal,
   TextQuote,
+  Ticket,
+  TimerReset,
   Trash2,
   Undo2,
+  UserMinus,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import { answersQuery } from '@/api/answers';
 import { settingsQuery } from '@/api/queries';
@@ -93,13 +106,19 @@ import {
   sessionMenu,
   withMore,
 } from '@/lib/session-menu';
+import type { TeamChoices } from '@/lib/team';
 import { openAsk } from '../ask/ask-store';
 import { openBranch } from '../branch/branch-store';
+import { openFresh } from '../fresh/fresh-store';
 import { openIconPicker } from '../icons/picker-host';
 import { useSessionInbox } from '../inbox/inbox-mark';
+import { openLong } from '../long/long-store';
+import { useBackToNormal } from '../long/use-long-mode';
+import { useLongPause } from '../long/use-pause';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
 import { isPairedDevice } from '../remote/caller';
+import { useKeepGoing } from '../session/stopped-early';
 import { useCarryOnAction } from '../session/use-carry-on';
 import { runOpen, useOpenWith } from '../session/use-open-with';
 import { onMac } from '../shortcuts/keys-view';
@@ -111,6 +130,7 @@ import { useChosenControls, useLastModel, useSdkControl } from './use-sdk-contro
 
 export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   more: Ellipsis,
+  byItself: Bot,
   open: SquareTerminal,
   focus: Keyboard,
   showChat: MessageSquare,
@@ -134,13 +154,21 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   stop: Square,
   interrupt: CircleStop,
   continue: Play,
+  keepGoing: FastForward,
   compact: FoldVertical,
+  startFresh: FilePlus,
   wakeUpNow: AlarmClockCheck,
   cancelWakeUp: AlarmClockOff,
   cancelSelf: Undo2,
   carryOn: MoonStar,
   keepAwake: Coffee,
+  limitCarryOn: TimerReset,
   autoAccept: ShieldCheck,
+  declineAway: ShieldX,
+  makeLong: InfinityIcon,
+  backToNormal: Undo2,
+  pauseLong: Pause,
+  goOnLong: Play,
   setMode: ShieldQuestion,
   setModel: Cpu,
   withoutTerminal: MessageSquareCode,
@@ -155,6 +183,13 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
   leaveGroup: FolderOutput,
+  team: Users,
+  addToTeam: UserPlus,
+  newTeam: Users,
+  makeLead: Crown,
+  leaveTeam: UserMinus,
+  showOnMap: Network,
+  openTeam: Users,
   choose: SquareCheck,
   markRead: Eye,
   done: Archive,
@@ -180,6 +215,10 @@ const CHOICE_ICONS: Partial<Record<ChoiceAction, LucideIcon>> = {
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
   leaveGroup: FolderOutput,
+  team: Users,
+  addToTeam: UserPlus,
+  newTeam: Users,
+  leaveTeam: UserMinus,
   leaveOut: SquareCheck,
 };
 
@@ -188,11 +227,20 @@ const HEADING_ICONS: Partial<Record<HeadingAction, LucideIcon>> = {
   newHere: Plus,
   newGroup: FolderPlus,
   openProject: FolderKanban,
+  openTickets: Ticket,
   changeIcon: Shapes,
   rename: Pencil,
   moveUp: ArrowUp,
   moveDown: ArrowDown,
   remove: Trash2,
+  teamOfGroup: Users,
+  openTeam: Users,
+  newInTeam: Plus,
+  renameTeam: Pencil,
+  messageTeam: MessageSquare,
+  pauseTeam: Pause,
+  goOnTeam: Play,
+  endTeam: CircleStop,
 };
 
 /**
@@ -206,7 +254,10 @@ export function useSessionRunner(
 ) {
   const navigate = useNavigate();
   const carryOn = useCarryOnAction();
+  const keepGoing = useKeepGoing();
   const control = useSdkControl();
+  const backToNormal = useBackToNormal();
+  const pauseLong = useLongPause();
   return (s: HostedSession, id: SessionAction | BarAction, arg?: string): void => {
     switch (id) {
       case 'open':
@@ -275,8 +326,14 @@ export function useSessionRunner(
       case 'continue':
         actions.continueSession(s);
         return;
+      case 'keepGoing':
+        keepGoing.run(s);
+        return;
       case 'compact':
         actions.compact(s);
+        return;
+      case 'startFresh':
+        openFresh({ ref: s.id, title: hostedTitle(s), session: s });
         return;
       case 'wakeUpNow':
         actions.wakeUp(s, 'now');
@@ -293,11 +350,17 @@ export function useSessionRunner(
       case 'keepAwake':
         actions.keepAwake(s, s.keepAwake !== true);
         return;
+      case 'limitCarryOn':
+        actions.limitCarryOn(s, s.limitCarryOn !== true);
+        return;
       case 'autoAccept':
         // While the setting accepts nothing, the way to it: a switch would do nothing.
         if (s.autoAccept?.kinds === 'nothing') {
-          void navigate({ to: '/settings', search: { q: settingOf('autoAccept')?.label ?? '' } });
+          void navigate({ to: '/settings', search: { q: AUTO_ACCEPT_LABEL } });
         } else actions.autoAccept(s, s.autoAccept?.switch !== true, via);
+        return;
+      case 'declineAway':
+        actions.declineAway(s, s.declinedWhenAway !== true);
         return;
       case 'setMode':
         if (arg) control(s, 'mode', arg);
@@ -329,6 +392,16 @@ export function useSessionRunner(
       case 'branch':
         openBranch({ ref: s.id, title: hostedTitle(s), session: s, point: null });
         return;
+      case 'makeLong':
+        openLong({ ref: s.id, title: hostedTitle(s) });
+        return;
+      case 'backToNormal':
+        backToNormal(s.id, hostedTitle(s));
+        return;
+      case 'pauseLong':
+      case 'goOnLong':
+        pauseLong(s.id, hostedTitle(s), id === 'pauseLong');
+        return;
       case 'ask':
         openAsk({ ref: s.id, title: hostedTitle(s), session: s });
         return;
@@ -347,6 +420,24 @@ export function useSessionRunner(
         return;
       case 'newGroup':
         actions.newGroup([s]);
+        return;
+      case 'addToTeam':
+        if (arg) actions.addToTeam([s], arg);
+        return;
+      case 'newTeam':
+        actions.newTeam([s]);
+        return;
+      case 'makeLead':
+        actions.makeLead(s);
+        return;
+      case 'leaveTeam':
+        actions.leaveTeam([s]);
+        return;
+      case 'showOnMap':
+        void navigate({ to: '/map', search: { to: `s:${s.id}` } });
+        return;
+      case 'openTeam':
+        if (s.team) actions.openTeam(s.team.id);
         return;
       case 'choose':
         actions.choose(s, 'toggle');
@@ -446,7 +537,8 @@ function SingleEntries({
   const sendNow = useSendNow(session);
   const modes = useMode();
   const full = { ...ctx, ...useKindContext(session), sendNow };
-  // The simple mode leaves some out (lib/modes.ts MENUS); the rare ones go under More.
+  // The simple mode leaves some out (lib/modes.ts MENUS); the rare ones go under More,
+  // how it goes on with nobody there under On its own.
   const entries = withMore(
     menuIn<MenuEntry<BarAction>>(
       bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full),
@@ -458,7 +550,7 @@ function SingleEntries({
     <MenuEntries<DrawnAction>
       entries={entries}
       run={(id, arg) => {
-        if (id !== 'more') run(session, id, arg);
+        if (id !== 'more' && id !== 'byItself') run(session, id, arg);
       }}
       icons={SESSION_ICONS}
       about={about}
@@ -501,6 +593,8 @@ export interface SessionMenuProps {
   startRename: (s: HostedSession) => void;
   /** The groups the rows can move to (lib/session-groups.ts); absent: none offered. */
   groupsFor?: (sessions: readonly HostedSession[]) => GroupChoices | undefined;
+  /** The teams they can go into (lib/team.ts); absent, or without an answer: none offered. */
+  teamsFor?: (sessions: readonly HostedSession[]) => TeamChoices | undefined;
   /** How the list shows a row, for what the row knows about its session. */
   viewOf: (s: HostedSession) => RowView;
 }
@@ -521,6 +615,7 @@ export function SessionRowMenu({
   actions,
   startRename,
   groupsFor,
+  teamsFor,
   viewOf,
 }: SessionMenuProps) {
   const modes = useMode();
@@ -543,7 +638,12 @@ export function SessionRowMenu({
             <MenuEntries<ChoiceAction>
               heading={LIFECYCLE.selected(many.length)}
               entries={menuIn(
-                choiceMenu(many, { daemon, groups: groupsFor?.(many), away: isPairedDevice() }),
+                choiceMenu(many, {
+                  daemon,
+                  groups: groupsFor?.(many),
+                  teams: teamsFor?.(many),
+                  away: isPairedDevice(),
+                }),
                 'choice',
                 modes.ctx,
               )}
@@ -568,6 +668,7 @@ export function SessionRowMenu({
               list: openView?.list ?? null,
               view: paneView,
               groups: groupsFor?.([s]),
+              teams: teamsFor?.([s]),
             }}
           />
         );
@@ -593,6 +694,15 @@ function runChoice(
       return;
     case 'newGroup':
       actions.newGroup(many);
+      return;
+    case 'addToTeam':
+      if (arg) actions.addToTeam(live, arg);
+      return;
+    case 'newTeam':
+      actions.newTeam(live);
+      return;
+    case 'leaveTeam':
+      actions.leaveTeam(many);
       return;
     case 'wakeAll':
       for (const s of live) if (s.state !== 'running' && !s.liveElsewhere) actions.wake(s);
@@ -699,7 +809,7 @@ export function OfferSessionActions({
 
 /**
  * The menu of the list's headings (a right-click on one, the menu key, its "more" button): a
- * project's or a group's (lib/session-menu.ts, headingMenu). `run` is the list's own function for
+ * project's, a team's or a group's (lib/session-menu.ts, headingMenu). `run` is the list's own function for
  * each entry, the one its button or key runs.
  */
 export function HeadingRowMenu<T>({

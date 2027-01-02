@@ -1,13 +1,17 @@
 //! The app's notifications, as plain functions of what the server said: what is new between two
 //! looks at it, how many go out, what a press on one does, and when the app tells the server that
 //! it notifies. Nothing here sends anything: the system's side is a `Sender`.
-use std::collections::HashMap;
+//!
+//! A server that makes the notifications itself (`Making` in waiting.rs) is followed: what is new,
+//! the limits and the words are its own, and the app shows each once. The rest is for an older one.
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::Serialize;
 
 use crate::rules;
-use crate::waiting::{self, Asking, Seen, Session, Waiting};
+use crate::waiting::{self, Action, Asking, Made, Making, Seen, Session, Waiting};
 
 /// How the system stands to the app's notifications.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,8 +52,8 @@ pub trait Sender: Send + Sync {
     fn clear(&self);
 }
 
-/// Where a sender brings what the person pressed on a notice.
-pub type Pressed = Box<dyn Fn(String, Press) + Send + Sync>;
+/// Where a sender brings what the person pressed on a notice, and what they typed in it.
+pub type Pressed = Box<dyn Fn(String, Press, Option<String>) + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Press {
@@ -57,6 +61,10 @@ pub enum Press {
     Open,
     Allow,
     Deny,
+    /// One of a question's choices, by its number.
+    Choice(u8),
+    /// The field for a text, sent.
+    Reply,
     /// Put away without an answer.
     Away,
 }
@@ -70,23 +78,49 @@ impl Press {
             "allow" => Some(Press::Allow),
             "deny" => Some(Press::Deny),
             "away" => Some(Press::Away),
-            _ => None,
+            "reply" => Some(Press::Reply),
+            _ => word
+                .strip_prefix("choice:")
+                .and_then(|number| number.parse().ok())
+                .map(Press::Choice),
+        }
+    }
+
+    /// The button's name as the server gave it; None for what is no answer.
+    fn action(self) -> Option<String> {
+        match self {
+            Press::Allow => Some("allow".into()),
+            Press::Deny => Some("deny".into()),
+            Press::Reply => Some("reply".into()),
+            Press::Choice(number) => Some(format!("choice:{number}")),
+            Press::Open | Press::Away => None,
         }
     }
 }
 
 /// One notification.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Notice {
     /// Its name in the system: the page it leads to and a number of its own, so that a press on one
     /// from before the app was started again still opens the right page.
     pub key: String,
     pub title: String,
-    /// The session's project.
+    /// The second line: the kind and the project, or the project alone.
     pub project: Option<String>,
     pub body: String,
     /// It has Allow, Deny and Open; one without has no button and opens on a click.
     pub answers: bool,
+    /// What the server put on one it made, beside Open. Empty on any other.
+    pub buttons: Vec<Action>,
+    /// The server made it: it has Open, whatever else it has.
+    pub made: bool,
+    /// Those of one group stack.
+    pub group: Option<String>,
+    pub sound: bool,
+    /// The session's picture: its path on the server, and the file it was written to.
+    pub picture: Option<String>,
+    #[serde(skip)]
+    pub file: Option<PathBuf>,
 }
 
 /// What a press comes to.
@@ -98,6 +132,12 @@ pub enum Does {
         request: String,
         allow: bool,
         whole: String,
+        page: String,
+    },
+    /// The same for a notice the server made: it knows what that one showed.
+    Act {
+        id: String,
+        action: String,
         page: String,
     },
     Nothing,
@@ -165,6 +205,8 @@ struct Shown {
     asked: Option<Asked>,
     /// The request its Allow and Deny answer, and what it showed of it.
     answers: Option<(String, String)>,
+    /// Of one the server made: its name there, whether it is over with its answer, its buttons.
+    made: Option<(String, bool, Vec<String>)>,
 }
 
 #[derive(Default)]
@@ -179,6 +221,8 @@ pub struct Notices {
     /// When each notice of the last minute went out, and to which session.
     sent: Vec<(f64, String)>,
     made: u64,
+    /// The server's that were looked at, by their names there.
+    known: HashSet<String>,
 }
 
 impl Notices {
@@ -192,6 +236,9 @@ impl Notices {
             self.going = false;
             return Step::default();
         };
+        if let Some(making) = &server.notices {
+            return self.follow(making, notifies, here);
+        }
         let asked: HashMap<String, Asked> = server
             .asking
             .iter()
@@ -266,6 +313,66 @@ impl Notices {
             self.shown.remove(key);
         }
         step
+    }
+
+    /// The server's own notices: each is shown once, and taken back when what it asked is over. The
+    /// first look shows nothing, as for the app's own.
+    fn follow(&mut self, making: &Making, notifies: bool, here: Option<&str>) -> Step {
+        let going = std::mem::replace(&mut self.going, notifies);
+        let mut step = Step::default();
+        if let Some(open) = &making.open {
+            let over = |shown: &Shown| {
+                let made = shown.made.as_ref();
+                made.is_some_and(|(id, waits, _)| *waits && !open.contains(id))
+            };
+            let keys = self.shown.iter().filter(|(_, shown)| over(shown));
+            step.withdraw = keys.map(|(key, _)| key.clone()).collect();
+            for key in &step.withdraw {
+                self.shown.remove(key);
+            }
+        }
+        for made in &making.show {
+            if !self.known.insert(made.id.clone()) || !notifies || !going {
+                continue;
+            }
+            if here != Some(made.to.as_str()) {
+                step.show.push(self.take(made));
+            }
+        }
+        self.known
+            .retain(|id| making.show.iter().any(|made| &made.id == id));
+        step
+    }
+
+    fn take(&mut self, made: &Made) -> Notice {
+        // The same name as the older one it takes the place of, and the page a press opens.
+        let key = format!("{}#{}", made.to, made.replaces.replace('#', "-"));
+        let buttons = match self.by_hand {
+            true => made.actions.clone(),
+            false => Vec::new(),
+        };
+        let names = buttons.iter().map(|button| button.id.clone()).collect();
+        let shown = Shown {
+            session: made.group.clone(),
+            page: made.to.clone(),
+            asked: None,
+            answers: None,
+            made: Some((made.id.clone(), made.urgent, names)),
+        };
+        self.shown.insert(key.clone(), shown);
+        Notice {
+            key,
+            title: made.title.clone(),
+            project: Some(made.subtitle.clone()).filter(|text| !text.is_empty()),
+            body: made.body.clone(),
+            answers: !buttons.is_empty(),
+            buttons,
+            made: true,
+            group: Some(made.group.clone()),
+            sound: made.sound,
+            picture: made.picture.clone(),
+            file: None,
+        }
     }
 
     /// The notices whose question is no longer asked: answered elsewhere, or the session moved on.
@@ -361,12 +468,14 @@ impl Notices {
             project: session.project.clone().filter(|name| !name.is_empty()),
             body,
             answers: answers.is_some(),
+            ..Notice::default()
         };
         let shown = Shown {
             session: session.id.clone(),
             page,
             asked,
             answers,
+            made: None,
         };
         self.shown.insert(key, shown);
         Some(notice)
@@ -386,6 +495,12 @@ impl Notices {
         let Some(page) = page else {
             return Does::Nothing;
         };
+        if let Some((id, _, names)) = shown.as_ref().and_then(|shown| shown.made.clone()) {
+            return match press.action().filter(|action| names.contains(action)) {
+                Some(action) => Does::Act { id, action, page },
+                None => Does::Page(page),
+            };
+        }
         match (shown.and_then(|shown| shown.answers), press) {
             (Some((request, whole)), Press::Allow | Press::Deny) => Does::Answer {
                 request,
@@ -538,7 +653,115 @@ mod tests {
             capture: None,
             login: None,
             work: 0,
+            saved: None,
+            notices: None,
         }
+    }
+
+    /// A server that made these, and says that those that wait are `open`.
+    fn made(show: Vec<Made>, open: Option<&[&str]>) -> Seen {
+        let open = open.map(|ids| ids.iter().map(|id| id.to_string()).collect());
+        let mut says = server(vec![], vec![], &[]);
+        says.notices = Some(Making { show, open });
+        Seen::Now(says)
+    }
+
+    fn one(id: &str, actions: &[&str]) -> Made {
+        let button = |id: &&str| Action {
+            id: id.to_string(),
+            label: id.to_uppercase(),
+        };
+        Made {
+            id: id.into(),
+            title: "Fix the cart".into(),
+            subtitle: "Asks for permission · shop".into(),
+            body: "Bash: npm test".into(),
+            picture: Some("/api/sessions/a/icon.png?size=256".into()),
+            group: "session:a".into(),
+            replaces: "session:a:permission".into(),
+            urgent: true,
+            sound: false,
+            to: "/sessions/h-a".into(),
+            actions: actions.iter().map(button).collect(),
+        }
+    }
+
+    #[test]
+    fn what_the_server_made_is_shown_once_as_it_says_and_goes_with_its_answer() {
+        let mut notices = going();
+        let look = |notices: &mut Notices, show, open: Option<&[&str]>, here| {
+            notices.look(&made(show, open), true, here, T)
+        };
+        let step = look(
+            &mut notices,
+            vec![one("n1", &["allow"])],
+            Some(&["n1"]),
+            None,
+        );
+        let [notice] = &step.show[..] else {
+            panic!("{step:?}")
+        };
+        assert_eq!(notice.title, "Fix the cart");
+        assert_eq!(
+            notice.project.as_deref(),
+            Some("Asks for permission · shop")
+        );
+        assert_eq!(notice.group.as_deref(), Some("session:a"));
+        assert_eq!(notice.buttons.len(), 1);
+        let same = look(
+            &mut notices,
+            vec![one("n1", &["allow"])],
+            Some(&["n1"]),
+            None,
+        );
+        assert_eq!(same, Step::default());
+        // The server starts again and does not know yet: nothing is taken back.
+        assert_eq!(look(&mut notices, vec![], None, None), Step::default());
+        // The next takes its place under the same name.
+        let next = look(
+            &mut notices,
+            vec![one("n2", &[])],
+            Some(&["n1", "n2"]),
+            None,
+        );
+        assert_eq!(next.show[0].key, notice.key);
+        assert_eq!(next.withdraw, Vec::<String>::new());
+        let over = look(&mut notices, vec![], Some(&[]), None);
+        assert_eq!(over.withdraw, [notice.key.clone()]);
+        // Not for the page in front.
+        let front = look(
+            &mut notices,
+            vec![one("n3", &[])],
+            Some(&["n3"]),
+            Some("/sessions/h-a"),
+        );
+        assert_eq!(front, Step::default());
+    }
+
+    #[test]
+    fn a_press_on_one_the_server_made_says_which_button_or_opens_the_page() {
+        let page = Does::Page("/sessions/h-a".into());
+        let press = |by_hand: bool, press: Press| {
+            let mut notices = going();
+            notices.by_hand = by_hand;
+            let seen = made(vec![one("n1", &["choice:0", "choice:1"])], Some(&["n1"]));
+            let key = notices.look(&seen, true, None, T).show.remove(0).key;
+            (notices.press(&key, press), notices.press(&key, press))
+        };
+        let act = Does::Act {
+            id: "n1".into(),
+            action: "choice:1".into(),
+            page: "/sessions/h-a".into(),
+        };
+        assert_eq!(press(true, Press::Choice(1)), (act, page.clone()));
+        assert_eq!(press(true, Press::Choice(2)).0, page);
+        assert_eq!(press(true, Press::Allow).0, page);
+        assert_eq!(press(true, Press::Open).0, page);
+        assert_eq!(press(true, Press::Away).0, Does::Nothing);
+        // Where a program can press, no answer stands on one.
+        assert_eq!(press(false, Press::Choice(1)).0, page);
+        assert_eq!(Press::of("choice:1"), Some(Press::Choice(1)));
+        assert_eq!(Press::of("choice:x"), None);
     }
 
     fn quiet() -> Seen {

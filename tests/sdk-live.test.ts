@@ -24,12 +24,14 @@ import { ChatAnswerError, MESSAGE_CHARS } from '../src/server/chat-live.ts';
 import {
   acceptSdkRequest,
   answerSdkElicitation,
+  answerSdkRefusal,
   answerSdkRequest,
   CALLS,
   CLOSED,
   closeSdkRequest,
   DENIED,
   holdSdkElicitation,
+  holdSdkRefusal,
   holdSdkRequest,
   inputDeclined,
   keepSdkRequest,
@@ -39,6 +41,7 @@ import {
   type SdkRequest,
   sdkLive,
   sdkLiveState,
+  sdkWaitsFor,
   timeSdkElicitation,
 } from '../src/server/sdk-live.ts';
 import { ELICIT_ANSWER_MS, NO_EXPIRY } from '../src/shared/elicitation.ts';
@@ -275,6 +278,14 @@ describe('a reply', () => {
       whole('msg_1', [{ type: 'text', text: 'Bread rises.' }]),
     ]);
     expect(shown.messages.map((m) => m.text)).toEqual(['Bread rises.']);
+  });
+
+  test('what Claude Code writes in its place after a turn that was cut off is none', () => {
+    const filler = whole('m1', [{ type: 'text', text: 'No response requested.' }]);
+    Object.assign(filler.message, { model: '<synthetic>' });
+    expect(run([filler]).state.messages).toEqual([]);
+    const said = whole('m2', [{ type: 'text', text: 'No response requested.' }]);
+    expect(run([said]).state.messages).toHaveLength(1);
   });
 
   test('one cut off and asked for again leaves nothing of the first', () => {
@@ -530,6 +541,22 @@ describe('what the session says of itself', () => {
     }
     const alone = run([success({ is_error: true, result: 'API Error' })]);
     expect(alone.sdk.lines).toMatchObject([{ about: 'result', text: 'API Error' }]);
+  });
+
+  test('a login refused is said until Claude Code answers again', () => {
+    const refused = [
+      whole('msg_1', [{ type: 'text', text: 'Not logged in' }], { error: 'authentication_failed' }),
+      success({ is_error: true, result: 'Not logged in' }),
+    ];
+    const out = run(refused);
+    expect(out.sdk.login).toEqual({ at: out.sdk.lines[0]?.at ?? 0 });
+    // The way to log in is the page's to offer (web/src/lib/chat-login.ts).
+    expect(out.sdk.lines[0]?.text).toBe('Claude Code is not logged in, or its login was refused');
+    const other = whole('msg_2', [{ type: 'text', text: 'API Error' }], { error: 'overloaded' });
+    expect(run([...refused, other]).sdk.login).toBeUndefined();
+    const answer = whole('msg_2', [{ type: 'text', text: 'Here it is.' }]);
+    expect(run([...refused, answer, success()]).sdk.login).toBeUndefined();
+    expect(run([answer, success()]).sdk.login).toBeUndefined();
   });
 
   test('a turn that did not go well says why', () => {
@@ -951,6 +978,116 @@ describe('an MCP server’s question', () => {
   });
 });
 
+describe('a model that refused to answer', () => {
+  const PAYLOAD = {
+    originalModel: 'claude-opus-5-6',
+    fallbackModel: 'claude-sonnet-5-6',
+    apiRefusalCategory: 'bio',
+    guidanceText: 'Say what it is for.',
+    servedNotice: { text: '{model} has limits.', learnMoreUrl: 'https://support.example.com/a' },
+  };
+  const asks = (input: Record<string, unknown> = PAYLOAD): SdkHeld => ({
+    requestId: 'dialog-1',
+    kind: 'dialog',
+    tool: 'refusal_fallback_prompt',
+    input,
+    arrivedAt: 5000,
+  });
+  const held = (input?: Record<string, unknown>) =>
+    holdSdkRefusal(run([init()]).state, asks(input), 5001);
+  const answer = (given: ChatAnswer) => answerSdkRefusal(held().state, 'dialog-1', given, 6000);
+
+  test('is what its session waits for, in the words of the card’s heading', () => {
+    const [refused] = held().state.held;
+    expect(sdkWaitsFor(refused!.request)).toBe('Opus 5.6 refused to answer');
+    expect(sdkWaitsFor({ kind: 'permission', tool: 'Bash' })).toBe('permission prompt');
+  });
+
+  test('is a card of its own kind, for a person alone', () => {
+    const { state, events } = held();
+    expect(events[0]?.request).toMatchObject({
+      id: 'dialog-1',
+      kind: 'refusal',
+      source: 'sdk',
+      tool: 'claude-opus-5-6',
+      until: 5000 + ELICIT_ANSWER_MS,
+      refusal: {
+        model: 'claude-opus-5-6',
+        fallback: 'claude-sonnet-5-6',
+        category: 'bio',
+        guidance: 'Say what it is for.',
+        notice: '{model} has limits.',
+        learnMore: 'https://support.example.com/a',
+      },
+    });
+    expect(acceptSdkRequest(state, 'dialog-1', 90_000).result).toBeNull();
+    const timed = holdSdkRefusal(state, asks(), 5002, NO_EXPIRY).state;
+    expect(timed.held.map((h) => h.request.until)).toEqual([NO_EXPIRY]);
+  });
+
+  test('a dialog that says less, or something else, is a card all the same', () => {
+    const refusal = held({
+      originalModel: 7,
+      servedNotice: { learnMoreUrl: 'javascript:alert(1)' },
+    }).state.held[0]?.request;
+    expect(refusal).toMatchObject({
+      tool: 'Claude',
+      refusal: { model: null, fallback: null, notice: null, learnMore: null },
+    });
+  });
+
+  test('each choice is the dialog’s own answer; an older page’s Deny leaves it', () => {
+    const result = (given: ChatAnswer) => answer(given).result;
+    expect(result({ kind: 'refusal', choice: 'fallback' })).toEqual({
+      behavior: 'completed',
+      result: 'retry_fallback',
+    });
+    expect(result({ kind: 'refusal', choice: 'edit' })).toEqual({
+      behavior: 'completed',
+      result: 'edit_prompt',
+    });
+    expect(result({ kind: 'refusal', choice: 'leave' })).toEqual({ behavior: 'cancelled' });
+    expect(result({ kind: 'deny' })).toEqual({ behavior: 'cancelled' });
+    expect(answer({ kind: 'refusal', choice: 'edit' }).state).toMatchObject({
+      held: [],
+      ended: { how: 'answered', answer: { kind: 'refusal', choice: 'edit' } },
+    });
+    for (const wrong of [{ kind: 'allow' }, { kind: 'refusal', choice: 'toString' }]) {
+      expect(() => answer(wrong as ChatAnswer)).toThrow(ChatAnswerError);
+    }
+  });
+
+  test('closed by the daemon in its time, the card says that nobody chose', () => {
+    const late = closeSdkRequest(held().state, 'dialog-1', 'elsewhere', 5000 + ELICIT_ANSWER_MS);
+    expect(late.state.ended).toMatchObject({ how: 'expired', why: CLOSED.undecided });
+  });
+
+  test('another model answers: a line says so, and what the first one began is taken back', () => {
+    const said = {
+      type: 'system',
+      subtype: 'model_refusal_fallback',
+      trigger: 'refusal',
+      direction: 'retry',
+      original_model: 'claude-opus-5-6',
+      fallback_model: 'claude-sonnet-5-6',
+      request_id: null,
+      content: 'Switched to Sonnet 5.6.',
+      uuid: '11111111-2222-4333-8444-555555555555',
+      session_id: 's1',
+    } as unknown as SDKMessage;
+    const { state } = run([
+      init(),
+      begin('m1'),
+      block(0, { type: 'text', text: '' }),
+      text(0, 'I can'),
+    ]);
+    expect(state.messages.some((m) => !m.final)).toBe(true);
+    const after = readSdkMessage(state, said, 7000).state;
+    expect(after.messages.some((m) => !m.final)).toBe(false);
+    expect(after.lines.at(-1)).toMatchObject({ level: 'info', text: 'Switched to Sonnet 5.6.' });
+  });
+});
+
 describe('accepted by itself', () => {
   const policy: AutoAcceptPolicy = {
     kinds: 'everything',
@@ -964,6 +1101,19 @@ describe('accepted by itself', () => {
     cwd: '/Users/me/shop',
     home: '/Users/me',
   };
+
+  test('a call declined while the owner was away and allowed since runs at once, its ask rule or not', () => {
+    const allowed: SdkAuto = {
+      ...auto,
+      granted: (tool, input) => tool === 'Bash' && input.command === 'npm publish',
+    };
+    const asks = { matchedAskRule: { source: 'userSettings', toolName: 'Bash' } } as const;
+    const at = (over: Partial<SdkRequest>) =>
+      hold(bash(over), allowed).events[0]?.request?.auto?.at;
+    // From when it came, with no wait.
+    expect(at(asks)).toBe(5000);
+    expect(at({ ...asks, input: { command: 'npm publish --tag next' } })).toBeUndefined();
+  });
 
   test('the wait counts from when the request came, and the input goes back', () => {
     const { state, events } = hold(bash(), auto);

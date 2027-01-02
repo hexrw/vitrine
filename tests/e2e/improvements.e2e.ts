@@ -91,8 +91,8 @@ test('Improvements: the entry, the tabs’ counts, a filter and the search, deta
   await expect(detail).toContainText(SUGGESTIONS.skill.what);
   await expect(detail).toContainText(SUGGESTIONS.skill.why);
   await expect(detail.locator('dl').getByRole('link', { name: SESSIONS.cart.name })).toBeVisible();
-  // Two lines, 46 px. The keys j and k change the detail at once.
-  expect(Math.round((await button.boundingBox())?.height ?? 0)).toBe(46);
+  // Two lines, 56 px. The keys j and k change the detail at once.
+  expect(Math.round((await button.boundingBox())?.height ?? 0)).toBe(56);
   await search.fill('');
   await rows(page).first().locator('[data-suggestion-row]').focus();
   const at = await detail.getAttribute('data-suggestion-detail');

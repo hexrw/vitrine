@@ -7,6 +7,7 @@ import { type Doing, useNowData } from '@/api/now';
 import { todoQuery } from '@/api/queries';
 import { useSessionInbox } from '@/features/inbox/inbox-mark';
 import { usePhoneLayout } from '@/hooks/use-phone';
+import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedLook } from '@/lib/hosted';
 import type { LifecycleLimits } from '@/lib/lifecycle';
 import {
@@ -76,7 +77,10 @@ export function useRowFacts(session: HostedSession, view: RowView): RowFacts {
   const warning = rowWarning(session, known, world, byCache);
   const second = secondLine(session, line, now, asksNow(dialog));
   const details = rowDetails(session, known, busy, byProject, now, limits);
-  const said = [second?.text ?? line.text, warning && known[warning]];
+  // Its last words say themselves; the row's line is no second telling of them.
+  const words = session.lastWords;
+  const saidLast = words && second?.text === words ? TERMINAL.saidLast(words) : null;
+  const said = [second?.text ?? line.text, saidLast, warning && known[warning]];
   return {
     line,
     second,

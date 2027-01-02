@@ -2,6 +2,7 @@
 // waits, in sections, each with its mark, its words and its second line; which one is current when
 // the keys move or the current one leaves; what the filter field keeps. docs/web.md, "To do, the
 // frame".
+import { waitsOnOwner } from '@shared/late-answer';
 import { systemAct, systemTarget } from '@shared/system-words';
 import type {
   AnswerGone,
@@ -17,6 +18,7 @@ import type {
   TodoSession,
 } from '@shared/types';
 import { waitingBySession } from './answers';
+import type { Marks } from './card-mark';
 import { clockTime } from './format';
 import { WAITING_FOR_CHECK } from './glossary';
 import { CARD } from './glossary-chat';
@@ -27,15 +29,20 @@ import {
   ANSWER,
   AUTOMATION,
   IMPROVE_TODO,
+  LATE,
   LATER,
   QUESTION,
   QUESTION_CARD,
   SESSION_ENDED,
 } from './glossary-todo';
-import { hostedTitle, screenAsk } from './hosted';
+import { hostedTitle, rowTitle, screenAsk } from './hosted';
+import type { MarkOf } from './icons';
+import { wentOnWords } from './late-answer';
 import { displayTitle } from './names';
 import { checkStateWords } from './owners-word';
 import type { Ask } from './panel';
+import { asksNow } from './session-row';
+import { sessionMark } from './session-tint';
 import { systemDialog } from './system-asks';
 import {
   automationKey,
@@ -46,6 +53,7 @@ import {
   settledText,
   type TodoGroup,
   type TodoPlace,
+  todoSessionTitle,
 } from './todo';
 import { urgencyReason } from './todo-order';
 
@@ -84,6 +92,12 @@ export const itemLine = (item: TodoItem): TodoLine => ({
   item,
 });
 
+const systemLine = (ask: SystemAsk): TodoLine => ({
+  kind: 'system',
+  key: `system-${ask.id}`,
+  ask,
+});
+
 export interface TodoOpen {
   asks: readonly Ask[];
   screens: readonly HostedSession[];
@@ -100,10 +114,16 @@ export interface TodoOpen {
 
 /**
  * The open view's sections. First what is stopped until it is answered or decided, or came due; then the items,
- * the most urgent group first; then what can wait: finished work to look at, improvements, and the
- * answers on their way.
+ * the most urgent group first; then what can wait: finished work to look at, improvements, the
+ * questions their sessions went on without, and the answers on their way.
  */
 export function openSections(from: TodoOpen, now: number): TodoSection[] {
+  // What a session went on without can wait: apart from the items that hold one up.
+  const groups = from.groups.flatMap((g) => {
+    const items = g.items.filter((i) => waitsOnOwner(i.record));
+    return items.length > 0 ? [{ ...g, items }] : [];
+  });
+  const wentOn = from.groups.flatMap((g) => g.items.filter((i) => !waitsOnOwner(i.record)));
   const total = (items: readonly TodoItem[]) =>
     waitingBySession(items).reduce((n, g) => n + g.items.length, 0);
   const answers = (items: readonly TodoItem[], kind: string): TodoLine[] =>
@@ -129,7 +149,12 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
     {
       key: 'system',
       label: SYSTEM_ASKS.section,
-      lines: from.system.map((ask) => ({ kind: 'system', key: `system-${ask.id}`, ask })),
+      lines: from.system.filter((ask) => ask.action !== 'propose').map(systemLine),
+    },
+    {
+      key: 'proposed',
+      label: SYSTEM_ASKS.proposed,
+      lines: from.system.filter((ask) => ask.action === 'propose').map(systemLine),
     },
     {
       key: 'automation',
@@ -149,7 +174,7 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
         entry,
       })),
     },
-    ...groupSections(from.groups, now),
+    ...groupSections(groups, now),
     {
       key: 'checks',
       label: WAITING_FOR_CHECK,
@@ -164,6 +189,7 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
         entry,
       })),
     },
+    { key: 'went-on', label: LATE.section, lines: wentOn.map(itemLine) },
     {
       key: 'answers',
       label: ANSWER.waitingShort(total(from.waiting)),
@@ -191,31 +217,48 @@ export const groupSections = (groups: readonly TodoGroup[], now: number | null):
     };
   });
 
-/** How many lines wait on the owner: the page's count. Answers on their way do not. */
+/**
+ * How many lines wait on the owner: the page's count. Answers on their way do not, nor does a
+ * question its session went on without.
+ */
 export const countLines = (sections: readonly TodoSection[]): number =>
-  sections.reduce((n, s) => n + s.lines.filter((l) => l.kind !== 'answers').length, 0);
+  sections.reduce(
+    (n, s) =>
+      n +
+      s.lines.filter(
+        (l) => l.kind !== 'answers' && (l.kind !== 'item' || waitsOnOwner(l.item.record)),
+      ).length,
+    0,
+  );
 
 // ------------------------------------------------------------------ a line's words
 
-/** Tools whose call is a file: its path is named by its end, a folder and the file. */
-const ON_FILE = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read']);
-const fileEnd = (path: string): string => path.split('/').slice(-2).join('/');
-
 /**
- * What a dialog asks, in one line: its question, its plan, the call it wants allowed, or what it
- * waits for. A request held here (`request`) knows its questions before To do's list does.
+ * What a dialog asks, in one line: its question, its plan, the call it wants allowed as the
+ * session's row in the Sessions list asks it ("Run git push?"), or what it waits for. A request
+ * held here (`request`) knows its questions and its call before To do's list does, which until then
+ * has only Claude Code's "permission to run Bash".
  */
 export function dialogWords(
   d: TodoDialog,
-  request: Pick<ChatRequest, 'kind' | 'questions'> | null = null,
+  request: Pick<ChatRequest, 'kind' | 'questions' | 'tool' | 'target'> | null = null,
 ): string {
   if (request?.kind === 'plan' || d.tool === 'ExitPlanMode') return CARD.plan;
   const question = request?.questions?.[0]?.question ?? d.asking?.questions[0]?.question;
-  if (d.kind === 'question') return question ?? d.waitingFor ?? ANSWER.otherWait;
-  const what = d.action && d.tool && ON_FILE.has(d.tool) ? fileEnd(d.action) : d.action;
-  const call = [d.tool, what].filter(Boolean).join(': ');
-  return call || d.waitingFor || (d.kind === 'permission' ? ANSWER.permission : ANSWER.otherWait);
+  // A held permission is one whatever Claude Code calls its wait.
+  const held = request?.kind === 'permission' ? request : null;
+  if (d.kind === 'question' && !held) return question ?? d.waitingFor ?? ANSWER.otherWait;
+  if (d.kind === 'permission' || held) {
+    const tool = held?.tool ?? d.tool;
+    const asks = asksNow({ ...d, kind: 'permission', tool, action: held?.target ?? d.action });
+    return asks ?? (tool ? CARD.asks(tool) : d.waitingFor || ANSWER.permission);
+  }
+  return [d.tool, d.action].filter(Boolean).join(': ') || d.waitingFor || ANSWER.otherWait;
 }
+
+/** Whether its detail is a card that says the question, the call or what would be opened itself. */
+export const saidByCard = (line: TodoLine): boolean =>
+  line.kind === 'dialog' || line.kind === 'system';
 
 /** A line's first words. */
 export function lineText(line: TodoLine): string {
@@ -247,25 +290,85 @@ export function itemKind(item: TodoItem): string {
   return r.to ? `${ACTION_KIND[r.actionKind]}, to ${r.to}` : ACTION_KIND[r.actionKind];
 }
 
+/**
+ * Whose a line is, as the mark at its left: its session's, the one on that session's card in the
+ * Sessions list. Null for what no session asks: a routine, a reminder of the owner's, a batch.
+ */
+export function lineMark(line: TodoLine, marks: Marks): MarkOf | null {
+  const of = (session: TodoSession) => marks.session(session.id, todoSessionTitle(session).name);
+  switch (line.kind) {
+    case 'dialog':
+      return of(line.ask.session);
+    case 'screen':
+      return sessionMark(line.hosted, rowTitle(line.hosted).name);
+    case 'system':
+      return of(systemDialog(line.ask).session);
+    case 'automation':
+      return line.entry.sessionId ? marks.session(line.entry.sessionId, line.entry.title) : null;
+    case 'reminder': {
+      const { sessionId, sessionTitle } = line.entry.links;
+      return sessionId ? marks.session(sessionId, sessionTitle ?? line.entry.title) : null;
+    }
+    case 'item':
+      return of(line.item.session);
+    case 'check':
+      return marks.session(line.card.id, displayTitle(line.card).name);
+    case 'answers': {
+      const session = line.items[0]?.session;
+      return session ? of(session) : null;
+    }
+    case 'improvement':
+      return null;
+  }
+}
+
+/** The session a line is about, by its Claude session's id or Vitrine's own; null for none. */
+export function lineSessionId(line: TodoLine): string | null {
+  switch (line.kind) {
+    case 'dialog':
+      return line.ask.session.id;
+    case 'screen':
+      return line.hosted.id;
+    case 'system':
+      return systemDialog(line.ask).session.id;
+    case 'automation':
+      return line.entry.sessionId ?? null;
+    case 'reminder':
+      return line.entry.links.sessionId ?? null;
+    case 'item':
+      return line.item.session.id;
+    case 'check':
+      return line.card.id;
+    case 'answers':
+      return line.items[0]?.session.id ?? null;
+    case 'improvement':
+      return null;
+  }
+}
+
 const waitsNow = (item: TodoItem, now: number): boolean =>
   item.record.kind === 'question' && (item.record.waitingUntil ?? 0) > now;
 
 /**
  * An item's second line. Its session, unless the heading over it says it (`named` false): then
  * what the heading leaves out, the wait or the default of a question, what an action asks for.
+ * `open`: its detail stands under it and says the default, so the line says what it is instead.
  */
-function itemSecond(item: TodoItem, now: number, named: boolean): string {
+function itemSecond(item: TodoItem, now: number, named: boolean, open: boolean): string {
   const r = item.record;
   if (r.state !== 'open') {
     return [settledText(r)?.label, sessionWords(item.session)].filter(Boolean).join(' · ');
   }
+  const wentOn = r.kind === 'question' ? wentOnWords(r) : null;
   const own = waitsNow(item, now)
     ? QUESTION_CARD.waiting
-    : named
-      ? null
-      : r.kind === 'question' && r.defaultAction
-        ? `${QUESTION_CARD.meanwhile}: ${r.defaultAction}`
-        : itemKind(item);
+    : wentOn
+      ? `${LATE.row}: ${wentOn}`
+      : named
+        ? null
+        : r.kind === 'question' && r.defaultAction && !open
+          ? `${QUESTION_CARD.meanwhile}: ${r.defaultAction}`
+          : itemKind(item);
   return [
     // Put off before and back at its time, until somebody changes it.
     item.backAt != null ? LATER.since(clockTime(item.backAt)) : null,
@@ -290,8 +393,11 @@ export interface LineLook {
   until?: number;
 }
 
-/** How a line is drawn. `named`: it says its session, which no heading over it does. */
-export function lineLook(line: TodoLine, now: number, named = true): LineLook {
+/**
+ * How a line is drawn. `named`: it says its session, which no heading over it does. `open`: its
+ * detail stands right under it, so its second line leaves out what that says.
+ */
+export function lineLook(line: TodoLine, now: number, named = true, open = false): LineLook {
   const text = lineText(line);
   const ring = { text, tone: 'plain', shape: 'idle' } as const;
   switch (line.kind) {
@@ -325,7 +431,9 @@ export function lineLook(line: TodoLine, now: number, named = true): LineLook {
       const still = entry.kind === 'wake-held' || entry.kind === 'carry-on';
       return {
         ...ring,
-        second: [AUTOMATION.kinds[entry.kind].what, entry.why].filter(Boolean).join(' · '),
+        second: [AUTOMATION.kinds[entry.kind].what, open ? null : entry.why]
+          .filter(Boolean)
+          .join(' · '),
         tone: still ? 'waiting' : 'plain',
         shape: still ? 'waiting' : 'idle',
         at: entry.at,
@@ -342,7 +450,7 @@ export function lineLook(line: TodoLine, now: number, named = true): LineLook {
     case 'item': {
       const { item } = line;
       const r = item.record;
-      const second = itemSecond(item, now, named);
+      const second = itemSecond(item, now, named, open);
       if (r.state !== 'open') {
         const settled = r.state === 'done' || r.state === 'answered';
         return { ...ring, second, shape: settled ? 'done' : 'asleep', at: r.closedAt };

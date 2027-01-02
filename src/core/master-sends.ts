@@ -5,7 +5,7 @@
 // master's and not the owner's. A prompt that carries the master's first line with no matching
 // row is said to claim it without a record. Kept in core: the hook reads it without the server.
 import { createHash } from 'node:crypto';
-import { and, asc, count, eq, gte, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, gte, isNull, notLike } from 'drizzle-orm';
 import { atomic, type Db } from './db.ts';
 import * as t from './schema.ts';
 
@@ -97,9 +97,19 @@ export function matchSend(
   return prompt.includes(MASTER_FIRST_LINE) ? 'claimed' : null;
 }
 
-/** The master's sends since `since`: to one hosted session, or to every one. */
+/** The send of an answer a session asked the master for (composeAnswer), by the ask's id. */
+const ANSWER_SEND = 'talk-';
+export const answerSendId = (ask: string): string => `${ANSWER_SEND}${ask}`;
+
+/**
+ * The master's sends since `since`: to one hosted session, or to every one. An answer a session
+ * asked for is not counted: asks have limits of their own, and never use up the owner's.
+ */
 export function sendsSince(db: Db, since: number, hostedId?: string): number {
-  const after = gte(t.masterSends.createdAt, since);
+  const after = and(
+    gte(t.masterSends.createdAt, since),
+    notLike(t.masterSends.actionId, `${ANSWER_SEND}%`),
+  );
   return (
     db
       .select({ n: count() })
@@ -128,3 +138,18 @@ export function composeSend(input: {
       : input.text;
   return `${MASTER_FIRST_LINE}\n${body}`;
 }
+
+/**
+ * An answer typed into the session that asked (`vitrine master ask`), when its command no longer
+ * waits: under the same first line, so the prompt hook tells it from the owner's words, with what
+ * it answers in front, since the session may have gone on to other work.
+ */
+export function composeAnswer(asked: string, answer: string): string {
+  const line = asked.replace(/\s+/g, ' ').trim();
+  const short = line.length > 200 ? `${line.slice(0, 199).trimEnd()}…` : line;
+  return `${MASTER_FIRST_LINE}\nThe master's answer to what this session asked ("${short}"):\n${answer}\n${ANSWER_CLOSES}`;
+}
+
+/** Said under every answer, printed or typed. */
+export const ANSWER_CLOSES =
+  "This is the master's answer, not the owner's word. It closes the question: nobody waits for a reply.";

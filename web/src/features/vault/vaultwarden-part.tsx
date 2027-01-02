@@ -13,6 +13,7 @@ import {
   vaultwardenEntriesQuery,
   vaultwardenQuery,
 } from '@/api/vault';
+import { GROUP, GROUP_HEADING, GROUP_NOTE } from '@/components/page-group';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +46,7 @@ import {
 import { toastFailure } from '@/features/errors/toast-failure';
 import { whenLabel } from '@/lib/format-when';
 import { VAULTWARDEN } from '@/lib/glossary-vault';
+import { cn } from '@/lib/utils';
 import {
   type AccessForm,
   accessInput,
@@ -114,9 +116,9 @@ export function VaultwardenPart({
   };
 
   return (
-    <section className="mt-10 max-w-[70ch]" aria-labelledby="vaultwarden-title" data-vaultwarden="">
+    <section className="mt-8 max-w-[70ch]" aria-labelledby="vaultwarden-title" data-vaultwarden="">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id="vaultwarden-title" className="type-section">
+        <h2 id="vaultwarden-title" className={GROUP_HEADING}>
           {VAULTWARDEN.title}
         </h2>
         <Button size="sm" variant="outline" onClick={() => setAdding(true)} data-vaultwarden-add="">
@@ -124,30 +126,30 @@ export function VaultwardenPart({
           {VAULTWARDEN.add}
         </Button>
       </div>
-      <p className="text-muted-foreground text-xs">{VAULTWARDEN.intro}</p>
+      <p className={GROUP_NOTE}>{VAULTWARDEN.intro}</p>
       {notice && (
-        <p className="mt-2 text-sm text-waiting-ink" data-vaultwarden-bw="">
+        <p className="mt-2 px-3 text-sm text-waiting-ink" data-vaultwarden-bw="">
           {notice}
         </p>
       )}
       {answer.data?.bw.found && !notice && answer.data.bw.path && (
-        <p className="mt-1 text-muted-foreground text-xs">
+        <p className={cn(GROUP_NOTE, 'mt-1')}>
           {VAULTWARDEN.bwFound(answer.data.bw.path, answer.data.bw.version ?? '?')}
         </p>
       )}
       {answer.error && !closedVault(answer.error) ? (
-        <p className="mt-3 text-destructive text-sm" role="alert">
+        <p className="mt-3 px-3 text-destructive text-sm" role="alert">
           {VAULTWARDEN.failed.check}: {answer.error.message}
         </p>
       ) : accesses.length === 0 && !answer.isPending ? (
-        <p className="mt-3 text-muted-foreground text-sm">{VAULTWARDEN.none}</p>
+        <p className="card mt-2 px-3 py-2.5 text-muted-foreground text-sm">{VAULTWARDEN.none}</p>
       ) : (
-        <ul className="mt-1 border-t pt-1" aria-label={VAULTWARDEN.title}>
+        <ul className={cn(GROUP, 'mt-2')} aria-label={VAULTWARDEN.title}>
           {accesses.map((a) => {
             const failed = failureText(a.failure, a.message);
             const counts = countsText(a);
             return (
-              <li key={a.id} className="rounded-sm px-1 py-1" data-vaultwarden-access={a.name}>
+              <li key={a.id} className="rounded-sm px-2 py-1.5" data-vaultwarden-access={a.name}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <div className="min-w-0 grow basis-64">
                     <p className="flex items-center gap-2">
@@ -268,11 +270,11 @@ function AccessEntries({ accessId, onClosed }: { accessId: string; onClosed: () 
   return (
     <>
       <p className="mt-2 text-muted-foreground text-xs">{VAULTWARDEN.readOnly}</p>
-      <ul className="mt-1 border-t pt-1" data-vaultwarden-entries="">
+      <ul className="mt-1 divide-y" data-vaultwarden-entries="">
         {entries.map((e) => (
           <li
             key={e.id}
-            className="flex flex-wrap items-center min-h-(--row-h) gap-x-3 gap-y-1 px-1"
+            className="flex flex-wrap min-h-(--row-h) items-center gap-x-3 gap-y-1 py-1"
             data-vaultwarden-entry={e.name}
           >
             <div className="min-w-0 flex-1">

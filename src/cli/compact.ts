@@ -41,9 +41,11 @@ import {
   updateRequest,
 } from '../core/compact-store.ts';
 import { type Db, open } from '../core/db.ts';
-import { getHosted, hasTerminal, liveRecordOf, statusOf } from '../core/hosted.ts';
+import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
+import { isLong, keepState, memoryOf } from '../core/long/memory.ts';
 import { sessionUrl } from '../core/paths.ts';
+import { rest } from '../core/rest.ts';
 import { runCommand } from '../core/run.ts';
 import { selfCommand } from '../core/self-command.ts';
 import { readLive } from '../core/sessions.ts';
@@ -52,7 +54,7 @@ import { addItem, getSession } from '../core/store.ts';
 import { call } from '../daemon/client.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { fileWithin, sessionId } from './common.ts';
-import { statusNow } from './hosted-status.ts';
+import { statusNow, turnEnded } from './hosted-status.ts';
 
 /** The prompt that follows a compaction when Claude asked to go on. */
 export const CONTINUE_PROMPT = 'Continue from the handoff.';
@@ -172,7 +174,10 @@ async function takeHandoff(input: Input, db: Db, sid: string): Promise<string | 
   const wrong = checkHandoff(body);
   if (wrong) die(wrong, 1);
   const path = saveHandoff(where, sid, body);
-  const lines = Buffer.from(body).toString('utf8').trimEnd().split('\n').length;
+  const text = Buffer.from(body).toString('utf8');
+  // A long-living session's comes back from the store (docs/long-living.md).
+  keepState(db, sid, text, path);
+  const lines = text.trimEnd().split('\n').length;
   console.log(`Handoff saved: ${path} (${lines} line${lines === 1 ? '' : 's'})`);
   return path;
 }
@@ -187,6 +192,10 @@ async function saveOnly(input: Input): Promise<void> {
 }
 
 // ------------------------------------------------------------------ schedule
+
+/** Whether the session goes on after it: when asked and the setting lets it; a long-living one always. */
+const goesOn = (db: Db, sessionId: string, asked: boolean): boolean =>
+  isLong(memoryOf(db, sessionId)) || (asked && getSettings(db).compactContinue !== false);
 
 async function schedule(input: Input): Promise<void> {
   const sid = sessionId(input);
@@ -247,7 +256,7 @@ async function schedule(input: Input): Promise<void> {
     cwd: process.cwd(),
   });
   child.unref();
-  const goOn = wantsMore && getSettings(db).compactContinue !== false;
+  const goOn = goesOn(db, sid, wantsMore);
   const own = place.host === 'vitrine' ? getHosted(db, place.target ?? '') : null;
   const kind = own && !hasTerminal(own) ? 'Vitrine session' : 'Vitrine terminal';
   console.log(
@@ -333,14 +342,14 @@ async function hostedIdle(db: Db, request: CompactRequest, until: number): Promi
       const verdict = notRunning(row);
       return verdict.wake ? { kind: 'asleep' } : { kind: 'stopped', why: verdict.why };
     }
-    const status = await statusNow(row);
+    const ended = await turnEnded(row);
     const now = Date.now();
-    if (status === 'idle') {
+    if (ended) {
       idleSince ??= now;
       if (now - idleSince >= settleMs()) return { kind: 'idle' };
     } else idleSince = null;
     if (now >= until) return { kind: 'timeout' };
-    await Bun.sleep(300);
+    await rest(300);
   }
 }
 
@@ -358,7 +367,7 @@ async function compacted(
     if (found) return found;
     if (Date.now() - sentAt >= takenUpMs() && (await notTakenUp())) return 'stalled';
     if (Date.now() >= end) return null;
-    await Bun.sleep(500);
+    await rest(500);
   }
 }
 
@@ -393,7 +402,7 @@ async function runHosted(db: Db, request: CompactRequest, goOn: boolean): Promis
     // transcript, the /compact did nothing.
     if (row && !hasTerminal(row)) return (await statusNow(row)) === 'idle';
     const live = row ? liveRecordOf(row, readLive()) : undefined;
-    return statusOf(live) === 'idle' && (live?.statusAt ?? 0) < typedAt;
+    return !!row && (live?.statusAt ?? 0) < typedAt && (await turnEnded(row));
   };
   const done = await compacted(db, request, sentAt, stalled);
   if (done === null || done === 'stalled') {
@@ -428,12 +437,12 @@ async function hostedIdleAfter(db: Db, target: string, until: number): Promise<b
     const row = getHosted(db, target);
     if (row?.state !== 'running') return false;
     const now = Date.now();
-    if ((await statusNow(row)) === 'idle') {
+    if (await turnEnded(row)) {
       idleSince ??= now;
       if (now - idleSince >= settleMs()) return true;
     } else idleSince = null;
     if (now >= until) return false;
-    await Bun.sleep(300);
+    await rest(300);
   }
 }
 
@@ -496,7 +505,7 @@ async function run(id: string): Promise<void> {
   const request = getRequest(db, id);
   if (!request || !claimRequest(db, id, process.pid)) return;
   // Asked to continue, and the setting lets it.
-  const goOn = request.continueAfter && getSettings(db).compactContinue !== false;
+  const goOn = goesOn(db, request.sessionId, request.continueAfter);
   try {
     if (request.host === 'vitrine') await runHosted(db, request, goOn);
     else if (request.host === 'herdr') await runHerdr(db, request, goOn);

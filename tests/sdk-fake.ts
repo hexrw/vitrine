@@ -14,6 +14,7 @@ import type {
   SDKMessage,
   SDKUserMessage,
   SpawnedProcess,
+  UserDialogRequest,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentSdk } from '../src/core/agent/driver.ts';
 import type { RuntimeChild, RuntimeClock } from '../src/daemon/sdk.ts';
@@ -27,6 +28,8 @@ export type Step =
   /** Calls canUseTool and goes on with its answer, or at once with `wait: false` (see `answers`). */
   | { do: 'ask'; tool: string; input: Obj; options: Obj; signal?: AbortSignal; wait: boolean }
   | { do: 'elicit'; request: ElicitationRequest; options: Obj; signal?: AbortSignal }
+  /** Calls onUserDialog, as Claude Code does for a dialog of its own. */
+  | { do: 'dialog'; request: UserDialogRequest; options: Obj; signal?: AbortSignal }
   /** Waits for the answers of every `ask` that did not wait. */
   | { do: 'answers' }
   /** Waits for interrupt() to be called. */
@@ -122,6 +125,8 @@ export class FakeSdk {
       stopTask: method('stopTask'),
       supportedCommands: method('supportedCommands'),
       getContextUsage: method('getContextUsage'),
+      rewindFiles: method('rewindFiles'),
+      cancelAsyncMessage: method('cancelAsyncMessage'),
       close: () => {
         this.calls.push({ method: 'close', args: [] });
         this.closed = true;
@@ -162,7 +167,7 @@ export class FakeSdk {
         else if (step.do === 'interrupted') await this.#unlessStopped(this.#interrupted.promise);
         else {
           const answer = this.#request(step, options);
-          if (step.do === 'elicit' || step.wait) await this.#unlessStopped(answer);
+          if (step.do !== 'ask' || step.wait) await this.#unlessStopped(answer);
           else this.#asked.push(answer);
         }
       }
@@ -194,7 +199,7 @@ export class FakeSdk {
   }
 
   async #request(
-    step: Extract<Step, { do: 'ask' | 'elicit' }>,
+    step: Extract<Step, { do: 'ask' | 'elicit' | 'dialog' }>,
     options: Options,
   ): Promise<unknown> {
     this.#requests += 1;
@@ -207,7 +212,9 @@ export class FakeSdk {
             toolUseID: `toolu_${this.#requests}`,
             ...said,
           } as Parameters<CanUseTool>[2])
-        : await options.onElicitation?.(step.request, said);
+        : step.do === 'elicit'
+          ? await options.onElicitation?.(step.request, said)
+          : await options.onUserDialog?.(step.request, said);
     this.answers.set(said.requestId, answer);
     return answer;
   }

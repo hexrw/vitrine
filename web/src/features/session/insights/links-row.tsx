@@ -60,34 +60,37 @@ export function LinksBody({
   pullRequests: readonly LinkedPullRequest[];
 }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-2 lg:gap-8">
-      {workItems.length > 0 && (
-        <section aria-label="Tickets" className="min-w-0">
-          <h4 className="mb-1 font-semibold text-muted-foreground text-sm">
-            Tickets <span className="tabular-nums">{workItems.length}</span>
-          </h4>
-          <ul className="grid divide-y">
-            {workItems.map((w) => (
-              <li key={w.id} className={ROW}>
-                <span className={WHAT}>{relation(w.link, false)}</span>
-                <WorkItemBadge item={w} className="min-w-0 flex-1" />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {pullRequests.length > 0 && (
-        <section aria-label="Pull requests" className="min-w-0">
-          <h4 className="mb-1 font-semibold text-muted-foreground text-sm">
-            Pull requests <span className="tabular-nums">{pullRequests.length}</span>
-          </h4>
-          <ul className="grid divide-y">
-            {pullRequests.map((pr) => (
-              <PullRequestLine key={pr.id} pr={pr} />
-            ))}
-          </ul>
-        </section>
-      )}
+    // Beside each other where the page has the room, not the window: the sessions list takes some.
+    <div className="@container">
+      <div className="grid gap-4 @2xl:grid-cols-2 @2xl:gap-8">
+        {workItems.length > 0 && (
+          <section aria-label="Tickets" className="min-w-0">
+            <h4 className="mb-1 font-semibold text-muted-foreground text-sm">
+              Tickets <span className="tabular-nums">{workItems.length}</span>
+            </h4>
+            <ul className="grid divide-y">
+              {workItems.map((w) => (
+                <li key={w.id} className={ROW}>
+                  <span className={WHAT}>{relation(w.link, false)}</span>
+                  <WorkItemBadge item={w} className="min-w-0 flex-1" />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {pullRequests.length > 0 && (
+          <section aria-label="Pull requests" className="min-w-0">
+            <h4 className="mb-1 font-semibold text-muted-foreground text-sm">
+              Pull requests <span className="tabular-nums">{pullRequests.length}</span>
+            </h4>
+            <ul className="grid divide-y">
+              {pullRequests.map((pr) => (
+                <PullRequestLine key={pr.id} pr={pr} />
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

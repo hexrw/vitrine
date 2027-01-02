@@ -26,7 +26,7 @@ import {
   type Names,
   sessionSuggestions,
 } from '@/lib/improvements';
-import { ROW_TRIGGER } from './row-look';
+import { ROW_BODY, ROW_TRIGGER } from './row-look';
 
 const NO_NAMES: Names = { sessions: new Map(), projects: new Map() };
 
@@ -133,7 +133,7 @@ export function SuggestionsBlock({
         data-row={id}
         data-suggestions-block=""
         aria-label={IMPROVE.block}
-        className="scroll-mt-20"
+        className="grouped grouped-rows scroll-mt-20"
       >
         <SuggestionMenu menu={menu} isOpen={(e) => shown.has(e.id)} onSessionPage run={run} />
         <h2>
@@ -149,7 +149,7 @@ export function SuggestionsBlock({
             </span>
           </CollapsibleTrigger>
         </h2>
-        <CollapsibleContent className="pb-3 sm:pl-6">
+        <CollapsibleContent className={ROW_BODY}>
           <ul aria-label={IMPROVE.block} className="divide-y">
             {block.entries.map((e) => (
               <Item

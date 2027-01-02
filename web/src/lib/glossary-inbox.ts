@@ -13,8 +13,7 @@ export const INBOX = {
   pageMenu: 'Inbox options',
   aboutPage: 'About this page',
   kindsLink: 'Which kinds come in',
-  /** A phone's page of one notice: the way back, and what stands there once it is gone. */
-  back: 'Back to the list',
+  /** What stands on a phone's page of one notice once it is gone. */
   notHere: 'This notification is no longer in the Inbox.',
   kept: (days: number) => `A notification goes ${days} days after it last came in.`,
   /** Unread sessions on the board: the other "new", one click away. */
@@ -73,6 +72,8 @@ export const INBOX = {
   fromOutside: 'Sent from outside a session',
   about: 'About',
   goTo: (what: string) => `Open ${what}`,
+  /** Where it is about a session, which the line or the title names already. */
+  openSession: 'Open the session',
   /** The row's own text, opened in place (Enter), or closed again. */
   readHere: 'Read it here',
   closeIt: 'Close it',
@@ -152,6 +153,15 @@ export const INBOX = {
 
 /** A kind's name; a kind this build does not know reads as a note. */
 export const kindLabel = (kind: string): string => inboxKind(kind)?.label ?? 'Note';
+
+/** A permission prompt declined while the owner was away (docs/chat.md), allowed from its notice. */
+export const DECLINED = {
+  allow: 'Allow it now and tell the session',
+  allowNote:
+    'The session is told, and woken when it sleeps. That one command then runs once without asking, within the hour.',
+  allowed: 'Allowed: the session is told',
+  failed: 'Could not allow it',
+} as const;
 
 /** Settings, Inbox: what becomes of each kind. */
 export const INBOX_KIND_CHOICE = {

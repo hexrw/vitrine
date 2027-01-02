@@ -56,7 +56,7 @@ import {
 import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
 import { claudeDir, listenHost, listenPort } from '../core/paths.ts';
-import { readScreenDialog } from '../core/screen-dialog.ts';
+import { readScreenDialog, screenRefusal } from '../core/screen-dialog.ts';
 import { withSenders } from '../core/session-sends.ts';
 import { isVitrineFolder, readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
@@ -87,7 +87,6 @@ import type {
   ConversationResponse,
   HostedAutoAccept,
   HostedSession,
-  ScreenDialog,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
 import { followRoutes } from './follow-routes.ts';
@@ -147,12 +146,6 @@ export async function takeDraft(io: {
   return { draft, cleared: !now.trim() };
 }
 
-/** Why a prompt is not typed while Claude Code shows a screen of its own, in the owner's words. */
-export function screenRefusal(shows: ScreenDialog): string {
-  const what = shows.name ? `“${shows.name}”` : 'a screen of its own';
-  return `Claude Code shows ${what} in the terminal, so the message was not typed: it would go into that screen. Close it there (Esc) or answer it, then send again.`;
-}
-
 /** Why Send now is refused for a session in a terminal, which reads what is typed in its turn. */
 export const NOW_NEEDS_SDK =
   'Send now is for sessions through the Agent SDK: in a terminal, stop the turn first, then send.';
@@ -169,7 +162,7 @@ export const longRequest = (path: string): boolean =>
   path === `${HOOKS_PREFIX}PermissionRequest` || isChatStream(path);
 
 /** The session's transcript: its folder from Claude's live file, else the board's, else any. */
-const locator = (db: Db, id: string) => () =>
+export const locator = (db: Db, id: string) => () =>
   locateTranscript(id, readLive().get(id)?.cwd ?? store.getSession(db, id)?.cwd ?? null);
 
 /** Why a hook's call from this machine is refused when its secret is missing or wrong. */

@@ -12,6 +12,7 @@ import {
   withdrawAnswer,
 } from '../core/answers.ts';
 import { parseRef, refOf } from '../core/card.ts';
+import { givenAnswers, givenLine } from '../core/changed-answers.ts';
 import { type Db, open } from '../core/db.ts';
 import { getHosted } from '../core/hosted.ts';
 import { findByKey, getRecord, RecordError, updateRecord, versionCounts } from '../core/records.ts';
@@ -123,8 +124,16 @@ function show(db: Db, r: TodoRecord, now: number): void {
     field('key', r.key);
     if (r.draft !== null) console.log(`draft:\n${r.draft}`);
   } else {
+    if (r.detail) console.log(`detail:\n${r.detail}`);
+    for (const label of r.options ?? []) {
+      const choice = r.choices?.find((c) => c.label === label);
+      field('option', choice?.tip ? `${label}: ${choice.tip}` : label);
+      if (choice?.detail) console.log(choice.detail);
+    }
     field('default', r.defaultAction);
     field('answer', r.answer);
+    if (r.remember) console.log(`your note for a late answer:\n${r.remember.text}`);
+    if (r.wentOn) console.log(`went on with:\n${r.wentOn.text}`);
   }
 }
 
@@ -372,7 +381,7 @@ async function answer(input: Input): Promise<void> {
         : 'now';
   let record: QuestionRecord;
   try {
-    record = giveAnswer(db, q.id, text, via);
+    record = giveAnswer(db, q.id, text, via, Date.now(), 'command');
     if (via === 'now') record = await deliverNow(db, q.id, answerSender(db));
   } catch (error) {
     if (error instanceof AnswerError || error instanceof RecordError)
@@ -391,6 +400,21 @@ async function answer(input: Input): Promise<void> {
   } else {
     console.log(`answered ${refOf(record)}: kept for the session's next prompt`);
   }
+}
+
+/** `vitrine answers`: what the owner answered a session, newest first. It changes nothing. */
+function answers(input: Input): void {
+  const { db, sid } = openSession(input);
+  const given = givenAnswers(db, sid);
+  if (input.flag('json')) {
+    console.log(JSON.stringify(given, null, 2));
+    return;
+  }
+  if (given.length === 0) {
+    console.log('the owner has answered nothing here yet');
+    return;
+  }
+  for (const g of given) console.log(givenLine(g));
 }
 
 function sweep(input: Input): void {
@@ -556,6 +580,21 @@ export const ACTIONS: CommandSpec[] = [
       'vitrine answer --withdraw 0193c2d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d',
     ],
     run: answer,
+  },
+  {
+    name: 'answers',
+    group: 'records',
+    summary: 'List what the owner answered a session, newest first',
+    details: [
+      'Its questions with their answers (and the answer before, where the owner changed it), the ' +
+        'questions of Claude Code’s own cards, and the permissions and plans decided there. It ' +
+        'changes nothing: the owner changes an answer in Vitrine, on the session’s page, in its ' +
+        'chat or on To do.',
+    ],
+    session: true,
+    options: [{ name: 'json', type: 'boolean', help: 'as JSON' }],
+    examples: ['vitrine answers', 'vitrine answers --session 4f2a9c1e-0b7d-4e8a-9f3c-2d1e0a9b8c7f'],
+    run: answers,
   },
   {
     name: 'action sweep',

@@ -1,20 +1,21 @@
-// The Sessions page with no session open, answering "what now?" in one column of lines
-// (components/line.tsx): what waits on the owner, a line each as on To do, unfolding into To do's own
-// row and answer controls (so answering here is answering there); what works now; what stopped or
-// came due; then one row of the pictures and videos made since the owner last looked, across
+// The Sessions page with no session open, answering "what now?" in one column of the Sessions list's
+// own cards (session-card.tsx): what waits on the owner, a card each as To do's lines, unfolding into
+// To do's own row and answer controls (so answering here is answering there); what works now; what
+// stopped or came due; then one row of the pictures and videos made since the owner last looked, across
 // sessions (docs/web.md, "The home pane"). Loaded on demand.
 import type { HostedSession, SessionCard } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { CheckCheck, Play } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { Bell, CheckCheck, Lightbulb, type LucideIcon, Play, Repeat } from 'lucide-react';
+import { type ComponentProps, type ReactNode, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { useNowData } from '@/api/now';
 import { boardQuery, daysQuery, sessionQuery, todoQuery } from '@/api/queries';
 import { markHome } from '@/api/read-marks';
 import { systemRequestsQuery } from '@/api/system';
-import { LINE_GRID, Line, lineClass } from '@/components/line';
+import { KindSign, rowTint } from '@/components/group-list';
+import { LongTitle } from '@/components/long-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,7 @@ import { ItemActions } from '@/features/session/item-actions';
 import { SystemAskCard } from '@/features/system/system-ask-card';
 import { sessionLabel, TodoRow } from '@/features/todo/todo-row';
 import { focusNextTodo, useTodoChange, useTodoRun } from '@/features/todo/todo-run';
+import { useMarks } from '@/hooks/use-marks';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
@@ -36,6 +38,7 @@ import { HOME } from '@/lib/glossary-home';
 import {
   type HomeLine,
   holdsUp,
+  homeMark,
   LINE_CAP,
   lineTitle,
   needsCards,
@@ -43,6 +46,7 @@ import {
   newItems,
   sinceOf,
   stoppedOrDue,
+  todoSecond,
   WALL_CAP,
   type WallItem,
   wallRange,
@@ -50,13 +54,17 @@ import {
   workingNow,
 } from '@/lib/home';
 import { hostedTitle, rowTitle } from '@/lib/hosted';
+import type { MarkOf } from '@/lib/icons';
+import { longIds } from '@/lib/long-start';
 import { pageShows } from '@/lib/modes';
 import { displayTitle, lastActive } from '@/lib/names';
 import { needsYou } from '@/lib/needs-you';
 import { doesNow, rowFailed } from '@/lib/session-row';
+import { sessionMark } from '@/lib/session-tint';
 import { shortAgo, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { looking } from './looking';
+import { CardFace, cardLink } from './session-card';
 import { StateMark } from './state-mark';
 import { useHomeMark } from './use-seen';
 
@@ -145,11 +153,18 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   });
 
   return (
-    <div data-home="" className="min-h-0 flex-1 overflow-y-auto">
-      {/* One column from the list's edge, 880 px at most beside its side padding. */}
-      <div className="grid max-w-[58rem] grid-cols-[minmax(0,1fr)] gap-6 px-6 pt-2 pb-6 max-sm:px-3">
+    <div data-home="" className="bg-(--group-ground) min-h-0 flex-1 overflow-y-auto">
+      {/* One column from the list's edge, 880 px at most beside its side padding. In a narrow window
+          the list stands under it: its cards and these share their edges. */}
+      <div className="grid max-w-[58rem] grid-cols-[minmax(0,1fr)] gap-6 px-6 pt-2 pb-6 max-md:px-2">
         {intro}
-        <NeedsYou lines={lines} count={needs} loading={todo.data === undefined} now={now} />
+        <NeedsYou
+          lines={lines}
+          count={needs}
+          long={longIds(all, run)}
+          loading={todo.data === undefined}
+          now={now}
+        />
         <WorkingNow sessions={workingNow(all)} hosted={run} now={now} />
         <StoppedOrDue lines={stoppedOrDue(run, now, held)} now={now} />
         <Wall
@@ -166,7 +181,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   );
 }
 
-/** A group's heading, as the Sessions list's: its name, its count as a fact, then its actions. */
+/** A group's heading, as the Sessions list's: its name over the cards' icons, its count, its actions. */
 function Heading({
   id,
   count,
@@ -181,13 +196,13 @@ function Heading({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-(--row-h) min-w-0 flex-wrap items-center gap-x-1 pl-1">
-      <h2 id={id} className="mr-1 font-semibold text-sm">
+    <div className="flex min-h-(--row-h) min-w-0 flex-wrap items-center gap-x-1 pl-(--session-pad) text-muted-foreground text-xs">
+      <h2 id={id} className="mr-1 font-semibold">
         {children}
         {count > 0 && (
           <>
             {' '}
-            <span className="fact ml-0.5 font-normal">{count}</span>
+            <span className="ml-0.5 font-normal tabular-nums">{count}</span>
           </>
         )}
       </h2>
@@ -223,11 +238,14 @@ function useCap(total: number, cap = LINE_CAP): { shown: number; button: ReactNo
 function NeedsYou({
   lines,
   count,
+  long,
   loading,
   now,
 }: {
   lines: readonly HomeLine[];
   count: number;
+  /** The sessions that are long-living (longIds). */
+  long: ReadonlySet<string>;
   loading: boolean;
   now: number;
 }) {
@@ -245,6 +263,7 @@ function NeedsYou({
   // An item closed here leaves the list: the next one takes the focus, as on To do.
   const change = useTodoChange((gone) => focusNextTodo(ids, gone));
   const run = useTodoRun(change);
+  const marks = useMarks();
   return (
     <section aria-labelledby={headingId} data-home-needs="" className="grid min-w-0">
       <Heading
@@ -264,21 +283,23 @@ function NeedsYou({
         <Skeleton
           role="status"
           aria-label={HOME.loading}
-          className="h-(--row-two-h) rounded-(--list-radius)"
+          className="h-(--session-two-h) rounded-(--list-radius)"
         />
       ) : lines.length === 0 ? (
-        <p className="py-1 pl-7 text-muted-foreground text-sm">{HOME.nothingWaits}</p>
+        <p className="py-1 pl-(--session-pad) text-muted-foreground text-sm">{HOME.nothingWaits}</p>
       ) : (
-        <ul className="grid" {...LINE_KEYS}>
+        <ul className={CARDS} {...LINE_KEYS}>
           {shown.map((line) => {
             const open = opened.has(line.key);
-            const row = (
+            const card = (more: ReactNode) => (
               <NeedsLine
-                key="line"
                 line={line}
+                mark={homeMark(line, marks)}
+                long={long.has(line.session)}
                 open={open}
                 onToggle={() => toggle(line.key)}
                 now={now}
+                more={more}
               />
             );
             return line.card?.kind === 'item' ? (
@@ -290,23 +311,22 @@ function NeedsYou({
                 run={run}
                 busy={change.busy === line.key}
                 place="home"
-                line={row}
+                line={card}
                 open={open}
               />
             ) : (
               <li key={line.key} data-home-line={line.key}>
-                <div className="flex min-w-0 items-center gap-1">
-                  {row}
-                  {/* As wide as an item's "more" button, so every line ends on one edge. */}
-                  <span aria-hidden="true" className="size-7 shrink-0 pointer-coarse:size-11" />
-                </div>
+                {/* As wide as an item's "more" button, so every card's time ends on one edge. */}
+                {card(
+                  <span aria-hidden="true" className="size-7 shrink-0 pointer-coarse:size-11" />,
+                )}
                 {open && line.card?.kind === 'system' && (
-                  <div className="pt-2 pb-3 pl-7">
+                  <div className="pt-2 pb-3 pl-(--list-indent)">
                     <SystemAskCard ask={line.card.ask} className="max-w-3xl" />
                   </div>
                 )}
                 {open && line.card?.kind === 'dialog' && (
-                  <div className="grid gap-2 pt-2 pb-3 pl-7">
+                  <div className="grid gap-2 pt-2 pb-3 pl-(--list-indent)">
                     <WaitingDialogBox dialog={line.card.dialog} className="max-w-3xl" />
                     <p className="text-muted-foreground text-xs">{HOME.dialogWaits}</p>
                   </div>
@@ -321,42 +341,60 @@ function NeedsYou({
   );
 }
 
+/** A group's cards, as far apart as the Sessions list's. */
+const CARDS = 'grid gap-(--session-gap)';
+
+/** What leads the card of what no session asks, as on To do. */
+const SIGN: Record<NonNullable<HomeLine['todo']>['kind'], LucideIcon> = {
+  automation: Repeat,
+  reminder: Bell,
+  improvement: Lightbulb,
+};
+
 /** Whose line it is, and where it opens: its terminal here when it has one, else its page. */
 function sourceOf(line: HomeLine): { name: string; to: 'terminal' | 'page' | 'todo'; id: string } {
   // A routine, a held wake-up, a reminder and a batch of improvements are decided on To do.
-  if (line.todo) return { name: line.todo.title, to: 'todo', id: line.todo.key };
+  if (line.todo) return { name: todoSecond(line) ?? '', to: 'todo', id: line.todo.key };
+  // Named by its session already.
+  if (line.check) return { name: todoSecond(line) ?? '', to: 'page', id: line.check.id };
   const from =
     line.card?.kind === 'item' ? line.card.item.session : (line.card?.dialog.session ?? null);
   const words = from
     ? sessionLabel(from)
-    : line.check
-      ? displayTitle(line.check)
-      : line.hosted
-        ? rowTitle(line.hosted)
-        : { ticket: null, name: '' };
+    : line.hosted
+      ? rowTitle(line.hosted)
+      : { ticket: null, name: '' };
   const name = [words.ticket, words.name].filter(Boolean).join(' ');
   const hosted = line.hosted?.id ?? from?.hostedId ?? null;
   return hosted
     ? { name, to: 'terminal', id: hosted }
-    : { name, to: 'page', id: line.check?.id ?? from?.id ?? line.session };
+    : { name, to: 'page', id: from?.id ?? line.session };
 }
 
 /**
- * One line: what it asks, since when, whose it is, and its one action, which unfolds the card under
+ * One card: what it asks, since when, whose it is, and its one action, which unfolds the rest under
  * it (Answer, Details) or goes where it is answered (Open: the session; its checks; Details: its
- * line on To do). The button covers the line, so a click anywhere on it acts; the session's name is
- * a link of its own.
+ * line on To do). The button covers the card, so a click anywhere on it acts; the session's name is
+ * a link of its own. What a session stands still for wears the waiting edge.
  */
 function NeedsLine({
   line,
+  mark,
+  long,
   open,
   onToggle,
   now,
+  more,
 }: {
   line: HomeLine;
+  mark: MarkOf | null;
+  /** Its session is long-living. */
+  long: boolean;
   open: boolean;
   onToggle: () => void;
   now: number;
+  /** Its menu's button, or the room of one. */
+  more: ReactNode;
 }) {
   const { card, hosted, check } = line;
   const source = sourceOf(line);
@@ -366,14 +404,18 @@ function NeedsLine({
   const action =
     card?.kind === 'item' && card.item.record.kind === 'action' ? HOME.details : HOME.answer;
   const word = open ? HOME.hide : action;
-  // First of the line's stops, last on it. One width, so that the times end on one edge.
+  const still = holdsUp(line);
+  // First of the card's stops, last on it but its menu. One width, so that the times end on one edge.
   const look =
-    'order-last mr-1 w-[4.75rem] bg-transparent text-foreground no-underline after:absolute after:inset-0 after:rounded-(--list-radius) pointer-coarse:h-11';
+    'order-1 w-[4.75rem] bg-transparent text-foreground no-underline after:absolute after:inset-0 after:rounded-(--list-radius) pointer-coarse:h-11';
   return (
     // The button lies over the words, so the whole of them on hover is the line's to say.
     <div
       title={kind ? `${kind}: ${title}` : title}
-      className="group/line relative flex min-w-0 flex-1 items-center gap-1 rounded-(--list-radius) hover:bg-fill"
+      data-needs={still}
+      data-long={long}
+      style={rowTint(mark)}
+      className="session-card relative flex min-w-0 items-center gap-1 pr-1.5"
     >
       {card ? (
         <Button
@@ -420,30 +462,38 @@ function NeedsLine({
           </Button>
         )
       )}
-      <div className={cn(LINE_GRID, 'min-h-(--row-two-h) flex-1')}>
-        <Line
-          mark={<StateShape shape={holdsUp(line) ? 'waiting' : 'idle'} label={line.what} />}
-          facts={line.at !== null && <time>{shortAgo(line.at, now)}</time>}
+      <div className={cn(cardLink(true), 'flex-1')}>
+        <CardFace
+          mark={mark}
+          picked={mark === null && line.todo && <KindSign icon={SIGN[line.todo.kind]} />}
+          state={<StateShape shape={still ? 'waiting' : 'idle'} label={line.what} />}
+          age={line.at !== null && <time>{shortAgo(line.at, now)}</time>}
           second={
-            source.to === 'todo' ? (
-              <Link to="/todo" search={{ item: source.id }} className={SOURCE_LINK}>
-                {source.name}
-              </Link>
-            ) : source.to === 'terminal' ? (
-              <Link to="/sessions/{-$id}" params={{ id: source.id }} className={SOURCE_LINK}>
-                {source.name}
-              </Link>
-            ) : (
-              <Link to="/s/$id" params={{ id: source.id }} className={SOURCE_LINK}>
-                {source.name}
-              </Link>
+            source.name === '' ? null : (
+              <LongTitle long={long || null}>
+                {source.to === 'todo' ? (
+                  <Link to="/todo" search={{ item: source.id }} className={SOURCE_LINK}>
+                    {source.name}
+                  </Link>
+                ) : source.to === 'terminal' ? (
+                  <Link to="/sessions/{-$id}" params={{ id: source.id }} className={SOURCE_LINK}>
+                    {source.name}
+                  </Link>
+                ) : (
+                  <Link to="/s/$id" params={{ id: source.id }} className={SOURCE_LINK}>
+                    {source.name}
+                  </Link>
+                )}
+              </LongTitle>
             )
           }
         >
           {kind && <span className="sr-only">{kind}: </span>}
           {title}
-        </Line>
+        </CardFace>
       </div>
+      {/* Above the button that covers the card. */}
+      <span className="relative z-[1] order-2 flex">{more}</span>
     </div>
   );
 }
@@ -452,7 +502,7 @@ function NeedsLine({
 const SOURCE_LINK =
   'relative z-[1] text-muted-foreground no-underline outline-none hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline';
 
-/** A group of lines under what waits: its heading with a count, its lines, Show all. */
+/** A group of cards under what waits: its heading with a count, its cards, Show all. */
 function Group({
   title,
   name,
@@ -475,7 +525,7 @@ function Group({
       <Heading id={headingId} count={children.length}>
         {title}
       </Heading>
-      <ul className="grid" {...NOW_KEYS}>
+      <ul className={CARDS} {...NOW_KEYS}>
         {children.slice(0, cap.shown)}
       </ul>
       {cap.button}
@@ -483,16 +533,22 @@ function Group({
   );
 }
 
-/** One session of such a group, as its row in the list draws it: the line is the link to it. */
+/** One session of such a group, as its card in the list: the card is the link to it. */
 function SessionLine({
   mark,
+  long,
+  state,
   name,
   to,
   second,
   at,
   now,
 }: {
-  mark: ReactNode;
+  mark: MarkOf;
+  /** Set while it is long-living. */
+  long: ComponentProps<typeof LongTitle>['long'];
+  /** The state's shape. */
+  state: ReactNode;
   name: string;
   /** Its terminal on this page, or its session's page when Vitrine does not run it. */
   to: { hosted: string } | { session: string };
@@ -501,12 +557,23 @@ function SessionLine({
   now: number;
 }) {
   const line = (
-    <Line mark={mark} second={second} facts={at !== null && <time>{shortAgo(at, now)}</time>}>
-      <span title={name}>{name}</span>
-    </Line>
+    <CardFace
+      mark={mark}
+      state={state}
+      second={second}
+      age={at !== null && <time>{shortAgo(at, now)}</time>}
+    >
+      <LongTitle long={long}>
+        <span title={name}>{name}</span>
+      </LongTitle>
+    </CardFace>
   );
-  // Its time stands under those of the lines above, which end in a button and a menu.
-  const look = { className: cn(lineClass({ two: true }), 'pr-[7.75rem]'), 'data-home-now': '' };
+  const look = {
+    className: cn(cardLink(true), 'session-card'),
+    style: rowTint(mark),
+    'data-long': Boolean(long),
+    'data-home-now': '',
+  };
   return (
     <li>
       {'hosted' in to ? (
@@ -533,6 +600,7 @@ function WorkingNow({
   now: number;
 }) {
   const data = useNowData();
+  const marks = useMarks();
   const run = new Map(
     hosted.flatMap((h) =>
       h.state === 'running' && h.claudeSessionId ? [[h.claudeSessionId, h.id] as const] : [],
@@ -545,7 +613,9 @@ function WorkingNow({
         return (
           <SessionLine
             key={s.id}
-            mark={<StateShape shape="working" label={STATUS_LABEL.busy} />}
+            mark={marks.session(s.id, displayTitle(s).name)}
+            long={s.long}
+            state={<StateShape shape="working" label={STATUS_LABEL.busy} />}
             name={displayTitle(s).name}
             to={id ? { hosted: id } : { session: s.id }}
             second={doesNow(data, s.id) ?? s.project ?? STATUS_LABEL.busy}
@@ -567,7 +637,9 @@ function StoppedOrDue({ lines, now }: { lines: readonly HomeLine[]; now: number 
           ? [
               <SessionLine
                 key={key}
-                mark={
+                mark={sessionMark(hosted, rowTitle(hosted).name)}
+                long={hosted.long}
+                state={
                   <StateMark state={stateOf(hosted)} failed={rowFailed(hosted, now)} label={what} />
                 }
                 name={hostedTitle(hosted)}
@@ -641,15 +713,15 @@ function Wall({
         {since === null ? HOME.newDay : HOME.newSince}
       </Heading>
       {loading ? (
-        <div className={cn(grid, 'pl-1')}>
+        <div className={grid}>
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="aspect-video rounded-lg" />
           ))}
         </div>
       ) : items.length === 0 ? (
-        <p className="pl-7 text-muted-foreground text-sm">{HOME.wallEmpty}</p>
+        <p className="pl-(--session-pad) text-muted-foreground text-sm">{HOME.wallEmpty}</p>
       ) : (
-        <ul className={cn(grid, 'pl-1')} {...TILE_KEYS}>
+        <ul className={grid} {...TILE_KEYS}>
           {wallTiles(items, cap.shown).map((tile) => (
             <Tile key={tile.itemId} tile={tile} session={sessions.get(tile.sessionId)} />
           ))}

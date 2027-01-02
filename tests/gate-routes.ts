@@ -87,6 +87,14 @@ export const COMPUTER_NEVER: readonly (readonly [what: string, routes: readonly 
     ],
   ],
   ['the slot’s configuration', ['GET /api/slot/config', 'PATCH /api/slot/config']],
+  [
+    'the session daemon’s restart',
+    [
+      'GET /api/session-daemon',
+      'POST /api/session-daemon/restart',
+      'DELETE /api/session-daemon/restart',
+    ],
+  ],
   ['the settings', ['PATCH /api/settings', 'POST /api/settings/reset']],
   [
     'going on to a third computer',
@@ -126,6 +134,7 @@ export const SESSION_READS: readonly string[] = [
   // Sessions, their conversations and what they made.
   '/api/sessions',
   '/api/sessions/:id',
+  '/api/sessions/:id/icon.png',
   '/api/sessions/:id/work',
   '/api/sessions/:id/activity',
   '/api/sessions/:id/plan',
@@ -157,12 +166,14 @@ export const SESSION_READS: readonly string[] = [
   '/api/projects',
   '/api/projects/:id',
   '/api/projects/:id/ticket-sources',
+  '/api/projects/:id/tickets',
   '/api/projects/:id/sections',
   '/api/work-items',
   '/api/work-items/:id',
   '/api/pull-requests',
   '/api/pull-requests/:id',
   '/api/providers',
+  '/api/teams/:id',
   '/api/routines',
   '/api/routines/calendar',
   '/api/routines/:id',
@@ -175,6 +186,10 @@ export const SESSION_READS: readonly string[] = [
   '/api/usage/history',
   '/api/usage/limits',
   '/api/storage',
+  // What `vitrine worktrees` shows a session as well: names and sizes, never content.
+  '/api/worktrees',
+  '/api/worktrees/size',
+  '/api/worktrees/overlaps',
   '/api/guide',
   '/api/guide/search',
   '/api/guide/page',
@@ -182,15 +197,18 @@ export const SESSION_READS: readonly string[] = [
   '/api/icons',
   '/api/icons/search',
   '/api/icons/suggest',
-  // The store itself, which a session of this account can open as a file too.
-  '/api/backup',
+  // The tables' names and sizes.
   '/api/data/tables',
   // Settings, skills, logins by name (never a token), remote access's state, the gate's counts.
   '/api/settings',
   '/api/settings/keep-awake',
   '/api/settings/registry',
   '/api/machine',
+  '/api/machine/load',
+  // What a restart of the session daemon waits for, as vitrine daemon status says it.
+  '/api/session-daemon',
   '/api/slot/config',
+  '/api/never-run',
   '/api/skills',
   '/api/skills/search',
   '/api/skills/trash',
@@ -231,8 +249,11 @@ export const SESSION_READS: readonly string[] = [
   `${HOSTED}/clones/destination`,
   `${HOSTED}/chat/saved-prompts`,
   `${HOSTED}/answers`,
+  `${HOSTED}/answers/given`,
   `${HOSTED}/dialogs/:session`,
   `${ONE}/replies`,
+  `${ONE}/context`,
+  `${ONE}/sdk/files`,
   `${ONE}/chat/screen`,
   `${ONE}/chat/draft`,
   // Those with a proof of their own: a linked computer's key, the vault's page and its command,
@@ -273,17 +294,33 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/computers',
   '/api/computers/mine',
   '/api/at/:computer/*',
+  // Those sessions are on the map.
+  '/api/map',
+  '/api/map/previews',
   // What moving a session would do: it asks the other computer.
   '/api/sessions/:id/move',
+  // The owner's comments on its changes, those not sent among them.
+  '/api/sessions/:id/review',
+  // What the owner told a long-living session, and its handoffs: `vitrine charter` shows its own.
+  '/api/sessions/:id/long',
+  '/api/sessions/:id/long/export',
+  '/api/sessions/:id/long/score',
+  '/api/sessions/:id/long/lessons/:lesson',
   // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
   '/api/data/tables/:table/rows',
   '/api/data/tables/:table/row',
+  // The same as one archive; `vitrine backup` writes it without a route.
+  '/api/backup',
   // What the owner asked a session on the side, and what stands unsent in a box.
   `${ONE}/asks`,
   `${ONE}/chat/kept-draft`,
   // What the desktop app opens on the owner's screen, and whether it starts at their login.
   '/api/desktop/sessions/:id/folder',
   '/api/desktop/login',
+  '/api/desktop/actions',
+  // What the iPhone app shows the owner.
+  '/api/phone-notices/test',
+  '/api/phone-notices/:id',
   // What every session asks this computer to do, and what the owner lets them.
   '/api/system/requests',
   '/api/system/rules',
@@ -310,6 +347,21 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/sessions/:id/move',
   'POST /api/sessions/:id/move/cancel',
   'POST /api/sessions/:id/move/keep',
+  // Comments on a session's changes.
+  'POST /api/sessions/:id/review/comments',
+  'PATCH /api/sessions/:id/review/comments/:comment',
+  'DELETE /api/sessions/:id/review/comments/:comment',
+  // A long-living session's memory; the mode only back to normal (the route refuses the other way).
+  'POST /api/sessions/:id/long/mode',
+  'POST /api/sessions/:id/long/charter',
+  'POST /api/sessions/:id/long/lessons',
+  'POST /api/sessions/:id/long/lessons/:lesson',
+  'POST /api/sessions/:id/long/undo',
+  // Its steps and a pause, from wherever the owner is; the bounds only at the computer (the route refuses).
+  'POST /api/sessions/:id/long/next',
+  'POST /api/sessions/:id/long/next/:item',
+  'POST /api/sessions/:id/long/pause',
+  'POST /api/sessions/:id/long/bounds',
   // /api/hosted-sessions: a session's life
   `POST ${HOSTED}`,
   `POST ${HOSTED}/archive`,
@@ -327,16 +379,20 @@ export const DEVICE_WRITES: readonly string[] = [
   `DELETE ${ONE}`,
   `POST ${ONE}/open`,
   `POST ${ONE}/keep-awake`,
+  `POST ${ONE}/carry-on-after-limit`,
   `POST ${ONE}/continue`,
   `POST ${ONE}/compact`,
   `POST ${ONE}/stop`,
   `POST ${ONE}/wake`,
   `POST ${ONE}/branch`,
+  `POST ${ONE}/fresh`,
   `POST ${ONE}/rewind`,
   `POST ${ONE}/restore-files`,
+  `POST ${ONE}/sdk/files`,
   `POST ${ONE}/sdk/control`,
   `POST ${ONE}/sdk/send`,
   `POST ${HOSTED}/after-sleep/:id/carry-on`,
+  `POST ${HOSTED}/declined/:id/allow`,
   `POST ${HOSTED}/self-control/:id/cancel`,
   `POST ${HOSTED}/wake-ups/:id/cancel`,
   `POST ${HOSTED}/wake-ups/:id/now`,
@@ -346,6 +402,7 @@ export const DEVICE_WRITES: readonly string[] = [
   // /api/hosted-sessions: its chat, prompts and questions
   `POST ${ONE}/ask`,
   `POST ${ONE}/ask/stop`,
+  `POST ${ONE}/review/send`,
   `POST ${ONE}/chat/prompt`,
   `POST ${ONE}/chat/stop`,
   `DELETE ${ONE}/chat/queued/:uuid`,
@@ -363,6 +420,7 @@ export const DEVICE_WRITES: readonly string[] = [
   `PATCH ${HOSTED}/answers/:question`,
   `DELETE ${HOSTED}/answers/:question`,
   `POST ${HOSTED}/answers/:question/send`,
+  `POST ${HOSTED}/answers/:question/change`,
   `POST ${HOSTED}/dialogs/:session`,
   // /api/helper, /api/master, /api/improve, /api/routines
   'POST /api/helper/messages',
@@ -388,8 +446,17 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/improve/audit',
   'POST /api/improve/changes/:id',
   'POST /api/improve/batches/:run/approve-rest',
+  // Teams.
+  'POST /api/teams',
+  'PATCH /api/teams/:id',
+  'DELETE /api/teams/:id',
+  'PUT /api/teams/:id/members',
+  'POST /api/teams/:id/messages',
+  'POST /api/teams/:id/pause',
+  'POST /api/teams/:id/go-on',
   'POST /api/routines',
   'POST /api/routines/read-when',
+  'POST /api/routines/try-check',
   'PATCH /api/routines/:id',
   'DELETE /api/routines/:id',
   'POST /api/routines/:id/run',

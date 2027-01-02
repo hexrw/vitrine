@@ -4,6 +4,8 @@
 import { homedir } from 'node:os';
 import { and, eq, max, notLike } from 'drizzle-orm';
 import { type Noticed, readNoticed } from '../hooks/state.ts';
+import { waitsOnOwner } from '../shared/late-answer.ts';
+import { reportedCheck } from '../shared/owners-check.ts';
 import type { RecordKind, Session, WorkRecord } from '../shared/types.ts';
 import {
   checkHints,
@@ -123,7 +125,8 @@ export function cardGaps({ type, records, noticed, lastEditAt }: CardInput): Gap
     .filter((r) => !r.notVerified)
     .sort((a, b) => a.createdAt - b.createdAt);
   const decisions = of('decision').filter((r) => r.state === 'made');
-  const humans = of('human').filter((r) => r.state === 'done');
+  // A check of the owner's that only the session reports stands for nothing until they confirm it.
+  const humans = of('human').filter((r) => r.state === 'done' && !reportedCheck(r));
 
   if (expects.has('goal') && goals.length === 0) gaps.push({ text: 'goal', fix: 'vitrine goal' });
   if (expects.has('criteria') && criteria.length === 0) {
@@ -274,7 +277,10 @@ export function briefCard(card: Card): string | null {
   const goal = card.records.find((r) => r.kind === 'goal' && r.state !== 'dropped');
   if (goal) parts.push(`Goal ${refOf(goal)}: ${clip(goal.text, 90)}.`);
   const questions = card.records.filter((r) => r.kind === 'question' && r.state === 'open');
-  if (questions.length > 0) parts.push(`Waiting on the owner: ${refs(questions)}.`);
+  const held = questions.filter(waitsOnOwner);
+  const without = questions.filter((q) => !waitsOnOwner(q));
+  if (held.length > 0) parts.push(`Waiting on the owner: ${refs(held)}.`);
+  if (without.length > 0) parts.push(`You went on without an answer to: ${refs(without)}.`);
   const actions = card.records.filter((r) => r.kind === 'action' && r.state === 'open');
   if (actions.length > 0) parts.push(`Open actions for the owner: ${refs(actions)}.`);
   const gaps = card.gaps.filter((g) => !g.section).map((g) => g.text);

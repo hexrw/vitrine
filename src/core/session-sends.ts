@@ -138,6 +138,21 @@ export function forgetSend(db: Db, id: string): void {
   db.delete(t.sessionSends).where(eq(t.sessionSends.id, id)).run();
 }
 
+/** A prompt is typed this soon after its send is written down. */
+const TYPED_WITHIN_MS = 15_000;
+
+/** Whether the last prompt it was sent came from another session: that is no touch of the owner's. */
+export function promptedBySession(db: Db, row: Pick<HostedRow, 'id' | 'promptedAt'>): boolean {
+  if (row.promptedAt === null) return false;
+  const last = db
+    .select({ sender: t.sessionSends.sender, at: t.sessionSends.createdAt })
+    .from(t.sessionSends)
+    .where(and(eq(t.sessionSends.hostedId, row.id), eq(t.sessionSends.via, 'prompt')))
+    .orderBy(desc(t.sessionSends.createdAt))
+    .get();
+  return last?.sender === 'session' && Math.abs(row.promptedAt - last.at) < TYPED_WITHIN_MS;
+}
+
 type Row = typeof t.sessionSends.$inferSelect;
 
 const senderShown = (db: Db, row: Row): SessionSender => {
@@ -171,6 +186,7 @@ const VIAS: readonly SessionSendVia[] = [
   'rename',
   'wake',
   'unarchive',
+  'fresh',
 ];
 /** Those that are no prompt, so never looked for in a transcript. */
 const NO_PROMPT: SessionSendVia[] = ['keys', 'stop', 'archive', 'rename', 'wake', 'unarchive'];
@@ -326,6 +342,42 @@ export interface CopiedConversation {
   copyPath: string;
 }
 
+/** Whether another session, or the session itself, once sent it these words by command. */
+export const sentByCommand = (db: Db, sessionId: string, text: string): boolean =>
+  db
+    .select({ id: t.sessionSends.id })
+    .from(t.sessionSends)
+    .where(
+      and(
+        sentTo(db, sessionId),
+        ne(t.sessionSends.sender, 'owner'),
+        eq(t.sessionSends.textHash, promptHash(text)),
+      ),
+    )
+    .get() !== undefined;
+
+/**
+ * The prompts of a session's transcript, oldest first, without those another session or the session
+ * itself sent it by command. By their words alone, whenever they were sent: words a command once
+ * sent count for nobody's here, though the owner typed them again. What Vitrine and the master
+ * typed is still among them (ownerTyped tells those).
+ */
+export function promptsNotSent(
+  db: Db,
+  sessionId: string,
+  path: string,
+): { id: string; at: number | null; text: string }[] {
+  const sent = new Set(
+    db
+      .select({ hash: t.sessionSends.textHash })
+      .from(t.sessionSends)
+      .where(and(sentTo(db, sessionId), ne(t.sessionSends.sender, 'owner')))
+      .all()
+      .map((r) => r.hash),
+  );
+  return promptsIn(path).filter((p) => !sent.has(promptHash(p.text)));
+}
+
 /**
  * Gives a branch's copied prompts the senders they have in the original: the copy's messages have
  * new ids, and nobody sent it anything, so without this a session's prompt would read as the
@@ -369,7 +421,11 @@ export function carrySends(db: Db, from: CopiedConversation): number {
 const short = (title: string) => (title.length > 45 ? `${title.slice(0, 44).trimEnd()}…` : title);
 
 /** Whether the sender started the target (`session new`): a session's own children are its own. */
-function startedIt(db: Db, target: Target, sender: Sender): boolean {
+export function startedIt(
+  db: Db,
+  target: Pick<Target, 'id'>,
+  sender: Pick<Sender, 'hostedId' | 'sessionId'>,
+): boolean {
   const from = [
     ...(sender.hostedId ? [eq(t.sessionSends.fromHostedId, sender.hostedId)] : []),
     ...(sender.sessionId ? [eq(t.sessionSends.fromSessionId, sender.sessionId)] : []),
@@ -469,17 +525,12 @@ const ACTS = {
     did: 'took Vitrine’s hooks out of Claude Code',
     body: 'By a command. Sessions report nothing here and get no answers from here until vitrine hooks install puts them back.',
   },
-  'daemon-stop': {
-    did: 'stopped the session daemon',
-    body: 'By a command. The sessions it ran sleep, with their conversations kept: open one to wake it.',
-  },
 } as const;
 export type OwnerToldAct = keyof typeof ACTS;
 
 /**
- * Tells the owner that a session took the hooks out or stopped the session daemon, which an
- * installer run inside one may do: one notice per session and act, which counts them. Nothing for
- * the owner's own command.
+ * Tells the owner that a session took the hooks out, which an installer run inside one may do: one
+ * notice per session and act, which counts them. Nothing for the owner's own command.
  */
 export function tellOwnerOfAct(
   db: Db,

@@ -3,11 +3,11 @@ title: A server and this computer
 summary: Link two computers that each run Vitrine, such as a server and your laptop, and see in one place what the sessions of both are doing.
 section: Remote access
 order: 870
-keywords: [link, link a computer, link two computers, linked computers, computers, server, two computers, second computer, second Mac, laptop, connect a server, pair a server, other computer, remote sessions, sessions on my server, unlink, end the link]
+keywords: [what a link may do, look work host, link, link a computer, link two computers, linked computers, computers, server, two computers, second computer, second Mac, laptop, connect a server, pair a server, other computer, remote sessions, sessions on my server, unlink, end the link]
 since: 2026-12
 ---
 
-When Vitrine runs on two computers of yours, link them. Each then shows what the other's sessions are doing, live. A session stays on the computer it runs on and opens there; a link only looks.
+When Vitrine runs on two computers of yours, link them. Each then shows what the other's sessions are doing, live. A session stays on the computer it runs on and opens there, until you [move it](move-a-session.md). A new link only looks; you may let it do more.
 
 ## Before you start
 
@@ -28,7 +28,7 @@ When Vitrine runs on two computers of yours, link them. Each then shows what the
 
 - "Linked with" and the computer's name, with who sees what: "You see its sessions here, and it sees yours." When it goes one way, it says why.
 - Under **Linked computers**, on both, the other computer with its state and **Sessions there now**: each session's title, its state and what it waits for. They change as they change there.
-- In the **Sessions** list, under your own, the same sessions below the other computer's name ("On office-server").
+- In the **Sessions** list, under your own, the same sessions below the other computer's name ("On office-server"). To see one computer's alone, open **View** over the list, then **Filters**, and choose it under **Computer**.
 - The Inbox on both says "A computer was linked". If that was not you, end the link.
 
 Press a session's title to open it on its own computer, in a new tab. The first time, that computer asks to pair this browser, as it does with any device ([Pair a phone or another device](pair-a-device.md)). There you read it, answer it and write to it as usual.
@@ -42,7 +42,19 @@ Press a session's title to open it on its own computer, in a new tab. The first 
 
 ## What a link may do
 
-The other computer sees the titles of the sessions here, their states, what they wait for, and their project, branch and ticket. Through the link it reads no conversation, opens no file, answers nothing and changes nothing. A Claude Code session can neither make a link nor see the linked computers.
+Each computer decides what the other may do on it. In **Settings**, **Computers**, under **Linked computers**, choose it beside **What it may do here**:
+
+| Choice | The other computer may |
+|---|---|
+| **Look** | See the titles of the sessions here, their states, what they wait for, and their project, branch and ticket. It reads no conversation, opens no file, answers nothing and changes nothing. Every link starts here |
+| **Work** | Also read and answer the sessions here, and type into them. A prompt makes Claude run things, so this is close to a shell on this computer |
+| **Host** | Also start sessions here and receive one that is [moved](move-a-session.md) |
+
+A higher choice asks once and says what it adds; a lower one counts at once. You choose it on the computer itself; a paired phone only shows it. No choice gives the other computer the vault, the mailboxes, your logins, a backup or the settings of this computer. A Claude Code session can neither make a link nor see the linked computers.
+
+Where both let each other **Work**, these are the same on both, whichever you change: your settings that are about you and not about the computer, your saved prompts, and your own groups in the Sessions list. When a session needs you, the computer you are at tells you, and the other one stays silent.
+
+Not built yet: answering or prompting a session of the other computer from this one's pages. Press its title to open it there.
 
 **What crossed the link**, under each computer, lists the last requests both ways. A computer that asks nothing for 30 days is let in no more; link it again.
 

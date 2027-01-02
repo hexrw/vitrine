@@ -7,11 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { offeredLine, SYSTEM, systemHelp, valuesOf } from '../src/cli/system.ts';
+import { inputsOf, offeredLine, SYSTEM, systemHelp, valuesOf } from '../src/cli/system.ts';
 import { open } from '../src/core/db.ts';
 import { NOTHING_READ } from '../src/core/machine.ts';
 import { MachineReader } from '../src/core/machine-reads.ts';
-import { addSaved } from '../src/core/saved-actions.ts';
+import { addSaved, listSaved } from '../src/core/saved-actions.ts';
 import * as t from '../src/core/schema.ts';
 import { ensureSession } from '../src/core/store.ts';
 import {
@@ -110,6 +110,39 @@ describe('vitrine system', () => {
     forRuns(4),
   );
 
+  test(
+    'propose hands over a file, asks and returns, and says when it was saved',
+    async () => {
+      const file = join(shop, 'hello.txt');
+      writeFileSync(file, '/bin/echo\n{to}\n');
+      const what = ['propose', 'Say hello', '--kind', 'command', '--input', 'to:text'];
+      const asked = await run(...what, '--file', file, '--why', 'x');
+      expect(asked.code).toBe(0);
+      expect(asked.err).toContain('It waits for the person');
+      expect(waitingRequests(db)).toHaveLength(1);
+      // Out of the way: the person would answer this one before the next command has asked.
+      db.sqlite.exec('DELETE FROM system_requests');
+      const [saved] = await Promise.all([
+        run(...what, '--file', file, '--why', 'x', '--wait', '1'),
+        person(true),
+      ]);
+      expect(saved).toMatchObject({ code: 0 });
+      expect(saved.out).toContain('Saved as “Say hello”. Only the person runs it');
+      expect(listSaved(db)).toMatchObject([{ text: '/bin/echo\n{to}', sessions: false }]);
+      expect((await run(...what, '--file', join(shop, 'none'), '--why', 'x')).code).toBe(2);
+    },
+    forRuns(3),
+  );
+
+  test('propose takes its inputs as name:type, a text when no type is said', () => {
+    expect(inputsOf(['folder:path', 'to'])).toEqual([
+      { name: 'folder', type: 'path' },
+      { name: 'to', type: 'text' },
+    ]);
+    for (const bad of ['', ':text', 'a:date', 'a:text:b'])
+      expect(() => inputsOf([bad])).toThrow('--input');
+  });
+
   test('run takes its inputs as name=value, each once', () => {
     expect(valuesOf(['a=1=2', 'b='])).toEqual({ a: '1=2', b: '' });
     for (const bad of [['a'], ['=1'], ['a=1', 'a=2']]) expect(() => valuesOf(bad)).toThrow('--arg');
@@ -204,6 +237,7 @@ describe('vitrine system', () => {
       'open-folder',
       'show-file',
       'run',
+      'propose',
       'list',
       'log',
       'cancel',

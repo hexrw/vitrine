@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import type { InboxAct } from '@shared/types';
-import { ACTS, type ActName, actsOf, keyAct, proposalOf, settled } from './inbox-acts';
+import {
+  ACTS,
+  type ActName,
+  actsOf,
+  keyAct,
+  proposalOf,
+  settled,
+  teamOfNotice,
+} from './inbox-acts';
 
 const having = (...acts: ActName[]) => ({ acts: acts.map((act): InboxAct => ({ act, id: 'r1' })) });
 
@@ -42,4 +50,26 @@ describe('acting on a notice', () => {
     expect(ACTS.wake.done('Fix the cart')).toBe('Woken with its note');
     expect(ACTS.resume.failed).toBe('Resume did not work');
   });
+});
+
+test('a prompt declined while away is allowed by its button, never by the key', () => {
+  const notice = { acts: [{ act: 'allow' as const, id: 'd1' }], dismissedAt: null };
+  expect(actsOf(notice)).toHaveLength(1);
+  expect(ACTS.allow.label).toBe('Allow it now and tell the session');
+  expect(keyAct(notice)).toBeNull();
+});
+
+test('a restart of the session daemon that waits is called off by its button, never by the key', () => {
+  const notice = { acts: [{ act: 'cancelRestart' as const, id: 'r1' }], dismissedAt: null };
+  expect(ACTS.cancelRestart.label).toBe('Cancel restart');
+  expect(keyAct(notice)).toBeNull();
+});
+
+test('a team a session made: Undo by its button, never by the key, and the way to it', () => {
+  const notice = { acts: [{ act: 'endTeam' as const, id: 't1' }], dismissedAt: null };
+  expect(ACTS.endTeam.label).toBe('Undo');
+  expect(keyAct(notice)).toBeNull();
+  expect(teamOfNotice(notice)).toBe('t1');
+  // Ended since, it has no act left, and so no team to open.
+  expect(teamOfNotice({ acts: [], dismissedAt: null })).toBeNull();
 });

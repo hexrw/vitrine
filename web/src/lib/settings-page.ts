@@ -45,7 +45,7 @@ export function valueText(
     case 'choice':
       return def.options.find((o) => o.value === value)?.label ?? String(value);
     case 'boolean':
-      return value ? words.on : words.off;
+      return value ? (def.names?.on ?? words.on) : (def.names?.off ?? words.off);
     case 'number':
       if (value === null) return def.nullable ?? words.none;
       return def.unit ? `${String(value)} ${def.unit}` : String(value);
@@ -63,7 +63,8 @@ export function valueText(
 /** Every word a setting answers to: its key, label, description and choices. */
 function wordsOf(def: SettingDefinition): string {
   const options = 'options' in def && def.options ? def.options.map((o) => o.label) : [];
-  return [def.key, def.label, def.description, ...options].join(' ').toLowerCase();
+  const names = def.type === 'boolean' && def.names ? Object.values(def.names) : [];
+  return [def.key, def.label, def.description, ...options, ...names].join(' ').toLowerCase();
 }
 
 /** Whether a search finds a setting: every word of it in the setting's words. */
@@ -154,10 +155,11 @@ const UNDER: Record<IndexHeading, readonly string[]> = {
     'compaction',
     'scheduling',
     'slot',
+    'load',
     'master',
     'improvements',
   ],
-  'comes-in': ['inbox', 'usage'],
+  'comes-in': ['notifications', 'inbox', 'usage'],
   connections: ['remote', 'computers', 'providers', 'composio', 'vault'],
   computer: ['desktop'],
 };
@@ -220,7 +222,8 @@ export interface PageSection {
 
 /**
  * A group's settings in its sections, each section where the registry first names it and its
- * settings in the registry's order. None for a group with no sections: one card holds it.
+ * settings in the registry's order. None for a group with no sections: one card holds it. What the
+ * registry names first and in no section, such as a switch for all of the others, stands over them.
  */
 export function sectionsOf(defs: readonly SettingDefinition[]): PageSection[] {
   const named = new Map<string, SettingDefinition[]>();
@@ -231,7 +234,9 @@ export function sectionsOf(defs: readonly SettingDefinition[]): PageSection[] {
   }
   if (named.size === 0) return [];
   const sections: PageSection[] = [...named].map(([title, of]) => ({ title, defs: of }));
-  return rest.length > 0 ? [...sections, { title: null, defs: rest }] : sections;
+  if (rest.length === 0) return sections;
+  const untitled = { title: null, defs: rest };
+  return defs[0]?.section ? [...sections, untitled] : [untitled, ...sections];
 }
 
 /** The names of a group's sections, in order, for the index; none for a group with one card. */

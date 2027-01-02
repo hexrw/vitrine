@@ -4,8 +4,10 @@
 export type ShortcutScope =
   | 'everywhere'
   | 'board'
+  | 'tickets'
   | 'session'
   | 'terminals'
+  | 'map'
   | 'skills'
   | 'inbox'
   | 'todo'
@@ -42,6 +44,7 @@ export type ShortcutId =
   | 'goMaster'
   | 'goCalendar'
   | 'goRoutines'
+  | 'goMap'
   | 'goImprovements'
   | 'goVault'
   | 'search'
@@ -62,6 +65,10 @@ export type ShortcutId =
   | 'board.group'
   | 'board.hide'
   | 'board.pin'
+  | 'tickets.move'
+  | 'tickets.open'
+  | 'tickets.start'
+  | 'tickets.filter'
   | 'session.nextRow'
   | 'session.prevRow'
   | 'session.toggleRow'
@@ -145,6 +152,19 @@ export type ShortcutId =
   | 'todo.filters'
   | 'todo.menu'
   | 'todo.leave'
+  | 'map.move'
+  | 'map.put'
+  | 'map.putRegion'
+  | 'map.enter'
+  | 'map.write'
+  | 'map.choose'
+  | 'map.search'
+  | 'map.in'
+  | 'map.out'
+  | 'map.all'
+  | 'map.full'
+  | 'map.menu'
+  | 'map.back'
   | 'calendar.today'
   | 'calendar.prev'
   | 'calendar.next'
@@ -222,8 +242,10 @@ export interface KeyBinding {
 export const SCOPES: readonly ShortcutScope[] = [
   'everywhere',
   'board',
+  'tickets',
   'session',
   'terminals',
+  'map',
   'skills',
   'inbox',
   'todo',
@@ -264,6 +286,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'goMaster', keys: ['g m'] },
     { id: 'goCalendar', keys: ['g l'] },
     { id: 'goRoutines', keys: ['g r'] },
+    { id: 'goMap', keys: ['g w'] },
     { id: 'goImprovements', keys: ['g v'] },
     { id: 'goVault', keys: ['g e'] },
     { id: 'search', keys: ['/'] },
@@ -288,6 +311,14 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'board.group', keys: ['g t'] },
     { id: 'board.hide', keys: ['h'] },
     { id: 'board.pin', keys: ['p'] },
+  ],
+  // A project's tickets (features/tickets/).
+  tickets: [
+    { id: 'tickets.move', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] },
+    // The title in focus is a link, which answers it.
+    { id: 'tickets.open', keys: ['Enter'], listed: true },
+    { id: 'tickets.start', keys: ['s'] },
+    { id: 'tickets.filter', keys: ['/'] },
   ],
   session: [
     { id: 'session.nextRow', keys: ['j', ']'] },
@@ -336,6 +367,27 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     // In the chat: from one of the person's own prompts to the one before or after it.
     { id: 'terminals.prevPrompt', keys: ['['] },
     { id: 'terminals.nextPrompt', keys: [']'] },
+  ],
+  map: [
+    { id: 'map.move', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] },
+    // The page answers these itself (features/map/map-page.tsx): the app's keys leave Alt alone.
+    {
+      id: 'map.put',
+      keys: ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Alt+ArrowUp', 'Alt+ArrowDown'],
+      listed: true,
+    },
+    { id: 'map.putRegion', keys: ['Alt+Shift+ArrowLeft'], listed: true },
+    // The link in focus answers it.
+    { id: 'map.enter', keys: ['Enter'], listed: true },
+    { id: 'map.write', keys: ['i'] },
+    { id: 'map.choose', keys: ['x'] },
+    { id: 'map.search', keys: ['/'] },
+    { id: 'map.in', keys: ['+', '='] },
+    { id: 'map.out', keys: ['-'] },
+    { id: 'map.all', keys: ['0'] },
+    { id: 'map.full', keys: ['1'] },
+    { id: 'map.menu', keys: ['.'] },
+    { id: 'map.back', keys: ['Escape'] },
   ],
   skills: [
     { id: 'skills.next', keys: ['j'] },

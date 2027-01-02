@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted, listHosted } from '../src/core/hosted.ts';
+import { encodeCwd } from '../src/core/indexer.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { call, DaemonConnection, DaemonError } from '../src/daemon/client.ts';
 import { screenPath, socketPath } from '../src/daemon/paths.ts';
@@ -168,6 +169,23 @@ describe('the session daemon', () => {
     const notes = await until(() => read(join(box.root, 'notify.log')), 'a notification');
     expect(notes).toContain('"title":"Asker needs you"');
     expect(notes).toContain('"body":"permission to run Bash"');
+  });
+
+  test('a prompt is not typed into an offer Claude Code shows while it is idle', async () => {
+    const session = await call('create', { cwd: folder('offer'), title: 'Offered' });
+    await reportedId(session);
+    const { id } = session;
+    const shows = (words: string) =>
+      until(async () => (await call('read', { id })).text.includes(words), words);
+    await call('prompt', { id, text: 'offer' });
+    await shows('enter to confirm');
+    expect((await call('get', { id })).status).toBe('idle');
+    const refused = call('prompt', { id, text: 'go' });
+    await expect(refused).rejects.toThrow('Claude Code shows a screen of its own in the terminal');
+    await call('send', { id, data: 'n' });
+    await shows('offer: no');
+    await call('prompt', { id, text: 'go' });
+    await shows('reply: go');
   });
 
   test('two prompts sent at once arrive one after the other, each whole', async () => {
@@ -351,6 +369,12 @@ describe('the session daemon', () => {
     const s = await call('create', { cwd: folder('on-purpose'), title: 'On purpose' });
     liveCache(await reportedId(s), 40 * 60_000);
     setSettings(db, { sessionEagerResume: 3 });
+    // A session is refused, and everything goes on.
+    const inside = { env: { CLAUDE_CODE_SESSION_ID: s.claudeSessionId ?? 'a-session' } };
+    const refused = await vitrine(box, ['session', 'daemon', '--stop'], inside);
+    expect(refused.code).toBe(2);
+    expect(refused.err).toContain('vitrine daemon restart --when-idle');
+    expect(getHosted(db, s.id)?.state).toBe('running');
     const stopped = await vitrine(box, ['session', 'daemon', '--stop']);
     expect(stopped.out).toContain('stopped on purpose');
     await daemon.proc.exited;
@@ -548,6 +572,156 @@ describe('a session through the Agent SDK', () => {
     const numbers = v.messages.filter((m) => m.t === 'sdk').map((m) => m.seq);
     expect(numbers).toEqual(numbers.map((_, i) => i + 1));
     expect(claudeId(session.id)).toBe(sid);
+    v.conn.close();
+  });
+
+  test('after a forced stop it resumes by itself, as one in a terminal does', async () => {
+    const cwd = folder('sdk-forced');
+    const session = await start('sdk-forced', { prompt: 'one' });
+    const sid = await reportedId(session);
+    liveCache(sid, 40 * 60_000);
+    setSettings(db, { sessionEagerResume: 1 });
+    await killDaemon();
+    daemon = await startDaemon(box);
+    await until(() => getHosted(db, session.id)?.state === 'running', 'the resume', 15_000);
+    await until(() => getHosted(db, session.id)?.restartResumedAt != null, 'marked as resumed');
+    expect(await call('get', { id: session.id })).toMatchObject({
+      backing: 'chat',
+      status: 'idle',
+    });
+    expect(JSON.parse(read(join(cwd, 'sdk.options.json'))).resume).toBe(sid);
+    await call('stop', { id: session.id });
+    setSettings(db, { sessionEagerResume: 0 });
+  }, 60_000);
+
+  test('a turn that came to its end before the next daemon is not one that was cut off', async () => {
+    const sessions: string[] = [];
+    // What Claude wrote last: its reply, or a call whose answer never came.
+    for (const [name, last] of [
+      ['sdk-ended', { type: 'text', text: 'done' }],
+      ['sdk-cut', { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'make' } }],
+    ] as const) {
+      const session = await start(name, { prompt: 'work' });
+      const sid = await reportedId(session);
+      await until(
+        async () => (await call('get', { id: session.id })).status === 'busy',
+        'its turn',
+      );
+      const dir = join(box.claudeDir, 'projects', encodeCwd(join(box.work, name)));
+      mkdirSync(dir, { recursive: true });
+      const message = { id: 'm1', role: 'assistant', model: 'claude-test', content: [last] };
+      const timestamp = new Date().toISOString();
+      writeFileSync(
+        join(dir, `${sid}.jsonl`),
+        `${JSON.stringify({ type: 'assistant', sessionId: sid, timestamp, message })}\n`,
+      );
+      liveCache(sid, 40 * 60_000);
+      sessions.push(session.id);
+    }
+    setSettings(db, { sessionEagerResume: 2 });
+    await killDaemon();
+    daemon = await startDaemon(box);
+    const cut = (id: string) =>
+      until(async () => {
+        const now = await call('get', { id });
+        return now.restartResumedAt === null ? null : { cutBusy: now.cutBusy };
+      }, 'the resume');
+    expect(await cut(sessions[0] ?? '')).toEqual({ cutBusy: false });
+    expect(await cut(sessions[1] ?? '')).toEqual({ cutBusy: true });
+    for (const id of sessions) await call('stop', { id });
+    setSettings(db, { sessionEagerResume: 0 });
+  }, 60_000);
+
+  test('its last process still ending after a forced stop, it resumes once that has ended', async () => {
+    const cwd = folder('sdk-lingers');
+    writeFileSync(join(cwd, '.sdk-stubborn'), '');
+    const session = await start('sdk-lingers', { prompt: 'one' });
+    const sid = await reportedId(session);
+    const old = getHosted(db, session.id)?.pid ?? 0;
+    expect(old > 0 && isAlive(old)).toBe(true);
+    liveCache(sid, 40 * 60_000);
+    setSettings(db, { sessionEagerResume: 1 });
+    // Claude Code's own file of that process, which is there until it ends.
+    const file = join(box.claudeDir, 'sessions', `${old}.json`);
+    const now = Date.now();
+    writeFileSync(
+      file,
+      JSON.stringify({
+        pid: old,
+        sessionId: sid,
+        cwd,
+        status: 'idle',
+        startedAt: now,
+        updatedAt: now,
+      }),
+    );
+    try {
+      daemon.proc.kill('SIGKILL');
+      await daemon.proc.exited;
+      expect(isAlive(old)).toBe(true);
+      // The next one ends as it is told to.
+      rmSync(join(cwd, '.sdk-stubborn'));
+      daemon = await startDaemon(box);
+      expect(daemon.log()).toContain('(forced); resuming 1');
+      await Bun.sleep(1000);
+      expect(getHosted(db, session.id)?.state).toBe('sleeping');
+      expect(daemon.log()).not.toContain('after the restart refused');
+      // A message sent meanwhile is refused with what happens, not with "close it where it runs".
+      await expect(call('prompt', { id: session.id, text: 'two' })).rejects.toThrow(
+        'Claude still finishes the turn it was in',
+      );
+      process.kill(old, 'SIGKILL');
+      await until(() => getHosted(db, session.id)?.state === 'running', 'the resume', 15_000);
+      expect(getHosted(db, session.id)?.pid).not.toBe(old);
+      expect(JSON.parse(read(join(cwd, 'sdk.options.json'))).resume).toBe(sid);
+    } finally {
+      if (isAlive(old)) process.kill(old, 'SIGKILL');
+      rmSync(file, { force: true });
+      await call('stop', { id: session.id });
+      setSettings(db, { sessionEagerResume: 0 });
+    }
+  }, 60_000);
+
+  test('the model’s refusal is held as Claude Code’s own dialog, and answered with a choice', async () => {
+    const { id } = await start('sdk-refusal', { prompt: 'refuse' });
+    const v = await watch(id, { view: 'sdk', since: 0 });
+    const asked = await until(
+      () => v.messages.flatMap((m) => (m.t === 'sdk-request' ? [m.request] : []))[0],
+      'the dialog',
+    );
+    expect(asked).toMatchObject({ kind: 'dialog', tool: 'refusal_fallback_prompt' });
+    const result = { behavior: 'completed' as const, result: 'retry_fallback' as const };
+    const { requestId } = asked;
+    expect(await call('sdkAnswer', { id, requestId, result })).toEqual({ ok: true });
+    await turnEnds(v);
+    expect((await call('read', { id })).text).toBe('reply: from another model');
+    v.conn.close();
+  });
+
+  test('files go back to how they were at a prompt, after a dry run', async () => {
+    expect((await call('hello', {})).features).toContain('sdk-files');
+    const cwd = folder('sdk-files');
+    writeFileSync(join(cwd, 'cart.txt'), 'two plums\n');
+    const { id } = await start('sdk-files');
+    const v = await watch(id, { view: 'sdk', since: 0 });
+    const content = [{ type: 'text' as const, text: 'write cart.txt' }];
+    const sent = await call('sdkSend', { id, content });
+    await turnEnds(v);
+    const cart = () => read(join(cwd, 'cart.txt'));
+    expect(cart()).toBe('write cart.txt\n');
+    const back = (dryRun: boolean) =>
+      call('sdkControl', {
+        id,
+        method: 'rewindFiles',
+        args: [sent.ok ? sent.uuid : '', { dryRun }],
+      });
+    expect(await back(true)).toMatchObject({
+      ok: true,
+      value: { canRewind: true, filesChanged: [join(cwd, 'cart.txt')] },
+    });
+    expect(cart()).toBe('write cart.txt\n');
+    expect(await back(false)).toMatchObject({ ok: true, value: { canRewind: true } });
+    expect(cart()).toBe('two plums\n');
     v.conn.close();
   });
 

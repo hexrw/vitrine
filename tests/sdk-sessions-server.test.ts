@@ -191,6 +191,26 @@ describe('the subscription', () => {
     expect(live().source).toBeUndefined();
   });
 
+  test('a plan limit its stream names goes to the readings, and is known as its stop', async () => {
+    const limits: (string | null)[] = [];
+    await serverRestart({
+      onLimit: (limit) => limits.push(`${limit.status} ${limit.rateLimitType}`),
+    });
+    expect(sessions.limitStop(row.id)).toBeUndefined();
+    const file = Bun.file(join(import.meta.dir, 'fixtures/sdk-limit-by-hand.jsonl'));
+    const rows = (await file.text()).split('\n').filter(Boolean);
+    // Claude Code’s messages of the turn that was refused, as if its limit reset in an hour.
+    for (const { turn, message } of rows.map((line) => JSON.parse(line))) {
+      if (turn !== 2) continue;
+      if (message.rate_limit_info) message.rate_limit_info.resetsAt = Date.now() / 1000 + 3600;
+      daemon.relay(row.id, { ...message, session_id: SID });
+    }
+    await until('its stop', () => !!sessions.limitStop(row.id));
+    expect(sessions.limitStop(row.id)).toMatchObject({ window: 'five_hour' });
+    expect(limits).toEqual(['rejected five_hour']);
+    expect(sessions.limitStop('another')).toBeUndefined();
+  });
+
   test('text as it streams, in few events, the last one always', async () => {
     const events: ChatLiveState[] = [];
     chat.subscribe(SID, (state) => events.push(state));
@@ -459,6 +479,27 @@ describe('held requests', () => {
     expect(daemon.answers).toEqual([{ requestId: 'mcp', result: { action: 'accept', content } }]);
     expect(held()).toBeNull();
     expect(declined()).toBe(0);
+  });
+
+  test('so is what to do after the model refused; a dialog of a kind not known here is left alone', async () => {
+    daemon.hold(row.id, heldRequest({ requestId: 'other', kind: 'dialog', tool: 'something_new' }));
+    const payload = { originalModel: 'claude-opus-5-6', fallbackModel: 'claude-sonnet-5-6' };
+    const tool = 'refusal_fallback_prompt';
+    daemon.hold(
+      row.id,
+      heldRequest({ requestId: 'refused', kind: 'dialog', tool, input: payload }),
+    );
+    await until('the card', () => held() === 'refused');
+    expect(live().request).toMatchObject({ kind: 'refusal', until: NO_EXPIRY });
+    const waitsFor = () => readLive().get(SID)?.waitingFor;
+    await until('what it waits for', () => waitsFor() === 'Opus 5.6 refused to answer');
+    expect(chat.requests()).toHaveLength(1);
+    await until('the hold', () => daemon.holds.length === 1);
+    expect(daemon.holds[0]).toMatchObject({ requestId: 'refused' });
+    const said = await chat.respond('refused', { kind: 'refusal', choice: 'fallback' });
+    expect(said.outcome).toBe('answered');
+    const result = { behavior: 'completed', result: 'retry_fallback' } as const;
+    expect(daemon.answers).toEqual([{ requestId: 'refused', result }]);
   });
 
   test('it is never accepted by itself, whatever the setting', async () => {

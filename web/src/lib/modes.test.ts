@@ -5,15 +5,19 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { SETTING_GROUPS, SETTINGS } from '@shared/settings-registry';
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, TeamMember } from '@shared/types';
 import { messageMenu } from './branch';
 import { COMPOSIO_PALETTE } from './composio';
 import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
 import { COMPUTERS_PALETTE } from './glossary-computers';
+import { SESSION_DAEMON_PALETTE } from './glossary-daemon';
 import { REMOTE_PALETTE } from './glossary-remote';
-import { inboxMenu, inboxPageMenu } from './inbox-menu';
+import { KEEP_MAC_AWAKE_PALETTE } from './glossary-settings';
+import { ACTS } from './inbox-acts';
+import { type InboxAction, inboxMenu, inboxPageMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
+import { lessonMenu, stepMenu } from './long';
 import {
   COLUMN,
   columnShows,
@@ -57,6 +61,8 @@ import {
   type SessionMenuContext,
   sessionMenu,
 } from './session-menu';
+import type { TeamChoices } from './team';
+import { memberMenu, teamPageMenu } from './team-page';
 import { todoMenu } from './todo-menu';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -80,6 +86,8 @@ const PALETTE_IDS = [
   COMPOSIO_PALETTE.id,
   COMPOSIO_CONNECT_PALETTE.id,
   ...Object.values(REMOTE_PALETTE).map((e) => e.id),
+  KEEP_MAC_AWAKE_PALETTE.id,
+  SESSION_DAEMON_PALETTE.id,
   ...Object.values(COMPUTERS_PALETTE).map((e) => e.id),
 ];
 
@@ -92,6 +100,9 @@ const BUILDERS = readdirSync(new URL('.', import.meta.url))
 const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   sessionMenu: 'session',
   barMenu: 'session',
+  // A member's card on its team's page.
+  memberMenu: 'member',
+  teamPageMenu: 'team',
   choiceMenu: 'choice',
   headingMenu: 'heading',
   pageMenu: 'page',
@@ -107,9 +118,12 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   preparedMenu: 'prepared',
   messageMenu: 'message',
   savedMenu: 'saved',
+  lessonMenu: 'lesson',
+  stepMenu: 'longStep',
   improvementMenu: 'improvement',
   changeMenu: 'change',
   memoryMenu: 'memory',
+  ticketMenu: 'ticket',
 };
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -149,6 +163,14 @@ const ctx = (over: Partial<SessionMenuContext> = {}): SessionMenuContext => ({
 const withSubs = (entries: readonly MenuEntry[]) =>
   entries.flatMap((e) => (e.sub ? [e, ...e.sub] : [e])).map((e) => e.id);
 
+/** A session in a team, with another to go to: every entry teams have. */
+const TEAMS: TeamChoices = {
+  to: [{ id: 't1', name: 'Checkout' }],
+  in: 't2',
+  inTeam: true,
+  canLead: true,
+};
+
 /** Every entry each menu of the simple mode's pages can show, over a row's states. */
 const MENU_ENTRIES: Record<MenuName, string[]> = {
   session: withSubs([
@@ -156,6 +178,8 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ...sessionMenu(hosted(), ctx({ open: true, list: 'shown' })),
     ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
     ...sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view: 'chat' })),
+    ...sessionMenu(hosted({ long: null }), ctx()),
+    ...sessionMenu(hosted({ long: { mode: 'long' } }), ctx()),
     ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
     ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
     // A carry-on held after the Mac slept: Carry on.
@@ -183,6 +207,7 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
         groups: { shown: true, to: [{ id: 'g1', name: 'Release' }], inGroup: true, off: null },
       }),
     ),
+    ...sessionMenu(hosted(), ctx({ teams: TEAMS })),
     ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
     // Fit to this phone: the open session's terminal on a paired device.
     ...sessionMenu(hosted(), ctx({ open: true, view: 'terminal', phoneFit: { fitted: false } })),
@@ -190,6 +215,7 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
   choice: withSubs([
     ...choiceMenu([hosted(), hosted({ id: 'h2', archivedAt: 1 })], { daemon: true }),
     ...choiceMenu([hosted({ state: 'sleeping', status: null })], { daemon: true }),
+    ...choiceMenu([hosted(), hosted({ id: 'h2' })], { daemon: true, teams: TEAMS }),
   ]),
   heading: withSubs([
     ...headingMenu({
@@ -199,8 +225,17 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       project: true,
       groups: true,
     }),
-    ...headingMenu({ kind: 'group', collapsed: true, first: false, last: false }),
+    ...headingMenu({ kind: 'group', collapsed: true, first: false, last: false, team: true }),
+    ...headingMenu({ kind: 'team', collapsed: false, paused: null }),
+    ...headingMenu({ kind: 'team', collapsed: false, paused: { at: 1, by: 'owner', why: null } }),
   ]),
+  team: withSubs([
+    ...teamPageMenu({ paused: null }, [hosted()]),
+    ...teamPageMenu({ paused: { at: 1, by: 'owner', why: null } }, [hosted()]),
+  ]),
+  member: withSubs(
+    memberMenu({ member: { role: 'member' } as TeamMember, session: hosted() }, true),
+  ),
   page: withSubs([
     ...pageMenu(
       { archived: false, prUrl: 'https://github.com/example/shop/pull/1' },
@@ -251,10 +286,18 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
         kind: 'note',
         readAt: null,
         about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' },
-        acts: (['run', 'resume', 'accept', 'decline', 'wake', 'carryOn'] as const).map((act) => ({
-          act,
-          id: 'r1',
-        })),
+        acts: (
+          [
+            'run',
+            'resume',
+            'accept',
+            'decline',
+            'wake',
+            'carryOn',
+            'endTeam',
+            'cancelRestart',
+          ] as const
+        ).map((act) => ({ act, id: 'r1' })),
       },
       { open: false, path: '/s/c1', kind: 'Note', quiet: false, sessionMuted: false },
     ).concat(
@@ -302,6 +345,13 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ...preparedMenu({ index: 0, count: 2 }, { sendRefusal: null, saved: true }),
     ...preparedMenu({ index: 1, count: 2 }, { sendRefusal: 'Not now.', saved: false }),
   ]),
+  longStep: withSubs([...stepMenu(1, 2), ...stepMenu(2, 2)]),
+  lesson: withSubs(
+    (['kept', 'candidate', 'dropped', 'merged'] as const).flatMap((state) => [
+      ...lessonMenu({ state, pinned: false, suggested: false }),
+      ...lessonMenu({ state, pinned: true }),
+    ]),
+  ),
   saved: withSubs([
     ...savedMenu({ scope: 'global' }, { project: 'p1' }),
     ...savedMenu({ scope: 'p1' }, { project: null }),
@@ -369,13 +419,14 @@ describe('the table answers for everything the app offers', () => {
 });
 
 describe('what the simple mode shows', () => {
-  test('the column: Sessions, To do, the Inbox, Usage, Search, the Guide, Settings and the foot’s buttons', () => {
+  test('the column: Sessions, the Map, To do, the Inbox, Usage, Search, the Guide, Settings and the foot’s buttons', () => {
     const shown = Object.keys(COLUMN).filter((p) => columnShows(p as keyof typeof COLUMN, SIMPLE));
     expect(shown.sort()).toEqual(
       [
         'inbox',
         'todo',
         'sessions',
+        'map',
         'usage',
         'guide',
         'settings',
@@ -396,11 +447,13 @@ describe('what the simple mode shows', () => {
     for (const path of [
       '/sessions/{-$id}',
       '/s/$id',
+      '/map',
       '/todo',
       '/inbox',
       '/search',
       '/settings',
       '/usage',
+      '/usage/limits',
     ])
       expect(pageShows(path, SIMPLE)).toBe(true);
     for (const path of [
@@ -451,6 +504,10 @@ describe('what the simple mode shows', () => {
     expect(keyAnswers('terminals.activity', SIMPLE)).toBe(false);
   });
 
+  test('every act of a notice is in its menu in the simple mode, where the button is', () => {
+    for (const act of Object.keys(ACTS))
+      expect(`${act}: ${MENUS.inbox[act as InboxAction]}`).toBe(`${act}: both`);
+  });
   test('menus: the Activity panel, the project, grouping, compaction and accepting by itself go; a submenu left empty goes too', () => {
     const entries = sessionMenu(
       hosted(),
@@ -506,8 +563,8 @@ describe('what the simple mode shows', () => {
       );
     expect(shown(SIMPLE)).toEqual([
       'Open a session on',
-      'System notifications',
       'Sleep when idle for',
+      'Keep this Mac awake',
     ]);
     expect(shown({ ...SIMPLE, device: true })).toEqual(shown({ ...SIMPLE, mode: 'advanced' }));
     expect(shown({ ...SIMPLE, mode: 'advanced' })).toContain('Voice languages');
@@ -515,7 +572,7 @@ describe('what the simple mode shows', () => {
     expect(settingShows('appearance', 'theme', SIMPLE)).toBe(true);
   });
 
-  test('Settings: the mode, Appearance, Sessions, the Inbox, the chat’s hooks and the desktop app', () => {
+  test('Settings: the mode, Appearance, Sessions, Notifications, the Inbox, the chat’s hooks and the desktop app', () => {
     const shown = Object.keys(SETTINGS_GROUPS).filter((g) => settingsGroupShows(g, SIMPLE));
     expect(shown.sort()).toEqual(
       [
@@ -525,6 +582,7 @@ describe('what the simple mode shows', () => {
         'desktop',
         'inbox',
         'mode',
+        'notifications',
         'remote',
         'sessions',
       ].sort(),
@@ -536,6 +594,33 @@ describe('what the simple mode shows', () => {
 
   test('parts of shown pages: the Activity panel, the slot, the list’s grouping and ordering, herdr', () => {
     for (const part of ['activity', 'slot', 'listView', 'herdr'] as const) {
+      expect(partShows(part, SIMPLE)).toBe(false);
+      expect(partShows(part, ADVANCED)).toBe(true);
+    }
+    // The machine's load shows only while something is wrong: to everyone.
+    expect(partShows('load', SIMPLE)).toBe(true);
+  });
+
+  test('teams: one a session made is met in both modes, making and arranging them is Advanced', () => {
+    expect(pageShows('/team/$id', SIMPLE)).toBe(true);
+    expect(paletteShows('team:t1', SIMPLE)).toBe(true);
+    expect(paletteShows('message-team:t1', SIMPLE)).toBe(true);
+    expect(paletteShows('new-team', SIMPLE)).toBe(false);
+    // Holding one, what it may spend and waking what it writes to: whoever meets a team may.
+    for (const part of ['teamLimits', 'teamWake'] as const)
+      expect(partShows(part, SIMPLE)).toBe(true);
+    const shown = (entries: readonly MenuEntry[], menu: MenuName) =>
+      menuIn(entries, menu, SIMPLE).map((e) => e.id);
+    const row = menuIn(sessionMenu(hosted(), ctx({ teams: TEAMS })), 'session', SIMPLE);
+    expect(row.find((e) => e.id === 'team')?.sub?.map((e) => e.id)).toEqual(['leaveTeam']);
+    expect(shown(headingMenu({ kind: 'team', collapsed: false }), 'heading')).toEqual([
+      'fold',
+      'openTeam',
+      'newInTeam',
+      'renameTeam',
+      'endTeam',
+    ]);
+    for (const part of ['teamsFirst', 'teamArrange'] as const) {
       expect(partShows(part, SIMPLE)).toBe(false);
       expect(partShows(part, ADVANCED)).toBe(true);
     }
@@ -624,6 +709,18 @@ describe("a phone's bar and its More sheet", () => {
       }
     }
   });
+  test('the Map is there in the simple mode, on a phone and at a desk', () => {
+    const maps = (ctx: ModeContext) =>
+      moreEntries(ctx, { master: false, helper: false }).filter(
+        (e) => e.kind === 'page' && e.page === 'map',
+      ).length;
+    expect(maps(modeContext('simple', false, false, true))).toBe(1);
+    expect(maps(modeContext('simple', false, false))).toBe(1);
+  });
+  test('a page, its entry in the palette and its key show together', () => {
+    const map = [PAGES['/map'], COLUMN.map, PALETTE.map, KEYS.goMap, KEY_SCOPES.map];
+    expect(new Set(map)).toEqual(new Set(['both']));
+  });
   test('the bar’s own pages and Settings are shown in every mode', () => {
     for (const ctx of MODES) {
       for (const path of ['/sessions', '/todo', '/inbox', '/settings', '/search']) {
@@ -652,8 +749,8 @@ describe('on a paired device', () => {
   test('a paired computer in Advanced mode has every page but the Mac’s own', () => {
     const ctx = modeContext('advanced', true, true);
     const macs = (Object.keys(PAGES) as (keyof typeof PAGES)[]).filter((p) => !pageShows(p, ctx));
-    expect(macs).toEqual(['/vault', '/data']);
-    expect(macs.map(macPage)).toEqual([true, true]);
+    expect(macs).toEqual(['/vault', '/p/$id/tickets', '/data']);
+    expect(macs.map(macPage)).toEqual([true, true, true]);
     expect([macPage('/projects'), macPage('/nowhere'), macPage(undefined)]).toEqual([
       false,
       false,
@@ -670,6 +767,7 @@ describe('on a paired device', () => {
       'master-check-in',
       'improve-apply-all',
       'improve-prune-now',
+      'tickets:',
     ]);
     expect(keyAnswers('goData', ctx)).toBe(false);
     expect(keyAnswers('goVault', ctx)).toBe(false);

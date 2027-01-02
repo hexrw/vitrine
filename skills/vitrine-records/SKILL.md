@@ -20,7 +20,7 @@ The `vitrine-practices` skill has five working habits built on these records (ch
 | Decision | A choice the user would ask about later, or a finding | `vitrine decision "Recompute on the server" --why "one source of truth" --rejected "In the browser: drifts"` |
 | Check | Each time you verify something: what, how, result | `vitrine verify "Cart test" --how test --result passed --cmd "bun test tests/cart.test.ts"` |
 | Untracked change | The moment you change anything outside version control | `vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"` |
-| Question | Only the user can answer it; say what you do meanwhile, and the likely answers | `vitrine question "Keep the old coupon endpoint?" --default "keep it for one release" --option "Keep it" --option "Remove it"` |
+| Question | Only the user can answer it; say what you do meanwhile, and the likely answers | `vitrine question "Keep the old coupon endpoint?" --default "keep it for one release" --option "Keep it" --option "Remove it"`; a note for a late answer: `vitrine question q1 remember "..."`; went on without it: `vitrine question q1 went-on "..."` |
 | Action item | You ask the user to do something outside this chat | `vitrine action "Post the review reply on PR 7" --kind comment --where URL --draft - < reply.md` |
 | Human action | The user tells you they did or decided something | `vitrine human "Approved dropping the old endpoint" --approved --asked --re q1` |
 
@@ -77,7 +77,7 @@ Record it the moment the user tells you, in their terms: approved, rejected or c
 - Never infer it from silence or from a missing objection.
 - Answers given through Claude Code's own question dialog, plan approval and permission prompts are read from the transcript; do not record those.
 - An answer the user gives in Vitrine arrives as a prompt or with their next prompt, naming the question ("Vitrine: the owner answers your question q1 (record …)"); Vitrine has already marked q1 answered: act on it, record nothing for it.
-- When acceptance rests on the user's own check, record it as theirs (`vitrine human --checked --re c1`), not as your `vitrine verify`. The card shows it as their check.
+- When acceptance rests on the user's own check, record it as theirs (`vitrine human --checked --re c1`), not as your `vitrine verify`. It shows as your report of it, and counts as their check only once they press **Confirm** on the session's page; until then the session still waits for their check.
 
 ## Task types
 

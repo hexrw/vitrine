@@ -12,6 +12,7 @@ import {
   actsSwitchOn,
   applyEvent,
   arrivalSessions,
+  askedAnswer,
   cannotSend,
   cardLines,
   cardPress,
@@ -197,6 +198,45 @@ describe('cards', () => {
       ['Project', 'shop'],
       ['Now', 'Billing'],
       ['New title', 'Billing v2'],
+    ]);
+    const team = card({
+      kind: 'team',
+      target: null,
+      team: {
+        id: null,
+        name: 'Checkout',
+        goal: 'The new checkout is live',
+        members: [
+          { hosted: 'h1', title: 'Cart rewrite', project: 'shop' },
+          { hosted: 'h2', title: 'Totals', project: 'shop' },
+        ],
+        lead: 'h1',
+      },
+    });
+    expect([cardTitle(team), cardPress(team)]).toEqual(['Make the team Checkout', 'Make it']);
+    expect(cardLines(team)).toEqual([
+      ['Goal', 'The new checkout is live'],
+      ['Sessions', 'Cart rewrite (lead), Totals'],
+    ]);
+    const stop = card({
+      kind: 'team_act',
+      target: null,
+      team: {
+        id: 't1',
+        name: 'Checkout',
+        goal: null,
+        members: [{ hosted: 'h2', title: 'Totals', project: null }],
+        lead: null,
+        act: 'stop',
+      },
+    });
+    expect([cardTitle(stop), cardPress(stop)]).toEqual([
+      'Interrupt the team Checkout',
+      'Interrupt all',
+    ]);
+    expect(cardLines(stop)).toEqual([
+      ['What it does', 'Ends the turns that run now. The sessions stay open.'],
+      ['Sessions', 'Totals'],
     ]);
     const start = card({
       kind: 'start',
@@ -467,6 +507,57 @@ describe('acting on events', () => {
     );
     expect(noteTitle({ kind: 'reply', target, text: 'Done.', at })).toBe('Docs sweep replied');
     expect(noteTitle({ kind: 'ended', target, text: 'gone', at })).toBe('Docs sweep');
+    expect(noteTitle({ kind: 'told', target, text: 'Done.', at })).toBe(
+      'Docs sweep wrote to the master',
+    );
+    expect(noteTitle({ kind: 'asked', target, text: 'Who?', at })).toBe(
+      'Docs sweep asked the master',
+    );
+  });
+
+  test('under a session’s question: the answer, that it comes, or why there is none', () => {
+    const asked = (state: MasterMessage['state'], text = '', error: string | null = null) =>
+      askedAnswer({
+        id: 'm1',
+        role: 'event',
+        text,
+        state,
+        at: NOW,
+        startedBy: 'event',
+        picks: [],
+        steps: [],
+        rows: [],
+        links: [],
+        cards: [],
+        error,
+        note: { kind: 'asked', target, text: 'Who changes the login?', at: NOW },
+      });
+    expect(asked('answering')).toEqual({ line: 'The master is answering…', text: null });
+    expect(asked('done', 'Billing does.')).toEqual({
+      line: 'The master answered',
+      text: 'Billing does.',
+    });
+    expect(asked('failed', '', 'It took longer than 90 s and was stopped.')).toEqual({
+      line: 'Not answered: It took longer than 90 s and was stopped.',
+      text: null,
+    });
+    expect(asked('stopped')?.line).toBe('Not answered');
+  });
+
+  test('a session’s Activity says it wrote to the master', () => {
+    const [line] = masterEntries([
+      {
+        id: 'a1',
+        at: NOW,
+        tool: 'asked',
+        approvedBy: 'session',
+        outcome: 'Sent.',
+        text: 'Who changes the login?',
+        undone: false,
+      },
+    ]);
+    expect(line?.title).toBe('A question to the master');
+    expect(line?.detail).toBe('this session ran vitrine master · Who changes the login?');
   });
 
   test('an answer card with no suggestion is chosen on its To do card and has no button', () => {
@@ -680,6 +771,9 @@ describe('the reads’ steps', () => {
     expect(stepLabel({ tool: 'session_card', subject: 'Docs' })).toBe('Read the card of “Docs”');
     expect(stepLabel({ tool: 'session_changes', subject: 'Docs', count: 3 })).toBe(
       'Read what “Docs” changed: 3 files',
+    );
+    expect(stepLabel({ tool: 'list_answers', subject: 'Docs', count: 2 })).toBe(
+      'Read what you answered “Docs”: 2 answers',
     );
     expect(stepLabel({ tool: 'waiting_on_me', count: 1 })).toBe('Read what waits on you: 1 thing');
   });

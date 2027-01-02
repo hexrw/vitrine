@@ -57,9 +57,15 @@ export const modelFact = (model: string): string =>
     ? TERMINAL.defaultModel
     : (SESSION_MODELS.find((m) => m.value === model)?.label ?? model);
 
-/** What the permissions' button says: the mode chosen, else that Claude Code's own applies. */
-export const modeFact = (value: HostedStartOptions): string =>
-  PERMISSION_MODES.find((m) => m.value === value.permissionMode)?.label ?? TERMINAL.defaultMode;
+/**
+ * What the permissions' button says: the mode chosen, else that Claude Code's own applies. Through
+ * the Agent SDK that is always Ask first: left unnamed, Claude Code may take one that cannot ask
+ * (src/core/agent/session-options.ts), so the settings' own default mode does not count there.
+ */
+export const modeFact = (value: HostedStartOptions, row: BackingRow | null = null): string => {
+  const mode = value.permissionMode ?? (row?.value === 'chat' ? 'manual' : undefined);
+  return PERMISSION_MODES.find((m) => m.value === mode)?.label ?? TERMINAL.defaultMode;
+};
 
 /** What a create sends of the model: one chosen, by its alias; nothing at Claude Code's default. */
 export const modelRequest = (model: string): { model?: string } =>
@@ -99,28 +105,33 @@ export interface BackingRow {
   value: HostedBacking;
   choices: { value: HostedBacking; label: string; disabled: boolean }[];
   note: string | null;
+  /** The setting sdkSessions is off: the page says so, with the way to it (RUNS_IN.isOff). */
+  off: boolean;
 }
 
 /**
- * What the row shows, or null for no row: the setting sdkSessions is off (`on`), or the server
- * says nothing of the Agent SDK. While it cannot be used the row stands at a terminal, whatever
- * was chosen and whatever the default says; else at what is chosen, prefilled with the default.
+ * What the row shows, or null for no row: the settings are not read yet (`on`, the setting
+ * sdkSessions, is null), or the server says nothing of the Agent SDK. While that is off or cannot
+ * be used the row stands at a terminal, whatever was chosen and whatever the default says, with the
+ * other choice in view but disabled; else at what is chosen, prefilled with the default.
  */
 export function backingRow(
   chosen: HostedBacking | null,
-  on: boolean,
+  on: boolean | null,
   info: StartOptionsResponse | null | undefined,
 ): BackingRow | null {
   const sdk = info?.sdk;
-  if (!on || !sdk) return null;
+  if (on === null || !sdk) return null;
+  const applies = on && sdk.applies;
   return {
-    value: sdk.applies ? (chosen ?? sdk.startBacking ?? 'terminal') : 'terminal',
+    value: applies ? (chosen ?? sdk.startBacking ?? 'terminal') : 'terminal',
     choices: BACKINGS.map(({ value, label }) => ({
       value,
       label,
-      disabled: value === 'chat' && !sdk.applies,
+      disabled: value === 'chat' && !applies,
     })),
-    note: sdk.applies ? null : (sdk.why ?? null),
+    note: !on || sdk.applies ? null : (sdk.why ?? null),
+    off: !on,
   };
 }
 

@@ -1,13 +1,17 @@
-// Keep this Mac awake's words on the Settings page (web/src/lib/keep-awake.ts): the line under its
-// rows for each state, Remote access's quiet line, and the link's words from the registry.
+// Keep this Mac awake's words on the Settings page (web/src/lib/keep-awake.ts): the line beside it,
+// its explanation, the time it ends, Remote access's quiet line, and the link's words.
 import { describe, expect, test } from 'bun:test';
+import { untilText } from '@shared/keep-awake';
 import type { KeepAwakeState } from '@shared/types';
 import { LIFECYCLE } from './glossary-terminal';
 import {
   KEEP_MAC_AWAKE_ANCHOR,
   KEEP_MAC_AWAKE_LABEL,
+  keepAwakeExplained,
   keepAwakeLine,
   remoteMacSleeps,
+  untilChoice,
+  untilWords,
 } from './keep-awake';
 
 const OFF: KeepAwakeState = {
@@ -24,45 +28,49 @@ const OFF: KeepAwakeState = {
 };
 const state = (s: Partial<KeepAwakeState>): KeepAwakeState => ({ ...OFF, ...s });
 
-describe('the line under the rows', () => {
-  test('what holds now, or why not', () => {
-    expect(keepAwakeLine(OFF)).toBe('Off: Vitrine does not keep the Mac awake.');
-    expect(
-      keepAwakeLine(state({ choice: 'sessions', holding: true, why: 'working', working: 2 })),
-    ).toBe('Keeping the Mac awake: 2 sessions working.');
-    expect(
-      keepAwakeLine(state({ choice: 'both', holding: true, why: 'working', working: 1 })),
-    ).toBe('Keeping the Mac awake: 1 session working.');
-    expect(keepAwakeLine(state({ choice: 'remote', holding: true, why: 'remote' }))).toBe(
-      'Keeping the Mac awake: remote access is on.',
+const NOW = new Date(2027, 0, 1, 14, 0).getTime();
+const HOUR = 3_600_000;
+
+// Every state's reason: tests/awake-rule.test.ts, which the doctor's line shares.
+describe('the line beside it', () => {
+  const line = (s: Partial<KeepAwakeState>) => keepAwakeLine(state(s), NOW, 'en-GB');
+  test('what holds now and when it lets go, or why not', () => {
+    expect(line({})).toBe('Off: Vitrine does not keep the Mac awake.');
+    expect(line({ choice: 'sessions', holding: true, why: 'working', working: 3 })).toBe(
+      'Awake: 3 sessions working; lets go 5 min after they rest.',
     );
-    expect(keepAwakeLine(state({ choice: 'always', holding: true, why: 'always' }))).toBe(
-      'Keeping the Mac awake: always.',
+    expect(line({ choice: 'always', holding: true, why: 'always', until: NOW + HOUR })).toBe(
+      'Awake now; ends at 15:00.',
     );
-    expect(keepAwakeLine(state({ choice: 'always', why: 'battery', power: 'battery' }))).toBe(
+    expect(line({ choice: 'always', holding: true, why: 'always' })).toBe('Awake now.');
+    expect(line({ choice: 'always', why: 'battery', power: 'battery' })).toBe(
       'Not holding: on battery.',
     );
-    expect(keepAwakeLine(state({ choice: 'always', why: 'battery', power: 'unknown' }))).toBe(
-      'Not holding: the power source is not known, so it counts as battery.',
-    );
-    expect(keepAwakeLine(state({ choice: 'sessions', why: 'idle' }))).toBe(
-      'Not holding: nothing is working.',
-    );
-    expect(keepAwakeLine(state({ choice: 'remote', why: 'idle' }))).toBe(
-      'Not holding: remote access is off.',
-    );
-    expect(keepAwakeLine(state({ choice: 'both', why: 'idle' }))).toBe(
+    expect(line({ choice: 'both', why: 'idle' })).toBe(
       'Not holding: nothing is working and remote access is off.',
     );
-    expect(
-      keepAwakeLine(
-        state({ choice: 'always', why: 'unsupported', problem: 'not supported on win32' }),
-      ),
-    ).toBe('Could not hold: not supported on win32.');
-    expect(keepAwakeLine(state({ choice: 'always', why: 'failed', problem: 'it stopped.' }))).toBe(
+    expect(line({ choice: 'always', why: 'failed', problem: 'it stopped.' })).toBe(
       'Could not hold: it stopped.',
     );
   });
+});
+
+test('its explanation: what it does, does not, costs, and what it does now', () => {
+  const said = keepAwakeExplained(state({ choice: 'sessions', why: 'idle' }), NOW);
+  expect(said.map(([lead]) => lead)).toEqual(['Does', 'Does not', 'Costs', 'Now']);
+  expect(said[1]?.[1]).toContain('closed lid');
+  expect(said[3]?.[1]).toBe('Not holding: nothing is working.');
+  expect(keepAwakeExplained(undefined, NOW)[3]?.[1]).toBe('Reading what it does now…');
+});
+
+test('the time it ends, as the chooser shows it', () => {
+  const words = (at: number) => untilWords(untilText(at), NOW, 'en-GB');
+  expect(untilChoice('')).toBe('none');
+  expect(untilWords('', NOW)).toBe('No end');
+  expect(untilChoice(untilText(NOW))).toBe('set');
+  expect(words(NOW + 2 * HOUR)).toBe('Until 16:00');
+  expect(words(NOW + 18 * HOUR)).toContain('2 Jan');
+  expect(words(NOW - HOUR)).toBe('Ended 13:00');
 });
 
 describe("Remote access's quiet line", () => {

@@ -6,8 +6,15 @@ describe('the owner’s word, and the session’s record of it', () => {
     expect(onlyRecorded({ category: 'checked', createdBy: 'agent' })).toBe(true);
     expect(onlyRecorded({ category: 'checked', createdBy: 'owner' })).toBe(false);
     expect(humanActionWords({ category: 'checked', createdBy: 'agent' })).toBe(
-      'The session recorded that you checked it',
+      'The session says you checked it',
     );
+    const confirmed = {
+      category: 'checked',
+      createdBy: 'agent',
+      ownerWord: { word: 'confirmed', at: 5 },
+    } as const;
+    expect(onlyRecorded(confirmed)).toBe(false);
+    expect(humanActionWords(confirmed)).toBe('Checked it yourself');
     expect(humanActionWords({ category: 'checked', createdBy: 'owner' })).toBe(
       'Checked it yourself',
     );
@@ -20,7 +27,7 @@ describe('the owner’s word, and the session’s record of it', () => {
 
   test('the card: the same, and an older server says nothing of who', () => {
     expect(checkStateWords({ state: 'checked', recorded: true })).toBe(
-      'Recorded as checked by you',
+      'Reported as checked by you',
     );
     expect(checkStateWords({ state: 'checked' })).toBe('Checked by you');
     expect(checkStateWords({ state: 'verified' })).toBe('Verified');

@@ -3,7 +3,8 @@
 // runCommand, at most once a minute; Linux has it in /sys/class/power_supply, read without a child.
 // Anything else, or a read that fails, is unknown, which counts as battery (src/core/keep-awake.ts).
 import { linuxPower, type PowerSupply, parsePmsetBatt } from '../../core/keep-awake.ts';
-import { readSupplies } from '../../core/machine-reads.ts';
+import { parseInternalBattery } from '../../core/machine.ts';
+import { linuxPercent, readSupplies } from '../../core/machine-reads.ts';
 import { runCommand } from '../../core/run.ts';
 import type { PowerSource } from '../../shared/types.ts';
 
@@ -25,7 +26,7 @@ export class PowerReader {
   readonly #supplies: () => PowerSupply[];
   readonly #now: () => number;
   readonly #pmset: string;
-  #kept: { at: number; power: PowerSource } | null = null;
+  #kept: { at: number; power: PowerSource; percent: number | null } | null = null;
   #reading: Promise<PowerSource> | null = null;
 
   constructor({
@@ -47,13 +48,13 @@ export class PowerReader {
     const kept = this.#kept;
     if (kept && this.#now() - kept.at < POWER_KEPT_MS) return Promise.resolve(kept.power);
     this.#reading ??= this.#read().then(
-      (power) => {
-        this.#kept = { at: this.#now(), power };
+      ({ power, percent }) => {
+        this.#kept = { at: this.#now(), power, percent };
         this.#reading = null;
         return power;
       },
       () => {
-        this.#kept = { at: this.#now(), power: 'unknown' };
+        this.#kept = { at: this.#now(), power: 'unknown', percent: null };
         this.#reading = null;
         return 'unknown' as const;
       },
@@ -61,10 +62,20 @@ export class PowerReader {
     return this.#reading;
   }
 
-  async #read(): Promise<PowerSource> {
-    if (this.#platform === 'linux') return linuxPower(this.#supplies());
-    if (this.#platform !== 'darwin') return 'unknown';
+  /** The built-in battery's share of charge in %, from the same read; null when it has none. */
+  async percent(): Promise<number | null> {
+    await this.read();
+    return this.#kept?.percent ?? null;
+  }
+
+  async #read(): Promise<{ power: PowerSource; percent: number | null }> {
+    if (this.#platform === 'linux') {
+      const supplies = this.#supplies();
+      return { power: linuxPower(supplies), percent: linuxPercent(supplies) };
+    }
+    if (this.#platform !== 'darwin') return { power: 'unknown', percent: null };
     const ran = await this.#run([this.#pmset, '-g', 'batt'], { timeoutMs: 5_000 });
-    return ran.code === 0 ? parsePmsetBatt(ran.out) : 'unknown';
+    if (ran.code !== 0) return { power: 'unknown', percent: null };
+    return { power: parsePmsetBatt(ran.out), percent: parseInternalBattery(ran.out).percent };
   }
 }

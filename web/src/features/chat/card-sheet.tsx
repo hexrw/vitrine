@@ -14,22 +14,18 @@ import {
   useRef,
   useState,
 } from 'react';
-import { flushSync } from 'react-dom';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { CardFooter, CardHead } from '@/features/conversation/card-frame';
+import { FIELD, useFieldInView } from '@/hooks/use-field-in-view';
+import { useSheetSwipe } from '@/hooks/use-sheet-swipe';
 import { useKeyboardInset, useVisibleHeight } from '@/hooks/use-visible-page';
 import {
-  dragEnd,
-  dragMove,
-  dragStart,
-  fieldShift,
   lineWhat,
   NO_SHEET,
   SETTLE_MS,
   SHEET_TIGHT,
-  type SheetDrag,
   type SheetState,
   sheetAfter,
   sheetMax,
@@ -48,8 +44,6 @@ export interface WaitingCard extends Waits {
 /** How the owner left each session's requests, for as long as the page lives. */
 const MEMORY = new Map<string, SheetState>();
 
-const FIELD = 'textarea, input, [contenteditable="true"]';
-
 /** The owner is at something a sheet rising by itself would cover: a field, a menu, a dialog. */
 function busyNow(): boolean {
   const active = document.activeElement;
@@ -61,14 +55,6 @@ function busyNow(): boolean {
   );
 }
 
-/** Whether something between a touched element and the sheet is scrolled down. */
-function scrolledUnder(target: Element, sheet: Element): boolean {
-  for (let el: Element | null = target; el && el !== sheet; el = el.parentElement) {
-    if (el.scrollTop > 0) return true;
-  }
-  return false;
-}
-
 /** The time, again and again: twice a second while a countdown runs, else often enough for the age. */
 function useClock(fast: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -78,6 +64,29 @@ function useClock(fast: boolean): number {
     return () => window.clearInterval(timer);
   }, [fast]);
   return now;
+}
+
+/**
+ * Whether there is more of what scrolls in `box` below its edge. A fade says so there: the edge may
+ * fall between two rows, which reads as the end.
+ */
+function useMoreBelow() {
+  const box = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const look = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+    const sized = new ResizeObserver(look);
+    sized.observe(el);
+    if (el.firstElementChild) sized.observe(el.firstElementChild);
+    el.addEventListener('scroll', look, { passive: true });
+    return () => {
+      sized.disconnect();
+      el.removeEventListener('scroll', look);
+    };
+  }, []);
+  return { box, more };
 }
 
 /** One card: its material scrolls, its actions stay under it. Kept while another shows, with what was written. */
@@ -92,17 +101,22 @@ function CardPane({
   head: HTMLElement | null;
 }) {
   const [footer, setFooter] = useState<HTMLElement | null>(null);
+  const { box, more } = useMoreBelow();
   return (
     <div data-card-pane="" hidden={!shown} className="flex min-h-0 flex-initial flex-col">
       <div
+        ref={box}
         data-card-scroll=""
-        className="min-h-0 flex-initial overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-3"
+        data-more-below={more || undefined}
+        className="min-h-0 flex-initial overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-3 data-[more-below]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-2.5rem),transparent)]"
       >
-        {footer && (
-          <CardHead value={shown ? head : null}>
-            <CardFooter value={footer}>{card.card}</CardFooter>
-          </CardHead>
-        )}
+        <div>
+          {footer && (
+            <CardHead value={shown ? head : null}>
+              <CardFooter value={footer}>{card.card}</CardFooter>
+            </CardHead>
+          )}
+        </div>
       </div>
       <div
         ref={setFooter}
@@ -224,86 +238,8 @@ export function CardSheet({
     return () => document.removeEventListener('click', tap, true);
   }, [open]);
 
-  // A swipe down anywhere on the sheet that is not a scroll. Listened to here and not through
-  // React, whose touch listeners are passive and could not keep the browser from scrolling.
-  useEffect(() => {
-    if (!sheet || !open) return;
-    let drag: SheetDrag | null = null;
-    const rest = () => {
-      sheet.style.removeProperty('translate');
-      sheet.style.removeProperty('transition');
-    };
-    const start = (event: TouchEvent) => {
-      const touch = event.touches[0];
-      const target = event.target;
-      drag = null;
-      rest();
-      if (!touch || event.touches.length > 1 || !(target instanceof Element)) return;
-      if (target.closest(FIELD)) return;
-      const point = { x: touch.clientX, y: touch.clientY, at: event.timeStamp };
-      drag = dragStart(point, !scrolledUnder(target, sheet));
-    };
-    const move = (event: TouchEvent) => {
-      const touch = event.touches[0];
-      if (!drag || !touch) return;
-      const from = drag.start;
-      drag = dragMove(drag, { x: touch.clientX, y: touch.clientY, at: event.timeStamp });
-      if (drag.step === 'off') return;
-      // Told before the direction is settled: a scroll the browser has begun cannot be taken back.
-      if (touch.clientY - from.y > Math.abs(touch.clientX - from.x) && event.cancelable) {
-        event.preventDefault();
-      }
-      if (drag.step !== 'moving') return;
-      sheet.style.transition = 'none';
-      sheet.style.translate = `0 ${drag.shift}px`;
-    };
-    const end = (event: TouchEvent) => {
-      const away = drag !== null && dragEnd(drag, event.timeStamp, sheet.offsetHeight) === 'away';
-      drag = null;
-      // Drawn as put away first, so it goes on from where the finger left it.
-      if (away) flushSync(() => setState((s) => sheetAfter(s, { t: 'away' })));
-      rest();
-    };
-    const cancel = () => {
-      drag = null;
-      rest();
-    };
-    sheet.addEventListener('touchstart', start, { passive: true });
-    sheet.addEventListener('touchmove', move, { passive: false });
-    sheet.addEventListener('touchend', end);
-    sheet.addEventListener('touchcancel', cancel);
-    return () => {
-      sheet.removeEventListener('touchstart', start);
-      sheet.removeEventListener('touchmove', move);
-      sheet.removeEventListener('touchend', end);
-      sheet.removeEventListener('touchcancel', cancel);
-    };
-  }, [open, sheet]);
-
-  // The field being written in stays in view: as it takes the focus, and as the keyboard comes up.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: again as the sheet's height changes
-  useEffect(() => {
-    if (!sheet || !open) return;
-    let frame = 0;
-    const show = () => {
-      const field = document.activeElement;
-      if (!field?.matches(FIELD) || !sheet.contains(field)) return;
-      const box = field.closest('[data-card-scroll]');
-      if (!box) return;
-      const by = fieldShift(field.getBoundingClientRect(), box.getBoundingClientRect());
-      if (by !== 0) box.scrollTop += by;
-    };
-    const soon = () => {
-      window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(show);
-    };
-    soon();
-    sheet.addEventListener('focusin', soon);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      sheet.removeEventListener('focusin', soon);
-    };
-  }, [open, sheet, max, covered]);
+  useSheetSwipe(sheet, open, putAway);
+  useFieldInView(sheet, open, `${max} ${covered}`);
 
   const many = drawn.length > 1;
   return (
@@ -358,7 +294,7 @@ export function CardSheet({
               '--card-sheet-bottom': `${covered}px`,
             } as CSSProperties
           }
-          className="gap-0 rounded-t-lg outline-none"
+          className="gap-0 rounded-t-2xl outline-none"
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
           // A tap on the conversation is the page's (above); anything else outside leaves it.

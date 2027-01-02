@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { RefObject } from 'react';
 import { FilterMenu } from '@/components/filter-menu';
+import { ListName } from '@/components/group-list';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -54,19 +55,18 @@ import { ActButton } from './todo-parts';
 const ICON = 'shrink-0 text-glass-ink-soft hover:text-glass-ink pointer-coarse:size-11';
 const ENTRY = 'text-foreground no-underline pointer-coarse:min-h-11';
 
-/** The page's name, its one h1, and how many lines wait. */
-export function BarName({ count }: { count: number | undefined }) {
+/**
+ * The page's name, its one h1, and how many lines wait. `under`: on a phone's detail, where Back
+ * shows the name, so here it is for a screen reader alone.
+ */
+export function BarName({ count, under = false }: { count: number | undefined; under?: boolean }) {
   return (
     <>
-      <h1
-        data-page-name=""
-        tabIndex={-1}
-        className="min-w-0 truncate font-semibold text-sm outline-none"
-      >
+      <ListName large={!under} className={cn(under && 'sr-only')}>
         {TODO_PAGE}
-      </h1>
+      </ListName>
       {count !== undefined && (
-        <span data-todo-count="" className="fact shrink-0">
+        <span data-todo-count="" className="fact shrink-0 phone:text-sm">
           {count}
         </span>
       )}
@@ -112,7 +112,7 @@ export function BarActions({
       <Button
         size="sm"
         variant="outline"
-        className="phone:size-11 phone:border-0 phone:bg-transparent phone:px-0"
+        className="phone:size-11 phone:border-0 phone:bg-transparent phone:px-0 phone:dark:bg-transparent"
         onClick={() => openRemind()}
       >
         <BellPlus aria-hidden="true" className="sm:hidden" />
@@ -289,7 +289,7 @@ export function SelectionBar({
     <div
       role="toolbar"
       aria-label={TODO_PAGE_WORDS.selected}
-      className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1"
+      className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-(--group-heading-pad) py-1"
     >
       <Checkbox
         checked={chosen === all ? true : 'indeterminate'}

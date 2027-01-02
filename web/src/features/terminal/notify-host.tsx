@@ -1,17 +1,16 @@
 import { lazy, Suspense } from 'react';
-import { useBrowserNotifications } from './notify-store';
+import { useShellPermission, useWayHere } from './notify-store';
 
 const Notifier = lazy(() => import('./notifier'));
+const PhoneNotifier = lazy(() => import('./phone-notifier'));
 
-/** Watches the hosted sessions for notifications, once they are on and allowed (loaded then). */
+/**
+ * Shows the notifications once they are on and allowed here (loaded then). In the iPhone app its own
+ * part is there from the start: the app says where a tap leads.
+ */
 export function NotifyHost() {
-  const on = useBrowserNotifications();
-  if (!on || typeof Notification === 'undefined' || Notification.permission !== 'granted') {
-    return null;
-  }
-  return (
-    <Suspense fallback={null}>
-      <Notifier />
-    </Suspense>
-  );
+  const inShell = useShellPermission() !== undefined;
+  const way = useWayHere();
+  if (!inShell && way !== 'browser') return null;
+  return <Suspense fallback={null}>{inShell ? <PhoneNotifier /> : <Notifier />}</Suspense>;
 }

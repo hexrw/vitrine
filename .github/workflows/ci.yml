@@ -133,21 +133,16 @@ jobs:
         if: ${{ !cancelled() && steps.install.conclusion == 'success' }}
         run: bun run build
 
-      # The board's first load, measured as CLAUDE.md does: the entry script and every
-      # modulepreload in index.html, each gzipped. It stays under 200 kB.
-      - name: First load
+      # What a person waits for as a page opens, gzipped: the first load and the most used pages,
+      # each under a limit of its own (web/bundle/page-weight.ts).
+      - name: Page weight
         if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
-        working-directory: web/dist
-        run: |
-          bytes=$(grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' -f2 |
-            while read -r f; do gzip -c ".$f" | wc -c; done | awk '{s+=$1} END {print s+0}')
-          awk -v b="$bytes" 'BEGIN {printf "First load: %.1f kB of gzipped JavaScript (limit 200 kB)\n", b/1000}'
-          [ "$bytes" -gt 0 ] && [ "$bytes" -le 200000 ]
+        run: bun bundle/page-weight.ts --check
 
   e2e:
     runs-on: ubuntu-latest
     # The specs run one at a time: about 25 min on two arm64 cores, and the reset before each of
-    # the 48 spec files a few seconds more.
+    # the spec files a few seconds more.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

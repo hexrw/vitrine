@@ -13,7 +13,7 @@ import { RowLink } from '@/features/helper/helper-rows';
 import { SectionCard } from '@/features/helper/section-card';
 import { MASTER_TEXT } from '@/lib/glossary-master';
 import { undoable } from '@/lib/helper';
-import { doneLine, endNote, rowsUnder, stepLabel } from '@/lib/master';
+import { askedAnswer, doneLine, endNote, rowsUnder, stepLabel } from '@/lib/master';
 import { checkInMark } from '@/lib/master-checkins';
 import { Card, DoneLineCard, RememberCard } from './master-cards';
 import { NoteBody } from './master-note';
@@ -61,11 +61,20 @@ export function Message({
   if (message.role === 'event') {
     const note = message.note;
     if (!note) return null;
+    const answer = askedAnswer(message);
     // An event's entry carries its proposal, a card of the master's own kinds, under its line.
     return (
       <li className="grid min-w-0 gap-2" data-master-note={note.kind}>
         <CardFrame className="gap-1.5">
           <NoteBody note={note} go={go} onReply={onReply} />
+          {answer && (
+            <div className="border-t pt-1.5 text-sm" data-master-asked={message.state}>
+              <p className="text-muted-foreground">{answer.line}</p>
+              {answer.text && (
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{answer.text}</p>
+              )}
+            </div>
+          )}
         </CardFrame>
         {message.cards.map((card) => (
           <Card

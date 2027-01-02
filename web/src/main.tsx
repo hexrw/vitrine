@@ -3,10 +3,11 @@ import { RouterProvider } from '@tanstack/react-router';
 import { lazy, StrictMode, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueryClient } from '@/api/queries';
+import { quietLazy } from '@/components/quiet-lazy';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppBoundary } from '@/features/errors/error-host';
 import { askWho, setWho } from '@/features/remote/caller';
-import { asksWho, firstScreen } from '@/lib/remote';
+import { asksWho, firstScreen } from '@/lib/first-screen';
 import { createAppRouter } from '@/router';
 import '@/styles/app.css';
 
@@ -20,7 +21,9 @@ function redirectLegacyHash(): void {
 
 redirectLegacyHash();
 
-const Toaster = lazy(() => import('@/components/ui/sonner').then((m) => ({ default: m.Toaster })));
+const Toaster = quietLazy(async () => ({
+  default: (await import('@/components/ui/sonner')).Toaster,
+}));
 
 /** Toasts answer actions, never the first paint: the toaster loads once the page is idle. */
 function LateToaster() {

@@ -19,6 +19,7 @@ import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { skillQuery } from '@/api/skills';
 import { Mark } from '@/components/brand';
 import { CopyButton } from '@/components/copy-button';
+import { GROUP, PAGE_ROW } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -150,7 +151,7 @@ function FieldValue({ field }: { field: SkillField }) {
   const value = field.value;
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     return (
-      <pre className="overflow-x-auto rounded-md bg-(--code-bg) px-3 py-2 font-mono text-xs">
+      <pre className="overflow-x-auto rounded-lg bg-(--code-bg) px-3 py-2 font-mono text-xs">
         {fieldText(value)}
       </pre>
     );
@@ -286,7 +287,7 @@ function Usage({
         )}
       </p>
       {detail && detail.usedBy.length > 0 && (
-        <ul aria-label={SKILLS.usedBy} className="grid grid-cols-[minmax(0,1fr)]">
+        <ul aria-label={SKILLS.usedBy} className={cn(GROUP, 'grid grid-cols-[minmax(0,1fr)]')}>
           {detail.usedBy.map((u) => {
             const title = displayTitle({
               id: u.sessionId,
@@ -296,11 +297,7 @@ function Usage({
             });
             return (
               <li key={u.sessionId}>
-                <Link
-                  to="/s/$id"
-                  params={{ id: u.sessionId }}
-                  className="flex min-w-0 items-baseline gap-2 rounded-sm px-2 py-1 text-sm no-underline hover:bg-fill pointer-coarse:py-2.5"
-                >
+                <Link to="/s/$id" params={{ id: u.sessionId }} className={PAGE_ROW}>
                   <span className="min-w-0 flex-1 truncate">
                     {title.ticket && <span className="mr-1 font-semibold">{title.ticket}</span>}
                     {title.name}
@@ -401,7 +398,7 @@ export function SkillDetail({
             {state !== 'on' && (
               <p
                 data-skill-state={state}
-                className="flex items-start gap-2 rounded-md bg-fill px-3 py-2 text-sm"
+                className="flex items-start gap-2 rounded-lg bg-fill px-3 py-2 text-sm"
               >
                 <PowerOff
                   aria-hidden="true"
@@ -411,7 +408,7 @@ export function SkillDetail({
               </p>
             )}
             {skill.vitrine && (
-              <p className="flex items-start gap-2 rounded-md bg-fill px-3 py-2 text-sm">
+              <p className="flex items-start gap-2 rounded-lg bg-fill px-3 py-2 text-sm">
                 <Mark className="mt-0.5 size-4" />
                 <span>
                   <span className="font-semibold">{SKILLS.vitrine}.</span> {SKILLS.vitrineNote}
@@ -444,7 +441,7 @@ export function SkillDetail({
                   <li
                     key={`${p.kind} ${p.path ?? ''} ${p.others?.join(' ') ?? ''}`}
                     data-hint={p.kind}
-                    className="flex items-start gap-2.5 rounded-md bg-fill px-3 py-2 text-sm"
+                    className="flex items-start gap-2.5 rounded-lg bg-fill px-3 py-2 text-sm"
                   >
                     <Lightbulb
                       aria-hidden="true"
@@ -505,7 +502,7 @@ export function SkillDetail({
               <CollapsibleContent>
                 <div className="mt-2 grid gap-1">
                   <PathValue path={detail.data.file} />
-                  <pre className="max-h-[70dvh] overflow-auto rounded-md bg-(--code-bg) px-3 py-2.5 font-mono text-xs leading-relaxed">
+                  <pre className="max-h-[70dvh] overflow-auto rounded-lg bg-(--code-bg) px-3 py-2.5 font-mono text-xs leading-relaxed">
                     {detail.data.raw}
                   </pre>
                 </div>

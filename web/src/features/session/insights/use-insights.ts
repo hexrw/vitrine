@@ -7,10 +7,12 @@ import {
   reportQuery,
   sessionUsageQuery,
 } from '@/api/page-queries';
+import { reviewBriefQuery } from '@/api/review';
 import { useNow } from '@/hooks/use-now';
 import { isDone } from '@/lib/decisions';
 import { diffSummary } from '@/lib/diff';
 import { stamp } from '@/lib/format';
+import { REVIEW } from '@/lib/glossary-review';
 import type { InsightSources } from '@/lib/rows';
 import { duration } from '@/lib/timeline';
 import { tokens } from '@/lib/usage';
@@ -19,9 +21,10 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 
 /**
  * Which of the report, plan, what-you-did, changes and usage rows a session
- * gets, and their one-line summaries. Nothing is fetched here: the rows'
- * presence comes from what the page already has (the activity, the board's
- * card), and a row's own data, once opened, sharpens its summary.
+ * gets, and their one-line summaries. The rows' presence comes from what the
+ * page already has (the activity, the board's card), and a row's own data, once
+ * opened, sharpens its summary. Only the comments not sent yet are asked for
+ * here: nobody would open the changes again to find them.
  */
 export function useInsights(
   sessionId: string,
@@ -63,13 +66,16 @@ export function useInsights(
       0);
 
   const files = activity?.filesTotal ?? 0;
-  const changesSource = diff
+  const changes = diff
     ? { summary: diffSummary(diff) }
     : commits > 0
       ? { summary: count(commits, 'commit', 'commits') }
       : files > 0
         ? { summary: `${count(files, 'file', 'files')} edited` }
         : null;
+  const review = useQuery({ ...reviewBriefQuery(sessionId), enabled: changes !== null }).data;
+  const notSent = review?.draft ? REVIEW.notSent(review.draft.comments.length) : null;
+  const changesSource = changes && notSent ? { summary: changes.summary, short: notSent } : changes;
 
   const usageSource =
     usage && usage.total.replies > 0

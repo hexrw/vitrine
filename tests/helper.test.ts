@@ -302,6 +302,13 @@ describe('the tools', () => {
     expect(now.message.links).toEqual([
       { id: `/s/${S.waiting}`, title: 'Checkout redesign', path: `/s/${S.waiting}` },
     ]);
+    // The map, and at a session Vitrine runs; one it does not run has no place there.
+    expect((await use('open_page', { page: 'map' })).result).toMatchObject({ link: '/map' });
+    const there = await use('open_page', { page: 'map', id: S.cart });
+    expect(there.result).toMatchObject({ link: '/map?to=s%3Ah-cart' });
+    expect((await use('open_page', { page: 'map', id: S.old })).result).toMatchObject({
+      link: '/map',
+    });
     await expect(use('open_page', { page: 'settings', setting: 'nope' })).rejects.toThrow(
       /No setting/,
     );

@@ -7,7 +7,7 @@
 import { HELPER_PART, PLAIN_ERROR } from './glossary';
 
 /** What a 404 is about on a page: what was not found. */
-export type Thing = 'page' | 'session' | 'ticket' | 'work' | 'project';
+export type Thing = 'page' | 'session' | 'ticket' | 'work' | 'project' | 'team';
 
 export const ERRORS = {
   app: 'Vitrine',
@@ -91,7 +91,7 @@ export const ERRORS = {
       id
         ? `The server ran into a problem (error ${id} in its log).`
         : 'The server ran into a problem.',
-    refused: (said: string) => `The server said: ${said}.`,
+    refused: (said: string) => `The server said: ${said.replace(/[.\s]+$/, '')}.`,
     gone: 'It no longer exists.',
   },
 
@@ -116,6 +116,10 @@ export const ERRORS = {
     project: {
       title: 'This project no longer exists',
       hint: 'Its sessions may have been removed, or the link is out of date. Projects lists every one.',
+    },
+    team: {
+      title: 'There is no team at this address',
+      hint: 'The link is cut short or out of date. The teams there are stand first in the Sessions list.',
     },
   } satisfies Record<Thing, { title: string; hint: string }>,
 

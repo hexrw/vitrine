@@ -120,28 +120,30 @@ export function ReviewerPanel({
         {status.runs.length === 0 ? (
           <p className="text-muted-foreground">{DECIDE.noRuns}</p>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{DECIDE.run.when}</TableHead>
-                <TableHead>{DECIDE.run.trigger}</TableHead>
-                <TableHead>{DECIDE.run.outcome}</TableHead>
-                <TableHead>{DECIDE.run.verdicts}</TableHead>
-                <TableHead className="text-right">{DECIDE.run.cost}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {status.runs.map(reviewerRun).map((r) => (
-                <TableRow key={r.id} data-run={r.id}>
-                  <TableCell>{ago(r.at, now)}</TableCell>
-                  <TableCell>{r.by}</TableCell>
-                  <TableCell title={r.why ?? undefined}>{r.outcome}</TableCell>
-                  <TableCell className="tabular-nums">{r.verdicts}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.cost}</TableCell>
+          <div className="grouped page-table">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{DECIDE.run.when}</TableHead>
+                  <TableHead>{DECIDE.run.trigger}</TableHead>
+                  <TableHead>{DECIDE.run.outcome}</TableHead>
+                  <TableHead>{DECIDE.run.verdicts}</TableHead>
+                  <TableHead className="text-right">{DECIDE.run.cost}</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {status.runs.map(reviewerRun).map((r) => (
+                  <TableRow key={r.id} data-run={r.id}>
+                    <TableCell>{ago(r.at, now)}</TableCell>
+                    <TableCell>{r.by}</TableCell>
+                    <TableCell title={r.why ?? undefined}>{r.outcome}</TableCell>
+                    <TableCell className="tabular-nums">{r.verdicts}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.cost}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         )}
       </section>
     </div>

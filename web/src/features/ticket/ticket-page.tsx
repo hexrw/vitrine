@@ -33,7 +33,7 @@ export function TicketPage({ ticket }: { ticket: string }) {
 
   if (!board.data) {
     return (
-      <PageFrame crumb={ticket}>
+      <PageFrame crumb={ticket} ground="grouped">
         {board.error ? (
           <PageError
             error={board.error}
@@ -52,7 +52,7 @@ export function TicketPage({ ticket }: { ticket: string }) {
   // A ticket no session names: what was not found, and where to look for it.
   if (sessions.length === 0) {
     return (
-      <PageFrame crumb={ticket}>
+      <PageFrame crumb={ticket} ground="grouped">
         <GoneCard thing="ticket" actions={<GoneWays />} />
       </PageFrame>
     );
@@ -69,6 +69,7 @@ export function TicketPage({ ticket }: { ticket: string }) {
   return (
     <PageFrame
       crumb={ticket}
+      ground="grouped"
       actions={
         // A session for this ticket: the dialog opens here, its project (when known) and ticket set.
         <NewSessionButton
@@ -109,14 +110,11 @@ export function TicketSession({
   const name = sessionName(card);
   const headingId = `session-${card.id}`;
   return (
-    <section aria-labelledby={headingId} className="mt-8">
+    <section aria-labelledby={headingId} className="mt-4">
       <Card className="gap-0 py-5 sm:py-6">
         <CardHeader className="gap-1.5 px-5 sm:px-6">
           <CardTitle>
-            <h2
-              id={headingId}
-              className="break-words font-semibold text-[1.25rem] leading-7 tracking-[-0.015em]"
-            >
+            <h2 id={headingId} className="break-words font-semibold text-lg">
               <Link
                 to="/s/$id"
                 params={{ id: card.id }}
@@ -133,9 +131,7 @@ export function TicketSession({
         </CardHeader>
         <CardContent className="px-5 sm:px-6">
           {card.summary && (
-            <p className="mt-3 max-w-[72ch] whitespace-pre-wrap text-[0.9375rem] leading-6">
-              {card.summary}
-            </p>
+            <p className="mt-3 max-w-[72ch] whitespace-pre-wrap text-base">{card.summary}</p>
           )}
           {detail?.data ? (
             <ExhibitHall

@@ -32,6 +32,7 @@ import {
 import { hostedSessionsQuery, useHostedAction } from '@/api/hosted';
 import { boardQuery } from '@/api/queries';
 import { Line, lineClass } from '@/components/line';
+import { FLOATING_GROUP } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -291,6 +292,7 @@ export function HelperPanel({
 
   return (
     <section
+      data-reading=""
       aria-label={HELPER}
       hidden={!open}
       // A page it opens leaves the focus here (src/routes/root.tsx).
@@ -301,7 +303,7 @@ export function HelperPanel({
         // What floats: its own surface, one line round it, a shadow. The conversation's shared pieces
         // take the gutter of a list here, as the panel is half a chat's width.
         'fixed z-40 flex flex-col overflow-hidden border border-(--glass-line) bg-popover text-popover-foreground shadow-lg [--chat-gutter:var(--gutter-w)]',
-        'right-4 bottom-(--helper-bottom) h-[min(38rem,calc(100dvh-5rem-var(--helper-bottom)))] w-[26rem] rounded-lg',
+        'right-4 bottom-(--helper-bottom) h-[min(38rem,calc(100dvh-5rem-var(--helper-bottom)))] w-[26rem] rounded-2xl',
         'max-sm:inset-x-0 max-sm:right-0 max-sm:bottom-0 max-sm:h-[82dvh] max-sm:w-full max-sm:rounded-b-none',
       )}
     >
@@ -419,7 +421,7 @@ export function HelperPanel({
           </p>
         )}
         {/* One row that grows, its buttons inside its edge, as a session's message box. */}
-        <div className="flex items-end gap-1 rounded-md border border-input bg-background p-0.5 has-[textarea:focus-visible]:border-ring">
+        <div className="message-field flex items-end gap-1 rounded-xl p-1">
           <Textarea
             ref={input}
             rows={1}
@@ -430,7 +432,7 @@ export function HelperPanel({
             placeholder={HELPER_TEXT.placeholder}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onInputKey}
-            className="max-h-40 min-h-8 resize-none border-0 bg-transparent px-2 py-1.5 text-base shadow-none focus-visible:ring-0 dark:bg-transparent"
+            className="max-h-40 min-h-8 resize-none border-0 bg-transparent px-2 py-1.5 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent"
           />
           <VoiceButton field={input} text={text} className="size-8" />
           {answering ? (
@@ -457,7 +459,7 @@ export function HelperPanel({
           )}
         </div>
         {waiting !== null && (
-          <div className="mt-2 flex items-start gap-3 rounded-md bg-fill px-2.5 py-1.5 text-xs">
+          <div className="mt-2 flex items-start gap-3 rounded-lg bg-fill px-2.5 py-1.5 text-xs">
             <p className="min-w-0 flex-1">
               <span className="text-muted-foreground">{HELPER_TEXT.waiting}</span>{' '}
               <span className="line-clamp-2 whitespace-pre-wrap break-words">{waiting}</span>
@@ -545,7 +547,7 @@ function Empty({ onAsk, disabled }: { onAsk: (words: string) => void; disabled: 
   return (
     <div className="grid h-full content-end gap-3 pb-1">
       <p className="pl-[calc(var(--gutter-w)+0.5rem)] text-muted-foreground">{HELPER_TEXT.empty}</p>
-      <ul>
+      <ul className={FLOATING_GROUP}>
         {suggestionsFor(known, hosted).map((s) => (
           <li key={s}>
             <button
@@ -578,7 +580,7 @@ function Message({
 }) {
   if (message.role === 'owner') {
     return (
-      <li className="grid grid-cols-[var(--gutter-w)_minmax(0,1fr)] rounded-md bg-fill py-1.5 pr-2 text-base">
+      <li className="grid grid-cols-[var(--gutter-w)_minmax(0,1fr)] rounded-xl bg-fill py-2 pr-3 text-base leading-(--chat-leading)">
         <span aria-hidden="true" className="text-center font-mono text-muted-foreground">
           ›
         </span>
@@ -600,7 +602,7 @@ function Message({
         </ul>
       )}
       {message.text ? (
-        <p className="whitespace-pre-wrap pl-(--gutter-w) text-base [overflow-wrap:anywhere]">
+        <p className="whitespace-pre-wrap pl-(--gutter-w) text-base leading-(--chat-leading) [overflow-wrap:anywhere]">
           {message.text}
         </p>
       ) : (
@@ -612,7 +614,7 @@ function Message({
         )
       )}
       {(message.rows.length > 0 || message.links.length > 0) && (
-        <ul>
+        <ul className={FLOATING_GROUP}>
           {[...message.rows, ...message.links].map((row) => (
             <RowLink key={`${row.id}-${row.path}`} row={row} now={now} go={go} />
           ))}

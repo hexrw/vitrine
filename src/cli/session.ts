@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { withArchivedFrom } from '../core/archived-from.ts';
 import { usd } from '../core/asks.ts';
 import { type Db, open } from '../core/db.ts';
+import { sessionDiff } from '../core/diff.ts';
 import {
   conversationText,
   deleteHosted,
@@ -25,14 +26,50 @@ import {
 } from '../core/hosted.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
+import { setLimitSwitch } from '../core/limit-wake.ts';
+import { longHosted } from '../core/long/memory.ts';
 import { localUrl } from '../core/paths.ts';
+import { heldWhy } from '../core/plan-share.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
+import { timePrefs } from '../core/reminders.ts';
+import { rest } from '../core/rest.ts';
+import { reviewPrompt } from '../core/review-text.ts';
+import { type NamedComment, namedComments, ReviewError } from '../core/reviews.ts';
+import { type HeldStart, newWakeId, wakeLimits } from '../core/schedule.ts';
+import { createWake, pendingInFamily } from '../core/schedule-store.ts';
 import { withSelfReasons } from '../core/self-control.ts';
+import {
+  type Caps,
+  capLine,
+  capRefusal,
+  runningNow,
+  type Starter,
+  sessionCaps,
+  starterOf,
+  teamCap,
+} from '../core/session-cap.ts';
 import { withThreads } from '../core/session-links.ts';
-import { runsInside, titleNow } from '../core/session-sends.ts';
+import { runsInside, senderOf, titleNow } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
-import { newSessionPrompt } from '../core/ticket-start.ts';
+import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
+import { tellHeld } from '../core/start-held.ts';
+import { ensureSession } from '../core/store.ts';
+import { startedByTeam } from '../core/team-money.ts';
+import {
+  addStarted,
+  forgetTeammate,
+  type JoinAsk,
+  joinProblem,
+  joinStarter,
+  TeamError,
+  type TeamForNew,
+  teamForNew,
+  teamHolds,
+  teamRules,
+} from '../core/teams.ts';
+import { newSessionPrompt, ticketOf } from '../core/ticket-start.ts';
+import { keepStartTicket } from '../core/tickets/start-ticket.ts';
 import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '../daemon/client.ts';
@@ -45,11 +82,13 @@ import {
   SDK_NO_TERMINAL,
   startOptionsRefusal,
 } from '../daemon/protocol.ts';
-import { writeIntent } from '../daemon/restart.ts';
 import { daemonSdk } from '../daemon/sdk-load.ts';
+import { stopRunning } from '../daemon/service.ts';
 import { type TrustOutcome, watchTrust } from '../daemon/trust.ts';
 import { startAsk, stopAsks } from '../server/ask.ts';
 import { branchSession } from '../server/branch.ts';
+import { resetClock } from '../server/limits.ts';
+import { readPlan } from '../server/plan-gate.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
 import { CLAUDE_MISSING, COMMAND_NOT_FOUND } from '../shared/claude-missing.ts';
 import { keyName } from '../shared/session-sends.ts';
@@ -67,16 +106,19 @@ import {
   startDefaults,
 } from '../shared/start-options.ts';
 import type {
+  DiffResponse,
   HostedBacking,
   HostedBranchResponse,
   HostedSession,
   HostedStartOptions,
+  PlanHeld,
   SessionAsk,
   SessionStatus,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { tellOfAct } from './common.ts';
+import { refuseAtOnce } from './daemon.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
+import { longWanted, startLong } from './long.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
 import { archiveAs, doneAs, sendAs, sentFirst } from './sent-by.ts';
 
@@ -165,29 +207,16 @@ async function daemonCommand(input: Input): Promise<void> {
 
 /**
  * Stops the running daemon on purpose: writes the stop intent, then sends it SIGTERM and waits
- * until it no longer answers. Under launchd or systemd the service starts it again.
+ * until it no longer answers. Under launchd or systemd the service starts it again. The owner's
+ * alone: a session asks for a restart at a quiet moment.
  */
 async function stopDaemon(): Promise<void> {
+  refuseAtOnce('stops');
   const info = await hello();
   if (!info) die(`not running (socket ${socketPath()})`, 1);
-  writeIntent('command');
-  // Said first: a session that runs this in one of the daemon's own terminals ends with it.
-  tellOfAct('daemon-stop');
-  try {
-    process.kill(info.pid, 'SIGTERM');
-  } catch (error) {
-    die(`could not stop pid ${info.pid}: ${error instanceof Error ? error.message : error}`, 1);
-  }
-  const until = Date.now() + 30_000;
-  while (Date.now() < until) {
-    await Bun.sleep(200);
-    const now = await hello();
-    if (!now || now.pid !== info.pid) {
-      console.log(`stopped on purpose (pid ${info.pid}): no session resumes by itself`);
-      return;
-    }
-  }
-  die(`pid ${info.pid} did not stop within 30 s`, 1);
+  const why = await stopRunning(info.pid, 'command');
+  if (why) die(why, 1);
+  console.log(`stopped on purpose (pid ${info.pid}): no session resumes by itself`);
 }
 
 // -------------------------------------------------------------------- list
@@ -236,6 +265,9 @@ async function listCommand(input: Input): Promise<void> {
   const sdk = input.flag('sdk');
   const terminal = input.flag('terminal');
   if (sdk && terminal) die('give --sdk or --terminal, not both');
+  const long = input.flag('long');
+  const brief = input.flag('short');
+  if (long && brief) die('give --long or --short, not both');
   const db = open();
   let sessions: HostedSession[];
   let up = true;
@@ -257,6 +289,13 @@ async function listCommand(input: Input): Promise<void> {
   });
   // Which were branched from another session, and from which (its id in the fourth column).
   sessions = withThreads(db, withArchivedFrom(db, sessions));
+  // Which are long-living (docs/long-living.md): said of them, and the list may be of those alone.
+  const living = longHosted(db);
+  sessions = sessions.map((s) => ({
+    ...s,
+    long: living.has(s.id) ? { mode: 'long' as const } : null,
+  }));
+  if (long || brief) sessions = sessions.filter((s) => (s.long !== null) === long);
   // By what they run in; the archived ones are then counted among those.
   if (sdk || terminal) sessions = sessions.filter((s) => hasTerminal(s) === terminal);
   // Archived sessions are out of the list unless asked for.
@@ -274,7 +313,9 @@ async function listCommand(input: Input): Promise<void> {
         ? 'no archived sessions'
         : sdk
           ? 'no sessions through the Agent SDK'
-          : 'no sessions (vitrine session new <folder>, or vitrine session import-herdr)',
+          : long
+            ? 'no long-living sessions (vitrine session mode long <id> makes one)'
+            : 'no sessions (vitrine session new <folder>, or vitrine session import-herdr)',
     );
     if (archived > 0 && !input.flag('archived'))
       console.log(`${archived} archived: --archived lists them`);
@@ -286,7 +327,7 @@ async function listCommand(input: Input): Promise<void> {
     statusLine(s),
     short(s.claudeSessionId),
     s.viewers > 0 ? String(s.viewers) : '',
-    `${s.title ?? ''}${s.parentId ? ` (branch of ${short(s.parentId)})` : ''}  ${s.cwd}`,
+    `${s.title ?? ''}${s.parentId ? ` (branch of ${short(s.parentId)})` : ''}${s.long ? ' (long-living)' : ''}  ${s.cwd}`,
   ]);
   if (archived > 0 && !input.flag('archived') && !input.flag('all')) {
     rows.push(['', '', `${archived} archived (--archived lists them)`, '', '', '']);
@@ -367,12 +408,63 @@ function sleepCommand(input: Input): void {
 
 // --------------------------------------------------------------------- new
 
+/** How often `--wait` asks again; tests make it short. */
+const waitMs = () => Number(process.env.VITRINE_START_POLL_MS) || 5000;
+
+/**
+ * Whether a session may be started now: the caps on running sessions, and for one started from
+ * inside a Claude Code session the gate of all that starts by itself (src/core/start-gate.ts). This
+ * machine's load is waited out with `wait`; what the plan's kept share holds is kept for later
+ * (keepStart). The owner at a shell is only told of the load.
+ */
+async function mayStart(caps: Caps, wait: boolean, start: HeldStart): Promise<Starter> {
+  const db = open();
+  const starter = starterOf(senderOf(db, { id: '', claudeSessionId: null, title: null }));
+  const plan: PlanAsk = starter === 'owner' ? () => null : await readPlan(db);
+  // A session of a paused team starts nothing either.
+  const caller = starter.startsWith('session:') ? starter.slice('session:'.length) : '';
+  const asked = () => mayStartByItself('session', Date.now(), plan, teamHolds(db).get(caller));
+  const what = `a new session a session asked for (${start.title ?? start.cwd})`;
+  let hold = asked();
+  if (hold?.why === 'team-paused') {
+    die(`${hold.words}: nothing was started, and nothing is queued. Do the work here.`, 2);
+  }
+  if (hold && starter === 'owner') console.error(`${hold.words}: started all the same`);
+  else if (hold?.why === 'load') {
+    tellHeld(db, hold, what, Date.now(), !wait);
+    if (!wait) {
+      die(
+        `held: ${hold.words}. Nothing was started and nothing is queued. Do the work here, or run this again with --wait and run_in_background: true: it starts the session once the machine has room.`,
+        2,
+      );
+    }
+    console.log(`held: ${hold.words}; starts once the machine has room`);
+    while (hold?.why === 'load') {
+      await rest(waitMs());
+      hold = asked();
+      if (hold?.why === 'load') tellHeld(db, hold, what);
+    }
+  }
+  if (hold?.why === 'plan-share') keepStart(db, start, hold.plan);
+  if (starter === 'owner' && caps.all === 0) return starter;
+  const running = runningNow(db, await daemon(() => call('list', {})));
+  const over = capRefusal(caps, running, starter, teamCap(db, running, starter));
+  if (over) die(over, 2);
+  return starter;
+}
+
 async function newCommand(input: Input): Promise<void> {
   const folder = resolve(input.str('folder') ?? '.');
   try {
     if (!statSync(folder).isDirectory()) die(`not a folder: ${folder}`, 1);
   } catch {
     die(`no such folder: ${folder}`, 1);
+  }
+  if (input.flag('carry-on') && insideSession()) {
+    die(
+      'whether a session carries on by itself after a plan limit is the owner’s to say: in its menu, Carry on after a limit',
+      1,
+    );
   }
   const size = sizeOfTerminal();
   const model = input.str('model')?.trim() || null;
@@ -400,11 +492,25 @@ async function newCommand(input: Input): Promise<void> {
   // A ticket named and no --prompt: its first prompt, made as the create route makes it.
   const typed = input.str('prompt') ?? null;
   const resume = input.str('resume') ?? null;
+  const ticket = input.str('ticket')?.trim() || null;
   const prompt = newSessionPrompt(open(), {
     typed,
     resume,
-    ticket: input.str('ticket')?.trim() || null,
+    ticket,
     start: !input.flag('no-start'),
+  });
+  const long = longWanted(input, settings.longDefault === true);
+  const team = teamAsked(input, settings);
+  const caps = sessionCaps(settings);
+  const starter = await mayStart(caps, input.flag('wait'), {
+    cwd: folder,
+    title: input.str('title') ?? null,
+    prompt,
+    resume,
+    model,
+    backing,
+    team: team.join,
+    ticket: ticketOf(open(), ticket),
   });
   const askedAt = Date.now();
   const session = await daemon(() =>
@@ -420,10 +526,19 @@ async function newCommand(input: Input): Promise<void> {
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
   );
+  keepStartTicket(open(), session.id, ticketOf(open(), ticket));
   const started = getHosted(open(), session.id);
+  if (input.flag('carry-on')) setLimitSwitch(open(), session.id, true);
   if (started) sentFirst(open(), started, prompt, askedAt);
+  const joined = joinTeam(team, session.id, prompt, settings);
+  if (long) startLong(open(), session.id, resume, input.str('purpose') ?? null);
   const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
+  if (starter !== 'owner') {
+    const running = runningNow(open(), await daemon(() => call('list', {})));
+    console.log(capLine(caps, running, starter, teamCap(open(), running, starter)));
+  }
+  if (joined) console.log(joined);
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
   if (backing === 'chat') {
     // No terminal to attach to, and none that asks about the folder: it was checked before.
@@ -432,6 +547,105 @@ async function newCommand(input: Input): Promise<void> {
   }
   console.log(`attach: vitrine session attach ${short(session.id)}`);
   await trustCheck(session.id, input.flag('trust'));
+}
+
+interface TeamAsked {
+  /** A session's own team; null: as the setting teamJoinStarted says. */
+  join: JoinAsk;
+  /** The team the owner named. */
+  named: TeamForNew | null;
+}
+
+/** What --team, --in-team and --no-team ask for, refused before anything starts. */
+function teamAsked(input: Input, settings: ReturnType<typeof getSettings>): TeamAsked {
+  const [own, none, named] = [input.flag('team'), input.flag('no-team'), input.str('in-team')];
+  if (Number(own) + Number(none) + Number(named !== undefined) > 1) {
+    die('give one of --team, --in-team and --no-team');
+  }
+  if (named !== undefined) {
+    if (insideSession())
+      die('only the owner names a team with --in-team; --team is this session’s own', 2);
+    try {
+      return { join: 'none', named: teamForNew(open(), { id: named }, settings) };
+    } catch (error) {
+      if (error instanceof TeamError) die(error.message, 1);
+      throw error;
+    }
+  }
+  if (own) {
+    const caller = senderOf(open(), { id: '', claudeSessionId: null, title: null });
+    if (caller.by === 'owner')
+      die('--team is for a session’s own team: name one with --in-team <id>');
+    const problem = joinProblem(open(), caller, teamRules(settings));
+    if (problem) die(`not started: ${problem}`, 2);
+  }
+  return { join: own ? 'own' : none ? 'none' : null, named: null };
+}
+
+/** The session just started into its team, and the line that says so; null for none. */
+function joinTeam(
+  asked: TeamAsked,
+  id: string,
+  prompt: string | null,
+  settings: ReturnType<typeof getSettings>,
+): string | null {
+  const db = open();
+  if (asked.named) {
+    return addStarted(db, asked.named, id, prompt, settings)
+      ? 'it is in the team'
+      : 'it is in no team';
+  }
+  const caller = senderOf(db, { id, claudeSessionId: null, title: null });
+  const team = joinStarter(db, caller, id, asked.join, prompt, teamRules(settings));
+  if (team) startedByTeam(db, team.id, id);
+  return team && `in the team “${team.name}” with this session: vitrine team`;
+}
+
+/** Held for the plan's limits: not started now. Not a failure (1) nor a refusal (2). */
+const EXIT_HELD = 3;
+
+/**
+ * A start from inside a session that the plan's kept share holds (docs/scheduling.md): it is kept
+ * as a wake-up of the session that asks, which starts it once there is room, and the command ends
+ * with when. One Vitrine does not run, or with its wake-ups all taken, is told to come back.
+ */
+function keepStart(db: ReturnType<typeof open>, start: HeldStart, held: PlanHeld): never {
+  const now = Date.now();
+  const settings = getSettings(db);
+  const prefs = timePrefs(settings);
+  const why = heldWhy(held, 'the owner');
+  const until = held.until === null ? null : resetClock(held.until, now, prefs);
+  const terminal = process.env[TERMINAL_ENV];
+  const row = terminal ? getHosted(db, terminal) : null;
+  const sid = process.env.CLAUDE_CODE_SESSION_ID || row?.claudeSessionId || null;
+  const limits = wakeLimits(settings);
+  const pending = row && sid ? pendingInFamily(db, { hostedId: row.id, sessionId: sid }) : 0;
+  if (!row || !sid || !limits.on || pending >= limits.pendingPerSession) {
+    die(
+      `not started: ${why}. ${until ? `Ask again after ${until}` : 'Ask again later'}, or do the work in this session if it cannot wait.`,
+      EXIT_HELD,
+    );
+  }
+  ensureSession(db, sid, { cwd: process.cwd() });
+  const id = newWakeId();
+  createWake(
+    db,
+    {
+      id,
+      action: 'wake',
+      hostedId: row.id,
+      sessionId: sid,
+      at: now,
+      note: `Start ${start.title ?? start.cwd}${start.prompt ? `: ${start.prompt.slice(0, 200)}` : ''}`,
+      chain: 0,
+      payload: { as: 'start', by: 'session', sleeps: false, start },
+    },
+    now,
+  );
+  die(
+    `held, not started yet: ${why}. It starts by itself ${until ? `at ${until}` : 'once the plan has room'} (${id}); the owner is told. Do not start it again: vitrine wake --list shows it, vitrine wake --cancel ${id} drops it.`,
+    EXIT_HELD,
+  );
 }
 
 /**
@@ -446,6 +660,9 @@ export function askedKindOf(
   const terminal = input.flag('terminal');
   if (!sdk && !terminal) return null;
   if (sdk && terminal) die('give --sdk or --terminal, not both');
+  const long = input.flag('long');
+  const brief = input.flag('short');
+  if (long && brief) die('give --long or --short, not both');
   if (env[TERMINAL_ENV] || env.CLAUDE_CODE_SESSION_ID) die(OWNER_ONLY, 1);
   return sdk ? 'chat' : 'terminal';
 }
@@ -732,6 +949,11 @@ async function promptCommand(input: Input): Promise<void> {
   const row = resolveRow(db, input.str('id'));
   let text = input.str('text') ?? '';
   if (text === '-') text = await Bun.stdin.text();
+  await typePrompt(db, row, text, input);
+}
+
+/** Types `text` into a session under the caller's name, and waits as the options say. */
+async function typePrompt(db: Db, row: HostedRow, text: string, input: Input): Promise<void> {
   const until = input.flag('wait') ? untilSet(input) : null;
   const timeout = timeoutMs(input);
   const acceptMs = Math.max(0, (input.num('accept-timeout') ?? ACCEPT_DEFAULT_S) * 1000);
@@ -763,6 +985,61 @@ async function promptCommand(input: Input): Promise<void> {
   await finishWait(db, row.id, until, timeout, false);
 }
 
+/** `path:12-18 words`, `path:12 words`, or `path words` for the whole file. */
+export function commentAsked(given: string): NamedComment {
+  const m = /^(\S+?)(?::(\d+)(?:-(\d+))?)?\s+(\S[\s\S]*)$/.exec(given.trim());
+  if (!m) die(`expected "PATH:FROM-TO words" (or PATH:LINE, or PATH alone), not ${given}`);
+  const from = m[2] ? Number(m[2]) : null;
+  return { path: m[1] ?? '', from, to: m[3] ? Number(m[3]) : from, text: m[4] ?? '' };
+}
+
+const REVIEW_FILES = 40;
+
+/** What a session changed, per repository: where to look, for who is about to review it. */
+function changesSaid(diff: DiffResponse): string {
+  const lines: string[] = [];
+  for (const r of diff.repositories ?? [diff]) {
+    if (r.state !== 'ready') continue;
+    const base = r.baseSha ? `, ${r.baseSha.slice(0, 12)}..${(r.headSha ?? '').slice(0, 12)}` : '';
+    lines.push(`${r.repository ?? '?'}${r.branch ? ` (${r.branch}${base})` : ''}`);
+    const files = [
+      ...r.files.map((f) => `  ${f.path}  +${f.added ?? '-'} -${f.removed ?? '-'}`),
+      ...r.uncommitted.map((f) => `  ${f.path}  not committed`),
+    ];
+    lines.push(...files.slice(0, REVIEW_FILES));
+    if (files.length > REVIEW_FILES) lines.push(`  and ${files.length - REVIEW_FILES} more`);
+  }
+  return lines.length > 0 ? lines.join('\n') : 'this session has no changes on record';
+}
+
+async function reviewCommand(input: Input): Promise<void> {
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  if (!row.claudeSessionId) die('this session has not started yet: it changed nothing', 1);
+  const asked = input.strs('comment').map(commentAsked);
+  if (asked.length === 0) {
+    console.log(changesSaid(await sessionDiff(db, row.claudeSessionId)));
+    console.log('comment with -m "PATH:FROM-TO words", once for each comment');
+    return;
+  }
+  const sender = senderOf(db, row);
+  if (sender.by === 'self') die('a session does not review itself this way: change the files', 1);
+  const text = await namedComments(db, row.claudeSessionId, asked)
+    .then((comments) =>
+      reviewPrompt(
+        comments,
+        sender.by === 'owner' ? undefined : (sender.title ?? sender.sessionId ?? 'unnamed'),
+      ),
+    )
+    .catch((error) => {
+      if (error instanceof ReviewError) die(error.message, 1);
+      throw error;
+    });
+  if (input.flag('dry-run')) return console.log(text);
+  await typePrompt(db, row, text, input);
+  console.log(`sent ${asked.length === 1 ? 'a comment' : `${asked.length} comments`}`);
+}
+
 /**
  * Whether Claude took a prompt up: it went busy or waiting, its status or its session changed
  * after `since` (a quick command such as /clear may never look busy), or it exited (/exit).
@@ -786,7 +1063,7 @@ async function takenUp(
     if (live && (live.statusAt ?? live.updatedAt ?? 0) >= since) return true;
     if (live && claudeBefore !== null && live.sessionId !== claudeBefore) return true;
     if (Date.now() >= end) return false;
-    await Bun.sleep(100);
+    await rest(100);
   }
 }
 
@@ -848,7 +1125,7 @@ const stateNow = (db: Db, id: string) => observe(db, id).state;
  *     it starts counts only once it has left it.
  * Exiting always counts.
  */
-async function waitFor(
+export async function waitFor(
   db: Db,
   id: string,
   until: Set<string>,
@@ -871,7 +1148,7 @@ async function waitFor(
       if (fresh) return seen.state;
     }
     if (Date.now() >= end) return 'timeout';
-    await Bun.sleep(Math.min(300, Math.max(10, end - Date.now())));
+    await rest(Math.min(300, Math.max(10, end - Date.now())));
   }
 }
 
@@ -1068,6 +1345,7 @@ async function rmCommand(input: Input): Promise<void> {
   // read and what was written in its chat go.
   forgetReadMark(db, row.id);
   forgetDraft(db, row.id);
+  forgetTeammate(db, row.id);
   const dropped = dropForRemoved(db, row.claudeSessionId);
   console.log(
     `removed ${short(row.id)} (${row.title ?? row.cwd})` +
@@ -1158,7 +1436,7 @@ export const SESSION: CommandSpec[] = [
         'folder. Without the session daemon, the records alone.',
       'A session branched from another (its conversation copied into a session of its own) says ' +
         '"branch of" and the first characters of the Claude session id it was copied from; with ' +
-        '--json that id is parentId.',
+        '--json that id is parentId. A long-living one says so after its title.',
     ],
     options: [
       { name: 'json', type: 'boolean', help: 'print { daemon, sessions: HostedSession[] }' },
@@ -1166,6 +1444,8 @@ export const SESSION: CommandSpec[] = [
       { name: 'all', type: 'boolean', help: 'list archived sessions too' },
       { name: 'sdk', type: 'boolean', help: 'only those that run through the Agent SDK' },
       { name: 'terminal', type: 'boolean', help: 'only those that run in a terminal' },
+      { name: 'long', type: 'boolean', help: 'only the long-living ones' },
+      { name: 'short', type: 'boolean', help: 'only the short-living ones' },
     ],
     run: listCommand,
   },
@@ -1201,10 +1481,19 @@ export const SESSION: CommandSpec[] = [
         '--terminal starts a terminal whatever the setting startBacking says. With neither, that ' +
         'setting decides, and a terminal starts where the Agent SDK cannot run. Only the owner ' +
         'chooses them, as the flags above.',
+      'Run from inside a session while the plan’s share is kept for the owner (the setting ' +
+        'planKeepFrom), the start is held: it is kept as a wake-up of that session, begins by ' +
+        'itself once the 5-hour window has reset, and the command says when and exits 3.',
       '--ticket names the ticket the session is for. With no --prompt (and no --resume, no ' +
         '--no-start) and the setting ticketStartsWork on, the session starts on it at once with ' +
         'the setting ticketStartPrompt, its key, title and link filled in from what Vitrine knows ' +
         'of it; a --prompt always comes first.',
+      'From inside a Claude Code session the start is held while this machine is critical (load ' +
+        'or memory; `vitrine presence` says): it exits 2 and nothing is queued, or with --wait ' +
+        '(run it in the background) it waits and then starts. It is also refused, with exit 2 ' +
+        'and the count, over the caps on running sessions: 3 that one session started and 6 that ' +
+        'sessions, routines and the Master started together, unless Settings, This machine’s ' +
+        'load, says otherwise. The answer to a start says how many run of how many.',
     ],
     args: [{ name: 'folder', help: 'the folder claude works in' }],
     options: [
@@ -1218,9 +1507,19 @@ export const SESSION: CommandSpec[] = [
         help: 'the ticket it is for: with no --prompt it starts on it at once (ticketStartPrompt)',
       },
       {
+        name: 'wait',
+        type: 'boolean',
+        help: 'from inside a session: while this machine is under load, wait for it to have room',
+      },
+      {
         name: 'no-start',
         type: 'boolean',
         help: 'with --ticket: make no first prompt, the session waits',
+      },
+      {
+        name: 'carry-on',
+        type: 'boolean',
+        help: 'after a plan limit stops it, tell it once to go on, a minute after the reset',
       },
       {
         name: 'model',
@@ -1259,6 +1558,30 @@ export const SESSION: CommandSpec[] = [
         help: 'run it in a terminal, whatever the setting startBacking says',
       },
       {
+        name: 'long',
+        type: 'boolean',
+        help: 'make it long-living: its memory comes back after every compaction (default: the setting longDefault)',
+      },
+      { name: 'no-long', type: 'boolean', help: 'make it short-living, whatever longDefault says' },
+      {
+        name: 'team',
+        type: 'boolean',
+        help: 'from inside a session: into that session’s team (default: the setting teamJoinStarted)',
+      },
+      { name: 'no-team', type: 'boolean', help: 'from inside a session: into no team' },
+      {
+        name: 'in-team',
+        type: 'string',
+        metavar: 'ID',
+        help: 'into this team (vitrine team list); outside a session only',
+      },
+      {
+        name: 'purpose',
+        type: 'string',
+        metavar: 'TEXT',
+        help: 'with --long: what it is for, the first line of its charter',
+      },
+      {
         name: 'trust',
         type: 'boolean',
         help: "answer Claude Code's folder trust dialog with Yes when it shows (nothing else)",
@@ -1271,6 +1594,7 @@ export const SESSION: CommandSpec[] = [
       'vitrine session new ~/Work/shop -m sonnet -p "Try the checkout on the cheaper model"',
       'vitrine session new ~/Work/sandbox --permission-mode plan --effort high',
       'vitrine session new ~/Work/shop --sdk -p "Fix the coupon total"',
+      'vitrine session new ~/Work/shop --long --purpose "Keep the shop’s tests green"',
       'vitrine session new ~/Work/shop --resume 2bbb1491-7803-4411-9eb1-f6966f81b562',
     ],
     run: newCommand,
@@ -1328,6 +1652,45 @@ export const SESSION: CommandSpec[] = [
       'vitrine session prompt "$VITRINE_TERMINAL" "/compact keep the plan" --wait --timeout 900',
     ],
     run: promptCommand,
+  },
+  {
+    name: 'session review',
+    group: 'sessions',
+    summary: "Comment on lines of another session's changes, sent to it as one prompt",
+    details: [
+      'Without -m it prints what the session changed: its repositories, branch and files. With -m, ' +
+        'once for each comment, it types one prompt that quotes each file, its lines as they are ' +
+        'now and the words, as `vitrine session prompt` types one.',
+      'Inside a Claude Code session the prompt says that the comments are from that session and ' +
+        'not the owner. They are not kept with the comments the owner writes on the page.',
+    ],
+    args: [ID_ARG],
+    options: [
+      {
+        name: 'comment',
+        type: 'string',
+        short: 'm',
+        multiple: true,
+        metavar: 'TEXT',
+        help: '"PATH:FROM-TO words", "PATH:LINE words", or "PATH words" for the whole file',
+      },
+      { name: 'dry-run', type: 'boolean', help: 'print the prompt and send nothing' },
+      { name: 'force', type: 'boolean', help: 'type it even while Claude waits on a question' },
+      { name: 'wait', type: 'boolean', help: 'wait for the turn to end' },
+      UNTIL_OPTION,
+      TIMEOUT_OPTION,
+      {
+        name: 'accept-timeout',
+        type: 'float',
+        metavar: 'SECONDS',
+        help: `how long Claude may take to take the prompt up (default ${ACCEPT_DEFAULT_S})`,
+      },
+    ],
+    examples: [
+      'vitrine session review 3f2a',
+      'vitrine session review 3f2a -m "src/cart/total.ts:12-18 Round after the subtraction."',
+    ],
+    run: reviewCommand,
   },
   {
     name: 'session keys',
@@ -1612,6 +1975,8 @@ export const SESSION: CommandSpec[] = [
       'After a forced stop (a crash, a kill, the machine restarting) it resumes a few of the ' +
         'sessions that ran, by the sessionEagerResume rule; after a stop on purpose (--stop, ' +
         'install.sh, Ctrl+C) none. --stop says so before it stops the daemon.',
+      'Inside a Claude Code session --stop is refused, since it ends the turn of every other ' +
+        'session: vitrine daemon restart --when-idle waits for a quiet moment.',
     ],
     options: [
       { name: 'check', type: 'boolean', help: 'say whether one runs, and exit 1 when none does' },
@@ -1619,7 +1984,7 @@ export const SESSION: CommandSpec[] = [
       {
         name: 'stop',
         type: 'boolean',
-        help: 'stop the running daemon on purpose (a service starts it again)',
+        help: 'stop the running daemon on purpose (a service starts it again); not inside a session',
       },
     ],
     run: daemonCommand,

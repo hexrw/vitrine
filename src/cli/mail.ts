@@ -13,6 +13,7 @@
 // Exit status: 0 found, 1 nothing, 2 a bad use or a choice to make, 3 the mailbox could not be
 // reached (Vitrine's server down, the vault off or locked, the setting off, the mail server).
 import { asUntrustedLines, asUntrustedText, safeLine } from '../core/mail/imap.ts';
+import { rest } from '../core/rest.ts';
 import { terminalToken } from '../daemon/paths.ts';
 import type {
   MailAgentBox,
@@ -373,7 +374,7 @@ function finder(want: 'code' | 'link') {
         `vitrine: no ${want} yet; asking again every ${POLL_MS / 1000} s for up to ${wait} s\n`,
       );
       while (found.answer.found === 'none' && Date.now() < until) {
-        await Bun.sleep(Math.min(POLL_MS, Math.max(0, until - Date.now())));
+        await rest(Math.min(POLL_MS, Math.max(0, until - Date.now())));
         found = await call<MailAgentFindResponse>('POST', '/find', payload);
       }
     }

@@ -29,14 +29,21 @@ export const LIVE_KEYS = [
   'providers',
   'hosted-sessions',
   'hosted-replies',
+  'team',
   'todo',
   'record-versions',
   'inbox',
   'chat-requests',
   'slot',
+  'machine-load',
   'suggestions',
   'computers',
   'system',
+  'map',
+  'ticket-board',
+  'review',
+  'review-brief',
+  'review-diff',
 ] as const;
 
 /**
@@ -45,10 +52,14 @@ export const LIVE_KEYS = [
  * process, names none). A busy session's transcript changes every second or two and moves neither;
  * the settings, a small answer, were asked again on each. What hangs under the settings' key does
  * follow the sessions (Keep this Mac awake). The linked computers' list holds no session of this
- * computer, and has a signal of its own (`only: ['computers']`).
+ * computer, and has a signal of its own (`only: ['computers']`), and so have the places on the map.
  */
 const unnamedOnly = ([kind, id]: readonly unknown[]): boolean =>
-  kind === 'slot' || kind === 'computers' || (kind === 'settings' && id === undefined);
+  kind === 'slot' ||
+  kind === 'machine-load' ||
+  kind === 'computers' ||
+  kind === 'map' ||
+  (kind === 'settings' && id === undefined);
 
 /**
  * The small answers a person waits for: the hosted sessions' list, whose statuses (busy, waiting,
@@ -68,6 +79,9 @@ const SESSION_KEYS: readonly string[] = [
   'decisions',
   'usage',
   'spend',
+  'review',
+  'review-brief',
+  'review-diff',
 ];
 
 const strings = (value: unknown): string[] | null =>
@@ -129,9 +143,10 @@ export function isStale(
 /**
  * Answers large enough to be asked again at most every LARGE_MS when the server names the sessions
  * that changed: the board, a session with its items and records, its activity and spend, the usage
- * pages, To do. A busy session's transcript changes every second or two. The small answers are
- * asked at once; an unchanged answer costs a 304 with no body. Changes that name no session are
- * gathered into rounds that ask for everything (lib/change-rounds.ts).
+ * pages, To do, a team with what each member last wrote, and what git is asked about a review. A busy session's transcript changes every
+ * second or two. The small answers are asked at once; an unchanged answer costs a 304 with no body.
+ * Changes that name no session are gathered into rounds that ask for everything
+ * (lib/change-rounds.ts).
  */
 const LARGE_KEYS: readonly string[] = [
   'board',
@@ -143,6 +158,11 @@ const LARGE_KEYS: readonly string[] = [
   'usage-history',
   'days',
   'todo',
+  'team',
+  'ticket-board',
+  // Small, but git is asked for them.
+  'review',
+  'review-diff',
 ];
 export const LARGE_MS = 10_000;
 

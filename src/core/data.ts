@@ -33,6 +33,11 @@ const PRIVATE: readonly { table: string; columns: readonly string[]; why: string
     columns: ['question', 'answer'],
     why: 'what the owner asked about a session and the answer are theirs; Ask on the session’s page shows them',
   },
+  {
+    table: 'review_comments',
+    columns: ['text', 'lines'],
+    why: 'a comment on a session’s changes is its writer’s, and the session gets it once it is sent',
+  },
 ];
 export const isPrivateColumn = (table: string, column: string) =>
   PRIVATE.some((p) => p.table === table && p.columns.includes(column));
@@ -55,6 +60,11 @@ export const OWNERS_CHATS: readonly string[] = [
 ];
 /** The owner's saved actions: a session hears their names, never a text (src/core/saved-actions.ts). */
 const OWNERS_ACTIONS = 'system_actions';
+/**
+ * What the owner told each long-living session, with every one's handoffs (src/core/long/memory.ts),
+ * and what was recorded of its work, the owner's corrections in their words among it (facts.ts).
+ */
+const LONG_TABLES = ['long_texts', 'long_events'] as const;
 /** SQLite's own table of the file's raw pages, where it is built in: every row, under no table's name. */
 const RAW_PAGES = /sqlite_dbpage/i;
 
@@ -219,6 +229,12 @@ export function checkStatement(
   if (inSession && sql.toLowerCase().includes(OWNERS_ACTIONS)) {
     return {
       error: `${OWNERS_ACTIONS} is not read inside a Claude Code session: what the owner saved there is theirs. vitrine system list names what a session may ask for`,
+    };
+  }
+  const long = inSession && LONG_TABLES.find((table) => sql.toLowerCase().includes(table));
+  if (long) {
+    return {
+      error: `${long} is not read inside a Claude Code session: it holds what the owner told each long-living session. vitrine charter and vitrine lesson look show this one's`,
     };
   }
   if (RAW_PAGES.test(sql)) {

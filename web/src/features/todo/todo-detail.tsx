@@ -1,10 +1,12 @@
 // The current line's detail on To do: whose it is, its title, why, then what can be done with it,
-// one row of buttons, each with its key. Beside the list; under its line in a narrow pane; on a
-// phone a page of its own.
+// one row of buttons, each with its key. Beside the list; under its line in a narrow pane, where
+// the line and the heading over it have said whose it is and its title; on a phone a page of its
+// own, where Later and Drop are in its menu.
 import type { SessionCard, TodoView } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { Check, ExternalLink, RotateCcw, SquareTerminal, Undo2, X } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
+import { MORE_ON_PAGE, UNDER_ROW } from '@/components/group-list';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
@@ -35,14 +37,14 @@ import { checkStateWords } from '@/lib/owners-word';
 import { systemDialog } from '@/lib/system-asks';
 import { sessionEnded, settledText } from '@/lib/todo';
 import { canPutOff } from '@/lib/todo-later';
-import { itemKind, lineText, type TodoLine } from '@/lib/todo-lines';
+import { itemKind, lineText, saidByCard, type TodoLine } from '@/lib/todo-lines';
 import { opensHere, type TodoAction } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { type ReminderActs, reminderFacts, SnoozeButton } from '../reminders/reminder-rows';
 import { AutomationParts } from './automation-detail';
 import { LaterButton } from './later-button';
 import { hasMenu } from './todo-menu-box';
-import { ActButton, KeyMark, OpenSessionButton, Source, TodoBody } from './todo-parts';
+import { ACT_ROW, ActButton, KeyMark, OpenSessionButton, Source, TodoBody } from './todo-parts';
 
 export interface DetailActs {
   item: (line: TodoLine & { kind: 'item' }, id: TodoAction, arg?: string) => void;
@@ -51,7 +53,8 @@ export interface DetailActs {
 }
 
 const FACTS = 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs';
-const ROW = 'flex flex-wrap items-center gap-1.5';
+/** On a phone it is in the "…" beside it; the page's key still presses it. */
+const IN_MENU = 'phone:hidden';
 
 /** "2 ran, 1 seen, 1 not checked": what a session's checks say, in a few words. */
 function checkCounts(s: SessionCard): string {
@@ -91,7 +94,7 @@ function Parts({
       name={lineText(line)}
       expanded={acts.menu.isOpenFor(line)}
       onOpen={(button) => acts.menu.openAt(line, button, 'button')}
-      className="pointer-coarse:size-11"
+      className={cn('pointer-coarse:size-11', MORE_ON_PAGE)}
     />
   );
   switch (line.kind) {
@@ -122,6 +125,7 @@ function Parts({
           icon={X}
           main={!asks && ended}
           disabled={busy}
+          className={ended ? undefined : IN_MENU}
           onClick={() => acts.item(line, 'drop')}
         />
       );
@@ -147,7 +151,11 @@ function Parts({
                 )}
                 <OpenSessionButton id={item.session.id} hostedId={item.session.hostedId} />
                 {canPutOff(item, now) && (
-                  <LaterButton disabled={busy} onChoose={(arg) => acts.item(line, 'later', arg)} />
+                  <LaterButton
+                    disabled={busy}
+                    className={IN_MENU}
+                    onChoose={(arg) => acts.item(line, 'later', arg)}
+                  />
                 )}
                 {item.laterUntil != null && (
                   <ActButton
@@ -188,7 +196,7 @@ function Parts({
           </div>
           {/* Without a held request the box offers the way to the session itself. */}
           {line.ask.request && (
-            <div className={ROW}>
+            <div className={ACT_ROW}>
               <OpenSessionButton id={line.ask.session.id} hostedId={line.ask.session.hostedId} />
             </div>
           )}
@@ -196,7 +204,7 @@ function Parts({
       );
     case 'screen':
       return (
-        <div className={ROW}>
+        <div className={ACT_ROW}>
           <Button asChild size="sm" className="no-underline">
             <Link
               to="/sessions/{-$id}"
@@ -214,7 +222,7 @@ function Parts({
       return (
         <>
           <SystemAskCard ask={line.ask} className="max-w-3xl" />
-          <div className={ROW}>
+          <div className={ACT_ROW}>
             <OpenSessionButton id={line.ask.sessionId} hostedId={line.ask.session.hostedId} />
           </div>
         </>
@@ -227,7 +235,7 @@ function Parts({
       return (
         <>
           {entry.notes && <p className="whitespace-pre-wrap break-words text-sm">{entry.notes}</p>}
-          <div className={ROW}>
+          <div className={ACT_ROW}>
             <ActButton
               act="close"
               label={REMINDERS.actions.done}
@@ -261,7 +269,7 @@ function Parts({
     }
     case 'check':
       return (
-        <div className={ROW}>
+        <div className={ACT_ROW}>
           <Button asChild size="sm" className="no-underline">
             <Link to="/s/$id" params={{ id: line.card.id }} hash="verified" data-act="open">
               {OPEN_CHECKS}
@@ -271,7 +279,7 @@ function Parts({
       );
     case 'improvement':
       return (
-        <div className={ROW}>
+        <div className={ACT_ROW}>
           <Button asChild size="sm" className="no-underline">
             <Link
               to="/improvements"
@@ -367,13 +375,43 @@ function Facts({ line, now }: { line: TodoLine; now: number }): ReactNode {
   }
 }
 
+/** Under its line: only what neither the line nor the heading over it says. */
+function FactsUnder({
+  line,
+  named,
+  now,
+}: {
+  line: TodoLine;
+  named: boolean;
+  now: number;
+}): ReactNode {
+  const facts =
+    line.kind === 'item'
+      ? [(named || line.item.record.state !== 'open') && itemKind(line.item)]
+      : line.kind === 'reminder'
+        ? [
+            reminderFacts(
+              { ...line.entry, links: { ...line.entry.links, sessionTitle: null } },
+              now,
+            ),
+          ]
+        : line.kind === 'check'
+          ? [displayTitle(line.card).ticket, checkCounts(line.card)]
+          : [];
+  const words = facts.filter(Boolean).join(' · ');
+  return words && <p className={FACTS}>{words}</p>;
+}
+
 export function TodoDetail({
   line,
+  named,
   inline = false,
   hidden = false,
   ...parts
 }: {
   line: TodoLine;
+  /** No heading over its line names its session, so the line does. */
+  named: boolean;
   view: TodoView;
   now: number;
   busy: boolean;
@@ -400,27 +438,34 @@ export function TodoDetail({
       className={cn(
         'min-w-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         inline
-          ? 'pt-1 pr-2 pb-4 pl-(--gutter-w)'
+          ? UNDER_ROW
           : // What a key or a script brings into view stops clear of the edge, its focus ring too.
             'flex-1 scroll-py-2 overflow-y-auto px-6 pt-4 pb-6 phone:px-4',
       )}
     >
       <div className="grid min-w-0 max-w-(--page-reading) grid-cols-[minmax(0,1fr)] gap-3">
-        <header className="grid min-w-0 gap-0.5">
-          <p className={FACTS}>
-            <Facts line={line} now={parts.now} />
-          </p>
-          <h2
-            id={titleId}
-            className={cn(
-              'font-semibold text-base [overflow-wrap:anywhere]',
-              // Its card says the question, the call or what would be opened itself.
-              (line.kind === 'dialog' || line.kind === 'system') && 'sr-only',
-            )}
-          >
+        {inline ? (
+          // Its line says it whole, right above.
+          <h2 id={titleId} className="sr-only">
             {title}
           </h2>
-        </header>
+        ) : (
+          <header className="grid min-w-0 gap-0.5">
+            <p className={FACTS}>
+              <Facts line={line} now={parts.now} />
+            </p>
+            <h2
+              id={titleId}
+              className={cn(
+                'font-semibold text-base [overflow-wrap:anywhere]',
+                saidByCard(line) && 'sr-only',
+              )}
+            >
+              {title}
+            </h2>
+          </header>
+        )}
+        {inline && <FactsUnder line={line} named={named} now={parts.now} />}
         <Parts line={line} {...parts} />
       </div>
     </section>

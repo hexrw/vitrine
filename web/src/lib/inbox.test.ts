@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { InboxNotification, InboxToast } from '@shared/types';
+import { marksOf } from './card-mark';
 import {
   appPath,
   broughtBack,
@@ -18,6 +19,7 @@ import {
   namedLines,
   nextView,
   noticeMark,
+  noticeOwner,
   noticeSecond,
   parseInboxSearch,
   pictureBy,
@@ -227,6 +229,8 @@ describe('a line’s mark and second line', () => {
     expect(mark('work-finished')).toBe('done');
     expect(mark('done')).toBe('done');
     expect(mark('note')).toBe('idle');
+    // A team made is news: nothing failed, nothing ended, nothing waits.
+    expect(mark('team-made')).toBe('idle');
     expect(mark('a-kind-of-a-later-build')).toBe('idle');
   });
 
@@ -251,6 +255,16 @@ describe('a line’s mark and second line', () => {
     );
     expect(second('3 pictures, PR #12')).toBe('3 pictures, PR #12');
     expect(second(null)).toBe('Done');
+  });
+
+  test('with its text open under it, finished work says its kind: the words stand there in full', () => {
+    const done = note('Fix the cart finished, 34 min', 0, {
+      kind: 'work-finished',
+      body: 'The total is right again.',
+    });
+    expect(noticeSecond(done, 'Finished work', true)).toBe('Finished work');
+    const about = { type: 'session' as const, id: 'c1', label: 'Fix the cart', path: '/s/c1' };
+    expect(noticeSecond(note('CI is red', 0, { about }), 'Problem', true)).toBe('Fix the cart');
   });
 });
 
@@ -499,5 +513,41 @@ describe('the session that sent a notice', () => {
     expect(senderOfNotice(note('own', 0, own))).toBeNull();
     expect(senderOfNotice(note('app', 0, { from: 'vitrine', fromSession: null }))).toBeNull();
     expect(senderOfNotice(note('gone', 0, { from: 'session', fromSession: null }))).toBeNull();
+  });
+});
+
+describe('whose a notice is, as the mark at its left', () => {
+  const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+  const shop = { id: 'p1', name: 'shop', forge: null, forgeHost: null, repoPath: null };
+  const marks = marksOf(
+    [{ id: 'cart', name: 'Fix the cart', cwd: '/x', ticket: null, icon: bug } as never],
+    [shop],
+  );
+  const owner = (fields: Partial<InboxNotification>) =>
+    noticeOwner(note('CI is red', 0, fields), marks);
+
+  test('the session it is about, with the icon the board has for it', () => {
+    expect(owner({ sessionId: 'cart' })).toEqual({
+      icon: bug,
+      label: 'Fix the cart',
+      seed: 'cart',
+    });
+  });
+
+  test('a session the board does not hold goes by the name the notice has for it', () => {
+    const about = { type: 'session', id: 'old', label: 'Rename the settings', path: null } as const;
+    expect(owner({ sessionId: 'old', about })?.label).toBe('Rename the settings');
+    expect(owner({ fromSession: { id: 'gone', label: 'Import images' } })).toEqual({
+      icon: null,
+      label: 'Import images',
+      seed: 'gone',
+    });
+  });
+
+  test('else its project’s; none for Vitrine’s own', () => {
+    const about = { type: 'project', id: 'p1', label: 'shop', path: null } as const;
+    expect(owner({ about })?.seed).toBe('shop');
+    expect(owner({ about: { ...about, type: 'routine' } })).toBeNull();
+    expect(owner({})).toBeNull();
   });
 });

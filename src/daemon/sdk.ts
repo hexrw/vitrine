@@ -19,10 +19,12 @@ import type {
   SDKUserMessage,
   SpawnedProcess,
   SpawnOptions,
+  UserDialogResult,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentSdk } from '../core/agent/driver.ts';
 import { SDK_NO_BYPASS } from '../core/agent/session-options.ts';
 import { clip, redact } from '../core/redact.ts';
+import { isRefusalChoice, REFUSAL_DIALOG } from '../shared/refusal.ts';
 import { MODEL_NAME } from './protocol.ts';
 
 /**
@@ -140,15 +142,37 @@ interface Entry {
 const UUID_FORM = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const isUuid = (value: string): value is UUID => UUID_FORM.test(value);
 
+const READ_ALREADY = 'no such prompt is waiting: it was read, withdrawn or never sent';
+
+/**
+ * What Claude Code says of a prompt it was given: `queued` while it waits in its own queue, then
+ * `started`, `completed` or `cancelled`. The SDK hands the line on; its types (0.3.337) lack it.
+ */
+function lifecycleOf(message: unknown): { uuid: string; waits: boolean } | null {
+  const said = obj(message);
+  if (said?.type !== 'command_lifecycle' || typeof said.command_uuid !== 'string') return null;
+  return { uuid: said.command_uuid, waits: said.state === 'queued' };
+}
+
+/** The SDK's call that takes a prompt back from Claude Code's queue, which its types lack too. */
+function takeBackOf(query: Query | null): ((uuid: string) => Promise<boolean>) | null {
+  const call: unknown = query && Reflect.get(query, 'cancelAsyncMessage');
+  if (typeof call !== 'function') return null;
+  return async (uuid) => (await Reflect.apply(call, query, [uuid])) === true;
+}
+
 // ------------------------------------------------------------- the requests
 
-/** What waits for an answer: a tool call (canUseTool), or an MCP server's own question. */
+/**
+ * What waits for an answer: a tool call (canUseTool), an MCP server's own question, or a dialog of
+ * Claude Code's own.
+ */
 export interface HeldRequest {
   requestId: string;
-  kind: 'tool' | 'elicitation';
-  /** The tool; for an elicitation, the MCP server that asks. */
+  kind: 'tool' | 'elicitation' | 'dialog';
+  /** The tool; for an elicitation, the MCP server that asks; for a dialog, its kind. */
   tool: string;
-  /** The tool's input; for an elicitation, the SDK's whole request. */
+  /** The tool's input; for an elicitation, the SDK's whole request; for a dialog, its payload. */
   input: Record<string, unknown>;
   /** Everything the SDK said beside the input, keys its types do not name included; no `signal`. */
   options: Record<string, unknown>;
@@ -223,6 +247,20 @@ const elicitation: Answers<ElicitationResult> = {
   none: () => ({ action: 'cancel' }),
 };
 
+/** The dialogs Vitrine draws. Claude Code asks no other, and does without where it would. */
+const DIALOGS = [REFUSAL_DIALOG];
+
+const dialog: Answers<UserDialogResult> = {
+  read(result) {
+    const said = obj(result);
+    if (said?.behavior === 'cancelled') return { behavior: 'cancelled' };
+    return said?.behavior === 'completed' && isRefusalChoice(said.result)
+      ? { behavior: 'completed', result: said.result }
+      : "a dialog's answer is completed with one of its choices, or cancelled";
+  },
+  none: () => ({ behavior: 'cancelled' }),
+};
+
 // -------------------------------------------------------------- the control
 
 /** The query's methods that `control` relays; every other name is refused. */
@@ -233,6 +271,7 @@ export const CONTROLS = [
   'stopTask',
   'supportedCommands',
   'getContextUsage',
+  'rewindFiles',
 ] as const;
 
 export type Controlled = { ok: true; value: unknown } | { ok: false; why: string };
@@ -244,10 +283,18 @@ export type Interrupted =
 
 const MODES: readonly PermissionMode[] = ['default', 'acceptEdits', 'plan', 'dontAsk', 'auto'];
 
+/** Files change under Claude's hands while it works: they are put back between two turns only. */
+const REWIND_WORKS = 'Claude is working in this session: its files are put back between two turns.';
+/** Whether a control only reads: nobody did something in the session. */
+export const readsOnly = (method: string, args: readonly unknown[]): boolean =>
+  method === 'supportedCommands' ||
+  method === 'getContextUsage' ||
+  (method === 'rewindFiles' && obj(args[1])?.dryRun === true);
+
 /** The call a control asks for, or why there is none. */
 function controlCall(
   method: string,
-  first: unknown,
+  [first, second]: readonly unknown[],
 ): ((query: Query) => Promise<unknown>) | string {
   switch (method) {
     case 'setPermissionMode': {
@@ -272,6 +319,13 @@ function controlCall(
       const detail = obj(first)?.detail;
       if (detail !== 'summary' && detail !== 'full') return (query) => query.getContextUsage();
       return (query) => query.getContextUsage({ detail });
+    }
+    case 'rewindFiles': {
+      if (typeof first !== 'string' || !isUuid(first)) return 'rewindFiles takes a message’s uuid';
+      // Said in so many words, either way: left out, files would change.
+      const dryRun = obj(second)?.dryRun;
+      if (typeof dryRun !== 'boolean') return 'rewindFiles takes dryRun as true or false';
+      return (query) => query.rewindFiles(first, { dryRun });
     }
     default:
       return `not a control of a session: ${method}`;
@@ -425,6 +479,10 @@ export class SdkRuntime {
   #stderr = '';
 
   #queue: Entry[] = [];
+  /** Read by the SDK while a turn ran, and waiting in Claude Code's own queue since. */
+  #handed: Entry[] = [];
+  /** Claude Code says what becomes of each prompt, so what it was handed is known to wait. */
+  #saysLifecycle = false;
   #inputOver = false;
   #wakeInput: (() => void) | null = null;
 
@@ -480,7 +538,7 @@ export class SdkRuntime {
     return {
       turn: this.#turn,
       pending: this.#held.size,
-      queued: this.#queue.length,
+      queued: this.#handed.length + this.#queue.length,
       mode: this.#mode,
       model: this.#model,
       sessionId: this.#sessionId,
@@ -508,7 +566,8 @@ export class SdkRuntime {
     }
     const id = uuid ?? randomUUID();
     if (!isUuid(id)) return refused(`not a uuid: ${id}`);
-    if (this.#queue.some((entry) => entry.message.uuid === id)) return refused('queued already');
+    if (this.#waiting().some((entry) => entry.message.uuid === id))
+      return refused('queued already');
     const urgency = priority ?? (this.#turn ? 'next' : null);
     const entry: Entry = {
       message: {
@@ -528,9 +587,14 @@ export class SdkRuntime {
     return { ok: true, uuid: id };
   }
 
-  /** The prompts the SDK has not read; what the CLI holds after reading them is not here. */
+  /** What Claude has not taken up, the oldest first: in Claude Code's queue, then in this one. */
+  #waiting(): Entry[] {
+    return [...this.#handed, ...this.#queue];
+  }
+
+  /** The prompts Claude has not taken up yet. */
   queued(): QueuedPrompt[] {
-    return this.#queue.map(({ message, at }) => ({
+    return this.#waiting().map(({ message, at }) => ({
       uuid: message.uuid,
       priority: message.priority === 'now' || message.priority === 'next' ? message.priority : null,
       content: message.message.content,
@@ -538,19 +602,36 @@ export class SdkRuntime {
     }));
   }
 
-  /** Takes back a prompt that was not read yet. */
-  withdraw(uuid: string): Done {
+  /** Takes back a prompt Claude has not taken up yet; Claude Code is asked for one it holds. */
+  async withdraw(uuid: string): Promise<Done> {
     const at = this.#queue.findIndex((entry) => entry.message.uuid === uuid);
-    if (at < 0) return refused('no such prompt is waiting: it was read, withdrawn or never sent');
-    this.#queue.splice(at, 1);
-    this.#changed();
+    if (at >= 0) {
+      this.#queue.splice(at, 1);
+      this.#changed();
+      return { ok: true };
+    }
+    if (!this.#handed.some((entry) => entry.message.uuid === uuid)) return refused(READ_ALREADY);
+    const said = await this.#ask(async (query) => (await takeBackOf(query)?.(uuid)) ?? false);
+    if (!said.ok) return said;
+    if (!said.value) return refused(READ_ALREADY);
+    this.#takenUp(uuid);
     return { ok: true };
+  }
+
+  /** One that waited in Claude Code's queue no longer does. */
+  #takenUp(uuid: string): void {
+    const left = this.#handed.filter((entry) => entry.message.uuid !== uuid);
+    if (left.length === this.#handed.length) return;
+    this.#handed = left;
+    this.#changed();
   }
 
   async *#input(): AsyncGenerator<SDKUserMessage, void> {
     while (!this.#inputOver) {
       const entry = this.#queue.shift();
       if (entry) {
+        // Handed over in a turn it waits there until that turn takes it up, or the next one.
+        if (this.#turn && this.#saysLifecycle && takeBackOf(this.#query)) this.#handed.push(entry);
         this.#turn = true;
         this.#changed();
         yield entry.message;
@@ -639,7 +720,9 @@ export class SdkRuntime {
   /** Relays one of CONTROLS with its arguments; never rejects. */
   async control(method: string, args: readonly unknown[] = []): Promise<Controlled> {
     if (method === 'interrupt') return this.interrupt();
-    const call = controlCall(method, args[0]);
+    const call = controlCall(method, args);
+    const changesFiles = method === 'rewindFiles' && !readsOnly(method, args);
+    if (changesFiles && (this.#turn || this.#waiting().length > 0)) return refused(REWIND_WORKS);
     return typeof call === 'string' ? refused(call) : this.#ask(call);
   }
 
@@ -704,6 +787,20 @@ export class SdkRuntime {
           signal,
           elicitation,
         ),
+      supportedDialogKinds: [...DIALOGS],
+      onUserDialog: async ({ dialogKind, payload, toolUseID }, { signal, ...options }) =>
+        DIALOGS.includes(dialogKind)
+          ? this.#hold(
+              {
+                kind: 'dialog',
+                tool: dialogKind,
+                input: { ...payload },
+                options: { ...options, toolUseID },
+              },
+              signal,
+              dialog,
+            )
+          : dialog.none('cancelled'),
       spawnClaudeCodeProcess: (options) => this.#spawn(options),
     };
   }
@@ -720,6 +817,12 @@ export class SdkRuntime {
 
   /** What the state takes from a message. */
   #read(message: SDKMessage): void {
+    const prompt = lifecycleOf(message);
+    if (prompt) {
+      this.#saysLifecycle = true;
+      if (!prompt.waits) this.#takenUp(prompt.uuid);
+      return;
+    }
     switch (message.type) {
       case 'system':
         // One `init` comes with every turn: the settings in effect, not a start.
@@ -746,6 +849,7 @@ export class SdkRuntime {
       case 'result':
         // With prompts still in the CLI's queue the next turn follows at once.
         this.#turn = (message.queued_turn_count ?? 0) > 0;
+        if (!this.#turn) this.#handed = [];
         this.#error = turnError(message);
         return;
       default:

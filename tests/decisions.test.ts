@@ -360,6 +360,17 @@ describe('what a waiting session needs', () => {
     });
   });
 
+  test('a model that refused is named as its card names it, whatever call stands open', () => {
+    setStatus(PERMISSION, 'waiting', 'Opus 5.6 refused to answer', null);
+    expect(needsYou(db, store.getSession(db, PERMISSION)!)).toMatchObject({
+      kind: 'dialog',
+      text: 'Opus 5.6 refused to answer',
+      tool: null,
+      action: null,
+    });
+    setStatus(PERMISSION, 'waiting', 'permission prompt', min(2) + 900);
+  });
+
   test('a plan awaiting approval; nothing for a session that is not waiting', () => {
     expect(needsYou(db, store.getSession(db, PLAN)!)).toMatchObject({
       kind: 'plan',

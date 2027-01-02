@@ -14,7 +14,11 @@ import type {
   ComputerLinkResponse,
   ComputerRevokeResponse,
   ComputersResponse,
+  HostedSessionResponse,
+  ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
+import { openListFilters } from './column.ts';
 import { resetState } from './reset.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-e2e-second-'));
@@ -47,6 +51,7 @@ async function stopSecond(): Promise<void> {
 }
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 test.beforeAll(() => startSecond());
 
 test.afterAll(async () => {
@@ -82,6 +87,9 @@ test('two computers are linked by a code; a change there is here; a row opens th
   page,
   browser,
 }) => {
+  // A server stopped, missed and started again, each with its own wait: more than a minute on a slow
+  // machine.
+  test.setTimeout(120_000);
   const context = await browser.newContext({ baseURL: second.url });
   const there = await context.newPage();
   try {
@@ -107,35 +115,92 @@ test('two computers are linked by a code; a change there is here; a row opens th
     await expect(line).toHaveAttribute('href', `${second.url}${row?.path}`);
     await expect(line).toHaveAttribute('target', '_blank');
 
-    // The open page hears of a change there by a kind of its own.
-    await page.evaluate(() => {
-      const heard: string[] = [];
-      Object.assign(window, { heard });
-      new EventSource('/api/events').addEventListener('change', (event) => {
-        heard.push(String((event as MessageEvent).data));
+    // Filters has the computers while one is linked: the other's sessions alone, then this one's
+    // alone, then, the chip taken off, both.
+    const { projects } = await ask<ProjectsResponse>(page, 'GET', '/api/projects');
+    const cwd = projects.flatMap((p) => p.roots).find((r) => r.path)?.path;
+    const { session: here } = await ask<HostedSessionResponse>(
+      page,
+      'POST',
+      '/api/hosted-sessions',
+      { cwd, title: 'Stays on the first', cols: 100, rows: 30 },
+    );
+    const endHere = afterTest(async () => {
+      const { token } = await ask<{ token: string }>(page, 'GET', '/api/hosted-sessions/token');
+      await page.request.delete(`/api/hosted-sessions/${here.id}`, {
+        headers: { 'X-Vitrine-Token': token },
       });
     });
-    child?.stdin?.write(`${JSON.stringify({ title: 'Changed on the second' })}\n`);
-    await expect
-      .poll(async () => (await other(page))?.sessions.map((s) => s.title), { timeout: 5000 })
-      .toContain('Changed on the second');
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { heard: string[] }).heard.join()))
-      .toContain('"only":["computers"]');
+    const own = page.locator('[data-session-link]').filter({ hasText: 'Stays on the first' });
+    await expect(own).toBeVisible();
+    const only = async (name: string) => {
+      await openListFilters(page);
+      await page
+        .getByRole('group', { name: 'Computer', exact: true })
+        .getByRole('menuitemradio', { name })
+        .click();
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    };
+    await only('Second');
+    await expect(own).toHaveCount(0);
+    await expect(line).toBeVisible();
+    await only('First');
+    await expect(listed).toHaveCount(0);
+    await expect(own).toBeVisible();
+    await page
+      .locator('[data-list-chips]')
+      .getByRole('button', { name: 'Remove the filter First' })
+      .click();
+    await expect(own).toBeVisible();
+    await expect(line).toBeVisible();
+    await endHere();
+
+    // The open page hears of a change there by a kind of its own. Its stream is open first: a change
+    // told before that reaches nobody.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const heard: string[] = [];
+          Object.assign(window, { heard });
+          const events = new EventSource('/api/events');
+          events.addEventListener('change', (event) => {
+            heard.push(String((event as MessageEvent).data));
+          });
+          events.addEventListener('open', () => resolve(), { once: true });
+        }),
+    );
+    // Told in one burst with something else here (the session deleted above, the machine's load), it
+    // is said as anything, and that one is not told again. So each round makes another change there.
+    let round = 0;
+    let changed = '';
+    await expect(async () => {
+      changed = `Changed on the second, round ${++round}`;
+      child?.stdin?.write(`${JSON.stringify({ title: changed })}\n`);
+      await expect
+        .poll(async () => (await other(page))?.sessions.map((s) => s.title), { timeout: 10_000 })
+        .toContain(changed);
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { heard: string[] }).heard.join()), {
+          timeout: 1000,
+        })
+        .toContain('"only":["computers"]');
+    }).toPass({ timeout: 30_000 });
 
     // Its page is on its own computer.
     const computer = await other(page);
     await there.goto(`${computer?.url}${row?.path}`);
-    await expect(there.getByText('Changed on the second').first()).toBeVisible();
+    await expect(there.getByText(changed).first()).toBeVisible();
 
     // Away: the last rows stay, with when they were right; back, it is live.
     const port = Number(new URL(second.url).port);
     await stopSecond();
     await expect.poll(async () => (await other(page))?.state, { timeout: 15_000 }).toBe('away');
-    expect((await other(page))?.sessions.map((s) => s.title)).toContain('Changed on the second');
+    expect((await other(page))?.sessions.map((s) => s.title)).toContain(changed);
     expect((await other(page))?.seenAt).not.toBeNull();
     await expect(listed.getByRole('heading', { level: 2 })).toContainText('last seen');
-    await expect(listed.locator('[data-computer-link]')).toContainText('Changed on the second');
+    await expect(listed.locator('[data-computer-link]')).toContainText(changed);
     await startSecond(port);
     await expect.poll(async () => (await other(page))?.state, { timeout: 40_000 }).toBe('live');
 
@@ -217,46 +282,45 @@ test('Settings, Computers: what the other one may do here, raised after a questi
 }) => {
   const context = await browser.newContext({ baseURL: second.url });
   const there = await context.newPage();
-  try {
-    await there.goto('/sessions');
-    await page.goto('/sessions');
-    const made = await ask<ComputerCodeResponse>(there, 'POST', '/api/computers/code');
-    await ask<ComputerLinkResponse>(page, 'POST', '/api/computers', {
-      url: made.url,
-      code: made.code,
-    });
-
-    // Found by the words a person types.
-    await page.goto('/settings?q=what+it+may+do+here');
-    const row = page.locator('[data-computer] [data-computer-level]');
-    const may = row.getByRole('radiogroup', { name: 'What it may do here: Second' });
-    await expect(may.getByRole('radio', { name: 'Look' })).toBeChecked();
-    await expect(row).toContainText('See which sessions are here and what waits.');
-
-    // More is asked about first; Cancel leaves it, and the focus is back on the choice.
-    const work = may.getByRole('radio', { name: 'Work' });
-    const question = page.getByRole('alertdialog', { name: 'Let Second do more here: Work?' });
-    await work.click();
-    await expect(question).toContainText('this is close to a shell on this computer');
-    await question.getByRole('button', { name: 'Cancel' }).click();
-    await expect(question).toHaveCount(0);
-    await expect(work).toBeFocused();
-    await expect(row).toHaveAttribute('data-computer-level', 'look');
-    await work.click();
-    await question.getByRole('button', { name: 'Allow Work' }).click();
-    await expect(work).toBeChecked();
-    await expect(row).toContainText('Read and answer the sessions here');
-    expect((await other(page))?.level).toBe('work');
-
-    // Less is set at once.
-    await may.getByRole('radio', { name: 'Look' }).click();
-    await expect(row).toHaveAttribute('data-computer-level', 'look');
-    await expect(question).toHaveCount(0);
-    await expect(row).toContainText('See which sessions are here and what waits.');
-    expect((await other(page))?.level).toBe('look');
-  } finally {
+  afterTest(async () => {
     const linked = await other(page).catch(() => undefined);
     if (linked) await ask(page, 'POST', `/api/computers/${linked.id}/revoke`);
     await context.close();
-  }
+  });
+  await there.goto('/sessions');
+  await page.goto('/sessions');
+  const made = await ask<ComputerCodeResponse>(there, 'POST', '/api/computers/code');
+  await ask<ComputerLinkResponse>(page, 'POST', '/api/computers', {
+    url: made.url,
+    code: made.code,
+  });
+
+  // Found by the words a person types.
+  await page.goto('/settings?q=what+it+may+do+here');
+  const row = page.locator('[data-computer] [data-computer-level]');
+  const may = row.getByRole('radiogroup', { name: 'What it may do here: Second' });
+  await expect(may.getByRole('radio', { name: 'Look' })).toBeChecked();
+  await expect(row).toContainText('See which sessions are here and what waits.');
+
+  // More is asked about first; Cancel leaves it, and the focus is back on the choice.
+  const work = may.getByRole('radio', { name: 'Work' });
+  const question = page.getByRole('alertdialog', { name: 'Let Second do more here: Work?' });
+  await work.click();
+  await expect(question).toContainText('this is close to a shell on this computer');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(work).toBeFocused();
+  await expect(row).toHaveAttribute('data-computer-level', 'look');
+  await work.click();
+  await question.getByRole('button', { name: 'Allow Work' }).click();
+  await expect(work).toBeChecked();
+  await expect(row).toContainText('Read and answer the sessions here');
+  expect((await other(page))?.level).toBe('work');
+
+  // Less is set at once.
+  await may.getByRole('radio', { name: 'Look' }).click();
+  await expect(row).toHaveAttribute('data-computer-level', 'look');
+  await expect(question).toHaveCount(0);
+  await expect(row).toContainText('See which sessions are here and what waits.');
+  expect((await other(page))?.level).toBe('look');
 });

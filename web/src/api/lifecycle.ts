@@ -4,6 +4,7 @@
 // the Done dialog only, never with the board's first load.
 import type {
   CarryOnResponse,
+  DeclinedAllowResponse,
   HostedArchiveResponse,
   HostedCompactRequest,
   HostedSession,
@@ -53,6 +54,19 @@ export function useKeepAwake() {
         ?.sessions.find((s) => s.id === id);
       if (before) patchList(client, { ...before, keepAwake: on });
     },
+    onSuccess: (session) => patchList(client, session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** Carry on after a limit: the session's own switch, over the setting limitCarryOn. */
+export function useLimitCarryOn() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, on }: { id: string; on: boolean }) =>
+      hostedApi<HostedSessionResponse>(path(id, 'carry-on-after-limit'), post({ on })).then(
+        (r) => r.session,
+      ),
     onSuccess: (session) => patchList(client, session),
     onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
   });
@@ -168,6 +182,16 @@ export function useCarryOn() {
       void client.invalidateQueries({ queryKey: HOSTED_KEY });
       void client.invalidateQueries({ queryKey: ['session'] });
     },
+  });
+}
+
+/** The owner allows what was declined while they were away: the session is told and may do it. */
+export function useAllowDeclined() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      hostedApi<DeclinedAllowResponse>(`/declined/${encodeURIComponent(id)}/allow`, post()),
+    onSettled: () => void client.invalidateQueries({ queryKey: HOSTED_KEY }),
   });
 }
 

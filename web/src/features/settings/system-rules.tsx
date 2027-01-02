@@ -32,15 +32,15 @@ export function SystemRules({ query = '' }: { query?: string }) {
       aria-label={SYSTEM_RULES.title}
       data-system-rules=""
       data-match={(query !== '' && matchesText(SYSTEM_RULES_WORDS, query)) || undefined}
-      className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-1 text-sm"
+      className="grid grid-cols-[minmax(0,1fr)] text-sm"
     >
-      <div className="max-w-[70ch]">
-        <h3 className="font-semibold text-muted-foreground text-xs">{SYSTEM_RULES.title}</h3>
+      <div className="grouped-row px-3 py-2">
+        <h3 className="type-card-title">{SYSTEM_RULES.title}</h3>
         <p className="text-muted-foreground text-xs">{SYSTEM_RULES.about}</p>
       </div>
-      <div className="min-w-0 border-t pt-1">
+      <div className="min-w-0">
         {rules.length === 0 ? (
-          <p className="py-1 pl-3 text-muted-foreground">{SYSTEM_RULES.empty}</p>
+          <p className="px-3 pb-2 text-muted-foreground">{SYSTEM_RULES.empty}</p>
         ) : (
           <ul>
             {rules.map((rule) => {
@@ -49,7 +49,7 @@ export function SystemRules({ query = '' }: { query?: string }) {
                 <li
                   key={rule.id}
                   data-system-rule={rule.id}
-                  className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-1 pr-1 pl-3"
+                  className="grouped-row flex min-h-(--group-row-h) flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
                 >
                   <div className="grid min-w-0 flex-[1_1_16rem]">
                     <p className="break-words">{words}</p>
@@ -80,7 +80,7 @@ export function SystemRules({ query = '' }: { query?: string }) {
           </ul>
         )}
         <Collapsible>
-          <CollapsibleTrigger className="group flex min-h-(--row-h) items-center gap-1.5 rounded-sm pl-3 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
+          <CollapsibleTrigger className="group grouped-row flex min-h-9 w-full items-center gap-1.5 px-3 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11">
             {SYSTEM_RULES.record}
             <ChevronDown
               aria-hidden="true"
@@ -93,7 +93,7 @@ export function SystemRules({ query = '' }: { query?: string }) {
                 {record.map((ask) => {
                   const line = recordLine(ask);
                   return (
-                    <li key={ask.id} className="grid py-1 pr-1 pl-3">
+                    <li key={ask.id} className="grid px-3 py-1">
                       <p className="break-all">{line.what}</p>
                       <p className="break-words text-muted-foreground text-xs">
                         {ask.session.title}, {ago(ask.createdAt, now)}. {line.stands}. {line.say}
@@ -103,7 +103,7 @@ export function SystemRules({ query = '' }: { query?: string }) {
                 })}
               </ul>
             ) : (
-              <p className="py-1 pl-3 text-muted-foreground">{SYSTEM_RULES.noRecord}</p>
+              <p className="px-3 pb-2 text-muted-foreground">{SYSTEM_RULES.noRecord}</p>
             )}
           </CollapsibleContent>
         </Collapsible>

@@ -333,8 +333,24 @@ export async function isAnother(
   return ran !== null && now - ran > written + START_SLACK_MS;
 }
 
+/** Processes this server started for a session: by their id, whose they are. */
+const started = new Map<number, ProcessSession>();
+
 /**
- * The nearest process at or above `pid` that Claude Code's live files name a session for. A
+ * Names a process this server starts on a session's behalf (what a wake-up waits for: a check
+ * command, src/core/wake-look.ts) as that session's, until the function it returns is called. No
+ * `claude` is above it, so without this what it asks of the server would pass for the owner's.
+ */
+export function startedFor(pid: number, session: Omit<ProcessSession, 'pid'>): () => void {
+  started.set(pid, { ...session, pid });
+  return () => {
+    started.delete(pid);
+  };
+}
+
+/**
+ * The nearest process at or above `pid` that Claude Code's live files name a session for, or that
+ * this server started for one (startedFor). A
  * `claude` the server runs itself (the helper, the master, the improvements' reviewer) is no
  * session: one in their folder, started by the process that asks (`self`). In that folder but
  * started by another it is a session's like any other, and so is one in a folder only named so.
@@ -348,9 +364,11 @@ export async function sessionAbove(
 ): Promise<ProcessSession | null> {
   const byPid = new Map<number, LiveRecord>();
   for (const rec of live) byPid.set(rec.pid, rec);
-  if (byPid.size === 0) return null;
+  if (byPid.size === 0 && started.size === 0) return null;
   let at: number | null = pid;
   for (let depth = 0; at !== null && at > 1 && depth < MAX_DEPTH; depth++) {
+    const own = started.get(at);
+    if (own) return own;
     const rec = byPid.get(at);
     const parent: number | null | undefined =
       rec && isServersFolder(rec.cwd ?? null) ? await parentOf(at) : undefined;

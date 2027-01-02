@@ -3,15 +3,20 @@
 // each way out working); a failed request names the server's error id; a part that breaks stays
 // in its part; the server going away and coming back shows a calm note that clears by itself,
 // and says Reload when it came back with a newer build; a page an update left behind offers
-// Reload; a page hidden for long lets go of the live updates and catches up as it shows; 390 px.
+// Reload; a page hidden for long lets go of the live updates and catches up as it shows; 390 px;
+// a slow line, where every place says that it waits.
 // Requests are changed in the browser only: the e2e server and its data stay as they are for the
 // specs after this one (a title given here is taken back).
 import { expect, type Page, type Route, test } from '@playwright/test';
+import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { choosePage, column } from './column.ts';
 import { SESSIONS } from './fixture.ts';
+import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -278,33 +283,30 @@ test('hidden for long, a page lets go of the live updates; shown again, it takes
   await page.setViewportSize({ width: 1440, height: 900 });
   // The page's own clock, so half a minute hidden passes at once.
   await page.clock.install();
-  try {
-    await page.goto('/everything?group=sessions');
-    const card = page.locator(`main a[data-entry="s:${search.id}"]`);
-    await expect(card).toContainText(search.name);
-    await expect.poll(streams).toEqual([1]);
+  afterTest(() => rename(null));
+  await page.goto('/everything?group=sessions');
+  const card = page.locator(`main a[data-entry="s:${search.id}"]`);
+  await expect(card).toContainText(search.name);
+  await expect.poll(streams).toEqual([1]);
 
-    // A short look elsewhere closes nothing.
-    await say('hidden');
-    await page.clock.fastForward(25_000);
-    expect(await streams()).toEqual([1]);
-    // Past 30 s the stream is let go, and a change made meanwhile does not reach the page.
-    await page.clock.fastForward(6000);
-    await expect.poll(streams).toEqual([2]);
-    await rename('Search, renamed while the page was hidden');
-    await page.waitForTimeout(500);
-    await expect(card).toContainText(search.name);
-    expect(await streams()).toEqual([2]);
+  // A short look elsewhere closes nothing.
+  await say('hidden');
+  await page.clock.fastForward(25_000);
+  expect(await streams()).toEqual([1]);
+  // Past 30 s the stream is let go, and a change made meanwhile does not reach the page.
+  await page.clock.fastForward(6000);
+  await expect.poll(streams).toEqual([2]);
+  await rename('Search, renamed while the page was hidden');
+  await page.waitForTimeout(500);
+  await expect(card).toContainText(search.name);
+  expect(await streams()).toEqual([2]);
 
-    // Shown again: a new stream, and the change on the page, the board asked for once.
-    boards = 0;
-    await say('visible');
-    await expect.poll(streams).toEqual([2, 1]);
-    await expect(card).toContainText('Search, renamed while the page was hidden');
-    expect(boards).toBe(1);
-  } finally {
-    await rename(null);
-  }
+  // Shown again: a new stream, and the change on the page, the board asked for once.
+  boards = 0;
+  await say('visible');
+  await expect.poll(streams).toEqual([2, 1]);
+  await expect(card).toContainText('Search, renamed while the page was hidden');
+  expect(boards).toBe(1);
 });
 
 test('the error page at 390 px: nothing wider than the screen, every way out in reach', async ({
@@ -320,4 +322,111 @@ test('the error page at 390 px: nothing wider than the screen, every way out in 
     await expect(page.getByRole('button', { name: way })).toBeInViewport();
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('a slow or broken line: what nothing waits for takes nothing with it, and a wait is never an empty page', async ({
+  page,
+}) => {
+  // The program itself is on its way: the page says so, and is drawn when it is here.
+  let start = () => {};
+  const coming = new Promise<void>((done) => {
+    start = done;
+  });
+  await page.route('**/assets/index-*.js', async (route) => {
+    await coming;
+    await route.continue();
+  });
+  await page.goto('/everything', { waitUntil: 'commit' });
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
+  start();
+  await expect(column(page)).toBeVisible();
+  await expect(page.locator('body > .first-wait')).toBeHidden();
+
+  // The Sessions list's file is on its way: its column says so, and has the list when it is here.
+  let bring = () => {};
+  const list = new Promise<void>((done) => {
+    bring = done;
+  });
+  await page.route('**/assets/sessions-host-*.js', async (route) => {
+    await list;
+    await route.continue();
+  });
+  await page.goto('/everything');
+  await expect(column(page).getByRole('status', { name: 'Loading' })).toBeVisible();
+  bring();
+  await expect(column(page).locator('[data-column-list] > *').first()).toBeVisible();
+  await expect(column(page).getByRole('status', { name: 'Loading' })).toBeHidden();
+
+  // The toasts' file breaks off once. The page stays as it is, and the toasts come a moment later.
+  let asked = 0;
+  await page.route('**/assets/sonner-*.js', (route) => {
+    asked++;
+    return asked === 1 ? route.abort() : route.continue();
+  });
+  await page.goto('/everything');
+  const search = column(page).getByRole('link', { name: 'Search everything' });
+  await expect(search).toBeVisible();
+  // A mark on the document: a page that was loaded anew has lost it.
+  await page.evaluate(() => document.documentElement.setAttribute('data-same-page', ''));
+  await expect.poll(() => asked, { timeout: 15_000 }).toBe(1);
+  await expect.poll(() => asked, { timeout: 15_000 }).toBe(2);
+  await expect(search).toBeVisible();
+  await expect(page.locator('html[data-same-page]')).toHaveCount(1);
+
+  // The error page's own file is on its way: the page says that it loads.
+  let arrive = () => {};
+  const held = new Promise<void>((done) => {
+    arrive = done;
+  });
+  await page.route('**/assets/surfaces-*.js', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await breakSession(page);
+  await page.goto(BROKEN);
+  await expect(page.getByRole('main').getByRole('status', { name: 'Loading' })).toBeVisible();
+  arrive();
+  await expect(page.getByRole('button', { name: 'Copy details' })).toBeVisible();
+});
+
+test('the Sessions page on a slow line: its pane says what it waits for, with no session open and with a chat', async ({
+  page,
+}) => {
+  const hold = async (file: string) => {
+    let bring = () => {};
+    const coming = new Promise<void>((done) => {
+      bring = done;
+    });
+    await page.route(file, async (route) => {
+      await coming;
+      await route.continue();
+    });
+    return () => bring();
+  };
+  const main = page.getByRole('main');
+
+  const bringHome = await hold('**/assets/home-pane-*.js');
+  await page.goto('/sessions');
+  const waits = main.getByRole('status', { name: 'Loading what needs you and what is new' });
+  await expect(waits).toBeVisible();
+  bringHome();
+  await expect(main.getByRole('heading', { name: /^Needs you/ })).toBeVisible();
+  await expect(waits).toBeHidden();
+
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: projects.find((p) => p.name === 'shop')?.roots[0]?.path, cols: 100, rows: 30 },
+  });
+  const { session } = (await res.json()) as HostedSessionResponse;
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
+  const bringChat = await hold('**/assets/chat-view-*.js');
+  await page.goto(`/sessions/${session.id}`);
+  const reads = main.getByRole('status').filter({ hasText: 'Reading the conversation' });
+  await expect(reads).toBeVisible();
+  bringChat();
+  await expect(main.getByRole('textbox', { name: 'Message Claude' })).toBeVisible();
+  await expect(reads).toBeHidden();
 });

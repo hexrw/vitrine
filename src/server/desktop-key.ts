@@ -2,9 +2,11 @@
 // "Security"): with the server down another program can take its port, and the app would open
 // whatever folder that one names. So the server keeps a key in the data folder, for this account
 // alone, and answers with an HMAC over what was asked and what is said. The app reads the same key
-// (desktop/src-tauri/src/proof.rs) and acts on nothing without it. No wall against a program of the
-// same account, which can read the key, and could open the folder itself.
-import { createHmac, randomBytes } from 'node:crypto';
+// (desktop/src-tauri/src/proof.rs) and acts on nothing without it. What the app says is proved the
+// same way, so that no other program answers a request, takes a piece of work or ends one in its
+// name by asking alone. No wall against a program of the same account, which can read the key, and
+// could open the folder itself.
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from 'hono';
@@ -13,7 +15,7 @@ import { privateDir, writePrivate } from '../daemon/paths.ts';
 
 /** What the app made up for this one request, 16 bytes in hex. */
 export const NONCE_HEADER = 'X-Vitrine-Nonce';
-/** The HMAC-SHA256 of the answer, in hex. */
+/** The HMAC-SHA256 of the request, and of its answer, in hex. */
 export const PROOF_HEADER = 'X-Vitrine-Proof';
 
 const NONCE = /^[0-9a-f]{32}$/;
@@ -40,8 +42,26 @@ export function desktopKey(): string {
 export const proofOf = (key: string, nonce: string, path: string, body: string): string =>
   createHmac('sha256', Buffer.from(key, 'hex')).update(`${nonce}\n${path}\n${body}`).digest('hex');
 
+/** The proof of a request: over its nonce, its method and path, and its body, a line each. */
+export const askProofOf = (
+  key: string,
+  nonce: string,
+  method: string,
+  path: string,
+  body: string,
+): string => proofOf(key, nonce, `${method} ${path}`, body);
+
+/** Whether the app itself sent this. */
+export async function byApp(c: Context): Promise<boolean> {
+  const nonce = c.req.header(NONCE_HEADER) ?? '';
+  const proof = c.req.header(PROOF_HEADER) ?? '';
+  if (!NONCE.test(nonce) || !KEY.test(proof)) return false;
+  const made = askProofOf(desktopKey(), nonce, c.req.method, c.req.path, await c.req.text());
+  return timingSafeEqual(Buffer.from(made, 'hex'), Buffer.from(proof, 'hex'));
+}
+
 /** 400 for a request without a nonce, which nobody could prove an answer to; else null. */
-export const unprovable = (c: Context): Response | null =>
+const unprovable = (c: Context): Response | null =>
   NONCE.test(c.req.header(NONCE_HEADER) ?? '')
     ? null
     : c.json({ error: `expected ${NONCE_HEADER}` }, 400);

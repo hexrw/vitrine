@@ -18,6 +18,7 @@ import {
   updateHosted,
 } from '../src/core/hosted.ts';
 import { archive } from '../src/core/lifecycle.ts';
+import { writeLoad } from '../src/core/load-file.ts';
 import { MINUTE, type WakePayload } from '../src/core/schedule.ts';
 import {
   addRun,
@@ -30,6 +31,7 @@ import {
 } from '../src/core/schedule-store.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { createTeam, goOnTeam, pauseTeam } from '../src/core/teams.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { daemonCalls, Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
 import { RESTART_FIRST } from '../src/shared/start-options.ts';
@@ -397,6 +399,60 @@ describe('the switch and the caps', () => {
     clock.now = T0 + 15_000;
     await tick(scheduler());
     expect(getSchedule(db, w.id)).toMatchObject({ state: 'active', why: 'at-once' });
+  });
+
+  test('this machine under load: it waits, is told once, and is delivered when that is over', async () => {
+    const load = {
+      level: 'critical' as const,
+      since: 1,
+      reasons: ['cpu' as const],
+      load1: 31,
+      load5: 20,
+      cores: 4,
+      strainedAt: 8,
+      criticalAt: 16,
+      memory: 'ok' as const,
+      swapUsedMb: 0,
+      swapGrewMb: 0,
+      heldSince: Date.now() - 1000,
+      at: Date.now(),
+    };
+    const w = wake(hosted('sleeping'), T0 + 1000);
+    const s = scheduler();
+    try {
+      writeLoad(load);
+      clock.now = T0 + 15_000;
+      expect((await tick(s)).fired).toEqual([]);
+      clock.now = T0 + 30_000;
+      await tick(s);
+      expect(getSchedule(db, w.id)).toMatchObject({ state: 'active', why: 'load' });
+      expect(inbox('start-held')).toHaveLength(1);
+      writeLoad({ ...load, level: 'fine', heldSince: null });
+      clock.now = T0 + 45_000;
+      expect((await tick(s)).fired).toEqual([w.id]);
+    } finally {
+      rmSync(join(HOME, 'machine-load.json'), { force: true });
+    }
+  });
+
+  test('its team is paused: it waits, nobody is told, and it is delivered once the team goes on', async () => {
+    const [ours, theirs] = [hosted(), hosted()];
+    const team = createTeam(
+      db,
+      { name: 'Checkout', lead: ours.id, members: [ours.id] },
+      { by: 'owner', move: true, most: 12 },
+      T0,
+    );
+    pauseTeam(db, team, 'owner', null, T0);
+    const [w, other] = [wake(ours, T0 + 1000), wake(theirs, T0 + 1000)];
+    const s = scheduler();
+    clock.now = T0 + 15_000;
+    expect((await tick(s)).fired).toEqual([other.id]);
+    expect(getSchedule(db, w.id)).toMatchObject({ state: 'active', why: 'team-paused' });
+    expect(db.sqlite.query('SELECT 1 FROM notifications').all()).toEqual([]);
+    goOnTeam(db, team, clock.now);
+    clock.now = T0 + 30_000;
+    expect((await tick(s)).fired).toEqual([w.id]);
   });
 
   test('the day’s spend reached: held', async () => {

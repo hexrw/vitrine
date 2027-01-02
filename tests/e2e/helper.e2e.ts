@@ -7,11 +7,13 @@
 // setting it changes is back at its default when it ends.
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 const panel = (page: Page) => page.getByRole('region', { name: 'Helper', exact: true });
 const input = (page: Page) => panel(page).getByRole('textbox', { name: 'Message the helper' });
@@ -196,37 +198,34 @@ test('beside a session’s chat the panel stands over the message box: Send stay
   });
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
-  try {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/sessions');
-    await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
-    await page.goto(`/sessions/${session.id}`);
-    const box = page.locator('[data-chat-view] [data-chat-input]');
-    await expect(box).toBeVisible({ timeout: 15_000 });
-    await open(page);
-    const gap = async () => {
-      const [under, over] = [await box.boundingBox(), await panel(page).boundingBox()];
-      return under && over ? under.y - (over.y + over.height) : null;
-    };
-    await expect.poll(gap).toBeGreaterThanOrEqual(0);
-    // It follows the box as what is written grows it, and the box takes a click beside it.
-    await box.click();
-    await box.fill('one\ntwo\nthree\nfour\nfive');
-    await expect.poll(gap).toBeGreaterThanOrEqual(0);
-    await box.fill('');
-    // Another page has no box under it: the corner again.
-    await page.goto('/everything');
-    await expect(page.getByRole('heading', { level: 1 }).first()).toBeAttached();
-    await open(page);
-    await expect
-      .poll(async () => {
-        const at = await panel(page).boundingBox();
-        return at ? Math.round(900 - at.y - at.height) : null;
-      })
-      .toBe(16);
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/sessions');
+  await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
+  await page.goto(`/sessions/${session.id}`);
+  const box = page.locator('[data-chat-view] [data-chat-input]');
+  await expect(box).toBeVisible({ timeout: 15_000 });
+  await open(page);
+  const gap = async () => {
+    const [under, over] = [await box.boundingBox(), await panel(page).boundingBox()];
+    return under && over ? under.y - (over.y + over.height) : null;
+  };
+  await expect.poll(gap).toBeGreaterThanOrEqual(0);
+  // It follows the box as what is written grows it, and the box takes a click beside it.
+  await box.click();
+  await box.fill('one\ntwo\nthree\nfour\nfive');
+  await expect.poll(gap).toBeGreaterThanOrEqual(0);
+  await box.fill('');
+  // Another page has no box under it: the corner again.
+  await page.goto('/everything');
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeAttached();
+  await open(page);
+  await expect
+    .poll(async () => {
+      const at = await panel(page).boundingBox();
+      return at ? Math.round(900 - at.y - at.height) : null;
+    })
+    .toBe(16);
 });
 
 test('a how-to question is answered from the guide, its searches and reads shown as steps', async ({

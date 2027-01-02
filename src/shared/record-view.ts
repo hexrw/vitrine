@@ -2,6 +2,7 @@
 // `vitrine verified` prints and the session's page: what showed that a criterion is met, how a
 // check was watched failing before it passed, and a session's decisions in their groups.
 // Nothing here refuses or requires anything: it only says what the records hold.
+import { reportedCheck } from './owners-check.ts';
 import type {
   CriterionRecord,
   DecisionRecord,
@@ -13,10 +14,14 @@ import type {
 const byTime = (a: WorkRecord, b: WorkRecord) =>
   a.createdAt - b.createdAt || a.position - b.position;
 
-/** What showed a criterion met: a passed check, the owner's own word, or a reason given (`na`). */
+/**
+ * What showed a criterion met: a passed check, what the owner did, a check of theirs that only
+ * the session reports (`report`, until they confirm it), or a reason given (`na`).
+ */
 export type CriterionProof =
   | { by: 'check'; check: VerificationRecord }
   | { by: 'owner'; record: HumanActionRecord }
+  | { by: 'report'; record: HumanActionRecord }
   | { by: 'reason'; why: string }
   | { by: 'none' };
 
@@ -43,7 +48,7 @@ export function criterionProof(
     (r): r is HumanActionRecord =>
       r.kind === 'human' && r.state === 'done' && r.relatesTo === criterion.id,
   );
-  if (record) return { by: 'owner', record };
+  if (record) return { by: reportedCheck(record) ? 'report' : 'owner', record };
   return criterion.na ? { by: 'reason', why: criterion.na } : { by: 'none' };
 }
 

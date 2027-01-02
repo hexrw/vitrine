@@ -6,6 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { ACTIONS, OPEN_QUESTION, SESSIONS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
@@ -13,6 +14,7 @@ import { openLine, openTodo, todoDetail, todoLine } from './todo-frame.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -28,7 +30,14 @@ const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The count beside To do in the sidebar. */
 const badge = (page: Page) => page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
 
-test('the list starts in the first 80 px, a line is 46 px, the first one is current beside its detail', async ({
+/** Undo by its key, which holds while a notice offers it: the line goes a moment before that. */
+async function undoByKey(page: Page): Promise<void> {
+  const offered = page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' });
+  await expect(offered.first()).toBeVisible();
+  await page.keyboard.press('z');
+}
+
+test('the list starts in the first 80 px, a line is 56 px, the first one is current beside its detail', async ({
   page,
 }) => {
   const first = page.getByRole('main').locator('[data-todo-line]').first();
@@ -43,7 +52,16 @@ test('the list starts in the first 80 px, a line is 46 px, the first one is curr
     .boundingBox();
   // Under the bar (40 px) and the views (36), which show while something is closed.
   expect(heading?.y ?? 900).toBeLessThanOrEqual(82);
-  expect((await first.boundingBox())?.height).toBe(46);
+  expect((await first.boundingBox())?.height).toBe(56);
+  // Whose it is leads the line, how it is stands at its right: as on a session's card.
+  const [mark, words, facts] = await Promise.all(
+    ['[data-session-icon]', '[data-line-words]', '[data-line-facts]'].map((part) =>
+      first.locator(part).boundingBox(),
+    ),
+  );
+  expect(Math.round(mark?.width ?? 0)).toBe(18);
+  expect((mark?.x ?? 0) + (mark?.width ?? 0)).toBeLessThan(words?.x ?? 0);
+  expect((words?.x ?? 0) + (words?.width ?? 0)).toBeLessThan((facts?.x ?? 0) + 1);
   await expect(current).toHaveCount(1);
   await expect(first.locator('[aria-current="true"]')).toHaveCount(1);
   // The list's own width, its detail in the rest; one detail, whatever is listed.
@@ -63,6 +81,16 @@ test('the list starts in the first 80 px, a line is 46 px, the first one is curr
   await expect(
     page.locator('[data-todo-line]:has([aria-current="true"]) [data-todo-detail]'),
   ).toHaveCount(1);
+  // The line says the title whole, so the detail has it for a screen reader alone; what the session
+  // does meanwhile stands in the detail, and the line says what it is.
+  const asked = todoLine(page, OPEN_QUESTION);
+  const under = await openLine(page, asked);
+  const title = under.getByRole('heading', { name: OPEN_QUESTION });
+  expect((await title.boundingBox())?.width).toBe(1);
+  await expect(asked.locator('[data-line-words]')).toHaveCSS('white-space', 'normal');
+  await expect(asked.locator('[data-line-second]')).toContainText('Question');
+  await expect(asked.locator('[data-line-second]')).not.toContainText('Keep it for one release');
+  await expect(under).toContainText('Keep it for one release');
 
   // On a phone's width the first line is in the first screen too.
   await page.setViewportSize({ width: 393, height: 852 });
@@ -105,29 +133,28 @@ test('answers waiting for the next prompt are one line a session, under the item
   };
   const main = page.getByRole('main');
   const line = main.locator('[data-todo-answers]');
-  try {
-    await answer('Keep the cart for a week?');
-    await answer('Show the total twice?');
-    await answer('Send the receipt at once?');
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/todo');
-    await expect(main.getByRole('region', { name: '3 answers waiting' })).toBeVisible();
-    await expect(line).toHaveCount(1);
-    // What waits on the owner stands above it.
-    const first = await main.locator('li[data-todo]').first().boundingBox();
-    expect((await line.boundingBox())?.y ?? 0).toBeGreaterThan(first?.y ?? 900);
-
-    // Its detail holds each answer, with its own way back.
-    const rows = (await openLine(page, line)).locator('[data-waiting-answer]');
-    await expect(rows).toHaveCount(3);
-    await expect(rows.getByRole('button', { name: 'Withdraw' })).toHaveCount(3);
-  } finally {
+  afterTest(async () => {
     for (const id of asked)
       await page.request.delete(`/api/hosted-sessions/answers/${id}`, { headers });
     if (asked.length > 0) {
       await page.request.post('/api/todo/close', { data: { ids: asked, state: 'dropped' } });
     }
-  }
+  });
+  await answer('Keep the cart for a week?');
+  await answer('Show the total twice?');
+  await answer('Send the receipt at once?');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/todo');
+  await expect(main.getByRole('region', { name: '3 answers waiting' })).toBeVisible();
+  await expect(line).toHaveCount(1);
+  // What waits on the owner stands above it.
+  const first = await main.locator('li[data-todo]').first().boundingBox();
+  expect((await line.boundingBox())?.y ?? 0).toBeGreaterThan(first?.y ?? 900);
+
+  // Its detail holds each answer, with its own way back.
+  const rows = (await openLine(page, line)).locator('[data-waiting-answer]');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.getByRole('button', { name: 'Withdraw' })).toHaveCount(3);
 });
 
 test('what Claude Code asks comes first, in the first screen', async ({ page }) => {
@@ -190,12 +217,11 @@ async function whileAskingTrust(page: Page, look: (id: string) => Promise<void>)
   });
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
-  try {
-    await look(session.id);
-  } finally {
+  afterTest(async () => {
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
     rmSync(folder, { recursive: true, force: true });
-  }
+  });
+  await look(session.id);
 }
 
 test('a session that asks to trust its folder: counted and listed, with Open to where it is answered', async ({
@@ -303,7 +329,7 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   await expect(todoLine(page, ACTIONS.cart.title)).toContainText('Done in Vitrine');
   const expired = todoLine(page, ACTIONS.expired.title);
   await expect(expired).toContainText('Expired');
-  expect((await expired.boundingBox())?.height).toBe(46);
+  expect((await expired.boundingBox())?.height).toBe(56);
   const gone = await openTodo(page, ACTIONS.expired.title);
   await expect(gone.getByRole('button', { name: 'Reopen' })).toBeVisible();
   await expect(gone.getByRole('button', { name: /^History/ })).toBeVisible();
@@ -340,60 +366,54 @@ test('by keys alone: found, an option chosen, three items closed, a permission a
   page.on('request', (r) => {
     if (r.method() !== 'GET') sent.push(new URL(r.url()).pathname);
   });
-  try {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/todo');
-    await expect(lines).toHaveCount(3);
+  afterTest(() => page.request.post('/api/todo/close', { data: { ids, state: 'dropped' } }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/todo');
+  await expect(lines).toHaveCount(3);
 
-    // On what Claude Code asks no letter and no digit answers.
-    const dialog = page
-      .getByRole('main')
-      .locator('li[data-native-dialog] [data-todo-open]')
-      .first();
-    await dialog.focus();
-    for (const key of ['e', 'd', '1']) await page.keyboard.press(key);
-    expect(sent).toEqual([]);
+  // On what Claude Code asks no letter and no digit answers.
+  const dialog = page.getByRole('main').locator('li[data-native-dialog] [data-todo-open]').first();
+  await dialog.focus();
+  for (const key of ['e', 'd', '1']) await page.keyboard.press(key);
+  expect(sent).toEqual([]);
 
-    await page.keyboard.press('/');
-    await page.keyboard.type('keyboard');
-    await expect(page.getByRole('main').locator('[data-todo-line]')).toHaveCount(3);
-    await page.keyboard.press('Enter');
-    // The question first: its option goes into the field, nothing is sent; Escape gives the line back.
-    await expect(
-      todoDetail(page).getByRole('heading', { name: 'Keyboard: which bags?' }),
-    ).toBeVisible();
-    await page.keyboard.press('2');
-    const field = todoDetail(page).getByRole('textbox');
-    await expect(field).toHaveValue('Cotton');
-    await expect(field).toBeFocused();
-    await page.keyboard.press('Escape');
-    expect(sent).toEqual([]);
+  await page.keyboard.press('/');
+  await page.keyboard.type('keyboard');
+  await expect(page.getByRole('main').locator('[data-todo-line]')).toHaveCount(3);
+  await page.keyboard.press('Enter');
+  // The question first: its option goes into the field, nothing is sent; Escape gives the line back.
+  await expect(
+    todoDetail(page).getByRole('heading', { name: 'Keyboard: which bags?' }),
+  ).toBeVisible();
+  await page.keyboard.press('2');
+  const field = todoDetail(page).getByRole('textbox');
+  await expect(field).toHaveValue('Cotton');
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Escape');
+  expect(sent).toEqual([]);
 
-    // The words stay while another line shows.
-    await page.keyboard.press('j');
-    await expect(todoDetail(page).getByRole('heading', { name: /bags$|plants$/ })).toBeVisible();
-    await page.keyboard.press('k');
-    await expect(field).toHaveValue('Cotton');
+  // The words stay while another line shows.
+  await page.keyboard.press('j');
+  await expect(todoDetail(page).getByRole('heading', { name: /bags$|plants$/ })).toBeVisible();
+  await page.keyboard.press('k');
+  await expect(field).toHaveValue('Cotton');
 
-    for (const [key, left] of [
-      ['e', 2],
-      ['e', 1],
-      ['d', 0],
-    ] as const) {
-      await page.keyboard.press(key);
-      await expect(lines).toHaveCount(left);
-      // The next line has the focus, so the next key acts on it.
-      if (left > 0) await expect(page.locator('[data-todo-open]:focus')).toHaveCount(1);
-    }
-    // z takes back what the toast offers to, and the item is current again.
-    await page.keyboard.press('z');
-    await expect(lines).toHaveCount(1);
-    await expect(lines.locator('[data-todo-open]')).toBeFocused();
-    await page.keyboard.press('e');
-    await expect(lines).toHaveCount(0);
-  } finally {
-    await page.request.post('/api/todo/close', { data: { ids, state: 'dropped' } });
+  for (const [key, left] of [
+    ['e', 2],
+    ['e', 1],
+    ['d', 0],
+  ] as const) {
+    await page.keyboard.press(key);
+    await expect(lines).toHaveCount(left);
+    // The next line has the focus, so the next key acts on it.
+    if (left > 0) await expect(page.locator('[data-todo-open]:focus')).toHaveCount(1);
   }
+  // z takes back what the toast offers to, and the item is current again.
+  await undoByKey(page);
+  await expect(lines).toHaveCount(1);
+  await expect(lines.locator('[data-todo-open]')).toBeFocused();
+  await page.keyboard.press('e');
+  await expect(lines).toHaveCount(0);
 });
 
 test('routines and held wake-ups wait on To do: a proposal shown whole before Accept, a missed run left', async ({
@@ -406,7 +426,7 @@ test('routines and held wake-ups wait on To do: a proposal shown whole before Ac
       key: 'proposed:r1',
       kind: 'proposed',
       title: 'Morning brief',
-      why: 'A session proposed it. Every weekday at 09:00, in /srv/shop.',
+      why: 'Every weekday at 09:00, in /srv/shop. A session proposed it.',
       at,
       routineId: 'r1',
     },
@@ -489,40 +509,37 @@ test('Later: put off by its key, counted no more, in a view of its own, back by 
   const id = ((await res.json()) as { record: { id: string } }).record.id;
   const line = todoLine(page, text);
   const count = page.locator('[data-todo-count]');
-  try {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/todo');
-    await openTodo(page, text);
-    const before = Number(await count.textContent());
-    const choose = async () => {
-      await page.keyboard.press('l');
-      const first = page.getByRole('menuitem', { name: '1 hour' });
-      await expect(first).toBeFocused();
-      await page.keyboard.press('Enter');
-      await expect(line).toHaveCount(0);
-    };
-    await choose();
-    await expect(count).toHaveText(String(before - 1));
-    await expect(badge(page)).toHaveText(`Needs you: ${before - 1}`);
-
-    // Undo, by its key: on the list again, and current.
-    await page.keyboard.press('z');
-    await expect(line).toBeVisible();
-    await expect(line.locator('[data-todo-open]')).toHaveAttribute('aria-current', 'true');
-
-    await choose();
-    await page.getByRole('radio', { name: /^Later/ }).click();
-    await expect(page).toHaveURL(/view=later/);
-    const away = await openTodo(page, text);
-    await expect(away).toContainText(/Back .*\d/);
-    await away.getByRole('button', { name: 'Bring back' }).click();
+  afterTest(() => page.request.post('/api/todo/close', { data: { ids: [id], state: 'dropped' } }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/todo');
+  await openTodo(page, text);
+  const before = Number(await count.textContent());
+  const choose = async () => {
+    await page.keyboard.press('l');
+    const first = page.getByRole('menuitem', { name: '1 hour' });
+    await expect(first).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(line).toHaveCount(0);
-    await page.getByRole('radio', { name: 'Open' }).click();
-    await expect(line).toBeVisible();
-    await expect(count).toHaveText(String(before));
-  } finally {
-    await page.request.post('/api/todo/close', { data: { ids: [id], state: 'dropped' } });
-  }
+  };
+  await choose();
+  await expect(count).toHaveText(String(before - 1));
+  await expect(badge(page)).toHaveText(`Needs you: ${before - 1}`);
+
+  // Undo, by its key: on the list again, and current.
+  await undoByKey(page);
+  await expect(line).toBeVisible();
+  await expect(line.locator('[data-todo-open]')).toHaveAttribute('aria-current', 'true');
+
+  await choose();
+  await page.getByRole('radio', { name: /^Later/ }).click();
+  await expect(page).toHaveURL(/view=later/);
+  const away = await openTodo(page, text);
+  await expect(away).toContainText(/Back .*\d/);
+  await away.getByRole('button', { name: 'Bring back' }).click();
+  await expect(line).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Open' }).click();
+  await expect(line).toBeVisible();
+  await expect(count).toHaveText(String(before));
 });
 
 test('Go with its default: one by its key, taken back; two selected after their list', async ({
@@ -549,35 +566,34 @@ test('Go with its default: one by its key, taken back; two selected after their 
     }
   });
   const lines = page.getByRole('main').locator('li[data-todo]').filter({ hasText: 'Default:' });
-  try {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/todo');
-    await expect(lines).toHaveCount(3);
-    const detail = await openTodo(page, KEEP);
-    await expect(detail).toContainText('Meanwhile: keep it for one release');
-    await expect(detail.getByRole('button', { name: 'Go with its default' })).toBeVisible();
-    await page.keyboard.press('y');
-    await expect(lines).toHaveCount(2);
-    expect(sent).toEqual(['Yes, go with your default: keep it for one release']);
-    // The session is not one Vitrine runs, so the answer waits for its prompt: z takes it back.
-    await page.keyboard.press('z');
-    await expect(lines).toHaveCount(3);
-
-    // Three selected, two with a default: they are listed first, and one press agrees.
-    for (const line of await lines.all()) {
-      await line.hover();
-      await line.getByRole('checkbox').click();
-    }
-    await page.getByRole('button', { name: 'Go with their defaults (2)' }).click();
-    const dialog = page.getByRole('alertdialog');
-    await expect(dialog.getByRole('listitem')).toHaveCount(2);
-    await expect(dialog).toContainText('show it once');
-    await dialog.getByRole('button', { name: 'Go with all 2' }).click();
-    await expect(lines).toHaveCount(1);
-    expect(sent).toHaveLength(3);
-  } finally {
+  afterTest(async () => {
     for (const id of ids)
       await page.request.delete(`/api/hosted-sessions/answers/${id}`, { headers });
     await page.request.post('/api/todo/close', { data: { ids, state: 'dropped' } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/todo');
+  await expect(lines).toHaveCount(3);
+  const detail = await openTodo(page, KEEP);
+  await expect(detail).toContainText('Meanwhile: keep it for one release');
+  await expect(detail.getByRole('button', { name: 'Go with its default' })).toBeVisible();
+  await page.keyboard.press('y');
+  await expect(lines).toHaveCount(2);
+  expect(sent).toEqual(['Yes, go with your default: keep it for one release']);
+  // The session is not one Vitrine runs, so the answer waits for its prompt: z takes it back.
+  await undoByKey(page);
+  await expect(lines).toHaveCount(3);
+
+  // Three selected, two with a default: they are listed first, and one press agrees.
+  for (const line of await lines.all()) {
+    await line.hover();
+    await line.getByRole('checkbox').click();
   }
+  await page.getByRole('button', { name: 'Go with their defaults (2)' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog.getByRole('listitem')).toHaveCount(2);
+  await expect(dialog).toContainText('show it once');
+  await dialog.getByRole('button', { name: 'Go with all 2' }).click();
+  await expect(lines).toHaveCount(1);
+  expect(sent).toHaveLength(3);
 });

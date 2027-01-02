@@ -16,16 +16,11 @@ import { join } from 'node:path';
 import { VAULT } from '../src/cli/vault.ts';
 import { followSettings } from '../src/hooks/follow-settings.ts';
 import { installCheck } from '../src/hooks/install-check.ts';
-import {
-  ALL_ON,
-  BLOCK_END,
-  BLOCK_START,
-  blockText,
-  instructionsBody,
-} from '../src/hooks/instructions.ts';
+import { BLOCK_END, BLOCK_START } from '../src/hooks/instructions.ts';
 import {
   ALLOW_RULES,
   allowRules,
+  argsOf,
   COMPOSIO_RULE,
   HOOKS,
   hookCommand,
@@ -37,9 +32,11 @@ import {
   RETIRED_RULES,
   removeAt,
   ruleEdit,
+  SLOT_HOOKS,
   uninstallHooks,
   VAULT_RULES,
   vaultRuleEdit,
+  wholeHooks,
 } from '../src/hooks/settings.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -79,7 +76,7 @@ type Settings = Record<string, unknown> & {
 const parsed = (text: string) => JSON.parse(text) as Settings;
 
 describe('the text edits', () => {
-  test('adds the four hooks and keeps everything else, in place', () => {
+  test('adds the hooks and keeps everything else, in place', () => {
     const out = installHooks(USERS, BIN);
     const s = parsed(out);
     expect(s.model).toBe('opus');
@@ -93,8 +90,18 @@ describe('the text edits', () => {
       matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*',
       hooks: [{ type: 'command', command: `${BIN} hook post-tool || true`, timeout: 10 }],
     });
+    // Three commands: a long-living session's memory and the instructions are answers of their own.
     expect(s.hooks?.SessionStart).toEqual([
-      { hooks: [{ type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 }] },
+      {
+        hooks: [
+          { type: 'command', command: `${BIN} hook session-start || true`, timeout: 10 },
+          { type: 'command', command: `${BIN} hook long-start || true`, timeout: 10 },
+          { type: 'command', command: `${BIN} hook instructions || true`, timeout: 10 },
+        ],
+      },
+    ]);
+    expect(s.hooks?.SubagentStart).toEqual([
+      { hooks: [{ type: 'command', command: `${BIN} hook subagent-start || true`, timeout: 10 }] },
     ]);
     expect(s.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.command).toBe(`${BIN} hook prompt || true`);
     // The compaction, wake-up, own sleep and archive, reminder, routine, suggestion and access commands' rules join the user's own, which stay as they were; the vault's only while the vault is on.
@@ -111,20 +118,30 @@ describe('the text edits', () => {
         'Bash(vitrine suggest *)',
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine lesson *)',
+        'Bash(vitrine next *)',
+        'Bash(vitrine charter propose *)',
+        'Bash(vitrine team)',
+        'Bash(vitrine team list *)',
+        'Bash(vitrine team on *)',
+        'Bash(vitrine team blocked *)',
+        'Bash(vitrine team done *)',
         'Bash(vitrine system *)',
       ],
     });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)","Bash(vitrine system *)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)","Bash(vitrine lesson *)","Bash(vitrine next *)","Bash(vitrine charter propose *)","Bash(vitrine team)","Bash(vitrine team list *)","Bash(vitrine team on *)","Bash(vitrine team blocked *)","Bash(vitrine team done *)","Bash(vitrine system *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
     );
     expect(installedHooks(out)).toEqual([
       'SessionStart',
+      'SubagentStart',
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PreCompact',
       'Stop',
     ]);
   });
@@ -166,6 +183,14 @@ describe('the text edits', () => {
       'Bash(vitrine vault add *)',
       'Bash(vitrine access *)',
       'Bash(vitrine presence *)',
+      'Bash(vitrine lesson *)',
+      'Bash(vitrine next *)',
+      'Bash(vitrine charter propose *)',
+      'Bash(vitrine team)',
+      'Bash(vitrine team list *)',
+      'Bash(vitrine team on *)',
+      'Bash(vitrine team blocked *)',
+      'Bash(vitrine team done *)',
       'Bash(vitrine system *)',
       'Bash(vitrine mail *)',
       'mcp__vitrine__app_read_*',
@@ -190,6 +215,14 @@ describe('the text edits', () => {
         ...VAULT_RULES,
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine lesson *)',
+        'Bash(vitrine next *)',
+        'Bash(vitrine charter propose *)',
+        'Bash(vitrine team)',
+        'Bash(vitrine team list *)',
+        'Bash(vitrine team on *)',
+        'Bash(vitrine team blocked *)',
+        'Bash(vitrine team done *)',
         'Bash(vitrine system *)',
       ],
     });
@@ -208,7 +241,7 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN, ON);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)",\n      "Bash(vitrine system *)"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)",\n      "Bash(vitrine lesson *)",\n      "Bash(vitrine next *)",\n      "Bash(vitrine charter propose *)",\n      "Bash(vitrine team)",\n      "Bash(vitrine team list *)",\n      "Bash(vitrine team on *)",\n      "Bash(vitrine team blocked *)",\n      "Bash(vitrine team done *)",\n      "Bash(vitrine system *)"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
       allow: [
@@ -224,6 +257,14 @@ describe('the text edits', () => {
         ...VAULT_RULES,
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine lesson *)',
+        'Bash(vitrine next *)',
+        'Bash(vitrine charter propose *)',
+        'Bash(vitrine team)',
+        'Bash(vitrine team list *)',
+        'Bash(vitrine team on *)',
+        'Bash(vitrine team blocked *)',
+        'Bash(vitrine team done *)',
         'Bash(vitrine system *)',
       ],
       deny: ['Bash(vitrine compact --run *)'],
@@ -245,6 +286,14 @@ describe('the text edits', () => {
         ...VAULT_RULES,
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
+        'Bash(vitrine lesson *)',
+        'Bash(vitrine next *)',
+        'Bash(vitrine charter propose *)',
+        'Bash(vitrine team)',
+        'Bash(vitrine team list *)',
+        'Bash(vitrine team on *)',
+        'Bash(vitrine team blocked *)',
+        'Bash(vitrine team done *)',
         'Bash(vitrine system *)',
       ],
     });
@@ -375,6 +424,20 @@ describe('the text edits', () => {
     ]);
   });
 
+  test('an install from before the second SessionStart command gets it, and is not whole until then', () => {
+    const now = installHooks('{\n  "model": "opus"\n}\n', BIN);
+    const before = JSON.parse(now) as Settings;
+    before.hooks?.SessionStart?.[0]?.hooks.pop();
+    const old = `${JSON.stringify(before, null, 2)}\n`;
+    expect(installedHooks(old)).toContain('SessionStart');
+    expect(wholeHooks(old)).not.toContain('SessionStart');
+    const updated = installHooks(old, BIN);
+    expect(wholeHooks(updated)).toContain('SessionStart');
+    expect(parsed(updated).hooks?.SessionStart).toEqual(parsed(now).hooks?.SessionStart);
+    expect(installHooks(updated, BIN)).toBe(updated);
+    expect(parsed(uninstallHooks(updated))).toEqual({ model: 'opus' });
+  });
+
   test('an empty file, tabs, CRLF and a one-line file keep their style', () => {
     expect(parsed(installHooks('', BIN)).hooks?.SessionStart).toHaveLength(1);
     const tabs = '{\n\t"model": "opus"\n}\n';
@@ -411,11 +474,16 @@ describe('the text edits', () => {
     expect(isVitrineCommand('myvitrine hook prompt')).toBe(false);
     expect(isVitrineCommand('vitrine add x')).toBe(false);
     expect(isVitrineCommand('vitrine hook stop || true')).toBe(true);
+    // One it did not know for its own would stay behind after an uninstall.
+    for (const spec of [...HOOKS, ...SLOT_HOOKS])
+      for (const one of argsOf(spec)) expect(isVitrineCommand(hookCommand(BIN, one))).toBe(true);
     expect(HOOKS.map((h) => h.event)).toEqual([
       'SessionStart',
+      'SubagentStart',
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PreCompact',
       'Stop',
     ]);
   });
@@ -435,9 +503,11 @@ describe('the heavy slot’s hooks', () => {
     const on = installHooks(MINE, BIN, { slot: true });
     expect(installedHooks(on)).toEqual([
       'SessionStart',
+      'SubagentStart',
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PreCompact',
       'Stop',
       'PreToolUse',
       'SessionEnd',
@@ -455,9 +525,11 @@ describe('the heavy slot’s hooks', () => {
     const off = installHooks(on, BIN);
     expect(installedHooks(off)).toEqual([
       'SessionStart',
+      'SubagentStart',
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PreCompact',
       'Stop',
     ]);
     expect(off).toContain('/home/me/bin/check-command');
@@ -482,7 +554,7 @@ describe('vitrine hooks', () => {
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect((await cli.run(['hooks', 'show'])).out).toBe(
-      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
+      `installed in ${settings}: SessionStart, SubagentStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PreCompact, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
     // Uninstalling also removes the copy the install made.
@@ -502,7 +574,7 @@ describe('vitrine hooks', () => {
     );
     expect(existsSync(fresh)).toBe(false);
     await cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
-    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(6);
+    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(8);
     await cli.run(['hooks', 'uninstall', '--settings', fresh]);
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
   });
@@ -543,7 +615,7 @@ describe('vitrine hooks', () => {
     symlinkSync(real, link);
     await cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(6);
+    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(8);
   });
 
   test('a broken file is left alone and the command says why', async () => {
@@ -638,88 +710,67 @@ describe('vitrine doctor expects what an install writes', () => {
   });
 });
 
-describe('the vault setting, switched: its allow rule and its sentences in the instructions', () => {
-  const ROOT = join(import.meta.dir, '..');
-  const source = readFileSync(join(ROOT, 'instructions.md'), 'utf8');
+describe('the vault setting, switched: its allow rules', () => {
   const claude = join(cli.home, 'switch-claude');
   mkdirSync(claude, { recursive: true });
   const settings = join(claude, 'settings.json');
-  const memory = join(claude, 'CLAUDE.md');
-  const OWN = '# My rules\n\nKeep it short.\n';
-  // The slot off (as followSettings is told here), improvements and the question tool at their
-  // default, on.
-  // The mailboxes off (their own switch is below), Composio off (its default).
-  const block = (vault: boolean) =>
-    blockText(
-      OWN,
-      'add',
-      instructionsBody(source, {
-        ...ALL_ON,
-        slot: false,
-        vault,
-        mailboxes: false,
-        composio: false,
-      }),
-    ).text;
   const follow = (was: boolean, now: boolean) =>
-    followSettings({ vault: was }, { vault: now }, { claude, root: ROOT, slot: false });
+    followSettings({ vault: was }, { vault: now }, { claude, slot: false });
 
-  test('instructions.md marks the vault sentences; the block holds them only while the vault is on', () => {
-    expect(source).toContain('<!-- if vault --> Logins and 2FA codes I keep');
-    const off = instructionsBody(source, {
-      ...ALL_ON,
-      vault: false,
-      mailboxes: false,
-      composio: false,
-    });
-    const on = instructionsBody(source, { ...ALL_ON, mailboxes: false, composio: false });
-    for (const text of [off, on]) {
-      expect(text).not.toContain('<!--');
-      expect(text).toContain('`vitrine access "<what you need>"`');
-      expect(text).not.toMatch(/\S {2}\S/);
-    }
-    expect(off).toContain('that you looked. Put this rule in every brief');
-    expect(off).not.toContain('vitrine vault');
-    expect(off).not.toContain("Vitrine's vault");
-    expect(on).toContain(
-      "that you looked. Logins and 2FA codes I keep are in Vitrine's vault: use them with `vitrine vault run`",
-    );
-    expect(on).toContain('`vitrine vault add`. Put this rule in every brief');
-  });
-
-  test('the block is added, updated and removed as install.sh always did', () => {
-    const added = blockText(OWN, 'add', 'one\n');
-    expect(added).toEqual({ text: `${OWN}\n${BLOCK_START}\none\n${BLOCK_END}\n`, did: 'added' });
-    expect(blockText(added.text, 'add', 'one\n').did).toBeNull();
-    expect(blockText(added.text, 'add', 'two\n').did).toBe('updated');
-    expect(blockText(added.text, 'remove', '')).toEqual({ text: OWN, did: 'removed' });
-    expect(blockText(OWN, 'remove', '').did).toBeNull();
-    expect(blockText('', 'add', 'one').text).toBe(`${BLOCK_START}\none\n${BLOCK_END}\n`);
-  });
-
-  test('switching it on adds both, off takes both out; an unchanged setting touches nothing', () => {
+  test('switching it on adds them, off takes them out; an unchanged setting touches nothing', () => {
     const offSettings = installHooks(USERS, BIN);
     writeFileSync(settings, offSettings);
-    writeFileSync(memory, block(false));
     expect(follow(false, false)).toEqual([]);
     expect(follow(true, true)).toEqual([]);
     expect(readFileSync(settings, 'utf8')).toBe(offSettings);
-    const said = follow(false, true);
-    expect(said).toHaveLength(2);
+    expect(follow(false, true)).toHaveLength(1);
     for (const rule of VAULT_RULES) {
       expect(installedRules(readFileSync(settings, 'utf8'))).toContain(rule);
     }
-    expect(readFileSync(memory, 'utf8')).toBe(block(true));
     follow(true, false);
     expect(readFileSync(settings, 'utf8')).toBe(offSettings);
-    expect(readFileSync(memory, 'utf8')).toBe(block(false));
+    // No block of Vitrine's instructions is made: the hooks compose the text.
+    expect(existsSync(join(claude, 'CLAUDE.md'))).toBe(false);
   });
 
-  test('a settings file without Vitrine hooks and instructions without the block stay as they are', () => {
+  test('a settings file without Vitrine hooks stays as it is', () => {
     writeFileSync(settings, USERS);
-    writeFileSync(memory, OWN);
     expect(follow(false, true)).toEqual([]);
     expect(readFileSync(settings, 'utf8')).toBe(USERS);
+  });
+});
+
+describe('vitrine hooks install and the block of an older version', () => {
+  const claude = join(cli.home, 'move-claude');
+  mkdirSync(claude, { recursive: true });
+  const [settings, memory] = [join(claude, 'settings.json'), join(claude, 'CLAUDE.md')];
+  const QUIET = { VITRINE_PORT: '9', VITRINE_URL: 'http://127.0.0.1:9' };
+  const OWN = '# My rules\n';
+  const old = `${OWN}\n${BLOCK_START}\n- A rule.\n${BLOCK_END}\n`;
+  /** A command the hooks run: this version's, started from source. */
+  const real = join(cli.home, 'vitrine-from-source', 'vitrine');
+  mkdirSync(join(cli.home, 'vitrine-from-source'), { recursive: true });
+  const main = join(import.meta.dir, '../src/cli/main.ts');
+  writeFileSync(real, `#!/bin/sh\nexec '${process.execPath}' '${main}' "$@"\n`, { mode: 0o755 });
+  const install = (bin: string, ...more: string[]) =>
+    cli.run(['hooks', 'install', '--settings', settings, '--bin', bin, ...more], { env: QUIET });
+
+  test('a command that does not answer: the hooks go in and the block stays', async () => {
+    writeFileSync(memory, old);
+    const ran = await install(BIN);
+    expect(ran.out).toContain(`instructions kept: the Vitrine block in ${memory} stays: ${BIN}`);
+    expect(installedHooks(readFileSync(settings, 'utf8'))).toContain('SubagentStart');
+    expect(readFileSync(memory, 'utf8')).toBe(old);
+  });
+
+  test('the installed command answers: the block goes, with a copy, and nothing else', async () => {
+    const plan = await install(real, '--plan');
+    expect(plan.out).toContain(`instructions: take the Vitrine block out of ${memory}`);
+    expect(readFileSync(memory, 'utf8')).toBe(old);
+    const ran = await install(real);
+    expect(ran.out).toContain(`instructions: the Vitrine block taken out of ${memory}`);
     expect(readFileSync(memory, 'utf8')).toBe(OWN);
+    expect(readFileSync(`${memory}.vitrine-backup`, 'utf8')).toBe(old);
+    expect((await install(real)).out).not.toContain('instructions');
   });
 });

@@ -24,6 +24,7 @@ import {
   turnedBackTail,
 } from '../core/access-ask.ts';
 import type { Db } from '../core/db.ts';
+import { needlessAsk } from '../core/long/facts.ts';
 import * as t from '../core/schema.ts';
 import { hitLines, lookUp } from './access.ts';
 import type { CommandSpec } from './args.ts';
@@ -98,6 +99,7 @@ export async function checkAsk(
     vaultNote,
   ].filter((n): n is string => n !== null);
   if (!verdict.pass) {
+    needlessAsk(db, sid, text, now);
     return {
       pass: false,
       line: null,

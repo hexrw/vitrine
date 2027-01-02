@@ -10,7 +10,7 @@ keywords: [everything, board, cards, history, all sessions, columns, list, layou
 
 ## What it shows
 
-Cards stand in sections: pinned ones first, then **Asking now**, **Working**, **Idle** and **Ended**. A card opens the session's page, or the ticket's.
+Cards stand in sections: pinned ones first, then **Asking now**, **Working**, **Idle** and **Ended**. A card opens the session's page, or the ticket's. A session's card has a very light background in its icon's colour, as in the Sessions list, and an orange edge while it asks something.
 
 - **Tickets** puts every session of a ticket on one card; **Sessions** gives each session its own (G then T switches).
 - The three buttons at the right lay it out as **Board**, **Columns** or **List**.

@@ -6,7 +6,7 @@ order: 100
 keywords: [begin, first steps, first ten minutes, new here, beginner, tutorial, what is vitrine, overview, introduction, getting started, pages, simple view, advanced mode, hidden pages, missing page, where is, sidebar, menu]
 ---
 
-Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessions. It runs sessions for you, each in its own terminal that keeps going when you close the browser, and it shows what each session did: its conversation, what it changed, the videos and screenshots it published, the questions it has for you. You open it in a browser, usually at `http://localhost:4747`. To install it, bring it up to date or take it off: [Install, update or remove Vitrine](install-update-remove.md).
+Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessions. It runs sessions for you, each in its own terminal that keeps going when you close the browser, and it shows what each session did: its conversation, what it changed, the videos and screenshots it published, the questions it has for you. You open it in a browser, usually at `http://localhost:4747`. To install it, bring it up to date or take it off: [Install, update or remove Vitrine](install-update-remove.md). Looking for one thing? [I want to …](i-want-to.md) lists what people do, each line leading to the steps.
 
 ## Your first ten minutes
 
@@ -21,11 +21,12 @@ New to Vitrine? Begin with these steps, in this order.
 
 ## The pages
 
-On the left edge (the sidebar), on every page: **Sessions**, **To do**, **Inbox** and **Search** with their names, the others as icons while there is room, and the rest in **More pages** (the three dots). On a phone they are in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
+On the left edge (the sidebar), on every page: **Sessions**, **Map**, **To do**, **Inbox** and **Search** with their names, the others as icons while there is room, and the rest in **More pages** (the three dots). On a phone they are in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
 
 | Page | For |
 |---|---|
 | **Sessions** | The sessions Vitrine runs: start one, read and write in its chat or terminal ([The Sessions page](../sessions/the-sessions-page.md)) |
+| **Map** | Every session at once, as one picture you can zoom ([The Map](../sessions/the-map.md)) |
 | **To do** | What sessions wait on you for: questions, action items, permission prompts ([To do and questions](../todo/to-do-and-questions.md)) |
 | **Inbox** | What happened and is worth knowing ([The Inbox](../todo/the-inbox.md)) |
 | **Search** | Every session's words, titles and tickets ([Search](../search-and-data/search.md)) |
@@ -40,7 +41,7 @@ The helper is a quick chat on every page (⌘J; [The helper](../agents/the-helpe
 **Advanced mode** shows every page:
 
 - **Everything**, as an icon in the sidebar: the full history of what sessions produced ([Everything](../search-and-data/everything.md)).
-- As icons under it, or under **More pages** in a low window: **Calendar**, **Routines**, **Improvements**, **Skills**, **Day by day**, **Projects** and **Usage**.
+- As icons under it, or under **More pages** in a low window: **Map**, **Calendar**, **Routines**, **Improvements**, **Skills**, **Day by day**, **Projects** and **Usage**.
 - At the foot **Master**, and under **More pages** there **Storage and backup**, **Trash** and **Data** (every table of Vitrine's store, read-only).
 
 The **Vault** page shows in both views once the vault is on ([The vault and 2FA codes](../vault/the-vault.md)).
@@ -53,14 +54,14 @@ To turn it on, do one of these:
 2. Or open the palette (⌘K) and choose **Turn on Advanced mode**.
 3. Or open **Settings**, group **Mode**, and turn on **Advanced mode** for every browser. Under **Only in this browser**, **Advanced mode here** or **Simple view here** keeps a choice for this browser alone.
 
-**Back to the simple view** turns it off again. A phone always shows the simple view, and so does a paired tablet.
+**Back to the simple view** turns it off again. A phone always shows the simple view, and so does a paired tablet; both have the **Map** too.
 
 Hidden pages keep working: opened by their address, such a page says "This page is part of Advanced mode." and offers the switch.
 
 ## Finding your way
 
-- The palette (⌘K) lists what needs you, the sessions you used last, and every page and action; type a few letters. Enter opens the line highlighted, ⌘Enter opens a session in a new tab.
-- ? shows the **Keyboard shortcuts**. In a chat's message box a key is text: press Esc first, with nothing written, and the keys work on the page. I goes back to the box.
+- The palette (⌘K) lists what needs you, the sessions you used last, and every page and action; type a few letters. It also finds words in everything Vitrine keeps; **Search everything**, under what it found, opens the Search page with them. Enter opens the line highlighted, ⌘Enter opens a session in a new tab.
+- ? shows the **Keyboard shortcuts** ([all of them](keyboard-shortcuts.md)). In a chat's message box a key is text: press Esc first, with nothing written, and the keys work on the page. I goes back to the box.
 - G then a letter goes to a page: G C Sessions, G I To do, G N the Inbox, G Y Usage, G S Settings. **More pages** shows each page's keys beside its name.
 - ⌘B hides and shows the list of sessions; the pages beside it stay. While it is hidden, **Switch session** in the header (⌘O) lists the sessions.
 - Ask the helper (⌘J): "take me to settings", "how do I pair my phone".

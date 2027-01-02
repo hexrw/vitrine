@@ -1,11 +1,21 @@
-// The Inbox's list: its groups, each a heading and its lines (components/line.tsx), a group's quiet
-// ones as one line at its end (lib/inbox.ts, foldQuiet). A line's mark, title, second line and time
-// say what a glance needs; what it leads to is beside the list, or under its line in a narrow pane
-// (inbox-detail.tsx). Text a session sent is shown as text only.
+// The Inbox's list: its groups, each a heading over a sheet of rows (components/group-list.tsx), a
+// group's quiet ones as one row at its end (lib/inbox.ts, foldQuiet). A row's left says whose it is,
+// its title, second line, state's mark and time say what a glance needs; what it leads to is beside
+// the list, or under its row in a narrow pane (inbox-detail.tsx). Text a session sent is shown as
+// text only.
 import type { InboxNotification } from '@shared/types';
-import { ChevronDown, Undo2, X } from 'lucide-react';
+import { Bell, ChevronDown, Layers, Repeat, Undo2, X } from 'lucide-react';
 import { type FocusEvent, type ReactNode, useId } from 'react';
-import { LIST_GROUP, LIST_HEADING, Line, lineClass } from '@/components/line';
+import {
+  GROUP_ROWS,
+  GROUP_SECTION,
+  KindSign,
+  LIST_HEADING,
+  MORE_ON_PAGE,
+  PAST_MORE,
+  ROW_WHOLE,
+  rowTint,
+} from '@/components/group-list';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { useRowSwipe } from '@/components/row-swipe';
@@ -13,11 +23,15 @@ import { SkipTarget } from '@/components/skip-links';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { isPairedDevice } from '@/features/remote/caller';
+import { CardFace, cardLink } from '@/features/terminal/session-card';
+import { useMarks } from '@/hooks/use-marks';
+import type { Marks } from '@/lib/card-mark';
 import { formatDateTime } from '@/lib/format';
 import { INBOX, kindLabel } from '@/lib/glossary-inbox';
-import { type InboxLine, kindsOf, noticeMark, noticeSecond } from '@/lib/inbox';
+import { type InboxLine, kindsOf, noticeMark, noticeOwner, noticeSecond } from '@/lib/inbox';
 import { settled } from '@/lib/inbox-acts';
 import { canDismiss } from '@/lib/inbox-menu';
+import { springs } from '@/lib/spring-open';
 import { cn } from '@/lib/utils';
 
 /** What a line can do; the page has the functions (inbox-page.tsx). */
@@ -40,11 +54,9 @@ const LIST_KEYS = oneTabStop({
   keepTab: '[data-notification], [data-inbox-fold]',
 });
 
-/** On hover and focus the facts give their place to the line's buttons; a finger has the menu. */
-const FACTS =
-  'flex items-center gap-2 pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-[[data-row-more][data-state=open]]/row:opacity-0';
+/** On hover and focus the time gives its place to the row's buttons; a finger has the menu alone. */
 const TOOLS =
-  'absolute top-0.5 right-1 flex items-center opacity-0 focus-within:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:opacity-100';
+  'absolute top-2 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:top-1/2 pointer-coarse:right-0 pointer-coarse:-translate-y-1/2 pointer-coarse:opacity-100';
 /** One line of words, cut: on a phone too, where the whole title is on the notice's own page. */
 const CUT = 'block overflow-hidden text-ellipsis whitespace-nowrap';
 
@@ -66,12 +78,13 @@ export interface ListView {
   among: boolean;
 }
 
-function NoticeLine({ n, view }: { n: InboxNotification; view: ListView }) {
+function NoticeLine({ n, view, marks }: { n: InboxNotification; view: ListView; marks: Marks }) {
   const titleId = useId();
   const { actions, menu } = view;
   const unread = n.readAt === null;
   const current = view.current === n.id;
   const kind = kindLabel(n.kind);
+  const owner = noticeOwner(n, marks);
   const mark = noticeMark(n);
   const word = mark === 'idle' ? null : INBOX.markWord[mark];
   // On a phone a swipe to the left dismisses it; the toast's Undo brings it back.
@@ -81,86 +94,100 @@ function NoticeLine({ n, view }: { n: InboxNotification; view: ListView }) {
     : canDismiss(n.kind, isPairedDevice())
       ? { label: INBOX.dismiss, icon: X, run: () => actions.dismiss(n) }
       : null;
+  const under = current && view.inline ? view.under : null;
+  // Its detail right under the row has the button with its name: one cross for it, not two.
+  const inDetail = under !== null;
   const MainIcon = main?.icon;
   const swipe = useRowSwipe(
     // Where it stays in the list, a swipe shows its button instead of sweeping it away.
     main && { ...main, acts: !view.among },
     menu.triggers(n),
   );
-  const under = current && view.inline ? view.under : null;
   return (
     <li
       data-notification={n.id}
       data-unread={unread ? '' : undefined}
       aria-labelledby={titleId}
-      className="group/row relative"
       {...swipe.row}
     >
       {swipe.strip}
-      <button
-        type="button"
-        data-inbox-row={n.id}
-        data-row-focus=""
-        aria-current={current || undefined}
-        aria-expanded={view.inline ? under !== null : undefined}
-        onClick={() => actions.pick(n.id)}
-        onFocus={(event) => looked(event) && actions.look(n.id)}
-        className={cn(lineClass({ open: current, two: true }), 'pointer-coarse:pr-12')}
+      <div
+        data-active={current}
+        {...(n.sessionId ? springs('row', n.sessionId) : {})}
+        style={rowTint(owner)}
+        className="group/row tinted-row"
       >
-        <Line
-          mark={<StateShape shape={mark} label={word ?? kind} />}
-          unread={unread}
-          second={
-            <span data-inbox-second="" className={CUT}>
-              {gone && view.among && `${INBOX.dismissedView} · `}
-              {settled(n) && `${INBOX.settled} · `}
-              {noticeSecond(n, kind)}
-            </span>
-          }
-          facts={
-            <span className={FACTS}>
-              {n.count > 1 && (
+        <button
+          type="button"
+          data-inbox-row={n.id}
+          data-row-focus=""
+          aria-current={current || undefined}
+          aria-expanded={view.inline ? under !== null : undefined}
+          onClick={() => actions.pick(n.id)}
+          onFocus={(event) => looked(event) && actions.look(n.id)}
+          className={cn(cardLink(true), 'w-full', PAST_MORE, under !== null && ROW_WHOLE)}
+        >
+          <CardFace
+            mark={owner}
+            picked={
+              owner === null && <KindSign icon={n.about?.type === 'routine' ? Repeat : Bell} />
+            }
+            state={<StateShape shape={mark} label={word ?? kind} />}
+            unread={unread}
+            second={
+              <span data-inbox-second="" className={CUT}>
+                {gone && view.among && `${INBOX.dismissedView} · `}
+                {settled(n) && `${INBOX.settled} · `}
+                {noticeSecond(n, kind, under !== null)}
+              </span>
+            }
+            warning={
+              n.count > 1 && (
                 <span title={INBOX.times(n.count)}>
                   <span aria-hidden="true">{INBOX.timesShort(n.count)}</span>
                   <span className="sr-only">{INBOX.times(n.count)}</span>
                 </span>
-              )}
+              )
+            }
+            // As wide as a clock time, so the marks before it stand in one column.
+            age={
               <time
                 dateTime={new Date(n.latestAt).toISOString()}
                 title={formatDateTime(n.latestAt, { weekday: true })}
+                className="inline-block min-w-13"
               >
                 {view.when(n.latestAt)}
               </time>
-            </span>
-          }
-        >
-          <span id={titleId} title={n.title} className={CUT}>
-            {unread && <span className="sr-only">{INBOX.unreadMark}: </span>}
-            {word && <span className="sr-only">{word}: </span>}
-            {n.title}
-          </span>
-        </Line>
-      </button>
-      <div className={TOOLS}>
-        {main && MainIcon && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="text-muted-foreground pointer-coarse:hidden"
-            aria-label={`${main.label}: ${n.title}`}
-            title={main.label}
-            tabIndex={-1}
-            onClick={main.run}
+            }
           >
-            <MainIcon aria-hidden="true" />
-          </Button>
-        )}
-        <MoreButton
-          name={n.title}
-          expanded={menu.isOpenFor(n)}
-          onOpen={(button) => menu.openAt(n, button, 'button')}
-          className="size-6 pointer-coarse:size-11"
-        />
+            <span id={titleId} title={n.title} className={under === null ? CUT : undefined}>
+              {unread && <span className="sr-only">{INBOX.unreadMark}: </span>}
+              {word && <span className="sr-only">{word}: </span>}
+              {n.title}
+            </span>
+          </CardFace>
+        </button>
+        <div className={TOOLS}>
+          {main && MainIcon && !inDetail && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="text-muted-foreground pointer-coarse:hidden"
+              aria-label={`${main.label}: ${n.title}`}
+              title={main.label}
+              tabIndex={-1}
+              onClick={main.run}
+            >
+              <MainIcon aria-hidden="true" />
+            </Button>
+          )}
+          <MoreButton
+            name={n.title}
+            expanded={menu.isOpenFor(n)}
+            onOpen={(button) => menu.openAt(n, button, 'button')}
+            className={cn('size-6 pointer-coarse:size-11', MORE_ON_PAGE)}
+          />
+        </div>
       </div>
       {under}
     </li>
@@ -172,10 +199,12 @@ function FoldLine({
   line,
   open,
   view,
+  marks,
 }: {
   line: Extract<InboxLine, { fold: string }>;
   open: boolean;
   view: ListView;
+  marks: Marks;
 }) {
   const listId = useId();
   const { actions } = view;
@@ -183,7 +212,7 @@ function FoldLine({
   const current = view.current === line.fold;
   return (
     <li>
-      <div data-inbox-fold={line.fold} className="group/row relative">
+      <div data-inbox-fold={line.fold} data-active={current} className="group/row tinted-row">
         <button
           type="button"
           data-inbox-row={line.fold}
@@ -193,25 +222,28 @@ function FoldLine({
           aria-controls={listId}
           onClick={() => actions.pick(line.fold)}
           onFocus={(event) => looked(event) && actions.look(line.fold)}
-          className={cn(lineClass({ open: current }), 'text-muted-foreground')}
+          className={cn(cardLink(false), 'w-full')}
         >
-          <Line
-            facts={
-              <span className={FACTS}>
-                <ChevronDown
-                  aria-hidden="true"
-                  className={cn('size-[0.875rem]', open && 'rotate-180')}
-                />
-              </span>
+          <CardFace
+            mark={null}
+            picked={<KindSign icon={Layers} />}
+            state={null}
+            age={
+              <ChevronDown
+                aria-hidden="true"
+                className={cn('ml-auto size-[0.875rem]', open && 'rotate-180')}
+              />
             }
           >
-            {name}
-            <span className="ml-2 text-xs">
-              {kindsOf(line.items)
-                .map((k) => kindLabel(k.kind))
-                .join(', ')}
+            <span className="font-normal text-muted-foreground">
+              {name}
+              <span className="ml-2 text-xs">
+                {kindsOf(line.items)
+                  .map((k) => kindLabel(k.kind))
+                  .join(', ')}
+              </span>
             </span>
-          </Line>
+          </CardFace>
         </button>
         <div className={cn(TOOLS, 'pointer-coarse:hidden')}>
           <Button
@@ -227,8 +259,9 @@ function FoldLine({
           </Button>
         </div>
       </div>
-      <ul id={listId} hidden={!open} className="pl-(--gutter-w)">
-        {open && line.items.map((n) => <NoticeLine key={n.id} n={n} view={view} />)}
+      {/* Its notices are rows of the same sheet, each with a hairline over it. */}
+      <ul id={listId} hidden={!open} className="grouped-rows" data-lines="all">
+        {open && line.items.map((n) => <NoticeLine key={n.id} n={n} view={view} marks={marks} />)}
       </ul>
     </li>
   );
@@ -257,6 +290,7 @@ export function InboxList({
   /** Under the last group. */
   children?: ReactNode;
 }) {
+  const marks = useMarks();
   return (
     <div data-page-list='[data-inbox-row][aria-current="true"]' {...LIST_KEYS}>
       <SkipTarget />
@@ -267,11 +301,11 @@ export function InboxList({
             key={group.key}
             aria-labelledby={id}
             data-inbox-group={group.key}
-            className={cn('relative', LIST_GROUP)}
+            className={cn('relative', GROUP_SECTION)}
           >
             <h2 id={id} className={cn(LIST_HEADING, group.onDismiss && 'pr-28')}>
               <span className="truncate">{group.title}</span>
-              <span aria-hidden="true" className="fact">
+              <span aria-hidden="true" className="font-normal tabular-nums">
                 {group.count}
               </span>
             </h2>
@@ -286,12 +320,18 @@ export function InboxList({
                 {INBOX.dismissThese}
               </Button>
             )}
-            <ul>
+            <ul className={GROUP_ROWS}>
               {group.lines.map((line) =>
                 line.fold === null ? (
-                  <NoticeLine key={line.item.id} n={line.item} view={view} />
+                  <NoticeLine key={line.item.id} n={line.item} view={view} marks={marks} />
                 ) : (
-                  <FoldLine key={line.fold} line={line} open={open.has(line.fold)} view={view} />
+                  <FoldLine
+                    key={line.fold}
+                    line={line}
+                    open={open.has(line.fold)}
+                    view={view}
+                    marks={marks}
+                  />
                 ),
               )}
             </ul>

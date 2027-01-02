@@ -53,6 +53,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['writes', '/api/skills/*'],
   ['writes', '/api/projects/:id/sections'],
   ['writes', '/api/projects/:id/sections/*'],
+  // Removing a worktree, making one again, a project's setup command: files on this computer.
+  ['POST', '/api/worktrees/remove'],
+  ['POST', '/api/worktrees/undo'],
+  ['PUT', '/api/worktrees/setup'],
   // Claude Code's hooks report here from this machine only (chat-routes.ts, hookRefused).
   ['all', '/api/hooks/*'],
   // The last human check on what agents run: a session's accept switch (the autoAccept settings
@@ -63,6 +67,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // The terminal's unsent text is the Mac's own: a device may read it (to say both are sent
   // together, docs/remote.md "Two devices, one box") but never take it out of the box.
   ['POST', '/api/hosted-sessions/:id/chat/draft/take'],
+  // The restart of the session daemon, which ends every session's process here.
+  ['writes', '/api/session-daemon/*'],
   // The heavy slot's configuration, which keeps the machine from overload.
   ['PATCH', '/api/slot/config'],
   // Logins: Composio's key and every provider's token (Settings, Connections).
@@ -87,11 +93,20 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['GET', '/api/desktop/login'],
   ['POST', '/api/desktop/lease'],
   ['POST', '/api/desktop/answer'],
+  ['POST', '/api/desktop/notices/:id/press'],
+  // A system notification is this computer's: a page here shows one, and only here it is tried.
+  ['POST', '/api/notices/:id/claim'],
+  ['POST', '/api/notices/test'],
   ['POST', '/api/desktop/work/claim'],
   ['POST', '/api/desktop/work/:id/outcome'],
+  ['GET', '/api/desktop/actions'],
+  ['POST', '/api/desktop/actions/:id/run'],
   // What a session asks this computer to do is decided at it, and so is the allow list; a device
   // reads only that something waits (GET /api/system/requests, system-routes.ts).
   ['all', '/api/system/agent/*'],
+  // A session's messages to the master: `vitrine master`, a command below a session on this
+  // machine only (master/talk-routes.ts). The owner reads them in the master's chat.
+  ['all', '/api/master-talk/*'],
   ['POST', '/api/system/requests/:id/answer'],
   ['all', '/api/system/rules'],
   ['all', '/api/system/rules/*'],
@@ -107,6 +122,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // Prune now spends the owner's usage on a prune batch (src/server/improve/routes.ts).
   ['all', '/api/improve/rules'],
   ['all', '/api/improve/prune'],
+  // A project's tickets by status: on this computer alone for now, and asking GitHub and Jira for them
+  // uses the owner's logins (src/server/ticket-board-routes.ts).
+  ['GET', '/api/projects/:id/tickets'],
+  ['POST', '/api/projects/:id/tickets/read'],
   // Removing for good cannot be undone: archived sessions with all Vitrine holds of them, and a
   // work item (src/core/removal.ts). The preview too, so a device is never offered the step. The
   // trash's own two as well: moving an item there and putting it back stay a device's.
@@ -115,6 +134,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['DELETE', '/api/work-items/:id'],
   ['DELETE', '/api/trash'],
   ['DELETE', '/api/trash/:id'],
+  // What a team may spend in a day and how many sessions it runs, as the settings beside them are.
+  ['PATCH', '/api/teams/:id/limits'],
   // Check in now spends the owner's usage on a master turn nobody typed (master/routes.ts).
   ['POST', '/api/master/check-in'],
 ];
@@ -146,8 +167,9 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['all', '/api/at/:computer/*'],
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
   // Branch (POST .../:id/branch) starts a session as New session does, for a device never looser than
-  // the defaults (src/server/branch.ts). Rewind to before this (.../:id/rewind) starts none looser than it
-  // ran, and .../:id/restore-files types a command: both as a prompt sent from there.
+  // the defaults (src/server/branch.ts), and so does Start fresh (.../:id/fresh, src/server/fresh.ts). Rewind to before this (.../:id/rewind) starts none looser than it
+  // ran, and .../:id/restore-files types a command: both as a prompt sent from there. Without a
+  // terminal .../:id/sdk/files says which files go back and puts them back, once they were shown.
   // Ask (POST .../:id/ask, its Stop and GET .../:id/asks) puts a question to a session as a prompt
   // does, for a device too: its cost is capped by the owner's settings, each and per day (src/server/ask.ts).
   // Changing a running session's permission mode (POST .../:id/sdk/control) is a device's only
@@ -159,6 +181,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['all', '/api/hosted-sessions/*'],
   ['all', '/api/chat/*'],
   ['GET', '/api/calls/*'],
+  // A system notification as the iPhone app shows it, and a test: a read, which takes it from nobody.
+  ['GET', '/api/phone-notices/*'],
   // The helper and the master: their tools refuse the Mac-only settings and tools for a device.
   ['all', '/api/helper'],
   ['all', '/api/helper/*'],
@@ -168,6 +192,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['all', '/api/improve/*'],
   ['all', '/api/routines'],
   ['all', '/api/routines/*'],
+  // Teams: their page, making one, who is in it. Nothing of it does anything to a session.
+  ['GET', '/api/teams/:id'],
+  ['writes', '/api/teams'],
+  ['writes', '/api/teams/*'],
   // The Inbox, To do, records, items, trash, reminders, suggestions.
   ['all', '/api/inbox'],
   ['all', '/api/inbox/*'],
@@ -199,6 +227,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // What this computer is and whether its person is at it (docs/machine.md): a read; the setting
   // This computer is Mac-only (below).
   ['GET', '/api/machine'],
+  // How loaded this computer is, and which programs of sessions make it so: a read.
+  ['GET', '/api/machine/load'],
+  // Whether the session daemon waits to be restarted, and for which sessions: a read.
+  ['GET', '/api/session-daemon'],
   // That a session waits for the owner's word on this computer, as To do shows it: a read.
   ['GET', '/api/system/requests'],
   // Reads: usage, days, search, storage, the user guide, icons, Skills, logins' list, the slot's configuration.
@@ -207,6 +239,17 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/days'],
   ['GET', '/api/search'],
   ['GET', '/api/storage'],
+  // A project's worktrees, their sizes and who else changes the same files: names, no content.
+  ['GET', '/api/worktrees'],
+  ['GET', '/api/worktrees/size'],
+  ['GET', '/api/worktrees/overlaps'],
+  // Where each session stands on the map: their ids, and who started whom.
+  ['GET', '/api/map'],
+  // Putting them elsewhere there, which moves nothing but the picture.
+  ['PUT', '/api/map/places'],
+  ['POST', '/api/map/tidy'],
+  // What those nearest show: the chats and screens a paired device may open anyway.
+  ['GET', '/api/map/previews'],
   ['GET', '/api/guide'],
   ['GET', '/api/guide/*'],
   ['all', '/api/icons'],
@@ -216,6 +259,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/connections'],
   ['GET', '/api/connections/*'],
   ['GET', '/api/slot/config'],
+  // Whether the never-run list's hook is in place; the list itself is a setting, Mac-only.
+  ['GET', '/api/never-run'],
 ];
 
 /**
@@ -230,15 +275,22 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'autoAcceptWaitSeconds',
   'autoAcceptSessions',
   'autoAcceptNever',
+  // What becomes of a prompt while nobody is there, and the commands no session runs at all.
+  'declineUnanswered',
+  'declineAfterMinutes',
+  'declineExcept',
+  'neverRun',
   'vault',
   'vaultLockMinutes',
   'vaultBw',
   'composio',
-  // What every session on this machine is told, written into Claude Code's own CLAUDE.md.
+  // What every session on this machine is told when it starts.
   'instructions',
+  'instructionsOutside',
   'questionTool',
   'questionToolOnly',
-  // A file this machine reads: a device must not point the server at one.
+  // A file this machine reads: a device must not point the server at one, nor have it look for one.
+  'planLimitsFindAccounts',
   'planLimitsAccountsFile',
   // Writing approved improvements into Claude Code's instructions and skills on this machine.
   'improveApply',
@@ -252,6 +304,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Turns the master on by itself at set times, spending the owner's usage.
   'masterCheckIns',
   'masterCheckInTimes',
+  // Lets every session on this machine have the master spend it.
+  'masterTalk',
   // How every new session starts, its permission mode included (src/shared/start-options.ts).
   'startPermissionMode',
   'startEffort',
@@ -259,11 +313,26 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // What a new session runs in: a terminal, or the Agent SDK.
   'sdkSessions',
   'startBacking',
+  // What comes back to every new session after a compaction, for work with nobody watching.
+  'longDefault',
+  // What those that go on by themselves may spend, and how often (pausing them all is no such thing).
+  'longDayUsd',
+  'longAllDayUsd',
+  'longWeekAhead',
+  'longQuiet',
+  'longDigestAt',
+  'longNudgesPerDay',
+  'longWakesPerDay',
   // What every session is told of this machine: whether a person sits at it (docs/machine.md).
   'thisComputer',
+  // A restart of the session daemon that ends what works.
+  'daemonRestartAnyway',
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
   'keepMacAwake',
   'keepAwakeOnBattery',
+  'keepAwakeBatteryFloor',
+  'keepAwakeUntil',
+  'keepAwakeLong',
   // Sessions read whole mailboxes, and Claude Code's allow rule for it is written here.
   'mailboxes',
   // A session ends or archives itself with nobody at the Mac.
@@ -289,10 +358,26 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'masterSendsPerSessionHour',
   'improveReviewer',
   'afterSleep',
+  'limitCarryOn',
+  'planKeepFrom',
+  'planKeepWeekAhead',
   'wakeChainMax',
   'routineScriptMinutes',
   // Keeps the machine from overload, as the heavy slot's configuration does.
   'scheduledAtOnce',
+  'loadHoldsStarts',
+  'loadStrainedPerCore',
+  'loadCriticalPerCore',
+  'sessionsAtOnce',
+  'startedSessionsAtOnce',
+  'startedSessionsEach',
+  // Whether sessions make teams by themselves, what joins one, how large it gets, how much its
+  // sessions write to one another, and whether that wakes one that sleeps: each message is a turn.
+  'teams',
+  'teamJoinStarted',
+  'teamMembersMax',
+  'teamMessagesDay',
+  'teamWakes',
   // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',
@@ -300,7 +385,10 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'panelShortcut',
   'captureShortcut',
   'captureTarget',
-  // Its notifications: who sends them, whether one can allow a command, what is read over a shoulder.
+  // The notifications on this computer: which, whether with a sound, who sends them, whether one can
+  // allow a command, what is read over a shoulder.
+  'notifyKinds',
+  'notificationSound',
   'desktopNotifications',
   'notificationAnswers',
   'notificationsHide',
@@ -353,7 +441,10 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
         'sessionsGroup',
         'sessionsOrder',
         'sessionsDensity',
+        'sessionLastWords',
+        'sessionStoppedEarly',
         'sessionDefaultView',
+        'mapLines',
         'chatHookNotes',
         'usageShowCost',
       ],
@@ -395,7 +486,17 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
       'What a session the owner starts for a ticket is told first: a device may type the same.',
       ['ticketStartsWork', 'ticketStartPrompt'],
     ],
-    ['How long a question waits for its answer in the chat.', ['questionWaitSeconds']],
+    [
+      'How long a question waits for its answer in the chat, when it is told again, when an answer is late, and when a session is asked for a note on it.',
+      [
+        'questionWaitSeconds',
+        'remindAfterMinutes',
+        'remindLastHours',
+        'answerLateAfterMinutes',
+        'questionNoteAfterHours',
+      ],
+    ],
+    ['Long-living sessions paused, all at once, from where the owner is.', ['longPaused']],
     [
       'When a session is told its context fills up, and where it writes its handoff.',
       [
@@ -406,6 +507,7 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
         'compactHandoffDir',
       ],
     ],
+    ["When a session is told that the plan's limits run out.", ['planLimitsTell']],
     ["Reading the plan's limits sends Claude nothing.", ['planLimits', 'planLimitsRefresh']],
     [
       'How long things are kept; a device may empty the trash as it is.',

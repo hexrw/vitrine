@@ -15,9 +15,11 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -121,111 +123,114 @@ test('marks on the rows, Change icon… by mouse and by keys, the session kept f
   page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
   await page.setViewportSize({ width: 1440, height: 900 });
   const s = await setup(page);
-  try {
-    await page.goto('/sessions');
-    const one = rowOf(page, s.one.id);
-    const two = rowOf(page, s.two.id);
-    await expect(one).toBeVisible({ timeout: 30_000 });
+  afterTest(() => s.cleanup());
+  await page.goto('/sessions');
+  const one = rowOf(page, s.one.id);
+  const two = rowOf(page, s.two.id);
+  await expect(one).toBeVisible({ timeout: 30_000 });
 
-    // Until one is chosen, its letter; the state's mark stands apart from it, beside the age.
-    await expect(one.locator('[data-state-mark]').first()).toBeVisible();
-    await expect(mark(one)).toHaveAttribute('data-icon-mark', 'default');
-    const height = async () => (await one.boundingBox())?.height ?? 0;
-    const before = await height();
+  // Until one is chosen, its letter; the state's mark stands apart from it, beside the age.
+  await expect(one.locator('[data-state-mark]').first()).toBeVisible();
+  await expect(mark(one)).toHaveAttribute('data-icon-mark', 'default');
+  const height = async () => (await one.boundingBox())?.height ?? 0;
+  const before = await height();
 
-    // By mouse: the row's menu, a search, an icon, a colour, Save.
-    await one.click({ button: 'right' });
-    const menu = page.getByRole('menu');
-    await menu.getByRole('menuitem', { name: 'Change icon…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Change icon' });
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('searchbox', { name: 'Search icons' }).fill('bug');
-    await dialog.getByRole('option', { name: 'lucide:bug', exact: true }).click();
-    await dialog.getByRole('radio', { name: 'Violet' }).click();
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toHaveCount(0);
-    // Chosen, it takes the letter's place at 18 px, the card takes its colour and keeps its height.
-    await expect(mark(one)).toHaveAttribute('data-icon-mark', 'icon');
-    const violet = await tokenColor(page, 'violet');
-    expect((await mark(one).boundingBox())?.width).toBe(18);
-    expect(await one.evaluate((el) => el.style.getPropertyValue('--session-tint'))).toBe(
-      'var(--icon-violet)',
-    );
-    expect(await height()).toBe(before);
-    await expect(mark(one)).toHaveCSS('color', violet);
-    expect(await s.icon(s.one.id)).toEqual({ name: 'lucide:bug', color: 'violet', by: 'owner' });
-    await page.reload();
-    await expect(mark(one)).toHaveAttribute('data-icon-mark', 'icon');
-    await expect(mark(one)).toHaveCSS('color', violet);
-    await expect(mark(one).locator('[data-icon-glyph]')).toHaveCount(1);
+  // By mouse: the row's menu, a search, an icon, a colour, Save.
+  await one.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: /^Actions for/ });
+  const more = menu.getByRole('menuitem', { name: 'More', exact: true });
+  const change = page.getByRole('menuitem', { name: 'Change icon…' });
+  await more.click();
+  await change.click();
+  const dialog = page.getByRole('dialog', { name: 'Change icon' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('searchbox', { name: 'Search icons' }).fill('bug');
+  await dialog.getByRole('option', { name: 'lucide:bug', exact: true }).click();
+  await dialog.getByRole('radio', { name: 'Violet' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  // Chosen, it takes the letter's place at 18 px, the card takes its colour and keeps its height.
+  await expect(mark(one)).toHaveAttribute('data-icon-mark', 'icon');
+  const violet = await tokenColor(page, 'violet');
+  expect((await mark(one).boundingBox())?.width).toBe(18);
+  expect(await one.evaluate((el) => el.style.getPropertyValue('--session-tint'))).toBe(
+    'var(--icon-violet)',
+  );
+  expect(await height()).toBe(before);
+  await expect(mark(one)).toHaveCSS('color', violet);
+  expect(await s.icon(s.one.id)).toEqual({ name: 'lucide:bug', color: 'violet', by: 'owner' });
+  await page.reload();
+  await expect(mark(one)).toHaveAttribute('data-icon-mark', 'icon');
+  await expect(mark(one)).toHaveCSS('color', violet);
+  await expect(mark(one).locator('[data-icon-glyph]')).toHaveCount(1);
 
-    // By keys: Shift+F10 on the row, down to Change icon…, type, ↓ into the icons, Enter, Tab to
-    // the colours, → to the next, then ⌘ or Ctrl+Enter saves.
-    await two.locator('[data-session-link]').focus();
-    await page.keyboard.press('Shift+F10');
-    const change = menu.getByRole('menuitem', { name: 'Change icon…' });
-    await downTo(page, change);
-    await expect(change).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('searchbox', { name: 'Search icons' })).toBeFocused();
-    await page.keyboard.type('rocket');
-    const rocket = dialog.getByRole('option', { name: 'lucide:rocket', exact: true });
-    // The search's answer, not the suggestions shown while the field was empty.
-    await expect(dialog.getByText(/^1 icon\b/)).toBeVisible();
-    await expect(rocket).toBeVisible();
-    await page.keyboard.press('ArrowDown');
-    await expect(rocket).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(rocket).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.press('Tab');
-    const chosen = dialog.getByRole('radio', { checked: true });
-    await expect(chosen).toBeFocused();
-    const from = (await chosen.getAttribute('aria-label')) ?? '';
-    await page.keyboard.press('ArrowRight');
-    await expect(dialog.getByRole('radio', { name: from })).not.toBeFocused();
-    await page.keyboard.press('Space');
-    await page.keyboard.press('ControlOrMeta+Enter');
-    await expect(dialog).toHaveCount(0);
-    await expect(mark(two)).toHaveAttribute('data-icon-mark', 'icon');
-    const second = await s.icon(s.two.id);
-    expect(second?.name).toBe('lucide:rocket');
-    expect(second?.color).not.toBe(from.toLowerCase());
+  // By keys: Shift+F10 on the row, down to More, → into it, down to Change icon…, type, ↓ into the
+  // icons, Enter, Tab to the colours, → to the next, then ⌘ or Ctrl+Enter saves.
+  await two.locator('[data-session-link]').focus();
+  await page.keyboard.press('Shift+F10');
+  await downTo(page, more);
+  await expect(more).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await downTo(page, change);
+  await expect(change).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('searchbox', { name: 'Search icons' })).toBeFocused();
+  await page.keyboard.type('rocket');
+  const rocket = dialog.getByRole('option', { name: 'lucide:rocket', exact: true });
+  // The search's answer, not the suggestions shown while the field was empty.
+  await expect(dialog.getByText(/^1 icon\b/)).toBeVisible();
+  await expect(rocket).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(rocket).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rocket).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Tab');
+  const chosen = dialog.getByRole('radio', { checked: true });
+  await expect(chosen).toBeFocused();
+  const from = (await chosen.getAttribute('aria-label')) ?? '';
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByRole('radio', { name: from })).not.toBeFocused();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(mark(two)).toHaveAttribute('data-icon-mark', 'icon');
+  const second = await s.icon(s.two.id);
+  expect(second?.name).toBe('lucide:rocket');
+  expect(second?.color).not.toBe(from.toLowerCase());
 
-    // The session's own `vitrine icon` afterwards: the owner's choice stays.
-    const root = dirname(dirname(s.shop));
-    const { stdout } = await promisify(execFile)(
-      join(process.cwd(), 'scripts', 'pinned-bun'),
-      [join(process.cwd(), 'src', 'cli', 'main.ts'), 'icon', 'lucide:house', '--color', 'red'],
-      {
-        cwd: s.shop,
-        env: {
-          PATH: process.env.PATH ?? '',
-          HOME: root,
-          VITRINE_HOME: join(root, 'vitrine'),
-          CLAUDE_CONFIG_DIR: join(root, 'claude'),
-          VITRINE_PROVIDER_SYNC: 'off',
-          // Nowhere: the command must not need the CDN to keep the owner's choice.
-          VITRINE_ICON_CDN: 'http://127.0.0.1:9',
-          CLAUDE_CODE_SESSION_ID: s.claudeOf(s.one.id),
-        },
+  // The session's own `vitrine icon` afterwards: the owner's choice stays.
+  const root = dirname(dirname(s.shop));
+  const { stdout } = await promisify(execFile)(
+    join(process.cwd(), 'scripts', 'pinned-bun'),
+    [join(process.cwd(), 'src', 'cli', 'main.ts'), 'icon', 'lucide:house', '--color', 'red'],
+    {
+      cwd: s.shop,
+      env: {
+        PATH: process.env.PATH ?? '',
+        HOME: root,
+        VITRINE_HOME: join(root, 'vitrine'),
+        CLAUDE_CONFIG_DIR: join(root, 'claude'),
+        VITRINE_PROVIDER_SYNC: 'off',
+        // Nowhere: the command must not need the CDN to keep the owner's choice.
+        VITRINE_ICON_CDN: 'http://127.0.0.1:9',
+        CLAUDE_CODE_SESSION_ID: s.claudeOf(s.one.id),
       },
-    );
-    expect(stdout).toContain("kept: the owner chose this session's icon (lucide:bug violet)");
-    await page.reload();
-    await expect(mark(one)).toHaveCSS('color', violet);
-    expect((await s.icon(s.one.id))?.name).toBe('lucide:bug');
+    },
+  );
+  expect(stdout).toContain("kept: the owner chose this session's icon (lucide:bug violet)");
+  await page.reload();
+  await expect(mark(one)).toHaveCSS('color', violet);
+  expect((await s.icon(s.one.id))?.name).toBe('lucide:bug');
 
-    // Let the session choose: it picked none, so its letter comes back.
-    await one.click({ button: 'right' });
-    await menu.getByRole('menuitem', { name: 'Change icon…' }).click();
-    await dialog.getByRole('button', { name: 'Let the session choose' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(mark(one)).toHaveAttribute('data-icon-mark', 'default');
-    expect(problems).toEqual([]);
-  } finally {
-    await s.cleanup();
-  }
+  // Let the session choose: it picked none, so its letter comes back.
+  await one.click({ button: 'right' });
+  await more.click();
+  await change.click();
+  await dialog.getByRole('button', { name: 'Let the session choose' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(mark(one)).toHaveAttribute('data-icon-mark', 'default');
+  expect(problems).toEqual([]);
 });
 
 test('a project’s icon: chosen on its page, shown and changed on its heading in the list', async ({
@@ -233,67 +238,65 @@ test('a project’s icon: chosen on its page, shown and changed on its heading i
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const s = await setup(page);
-  try {
-    await page.goto(`/p/${s.project.id}`);
-    await page.getByRole('button', { name: 'Change icon…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Change icon' });
-    await dialog.getByRole('searchbox', { name: 'Search icons' }).fill('house');
-    await dialog.getByRole('option', { name: 'lucide:house', exact: true }).click();
-    await dialog.getByRole('radio', { name: 'Gold' }).click();
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(page.locator('[data-change-icon] [data-icon-mark="icon"]')).toBeVisible();
+  afterTest(() => s.cleanup());
+  await page.goto(`/p/${s.project.id}`);
+  await page.getByRole('button', { name: 'Change icon…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change icon' });
+  await dialog.getByRole('searchbox', { name: 'Search icons' }).fill('house');
+  await dialog.getByRole('option', { name: 'lucide:house', exact: true }).click();
+  await dialog.getByRole('radio', { name: 'Gold' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-change-icon] [data-icon-mark="icon"]')).toBeVisible();
 
-    await page.goto('/sessions');
-    const heading = page.locator(`[data-group-heading="p:${s.project.id}"]`);
-    await expect(heading.locator('[data-icon-mark="icon"]')).toBeVisible({ timeout: 30_000 });
-    await expect(heading.locator('[data-icon-mark]')).toHaveCSS(
-      'color',
-      await tokenColor(page, 'gold'),
-    );
+  await page.goto('/sessions');
+  const heading = page.locator(`[data-group-heading="p:${s.project.id}"]`);
+  await expect(heading.locator('[data-icon-mark="icon"]')).toBeVisible({ timeout: 30_000 });
+  await expect(heading.locator('[data-icon-mark]')).toHaveCSS(
+    'color',
+    await tokenColor(page, 'gold'),
+  );
 
-    // From the heading's menu, by mouse: a right-click, Change icon…, the same picker.
-    const projectIcon = async () =>
-      ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse).projects.find(
-        (p) => p.id === s.project.id,
-      )?.icon ?? null;
-    const menu = page.getByRole('menu');
-    await heading.click({ button: 'right' });
-    await expect(menu).toHaveAccessibleName(/shop/);
-    await menu.getByRole('menuitem', { name: 'Change icon…' }).click();
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('searchbox', { name: 'Search icons' }).fill('bug');
-    await dialog.getByRole('option', { name: 'lucide:bug', exact: true }).click();
-    await dialog.getByRole('radio', { name: 'Teal' }).click();
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(heading.locator('[data-icon-mark]')).toHaveCSS(
-      'color',
-      await tokenColor(page, 'teal'),
-    );
-    expect(await projectIcon()).toEqual({ name: 'lucide:bug', color: 'teal', by: 'owner' });
+  // From the heading's menu, by mouse: a right-click, Change icon…, the same picker.
+  const projectIcon = async () =>
+    ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse).projects.find(
+      (p) => p.id === s.project.id,
+    )?.icon ?? null;
+  const menu = page.getByRole('menu');
+  await heading.click({ button: 'right' });
+  await expect(menu).toHaveAccessibleName(/shop/);
+  await menu.getByRole('menuitem', { name: 'Change icon…' }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('searchbox', { name: 'Search icons' }).fill('bug');
+  await dialog.getByRole('option', { name: 'lucide:bug', exact: true }).click();
+  await dialog.getByRole('radio', { name: 'Teal' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(heading.locator('[data-icon-mark]')).toHaveCSS(
+    'color',
+    await tokenColor(page, 'teal'),
+  );
+  expect(await projectIcon()).toEqual({ name: 'lucide:bug', color: 'teal', by: 'owner' });
 
-    // By keys: the heading focused, Shift+F10, down to Change icon…, Enter, type, ↓, Enter, then
-    // ⌘ or Ctrl+Enter saves; the focus comes back to the heading.
-    await heading.focus();
-    await page.keyboard.press('Shift+F10');
-    const change = menu.getByRole('menuitem', { name: 'Change icon…' });
-    await downTo(page, change);
-    await expect(change).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(dialog.getByRole('searchbox', { name: 'Search icons' })).toBeFocused();
-    await page.keyboard.type('rocket');
-    const rocket = dialog.getByRole('option', { name: 'lucide:rocket', exact: true });
-    await expect(dialog.getByText(/^1 icon\b/)).toBeVisible();
-    await page.keyboard.press('ArrowDown');
-    await expect(rocket).toBeFocused();
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('ControlOrMeta+Enter');
-    await expect(dialog).toHaveCount(0);
-    await expect(heading).toBeFocused();
-    await expect.poll(async () => (await projectIcon())?.name).toBe('lucide:rocket');
-    await expect(heading.locator('[data-icon-mark="icon"]')).toBeVisible();
-  } finally {
-    await s.cleanup();
-  }
+  // By keys: the closed dialog gives the heading the focus, which would close a menu opened before
+  // it does; Shift+F10, down to Change icon…, Enter, type, ↓, Enter, then ⌘ or Ctrl+Enter saves;
+  // the focus comes back to the heading.
+  await expect(heading).toBeFocused();
+  await page.keyboard.press('Shift+F10');
+  const change = menu.getByRole('menuitem', { name: 'Change icon…' });
+  await downTo(page, change);
+  await expect(change).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('searchbox', { name: 'Search icons' })).toBeFocused();
+  await page.keyboard.type('rocket');
+  const rocket = dialog.getByRole('option', { name: 'lucide:rocket', exact: true });
+  await expect(dialog.getByText(/^1 icon\b/)).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(rocket).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(heading).toBeFocused();
+  await expect.poll(async () => (await projectIcon())?.name).toBe('lucide:rocket');
+  await expect(heading.locator('[data-icon-mark="icon"]')).toBeVisible();
 });

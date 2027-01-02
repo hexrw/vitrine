@@ -10,9 +10,11 @@ import { IconMark } from '@/components/icon-mark';
 import { LazyPopover } from '@/components/lazy-popover';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { SESSIONS_PAGE, SWITCHER } from '@/lib/glossary';
+import { SESSIONS_PAGE, SWITCHER } from '@/lib/glossary-shell';
 import { foldClass } from '@/lib/header';
+import { springs } from '@/lib/spring-open';
 import { cn } from '@/lib/utils';
+import { PICK_GROUND } from './pick-ground';
 import {
   loadSwitcherList,
   setSwitcherOpen,
@@ -50,7 +52,7 @@ export function SessionSwitcher({
       onOpenChange={setSwitcherOpen}
       align="start"
       onWarm={() => void loadSwitcherList()}
-      className="w-[min(26rem,calc(100vw-1rem))] overflow-hidden p-0"
+      className={cn('w-[min(28rem,calc(100vw-1rem))]', PICK_GROUND)}
       trigger={(props) => (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -58,6 +60,7 @@ export function SessionSwitcher({
               variant="ghost"
               size="sm"
               data-session-switcher=""
+              {...springs('list')}
               aria-keyshortcuts="Meta+O Control+O"
               aria-label={current ? `${SWITCHER.name}: ${current.title}` : SWITCHER.name}
               className={cn(

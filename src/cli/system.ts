@@ -1,15 +1,20 @@
 // vitrine system: a session asks the owner's desktop app to open a page, its own folder or a file
-// of it, or to run an action the owner saved and marked for sessions (docs/desktop.md, "What a
-// session may ask for"). The server finds the session by its
+// of it, to run an action the owner saved and marked for sessions, or to save one the session wrote
+// (docs/desktop.md, "What a session may ask for"). The server finds the session by its
 // process and the owner decides, once or for good; the app then does it, in its own process. This
 // command only asks and waits: it opens nothing, and it can allow nothing.
 //
 // Exit status: 0 done, 1 not done (not allowed, refused, lapsed, failed), 2 bad use, 3 no answer
 // from the server, 4 still waiting.
+import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
+import { SAVED_ARG_TYPES, SAVED_KINDS } from '../shared/saved-actions.ts';
 import { systemAct, systemStands, systemTarget } from '../shared/system-words.ts';
 import type {
   OfferedAction,
+  SavedArg,
+  SavedArgType,
+  SavedKind,
   SystemAgentListResponse,
   SystemAgentRequest,
   SystemAgentResponse,
@@ -17,6 +22,7 @@ import type {
   SystemRequest,
 } from '../shared/types.ts';
 import { CliError, type CommandSpec, die, type Input, type OptionSpec } from './args.ts';
+import { readStdin } from './compact.ts';
 import { base } from './vault.ts';
 
 const PREFIX = '/api/system/agent';
@@ -70,11 +76,40 @@ export function valuesOf(given: readonly string[]): Record<string, string> {
   return values;
 }
 
+/** `--input name:type`, a text when no type is said. */
+export function inputsOf(given: readonly string[]): SavedArg[] {
+  return given.map((one) => {
+    const [name = '', type = 'text', ...rest] = one.split(':');
+    if (!name || rest.length > 0 || !Object.hasOwn(SAVED_ARG_TYPES, type)) {
+      die(`--input is <name>:<${Object.keys(SAVED_ARG_TYPES).join('|')}>, got '${one}'`);
+    }
+    return { name, type: type as SavedArgType };
+  });
+}
+
+/** The text of a proposed action, from a file or standard input. */
+async function textOf(file: string | undefined): Promise<string> {
+  let text = '';
+  if (file && file !== '-') {
+    try {
+      text = readFileSync(resolve(file), 'utf8');
+    } catch {
+      die(`cannot read ${file}`);
+    }
+  } else {
+    const given = await readStdin();
+    text = given ? new TextDecoder().decode(given) : '';
+  }
+  if (!text.trim()) die('give its text with --file FILE, or on standard input');
+  return text;
+}
+
 /** Prints how a request that is over ended, and ends with its status. */
 function ended(r: SystemRequest, output?: string | null): void {
   if (r.state === 'allowed' && r.outcome === 'done') {
     // A saved action's own answer stands alone, so that it can be read by a program.
     if (output) console.log(output);
+    else if (r.action === 'propose') console.log(`${r.say}. ${SAVED_FOR_THEM}`);
     else console.log(`Done. ${systemAct(r)}: ${systemTarget(r)}`);
     return;
   }
@@ -86,10 +121,18 @@ function ended(r: SystemRequest, output?: string | null): void {
   throw new CliError(what[r.state] ?? r.say ?? 'It was not done.', 1);
 }
 
-async function ask(input: Input, what: SystemAgentRequest): Promise<void> {
+const SAVED_FOR_THEM =
+  'Only the person runs it: a session may ask for it once they allow that in Settings.';
+
+/** `usual`: how many minutes it waits when nothing is said; with 0 an open request is a good end. */
+async function ask(
+  input: Input,
+  what: SystemAgentRequest,
+  usual: number = WAIT_MINUTES,
+): Promise<void> {
   const why = input.str('why')?.trim();
   if (!why) die('--why "<one line>" is needed: the person reads it before they decide');
-  const minutes = input.num('wait') ?? WAIT_MINUTES;
+  const minutes = input.num('wait') ?? usual;
   if (minutes < 0) die('--wait is a number of minutes, 0 or more');
   const until = Date.now() + minutes * 60_000;
   let { request, note, output } = await call<SystemAgentResponse>('POST', '/request', {
@@ -114,6 +157,7 @@ async function ask(input: Input, what: SystemAgentRequest): Promise<void> {
     ));
   }
   if (isOver(request)) return ended(request, output);
+  if (usual === 0 && minutes === 0) return;
   const stands =
     request.state === 'waiting' ? 'Still waiting for the person' : 'Allowed, and not done yet';
   throw new CliError(
@@ -214,7 +258,7 @@ export const SYSTEM: CommandSpec[] = [
         'there are and what each takes. You are told its name, not what it does inside. They are ' +
         'asked with the name and every value you give, and may allow it once, or for this session ' +
         'or its project as long as they do not change it. What it answers is printed.',
-      'For what no saved action does, ask the person to save one (Settings, Desktop app, Actions); ' +
+      'For what no saved action does, propose one (vitrine system propose); ' +
         'never run osascript, shortcuts or gdbus yourself in its place.',
       EXITS,
     ],
@@ -239,6 +283,63 @@ export const SYSTEM: CommandSpec[] = [
         target: input.str('name'),
         values: valuesOf(input.strs('arg')),
       }),
+  },
+  {
+    name: 'system propose',
+    group: 'run',
+    summary: 'Propose an action you wrote, for the person to read whole and save',
+    details: [
+      'For something they will want more than once in another program. They see its whole text in ' +
+        'To do, with Save and Dismiss. Nothing runs, and saved it is theirs alone: no session can ' +
+        'ask for it until they allow that in Settings.',
+      `Kinds: ${Object.keys(SAVED_KINDS).join(', ')}. An input comes to a script in “on run argv” ` +
+        'or “function run(argv)”, never inside its text; a command and a D-Bus call have one word ' +
+        'to a line, and {name} alone on a line is that input. At most 200 lines.',
+      'Refused without asking: a text that types or clicks in other programs, is about passwords ' +
+        'or administrator’s rights, or runs a text made only as it runs.',
+      'It asks and returns; it waits for the person a week.',
+      EXITS,
+    ],
+    args: [{ name: 'name', help: 'what the action is called' }],
+    options: [
+      {
+        name: 'kind',
+        type: 'string',
+        metavar: 'KIND',
+        required: true,
+        help: Object.keys(SAVED_KINDS).join(', '),
+      },
+      {
+        name: 'file',
+        type: 'string',
+        metavar: 'FILE',
+        help: 'its text; - or nothing for standard input',
+      },
+      {
+        name: 'input',
+        type: 'string',
+        metavar: 'NAME:TYPE',
+        multiple: true,
+        help: `one of its inputs, up to three; types: ${Object.keys(SAVED_ARG_TYPES).join(', ')}`,
+      },
+      WHY,
+      { ...WAIT, help: 'how long to wait for their answer (0 by default: it asks and returns)' },
+    ],
+    examples: [
+      'vitrine system propose "Show a folder" --kind applescript --input folder:path --file show.applescript --why "you opened the exports by hand twice"',
+    ],
+    run: async (input) =>
+      ask(
+        input,
+        {
+          action: 'propose',
+          target: input.str('name'),
+          kind: input.str('kind') as SavedKind,
+          args: inputsOf(input.strs('input')),
+          text: await textOf(input.str('file')),
+        },
+        0,
+      ),
   },
   {
     name: 'system list',

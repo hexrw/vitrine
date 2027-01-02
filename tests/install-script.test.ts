@@ -21,6 +21,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { BLOCK_END, BLOCK_START } from '../src/hooks/instructions.ts';
 import { child } from './run-cli.ts';
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-install-')));
@@ -32,6 +33,9 @@ const program = (path: string, body: string) => {
 };
 
 /** A built checkout and a Linux machine whose user service manager answers, or does not. */
+/** The block an older version wrote in Claude Code's CLAUDE.md. */
+const OLD_BLOCK = `${BLOCK_START}\n## Vitrine: show the work\n\n- A rule.\n${BLOCK_END}\n`;
+
 function machine(name: string, manager: 'answers' | 'silent') {
   const base = join(HOME, name);
   const root = join(base, 'vitrine');
@@ -43,16 +47,11 @@ function machine(name: string, manager: 'answers' | 'silent') {
   mkdirSync(home);
   mkdirSync(bin);
   mkdirSync(join(root, 'src/hooks'), { recursive: true });
-  for (const file of [
-    'install.sh',
-    'src/hooks/instructions.ts',
-    'instructions.md',
-    'instructions-short.md',
-  ]) {
+  for (const file of ['install.sh', 'src/hooks/instructions.ts']) {
     copyFileSync(resolve(import.meta.dir, '..', file), join(root, file));
   }
   writeFileSync(join(root, 'web/dist/index.html'), '');
-  // The built command: it keeps the setting of the block's form, and knows no other.
+  // The built command: it keeps the setting of what sessions are told, and knows no other.
   const form = join(base, 'form');
   program(
     join(root, 'dist/vitrine'),
@@ -112,7 +111,7 @@ esac`
     asked: () => (existsSync(asked) ? readFileSync(asked, 'utf8').trim().split('\n') : []),
     /** The machine's own programs it reached for: none. */
     reached: () => existsSync(join(base, 'real.log')),
-    // Without the block and the hooks: the hooks need the real command.
+    // Without the hooks, and with sessions told nothing: the hooks need the real command.
     install: (...args: string[]) => run(...args, '--no-instructions', '--no-hooks'),
     run,
     /** Whether the server answers once its service was started, as `vitrine doctor --server` says it. */
@@ -493,6 +492,8 @@ esac`,
 esac`,
       );
       expect((await m.run('--no-build', '--yes')).code).toBe(0);
+      // What an install from before the hooks told sessions of Vitrine left behind.
+      writeFileSync(m.memory, OLD_BLOCK);
       return m;
     };
     const bare = await installed('leftovers');
@@ -680,81 +681,103 @@ ${note('build')}`,
   }, 60_000);
 });
 
-describe("Vitrine's block in Claude Code's instructions", () => {
+describe("the block an older version wrote in Claude Code's instructions", () => {
   const OWN = '# My rules\n\nKeep it short.\n';
-  const short = readFileSync(resolve(import.meta.dir, '../instructions-short.md'), 'utf8');
-  const HEADING = short.split('\n')[0] ?? '';
-  const args = ['--no-build', '--no-service', '--no-hooks', '--yes'];
-  /** A machine whose owner has instructions of their own. */
-  const owned = (name: string) => {
+  const args = ['--no-build', '--no-service', '--yes'];
+  /** A machine whose owner has instructions of their own, with the block after them. */
+  const owned = (name: string, text = `${OWN}\n${OLD_BLOCK}`) => {
     const m = machine(name, 'silent');
     mkdirSync(join(m.home, '.claude'), { recursive: true });
-    writeFileSync(m.memory, OWN);
+    writeFileSync(m.memory, text);
     return m;
   };
+  const held = (m: { memory: string }) => readFileSync(m.memory, 'utf8');
   const listed = (out: string, words: string) =>
     out.split('\n').some((l) => l.startsWith('  ') && l.includes(words));
 
-  test('full by default, and the list says so before it is written', async () => {
-    const m = owned('block-full');
-    const ran = await m.run(...args);
-    expect(ran.code).toBe(0);
-    expect(listed(ran.out, `a Vitrine block added to ${m.memory}, in its full form`)).toBe(true);
-    const text = readFileSync(m.memory, 'utf8');
-    expect(text).toStartWith(OWN);
-    expect(text).toContain('## Vitrine: show the work instead of describing it');
-    // Again: nothing to write, so nothing is listed.
-    expect((await m.run(...args)).out).not.toContain('Vitrine block');
+  test('the list says that it goes, before anything does; a plan and a dry run change nothing', async () => {
+    const m = owned('block-listed');
+    const goes = `take the Vitrine block out of ${m.memory}, and nothing else in it, once the hooks answer`;
+    // No answer to its question: what it listed is all that happened.
+    const asked = await m.run('--no-build', '--no-service');
+    expect(asked.code).toBe(2);
+    expect(listed(asked.out, goes)).toBe(true);
+    for (const flag of ['--plan', '--dry-run']) {
+      const ran = await m.run('--no-build', '--no-service', flag);
+      expect(ran.out).toContain(`would change: the Vitrine block taken out of ${m.memory}`);
+    }
+    expect(held(m)).toBe(`${OWN}\n${OLD_BLOCK}`);
+    // Without a block there is nothing to say of it.
+    writeFileSync(m.memory, OWN);
+    expect((await m.run('--no-build', '--no-service', '--plan')).out).not.toContain(
+      'Vitrine block',
+    );
   }, 30_000);
 
-  test('the setting decides the form: short rewrites the block, off takes it out', async () => {
-    const m = owned('block-forms');
-    await m.run(...args);
-    m.choose('short');
-    const shortened = await m.run(...args);
-    expect(listed(shortened.out, 'updated, in its short form')).toBe(true);
-    const text = readFileSync(m.memory, 'utf8');
-    expect(text).toContain(`\n${HEADING}\n`);
-    expect(text).not.toContain('show the work instead of describing it');
-    m.choose('off');
-    const off = await m.run(...args);
-    expect(listed(off.out, `remove the Vitrine block from ${m.memory}`)).toBe(true);
-    expect(readFileSync(m.memory, 'utf8')).toBe(OWN);
+  test('the command that writes the hooks takes it out; what it says is passed on', async () => {
+    const m = owned('block-moved');
+    const command = join(m.root, 'dist/vitrine');
+    const says = (line: string) =>
+      program(
+        command,
+        `case "$*" in
+  *--plan*) ;;
+  "hooks install "*) echo 'changed: settings.json'; echo '${line}' ;;
+  "settings get "*) exit 2 ;;
+esac`,
+      );
+    says('instructions kept: the Vitrine block stays: no answer');
+    const stays = await m.run(...args);
+    expect(stays.code).toBe(0);
+    expect(stays.err).toContain('note: the Vitrine block stays: no answer');
+    says('instructions: the Vitrine block taken out');
+    const goes = await m.run(...args);
+    expect(goes.out).toContain('changed: the Vitrine block taken out');
+    // The script itself touches the file in neither.
+    expect(held(m)).toBe(`${OWN}\n${OLD_BLOCK}`);
   }, 30_000);
 
-  test('--no-instructions turns the setting off, so an update without it writes no block', async () => {
-    const m = owned('block-none');
+  test('no install writes a block, and --no-hooks keeps the one that is there', async () => {
+    const without = owned('block-none', OWN);
+    expect((await without.run(...args)).code).toBe(0);
+    const told = await without.run(...args, '--no-hooks');
+    expect(told.out).toContain('sessions are told nothing of Vitrine unless its hooks');
+    expect(held(without)).toBe(OWN);
+    const m = owned('block-kept-hooks');
+    const ran = await m.run(...args, '--no-hooks');
+    expect(ran.out).toContain(`kept the Vitrine block in ${m.memory}`);
+    expect(listed(ran.out, 'the Vitrine block')).toBe(false);
+    expect(held(m)).toBe(`${OWN}\n${OLD_BLOCK}`);
+  }, 30_000);
+
+  test('markers changed by hand: the file is left alone, and the install says so', async () => {
+    const text = `${OWN}\n${OLD_BLOCK.replace('<!-- vitrine:end -->\n', '')}`;
+    const m = owned('block-by-hand', text);
+    const plan = await m.run('--no-build', '--no-service');
+    expect(listed(plan.out, `leave ${m.memory} alone`)).toBe(true);
     const ran = await m.run(...args, '--no-instructions');
     expect(ran.code).toBe(0);
-    expect(m.form()).toBe('off');
-    expect(ran.out).toContain('changed: the setting "Instructions for Claude": off');
-    expect(readFileSync(m.memory, 'utf8')).toBe(OWN);
-    // The store is there from now on (the stub makes none itself).
-    m.choose('off');
-    const update = await m.run(...args);
-    expect(update.out).not.toContain('Vitrine block');
-    expect(readFileSync(m.memory, 'utf8')).toBe(OWN);
+    expect(ran.err).toContain('were changed by hand');
+    expect(held(m)).toBe(text);
   }, 30_000);
 
-  test('--no-instructions with a block there: the list says it goes before it does', async () => {
+  test('--no-instructions turns the setting off and takes the block out, with a copy', async () => {
     const m = owned('block-gone');
-    await m.run(...args);
-    // No answer to its question: what it listed is all that happened.
     const asked = await m.run('--no-build', '--no-service', '--no-hooks', '--no-instructions');
     expect(asked.code).toBe(2);
     expect(listed(asked.out, `remove the Vitrine block from ${m.memory}`)).toBe(true);
-    expect(readFileSync(m.memory, 'utf8')).toContain('<!-- vitrine:start');
+    expect(held(m)).toContain('<!-- vitrine:start');
     expect(m.form()).toBeNull();
-    const ran = await m.run(...args, '--no-instructions');
+    const ran = await m.run(...args, '--no-hooks', '--no-instructions');
     expect(ran.code).toBe(0);
-    expect(readFileSync(m.memory, 'utf8')).toBe(OWN);
+    expect(ran.out).toContain('changed: the setting "Instructions for Claude": off');
     expect(m.form()).toBe('off');
+    expect(held(m)).toBe(OWN);
+    expect(readFileSync(`${m.memory}.vitrine-backup`, 'utf8')).toBe(`${OWN}\n${OLD_BLOCK}`);
   }, 30_000);
 
   test('a dry run with --no-instructions changes neither the setting nor the file', async () => {
     const m = owned('block-dry');
-    await m.run(...args);
-    const before = readFileSync(m.memory, 'utf8');
     const ran = await m.run(
       '--no-build',
       '--no-service',
@@ -764,15 +787,17 @@ describe("Vitrine's block in Claude Code's instructions", () => {
     );
     expect(ran.out).toContain('would change: the setting "Instructions for Claude": off');
     expect(m.form()).toBeNull();
-    expect(readFileSync(m.memory, 'utf8')).toBe(before);
+    expect(held(m)).toBe(`${OWN}\n${OLD_BLOCK}`);
   }, 30_000);
 
-  test('--uninstall --no-instructions leaves the block that is there', async () => {
-    const m = owned('block-kept');
-    await m.run(...args);
-    const before = readFileSync(m.memory, 'utf8');
-    await m.run('--uninstall', '--yes', '--no-service', '--no-hooks', '--no-instructions');
-    expect(readFileSync(m.memory, 'utf8')).toBe(before);
+  test('--uninstall takes it out, and leaves it with --no-instructions', async () => {
+    const m = owned('block-uninstall');
+    const args = ['--uninstall', '--yes', '--no-service', '--no-hooks'];
+    await m.run(...args, '--no-instructions');
+    expect(held(m)).toBe(`${OWN}\n${OLD_BLOCK}`);
+    const ran = await m.run(...args);
+    expect(ran.out).toContain(`changed: Vitrine block removed from ${m.memory}`);
+    expect(held(m)).toBe(OWN);
   }, 30_000);
 });
 

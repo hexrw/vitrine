@@ -1,14 +1,17 @@
 // One routine beside the list, or under its line, or as a page of its own on a phone: its name and
 // when it runs next, its actions (the rest in its menu), what it runs, by which rules, and its runs.
-// A proposal shows what it would run with, Edit before Accept.
+// A proposal shows what it would run with, its check whole, Edit before Accept.
 import type { RoutineView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { lazy, Suspense } from 'react';
 import { routineQuery } from '@/api/routines';
 import { CodeBlock } from '@/components/code-block';
+import { UNDER_ROW } from '@/components/group-list';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
+import { loadRoutineMemory } from '@/lazy';
 import {
   ROUTINE_DETAIL as D,
   ROUTINE_ACTIONS,
@@ -26,6 +29,8 @@ import {
 import { cn } from '@/lib/utils';
 import { ROUTINE_ICONS } from './routine-icons';
 import { RoutineRuns } from './routine-runs';
+
+const RoutineMemory = lazy(() => loadRoutineMemory().then((m) => ({ default: m.RoutineMemory })));
 
 /** The heading the focus goes to when a line is opened by a key. */
 export const DETAIL_TITLE = 'routine-detail-title';
@@ -64,13 +69,13 @@ export function RoutineDetail({
       data-routine-detail={r.id}
       className={cn(
         'min-w-0 flex-1',
-        under ? 'mb-2 border-b pl-5' : 'min-h-0 overflow-y-auto overflow-x-hidden',
+        under ? UNDER_ROW : 'min-h-0 overflow-y-auto overflow-x-hidden',
       )}
     >
       <div
         className={cn(
           'grid max-w-[52rem] grid-cols-[minmax(0,1fr)] gap-5',
-          under ? 'px-2 pt-2 pb-5' : 'px-6 pt-4 pb-10 phone:px-4',
+          !under && 'px-6 pt-4 pb-10 phone:px-4',
         )}
       >
         <header className="grid gap-2">
@@ -132,6 +137,15 @@ export function RoutineDetail({
             />
           </div>
         </header>
+        {r.check && (
+          <CodeBlock
+            code={r.check.command}
+            language={null}
+            label={D.check}
+            copies={D.copiesCheck}
+            className={WRAPS}
+          />
+        )}
         {code && (
           <CodeBlock
             code={code}
@@ -148,7 +162,7 @@ export function RoutineDetail({
             {D.facts}
           </h3>
           <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-            {routineFacts(r).map((f) => (
+            {routineFacts(r, fmt).map((f) => (
               <div key={f.key} data-routine-fact={f.key} className="contents">
                 <dt className="text-muted-foreground">{f.label}</dt>
                 <dd
@@ -160,6 +174,11 @@ export function RoutineDetail({
             ))}
           </dl>
         </section>
+        {r.long && r.state !== 'proposed' && (
+          <Suspense fallback={null}>
+            <RoutineMemory routineId={r.id} />
+          </Suspense>
+        )}
         {r.state !== 'proposed' && (
           <RoutineRuns name={r.name} runs={data?.runs} now={now} fmt={fmt} />
         )}

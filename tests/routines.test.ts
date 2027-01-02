@@ -31,7 +31,10 @@ import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import { listInbox } from '../src/core/inbox.ts';
 import { forgetDraft, keepDraft } from '../src/core/kept-drafts.ts';
 import { unarchive } from '../src/core/lifecycle.ts';
+import { writeLoad } from '../src/core/load-file.ts';
+import { forgetReadMark, keepReadMarks } from '../src/core/read-marks.ts';
 import { resultLine } from '../src/core/replies.ts';
+import { scriptEnv } from '../src/core/routine-script.ts';
 import {
   acceptProposal,
   addRoutineRun,
@@ -48,6 +51,7 @@ import {
   nextTimes,
   outputTail,
   pauseRoutine,
+  RESULT_RULE,
   replyKept,
   replyNotice,
   restoreRoutine,
@@ -62,7 +66,6 @@ import {
   runView,
   saidResult,
   scheduleRetry,
-  scriptEnv,
   skipNext,
   toldWhenDone,
   unskip,
@@ -73,6 +76,7 @@ import { createWake } from '../src/core/schedule-store.ts';
 import * as schema from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { createTeam, goOnTeam, pauseTeam } from '../src/core/teams.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
 import { daemonCalls, Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
@@ -615,7 +619,7 @@ describe('a session routine', () => {
     expect(daemon.created[0]?.cwd).toBe(FOLDER);
     expect(daemon.created[0]?.title).toBe('Daily review · Wed 16 Dec 09:00');
     expect(daemon.created[0]?.prompt).toBe(
-      `Review what changed on 2026-12-16. Last time: none yet\n\nVitrine's rule for this run: ${ACCESS_RULE}`,
+      `Review what changed on 2026-12-16. Last time: none yet\n\nVitrine's rule for this run: ${ACCESS_RULE}\n\n${RESULT_RULE}`,
     );
     const [run] = runsOf(db, r.id);
     expect(run).toMatchObject({ outcome: 'running', trigger: 'schedule' });
@@ -685,6 +689,28 @@ describe('a session routine', () => {
     expect(daemon.created).toHaveLength(1);
     expect(daemon.typed.map((x) => x.id)).toEqual([first?.hostedId as string]);
     expect(daemon.typed[0]?.text).toContain('Last time: Wed 16 Dec 09:00, done');
+  });
+
+  test('continued, its session’s team paused: it runs once the team goes on, late or not', async () => {
+    const r = createRoutine(db, daily({ sessionMode: 'continued', missed: 'skip' }), T0);
+    const s = scheduler();
+    clock.now = NINE + 1000;
+    await tick(s);
+    const id = runsOf(db, r.id)[0]?.hostedId as string;
+    await finish(s, id);
+    const team = createTeam(
+      db,
+      { name: 'Shop', lead: id, members: [id] },
+      { by: 'owner', move: true, most: 12 },
+      T0,
+    );
+    pauseTeam(db, team, 'owner', null, clock.now);
+    await jump(s, NINE + 24 * HOUR - 5 * MINUTE);
+    await advance(s, 3 * HOUR);
+    expect(daemon.typed).toEqual([]);
+    goOnTeam(db, team, clock.now);
+    await advance(s, MINUTE);
+    expect(daemon.typed.map((x) => x.id)).toEqual([id]);
   });
 
   test('a question makes it wait on the owner: its time stops, and after an hour the Inbox says so once', async () => {
@@ -1213,6 +1239,77 @@ describe('limits', () => {
     expect(routineEntries(db, third.id, ['active'])[0]?.why).toBe('at-once');
   });
 
+  /** The load as the server last said it, a moment ago; null: nothing said. */
+  const machine = (heldSince: number | null) => {
+    writeLoad({
+      level: heldSince === null ? 'fine' : 'critical',
+      since: heldSince,
+      reasons: heldSince === null ? [] : ['cpu'],
+      load1: 31,
+      load5: 20,
+      cores: 4,
+      strainedAt: 8,
+      criticalAt: 16,
+      memory: 'ok',
+      swapUsedMb: 0,
+      swapGrewMb: 0,
+      heldSince,
+      at: Date.now(),
+    });
+  };
+
+  test('under load a due run waits, is told once, and runs when it is over: held is not missed', async () => {
+    const r = createRoutine(db, daily({ missed: 'skip' }), T0);
+    const s = scheduler();
+    try {
+      machine(Date.now() - 1000);
+      await jump(s, NINE);
+      await tick(s);
+      expect(daemon.created).toEqual([]);
+      expect(runsOf(db, r.id)).toEqual([]);
+      expect(routineEntries(db, r.id, ['active'])[0]?.why).toBe('load');
+      expect(
+        db.sqlite.query("SELECT title, count FROM notifications WHERE kind = 'start-held'").all(),
+      ).toEqual([{ title: 'Held: this machine is under load (load 31)', count: 1 }]);
+      // The owner's own Run now is never held.
+      const own = createRoutine(db, daily({ name: 'Own', when: { kind: 'demand' } }), T0);
+      expect(await s.routines.runNow(own.id)).toHaveProperty('run');
+      // An hour on, past what counts as late, on a clock that never stopped.
+      for (let i = 0; i < 40; i++) {
+        clock.now += 100_000;
+        await tick(s);
+      }
+      machine(null);
+      clock.now += 15_000;
+      await tick(s);
+      expect(runsOf(db, r.id)[0]).toMatchObject({
+        outcome: 'running',
+        late: 1,
+        why: 'late: this machine was under load',
+      });
+    } finally {
+      rmSync(join(HOME, 'machine-load.json'), { force: true });
+    }
+  });
+
+  test('a run over the cap on started sessions is refused with why; your Run now is not', async () => {
+    setSettings(db, { startedSessionsEach: 1 });
+    const r = createRoutine(db, daily(), T0);
+    const s = scheduler();
+    await jump(s, NINE);
+    const first = runsOf(db, r.id)[0];
+    expect(first?.outcome).toBe('running');
+    // Its session still works; another routine's run is another starter's.
+    setSettings(db, { startedSessionsAtOnce: 1 });
+    const other = createRoutine(db, daily({ name: 'Other' }), clock.now);
+    await jump(s, NINE + 24 * HOUR);
+    expect(runsOf(db, other.id)[0]).toMatchObject({
+      outcome: 'refused',
+      why: expect.stringContaining('1 of 1'),
+    });
+    expect(await s.routines.runNow(other.id)).toHaveProperty('run');
+  });
+
   test('after downtime: ask records a missed run and asks; late-once runs late; skip skips', async () => {
     const ask = createRoutine(db, daily({ name: 'Ask', missed: 'ask' }), T0);
     const late = createRoutine(db, daily({ name: 'Late' }), T0);
@@ -1421,6 +1518,11 @@ describe('the sessions of old runs', () => {
       'Keep awake': column('hosted_sessions', 'keep_awake', 1),
       pinned: column('sessions', 'pinned_at', T0),
       'opened within the hour': column('hosted_sessions', 'last_attached_at'),
+      'read within the hour, without a terminal': (id) => {
+        db.sqlite.query("UPDATE hosted_sessions SET backing = 'chat' WHERE id = ?").run(id);
+        keepReadMarks(db, { now: clock.now, sessions: { [id]: clock.now } }, clock.now);
+        return () => forgetReadMark(db, id);
+      },
       'a wake-up it asked for': (id, sid) => {
         createWake(db, {
           id: `s-${id}`,

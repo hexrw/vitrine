@@ -7,13 +7,17 @@ import { boardQuery, daysQuery } from '@/api/queries';
 import { EmptyState } from '@/components/empty-state';
 import { KindIcon } from '@/components/kind-icon';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { GROUP_HEADING, GROUP_NOTE } from '@/components/page-group';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PullRequestChips } from '@/components/work-chips';
 import { PullRequestHover } from '@/components/work-hover';
 import { SessionWorkLine } from '@/components/work-line';
+import { OwnMark } from '@/features/board/own-mark';
+import { cardTint } from '@/features/terminal/session-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useMarks } from '@/hooks/use-marks';
 import { useNow } from '@/hooks/use-now';
 import { type DayEntry, dayEntries, dayLanes, milestoneAnchor } from '@/lib/day-lanes';
 import { addDays, dayTitle, isoDay, olderRange, weeksToReach } from '@/lib/days';
@@ -59,7 +63,7 @@ function Lanes({ day }: { day: Day }) {
   return (
     <figure
       aria-label={`The day's sessions on one clock, from ${time(layout.start)} to ${time(layout.end)}`}
-      className="card mt-3 hidden px-4 pt-3 pb-2 md:block"
+      className="card mt-1 hidden px-4 pt-3 pb-2 md:block"
     >
       <div className="grid grid-cols-[minmax(9rem,14rem)_minmax(0,1fr)] gap-x-4">
         <div />
@@ -236,7 +240,7 @@ function EntryLine({
           to="/s/$id"
           params={{ id: sessionId }}
           hash="activity"
-          className="col-start-2 min-w-0 truncate font-mono text-muted-foreground text-xs no-underline hover:underline sm:col-start-auto"
+          className="col-start-2 min-w-0 truncate font-mono text-muted-foreground text-xs no-underline hover:underline phone:py-3 sm:col-start-auto"
         >
           {last?.text}
         </Link>
@@ -274,7 +278,7 @@ function EntryLine({
           to="/s/$id"
           params={{ id: m.sessionId }}
           hash={anchor ?? undefined}
-          className="col-start-2 min-w-0 truncate text-foreground no-underline hover:underline sm:col-start-auto"
+          className="col-start-2 min-w-0 truncate text-foreground no-underline hover:underline phone:py-3 sm:col-start-auto"
         >
           {/* An interrupt has no words of its own: the link still says where it goes. */}
           {text || <span className="text-muted-foreground">Open in the session</span>}
@@ -300,7 +304,7 @@ function PullRequestMilestone({
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className="min-w-0 truncate text-foreground no-underline hover:underline"
+      className="min-w-0 truncate text-foreground no-underline hover:underline phone:py-3"
     >
       {text || pr?.title || url}
     </a>
@@ -320,6 +324,8 @@ function SessionDay({ session, milestones }: { session: DaySession; milestones: 
   const [all, setAll] = useState(false);
   // The board's card says where the session's ticket and pull requests stand.
   const card = useQuery(boardQuery).data?.sessions.find((s) => s.id === session.sessionId);
+  const markOf = useMarks().card;
+  const mark = card && markOf(card);
   const entries = dayEntries(milestones);
   const shown = all ? entries : entries.slice(0, ENTRIES_SHOWN);
   const figures = [
@@ -332,18 +338,19 @@ function SessionDay({ session, milestones }: { session: DaySession; milestones: 
     session.items > 0 ? count(session.items, 'item', 'items') : null,
   ].filter((f) => f !== null);
   return (
-    <li className="card min-w-0 card-pad-compact">
+    <li className="entry-card min-w-0 card-pad-compact" style={mark && cardTint(mark)}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <Link
           to="/s/$id"
           params={{ id: session.sessionId }}
-          className="flex min-w-0 max-w-full items-center gap-2 font-semibold text-foreground no-underline hover:underline"
+          className="flex min-w-0 max-w-full items-center gap-2 font-[500] text-foreground no-underline hover:underline phone:min-h-11"
         >
+          {mark && <OwnMark mark={mark} className="size-[1.125rem]" />}
+          <span className="truncate text-base">{sessionLabel(session)}</span>
           <StatusDot status={session.status} className="size-2" />
-          <span className="truncate">{sessionLabel(session)}</span>
         </Link>
         {session.project && (
-          <span className="text-muted-foreground text-sm">{session.project}</span>
+          <span className="text-muted-foreground text-xs">{session.project}</span>
         )}
         <span className="ml-auto text-muted-foreground text-xs tabular-nums">
           {session.firstAt && session.lastAt
@@ -392,14 +399,18 @@ function DaySection({ day, today }: { day: Day; today: string }) {
     (a, b) => (a.firstAt ?? Number.MAX_SAFE_INTEGER) - (b.firstAt ?? Number.MAX_SAFE_INTEGER),
   );
   return (
-    <section aria-labelledby={`day-${day.day}`} className="mt-8 first:mt-6">
+    <section aria-labelledby={`day-${day.day}`} className="mt-6">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 id={`day-${day.day}`} tabIndex={-1} className="scroll-mt-20 type-section outline-none">
+        <h2
+          id={`day-${day.day}`}
+          tabIndex={-1}
+          className={cn(GROUP_HEADING, 'scroll-mt-20 pr-0 outline-none')}
+        >
           {title}
         </h2>
-        {title !== long && <span className="text-muted-foreground text-sm">{long}</span>}
+        {title !== long && <span className="text-muted-foreground text-xs">{long}</span>}
         {day.sessions.length > 0 && (
-          <span className="ml-auto text-muted-foreground text-sm tabular-nums">
+          <span className="fact ml-auto pr-3 phone:ml-0 phone:pl-3">
             {count(day.sessions.length, 'session', 'sessions')}
             {day.workMs > 0 && ` · ${duration(day.workMs)} working time`}
             {(day.agentMs ?? 0) > day.workMs &&
@@ -410,17 +421,17 @@ function DaySection({ day, today }: { day: Day; today: string }) {
         )}
       </header>
       {day.sessions.length === 0 ? (
-        <p className="mt-2 text-muted-foreground">No session worked this day.</p>
+        <p className="card mt-1 px-3 py-2.5 text-muted-foreground">No session worked this day.</p>
       ) : (
         <>
           <Lanes day={day} />
           {day.omitted > 0 && (
-            <p className="mt-2 text-muted-foreground text-xs">
+            <p className={cn(GROUP_NOTE, 'mt-2')}>
               A busy day: {day.omitted} smaller moments are left out; each session's page has them
               all.
             </p>
           )}
-          <ol className="mt-3 grid gap-3">
+          <ol className="mt-2 grid gap-2">
             {sessions.map((s) => (
               <SessionDay
                 key={s.sessionId}
@@ -470,21 +481,19 @@ export function DaysPage() {
   });
 
   return (
-    <PageFrame crumb="Day by day" underBoard={false}>
+    <PageFrame crumb="Day by day" underBoard={false} ground="grouped">
       <PageTitle>Day by day</PageTitle>
-      <p className="mt-1 text-muted-foreground">
-        What every session did, in order, across projects.
-      </p>
+      <p className={GROUP_NOTE}>What every session did, in order, across projects.</p>
       {!first?.data ? (
         first?.error ? (
           <EmptyState icon={CalendarDays} title="The days could not be loaded">
             <p>The server said: {first.error.message}</p>
           </EmptyState>
         ) : (
-          <div role="status" aria-label="Loading the days" className="mt-6 grid gap-3">
+          <div role="status" aria-label="Loading the days" className="mt-6 grid gap-2">
             <Skeleton className="h-6 w-40" />
-            <Skeleton className="h-40 rounded-2xl" />
-            <Skeleton className="h-24 rounded-2xl" />
+            <Skeleton className="h-40 rounded-xl" />
+            <Skeleton className="h-24 rounded-xl" />
           </div>
         )
       ) : (

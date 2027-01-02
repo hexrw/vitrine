@@ -242,6 +242,8 @@ export const TERMINAL = {
   groupCount: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
   unseen: 'New since you last looked',
   activeAgo: (when: string) => `Last active ${when}`,
+  /** The first sentence of the last thing it said, in full, in its row's tooltip. */
+  saidLast: (words: string) => `Said last: “${words}”`,
   /** A short time back (shortAgo's 3h, 2d) as words. */
   ago: (short: string) => `${short} ago`,
   justNow: 'just now',
@@ -278,6 +280,8 @@ export const TERMINAL = {
   resume: 'Resume',
   stop: 'Stop',
   rename: 'Rename',
+  /** Under the name's field where it is a dialog's (a phone), not a row's. */
+  saveName: 'Save',
   remove: 'Remove',
   retry: 'Try again',
   /** The open session's bar, a toolbar, to a screen reader. */
@@ -330,7 +334,7 @@ export const TERMINAL = {
   exitedNote: (how: string) =>
     `${how}: this is its last screen. Resuming starts Claude again here.`,
   removedTitle: 'This session was removed',
-  removedBody: 'Its terminal and record are gone; Claude’s own transcript stays.',
+  removedBody: 'Its record here is gone; Claude’s own transcript stays.',
   notFoundTitle: 'Session not found',
   notFoundBody:
     'No session in Vitrine has this id: the link may be cut short or mistyped. The list shows every session.',
@@ -541,7 +545,7 @@ export const TERMINAL = {
   // option's own words)
   startOptions: 'Start options',
   startOptionsAbout: 'Change how Claude Code starts for this session',
-  /** The part's first row, while the setting sdkSessions is on: a terminal or the Agent SDK. */
+  /** The part's first row: a terminal or the Agent SDK, which the setting sdkSessions turns on. */
   startRunsIn: 'Runs in',
   /** The row of the model, for either kind; its choices are SESSION_MODELS. */
   startModel: 'Model',
@@ -649,18 +653,13 @@ export const TERMINAL = {
   notifications: 'Notifications',
   browserNotifications: 'Browser notifications',
   browserNotificationsHint:
-    'In this browser only: when a session running in Vitrine needs you, or finishes a turn, while this page is in the background.',
+    'In this browser only: an open page shows them, with the session’s picture, while the desktop app does not. No buttons: a browser has none for a page.',
   /** The same on a paired device, which hears nothing while its page is in the background. */
   browserNotificationsOnDevice:
-    'On a paired device they never come: notifications show on the Mac.',
+    'In a browser on a paired device they never come: notifications show on the Mac, and in Vitrine’s iPhone app.',
   browserBlocked:
     'The browser blocks notifications for this page: allow them in its site settings.',
   browserUnsupported: 'This browser cannot show notifications.',
-  systemNotifications: 'System notifications',
-  systemNotificationsHint:
-    'From the session daemon, on the machine Vitrine runs on: the same moments, whether a page is open or not.',
-  needsYouNotice: (title: string) => `${title} needs you`,
-  finishedNotice: (title: string) => `${title} finished its turn`,
 } as const;
 
 /**
@@ -685,6 +684,9 @@ export const RUNS_IN = {
   /** The same Claude session goes on in the other kind (lib/kind-switch.ts). */
   withoutTerminal: 'Continue without a terminal',
   inTerminal: 'Continue in a terminal',
+  /** Under New session's row while the setting sdkSessions is off: a line, its end the way there. */
+  isOff: 'The Agent SDK is off:',
+  turnOn: 'turn on in Settings',
   /** Why the first cannot be chosen while the setting sdkSessions is off. */
   off: 'Off: turn on Sessions through the Agent SDK in Settings, Sessions',
   /** A server without the route. */
@@ -871,6 +873,7 @@ export const SLOT = {
     granted: (name: string, what: string) => `${name} got it for ${what}`,
     refused: (name: string, what: string) => `${name} was told to wait (${what})`,
     waiting: (name: string) => `${name} joined the queue`,
+    dropped: (name: string) => `${name} left the queue: it stopped asking`,
     released: (name: string, by: string) =>
       by === 'by the owner'
         ? `You released ${name}’s hold`
@@ -905,6 +908,8 @@ export const SLOT = {
   patterns: 'Patterns',
   patternsHint:
     'One regular expression a line, matched against each command of a shell line, with wrappers such as npx, nohup and FOO=1 left out.',
+  repositoryTests:
+    'A repository can also list its own heavy test files in .vitrine/heavy-tests.txt, one path a line.',
   savePatterns: 'Save',
   resetPatterns: 'Back to the defaults',
   editPatterns: 'Edit',
@@ -950,6 +955,9 @@ export const LIFECYCLE = {
   // Keep awake: one session never put to sleep for being idle; not Keep this Mac awake (KEEP_MAC_AWAKE).
   keepAwake: 'Keep awake',
   keepAwakeOn: 'Kept awake: never put to sleep for being idle',
+  /** Over Keep awake in its menu: what it does, and that it is not the Mac's own sleep. */
+  keepAwakeAbout:
+    'Vitrine never puts this session to sleep for being idle, so it stays loaded and takes memory. The Mac itself still sleeps: Keep this Mac awake, in Settings, Sessions, holds that off.',
   /** The mark on its row and bar, its tooltip and its name for a screen reader. */
   keptAwakeMark: (hours: number) =>
     `Kept awake: not put to sleep after ${hours} h idle, as others are. Keep awake in its menu turns it off.`,
@@ -1013,7 +1021,7 @@ export const LIFECYCLE = {
 export const COMPACT_NOW = {
   action: 'Compact',
   title: (name: string) => `Compact “${name}”?`,
-  body: 'Claude Code replaces the conversation so far with a summary, so the next turns read less. The terminal shows it as it goes.',
+  body: 'Claude Code replaces the conversation so far with a summary, so the next turns read less. The chat says when it is done.',
   focus: 'Focus',
   focusPlaceholder: 'What the summary keeps in view (optional)',
   focusHint: 'One line; Claude Code’s own summary when left empty.',
@@ -1028,6 +1036,38 @@ export const COMPACT_NOW = {
     waits: 'It waits on you: answer it first',
     scheduled: 'A compaction of it is already scheduled',
   },
+} as const;
+
+/**
+ * Start fresh from the handoff (docs/compaction.md): the entry beside Compact, its dialog, and what
+ * the two sessions say of each other.
+ */
+export const FRESH = {
+  action: 'Start fresh from the handoff…',
+  /** Under the entry and beside the page's button. */
+  note: (written: string) => `A new session reads the handoff written ${written}`,
+  title: (name: string) => `Start fresh from the handoff of “${name}”?`,
+  body: 'A new session starts in the same folder, with the same model and start options. This one stays as it is.',
+  knows: 'The new session knows',
+  handoff: (written: string) => `The handoff, written ${written}`,
+  goals: 'The goal and what is still open on this session’s card',
+  knowsNot: 'It does not know',
+  conversation: 'The conversation itself',
+  since: 'What happened here after the handoff was written',
+  /** For a long-living session: two would go on with one piece of work. */
+  long: 'This session is long-living and goes on by itself. Pause it when the new one takes its place.',
+  start: 'Start fresh',
+  cancel: 'Cancel',
+  failed: 'Could not start it',
+  started: (name: string) => `Started fresh from “${name}”`,
+  openBefore: 'Open the one before',
+  /** On the row of the one before, at rest, and in its details. */
+  row: (title: string | null) => `Continued in ${title ? `“${title}”` : 'a new session'}`,
+  /** On its page and on the new one's, before the other's title. */
+  continuedIn: (when: string) => `Continued at ${when} in`,
+  continuedFrom: 'Started fresh from the handoff of',
+  unnamed: 'a new session',
+  gone: 'a session Vitrine does not have',
 } as const;
 
 /** A session's permission prompts accepted by themselves (Settings, Permission prompts). */
@@ -1051,6 +1091,10 @@ export const AUTO = {
     `It will answer: ${what.charAt(0).toLowerCase()}${what.slice(1)}, after ${seconds === 0 ? 'no wait' : `${seconds} s`}. Questions, plans and what the never list holds still wait for you.`,
   confirm: 'Switch on',
   cancel: 'Cancel',
+  /** The other switch, there while the setting "Decline what nobody answers" is on. */
+  declineLabel: 'Decline prompts while I am away',
+  declined: (title: string) => `${title}: prompts are declined while you are away`,
+  leftWaiting: (title: string) => `${title}: prompts wait for you`,
 } as const;
 
 /**
@@ -1220,7 +1264,8 @@ export const NO_CLAUDE = {
 
 /**
  * Rewind to before this (docs/sessions.md): a session goes on from just before one of the owner's prompts,
- * in a copy. Restore files is Claude Code's own menu, in the terminal.
+ * in a copy. Restore files is Claude Code's own menu in a terminal; in a session without one the page
+ * lists what would change and asks (`files`).
  */
 export const REWIND = {
   action: 'Rewind to before this',
@@ -1251,8 +1296,28 @@ export const REWIND = {
     'This types /rewind in the terminal and shows it: Claude Code’s own menu there offers to restore the files it edited since a prompt. Vitrine does not change files itself.',
   restoreGo: 'Open the menu',
   restoreFailed: 'Could not open Claude Code’s menu',
-  noTerminal: 'Only in a session that runs in a terminal',
   asleep: 'The session is asleep: wake it first',
+  olderDaemon: 'After a restart of the session daemon, which is older than this',
+  files: {
+    title: 'Restore files to how they were?',
+    body: (words: string) =>
+      `The files Claude changed with its tools since “${words}” go back to how they were at that prompt. The conversation stays as it is.`,
+    reading: 'Looking at what would change',
+    list: 'Files that would change',
+    counted: (files: number, back: number, gone: number) =>
+      `${files === 1 ? '1 file' : `${files} files`}: ${back === 1 ? '1 line comes' : `${back} lines come`} back, ${gone === 1 ? '1 goes' : `${gone} go`}`,
+    more: (n: number) => `and ${n} more`,
+    /** What a person loses by it. */
+    lost: 'What you changed in these files yourself since then goes too, and Vitrine keeps no copy. What a command changed stays as it is.',
+    go: (n: number) => (n === 1 ? 'Restore 1 file' : `Restore ${n} files`),
+    close: 'Close',
+    failed: 'Could not restore the files',
+    done: (n: number) => (n === 1 ? 'Restored 1 file.' : `Restored ${n} files.`),
+    left: (n: number) =>
+      n === 1
+        ? '1 file was left as it is: it is a link, or behind one.'
+        : `${n} files were left as they are: they are links, or behind one.`,
+  },
 } as const;
 
 /**
@@ -1266,6 +1331,19 @@ export const WAKE_UP = {
   /** The row's and the bar's mark, short: the time it wakes. */
   wakes: (when: string) => `Wakes ${when}`,
   due: 'Wake-up due',
+  /** One that waits for something to happen: its row's second line, the page's, and the mark. */
+  waitsFor: (what: string, until: string) => `Waits for ${what}, until ${until}`,
+  waitShort: (until: string) => `until ${until}`,
+  waitDetail: (o: { what: string; when: string; note: string; how: string; cost: string | null }) =>
+    `Waits for ${o.what}, until ${o.when} at the latest, then wakes ${o.how}, with its own note: “${o.note}”.${o.cost ? ` ${o.cost}` : ''}`,
+  /** What the last look at it saw, or why it could not be made. */
+  lastLook: (when: string, said: string) => `Last look ${when}: ${said}`,
+  lookFailed: (when: string, said: string) => `The last look, ${when}, failed: ${said}`,
+  waitCheck: 'Runs by itself, with no model:',
+  waitNote: 'Vitrine looks by itself, no model runs. At the last moment it wakes anyway.',
+  /** On the calendar, at its last moment. */
+  waitEnds: (what: string, note: string) => `Waits for ${what} until now at the latest: ${note}`,
+  cancelWait: 'Cancel what it waits for',
   /** Its state when due and not delivered. */
   dueWaiting: 'Wake-up due, waiting for you',
   dueWorking: 'Wake-up due, waiting for it to finish',
@@ -1280,6 +1358,7 @@ export const WAKE_UP = {
     draft: 'your unsent text in its box',
     'at-once': 'three woken sessions work already',
     starts: 'enough wake-ups went out in the last ten minutes',
+    load: 'this machine is under load',
     'waits-on-you': 'it waits on you',
     off: 'scheduling is off',
     missed: 'missed while this Mac slept for over a week',
@@ -1287,7 +1366,16 @@ export const WAKE_UP = {
     'day-spend': 'today’s spend for scheduled work is reached',
     'wake-spend': 're-reading it would cost more than a wake-up may',
     failed: 'the note could not be typed',
+    'plan-share': 'your plan’s limits',
+    'limit-again': 'the plan limit stopped it again right after it carried on',
+    'no-reset': 'when the plan limit resets is not known',
+    paused: 'its long-living session is paused, or it is quiet hours',
+    bound: 'its long-living session reached its budget or your plan’s pace',
+    'team-paused': 'its team is paused',
   } as Record<string, string>,
+  /** Due, and held so that some of the 5-hour window stays the person's. */
+  dueHeld: (until: string | null) =>
+    until ? `Waits for your plan’s limits until ${until}` : 'Waits for your plan’s limits',
   /** The same for one in a branch. */
   branchFailed: 'the branch could not be made',
   /** How it wakes. */
@@ -1296,6 +1384,7 @@ export const WAKE_UP = {
     compacted: 'compacted first',
     fresh: 'as a fresh session',
     branch: 'as a branch',
+    start: 'starts a session',
   } as Record<string, string>,
   /** What the wake will read again. */
   rereads: (tokens: string) => `re-reads ${tokens}`,
@@ -1318,6 +1407,33 @@ export const WAKE_UP = {
   setBy: (who: string, when: string) =>
     `Set by ${who === 'session' ? 'this session' : who} ${when}`,
   chain: (n: number) => `wake-up ${n} in a row`,
+  /** One Vitrine made: a plan limit stopped the session (docs/scheduling.md). */
+  limit: {
+    stopped: 'Stopped by the plan limit',
+    carriesOn: (when: string) => `Stopped by the plan limit; carries on at ${when}`,
+    /** On its row, where the time must not be cut. */
+    row: (when: string) => `Plan limit; carries on at ${when}`,
+    detail: (o: { stopped: string; when: string; in: string; cost: string | null }) =>
+      `A plan limit stopped it at ${o.stopped}. Vitrine tells it to go on at ${o.when} (${o.in}), a minute after the reset.${o.cost ? ` ${o.cost}` : ''}`,
+    setBy: (when: string) => `Set by Vitrine ${when}`,
+    now: 'Carry on now',
+    nowNote: 'Types the prompt to go on now, whatever the caps and the limit',
+    cancel: 'Do not carry on after the limit',
+    carriedOn: 'Told to carry on',
+    /** The palette's entry for each session that waits for a limit's reset. */
+    palette: (title: string) => `Carry on now, before the plan limit resets: ${title}`,
+    paletteWords: 'continue resume held stopped usage limit reset wake',
+  },
+  /** The switch in a session's menu, and New session's start option. */
+  carryOnSwitch: 'Carry on after a limit',
+  carryOnSwitchAbout:
+    'When a plan limit stops it, Vitrine tells it once to go on, a minute after the reset.',
+  /** One that starts a session another one asked for. */
+  startCost: 'A new session starts; this one is not woken.',
+  startNow: 'Start it now',
+  startNowNote: 'Starts the session it asked for now, whatever the plan has left',
+  startCancel: 'Do not start the session it asked for',
+  started: 'Started the session it asked for',
   /** The menus' entries. */
   wakeNow: 'Wake now with its note',
   wakeNowNote: 'Types its note into the session now, whatever the caps',
@@ -1331,6 +1447,51 @@ export const WAKE_UP = {
   /** The Done dialog: archiving cancels them. */
   leftover: (n: number) =>
     n === 1 ? '1 wake-up, cancelled when archived' : `${n} wake-ups, cancelled when archived`,
+} as const;
+
+/** What finds Pause all long-living in the palette. */
+export const LONG_PALETTE_WORDS = 'long-living stop hold resume go on by itself nudge budget';
+
+/** Long-living sessions (docs/long-living.md): the menus, New session and the mark on a card. */
+export const LONG = {
+  /** The switch with two names: in New session, on a session's page and in the list's filters. */
+  type: 'Session type',
+  name: 'Long-living',
+  short: 'Short-living',
+  /** One line under each: what a session of that type is. */
+  shortAbout: 'For one piece of work: it stops when its turn ends and waits for you.',
+  longAbout:
+    'For days or weeks: it keeps a memory of its own and goes on by itself while it has steps left.',
+  /** The type's button on the session's page. */
+  typeIs: (type: string) => `Session type: ${type}`,
+  markAbout: 'Long-living: it keeps a memory of its own, which comes back after every compaction',
+  make: 'Make long-living…',
+  title: (title: string) => `Make “${title}” long-living`,
+  makeButton: 'Make long-living',
+  about:
+    'For work of days or weeks. What it is for in your words, what it learned and where the work stands come back to it after every compaction. While it has steps left it goes on by itself when you are not there, within the budget in Settings, Sessions. You read, change and pause all of it on its page.',
+  purpose: 'What is it for?',
+  purposeAbout: 'The job it keeps doing, in a sentence or two. You can write it later on its page.',
+  before: (purpose: string) => `Its memory from before comes back as it was: “${purpose}”`,
+  makeNote: 'Short-living now',
+  made: (title: string) => `“${title}” is long-living`,
+  makeShort: 'Make short-living',
+  makeShortNote: 'Long-living now. Its memory is kept and no longer comes back to it',
+  madeShort: (title: string) => `“${title}” is short-living`,
+  keptAll: 'Its memory stays on its page.',
+  undo: 'Undo',
+  cancel: 'Cancel',
+  failed: 'Could not change it',
+  pause: 'Pause going on by itself',
+  pauseNote: 'Nothing is typed into it and no wake-up of its own wakes it',
+  goOn: 'Go on by itself',
+  paused: (title: string) => `“${title}” is paused`,
+  goesOn: (title: string) => `“${title}” goes on by itself`,
+  pauseAll: 'Pause all long-living',
+  goOnAll: 'Have all long-living go on',
+  allPaused: 'All long-living sessions are paused',
+  allGoOn: 'Long-living sessions go on by themselves',
+  goOnShort: 'Go on',
 } as const;
 
 /**
@@ -1351,6 +1512,30 @@ export const SELF_CONTROL = {
   cancelShort: 'Cancel',
   cancelled: { sleep: 'It stays awake', archive: 'It is not archived' },
   failed: 'Could not cancel it',
+} as const;
+
+/**
+ * A session whose last message only promised work, with nothing after it (docs/sessions.md,
+ * "Stopped before the end").
+ */
+export const STOPPED_EARLY = {
+  /** The row's second line. */
+  row: 'May have stopped before the end',
+  /** The strip over the session and on its page; `why` on hover and in the row's tooltip. */
+  line: 'This session may have stopped before the end.',
+  why: 'Its last message says what it does next, and nothing came after it.',
+  /** For a long-living session about to go on by itself: the row's end, and the strip's second sentence. */
+  rowLong: 'goes on by itself',
+  lineLong: 'It is long-living and goes on by itself, so you need not press anything.',
+  /** The strip, for screen readers. */
+  stripName: 'Stopped before the end',
+  keepGoing: 'Keep going',
+  /** The prompt Keep going sends, as the owner's own. */
+  prompt: 'Continue from where you stopped',
+  note: 'Sends “Continue from where you stopped”, as if you typed it',
+  sent: 'Asked it to keep going',
+  failed: 'Could not send the prompt',
+  dismiss: 'Dismiss',
 } as const;
 
 /**

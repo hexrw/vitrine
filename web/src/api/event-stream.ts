@@ -18,7 +18,7 @@ const WHO_MS = 5000;
  * The name of the channel and the lock. Its number goes up with a change of what tabs say to each
  * other, or a new event name on a stream: a tab still on an older build then leads its own kind.
  */
-const TABS = 'vitrine-streams-2';
+const TABS = 'vitrine-streams-4';
 
 interface StreamEvent {
   readonly data: string;

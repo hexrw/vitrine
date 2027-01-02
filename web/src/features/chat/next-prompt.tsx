@@ -192,7 +192,7 @@ export function NextPrompt({ sessionId }: { sessionId: string }) {
     <section
       data-next-prompt=""
       aria-label={title}
-      className="flex max-h-[min(40vh,22rem)] flex-col gap-2 rounded-lg border bg-(--card-nested) px-3 py-2.5 text-sm"
+      className="flex max-h-[min(40vh,22rem)] flex-col gap-2 rounded-xl border bg-(--card-nested) px-3 py-2.5 text-sm"
     >
       <div className="flex shrink-0 items-center gap-2">
         <p className="mr-auto inline-flex min-w-0 items-center gap-1.5 font-semibold">

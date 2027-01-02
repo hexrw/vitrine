@@ -23,8 +23,10 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { AskHost } from '@/features/ask/ask-host';
 import { BranchHost } from '@/features/branch/branch-host';
 import { ErrorHosts } from '@/features/errors/error-host';
+import { FreshHost } from '@/features/fresh/fresh-host';
 import { HelperHost } from '@/features/helper/helper-host';
 import { InboxHost } from '@/features/inbox/inbox-host';
+import { LongHost } from '@/features/long/long-host';
 import { publishMode } from '@/features/mode/mode-store';
 import { PaletteHost } from '@/features/palette/palette-host';
 import { RemindHost } from '@/features/reminders/remind-host';
@@ -33,6 +35,7 @@ import { openLineMenu, openPageFilters } from '@/features/shortcuts/line-menu';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
 import { useSwitcherKey } from '@/features/switcher/switcher-store';
+import { TeamHost } from '@/features/team/team-host';
 import { NotifyHost } from '@/features/terminal/notify-host';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useWindowTitle } from '@/hooks/use-document-title';
@@ -41,18 +44,20 @@ import { usePhoneLayout } from '@/hooks/use-phone';
 import { useRootScale } from '@/hooks/use-root-scale';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { useTheme } from '@/hooks/use-theme';
-import { sidebarOpenFromCookie } from '@/lib/app';
-import { boardTally } from '@/lib/board';
+import { sidebarChoice, sidebarOpen } from '@/lib/app';
+import { askingNow } from '@/lib/board-shell';
 import { COLUMN_WIDTH_KEY, columnWidth, RAIL_WIDTH } from '@/lib/column';
-import { setTimePrefs } from '@/lib/format';
 import { barePage, shellParts } from '@/lib/phone';
+import { setTimePrefs } from '@/lib/time-prefs';
 
 // The Sessions list in the column on the other pages: the Sessions page's chunk, after the first
 // paint (features/terminal/sessions-host.tsx).
 const SessionsHost = lazy(() => import('@/features/terminal/sessions-host'));
+// A file dragged over the window (features/spring/spring-host.tsx): after the first paint too.
+const SpringHost = lazy(() => import('@/features/spring/spring-host'));
 
-/** The list's width on a wide screen, as the owner dragged it, else its own; and the rail's. */
-function useColumnWidth(): [number, (px: number | null) => void, number] {
+/** The list's width on a wide screen, as the owner dragged it, else its own; the rail's; the window's. */
+function useColumnWidth() {
   const scale = useRootScale();
   const [stored, setStored] = useState(() => readStored(COLUMN_WIDTH_KEY));
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
@@ -66,7 +71,12 @@ function useColumnWidth(): [number, (px: number | null) => void, number] {
     writeStored(COLUMN_WIDTH_KEY, value);
     setStored(value);
   };
-  return [columnWidth(stored, windowWidth, scale), set, Math.round(RAIL_WIDTH * scale)];
+  return {
+    width: columnWidth(stored, windowWidth, scale),
+    setWidth: set,
+    rail: Math.round(RAIL_WIDTH * scale),
+    windowWidth,
+  };
 }
 
 /** After a navigation, focus goes to the new page's heading (unless the page put it somewhere). */
@@ -138,14 +148,12 @@ export function RootLayout(): ReactNode {
   useTheme(settings?.theme);
   useAppearance(settings);
   const sessions = useQuery(boardQuery).data?.sessions ?? [];
-  const waiting = useWindowTitle(boardTally(sessions).waiting);
+  const waiting = useWindowTitle(askingNow(sessions));
   useFaviconBadge(waiting);
   useFocusOnNavigate();
   // The key listener, which is no component, reads the mode from here (lib/modes.ts KEYS).
   publishMode(useMode().ctx);
-  // ⌘O opens the header's session switcher (features/switcher/).
   const bare = useBare();
-  useSwitcherKey(!bare);
   useShortcuts(bare ? 'everywhere' : null, { help: () => setShortcutsOpen(true) });
   useShortcuts(bare ? null : 'everywhere', {
     help: () => setShortcutsOpen(true),
@@ -164,6 +172,7 @@ export function RootLayout(): ReactNode {
     goInbox: () => void navigate({ to: '/inbox' }),
     goCalendar: () => void navigate({ to: '/calendar' }),
     goRoutines: () => void navigate({ to: '/routines' }),
+    goMap: () => void navigate({ to: '/map' }),
     goImprovements: () => void navigate({ to: '/improvements' }),
     goVault: () => void navigate({ to: '/vault' }),
     goMaster: () => {
@@ -198,12 +207,18 @@ export function RootLayout(): ReactNode {
           <HelperHost />
           <RemindHost />
           <BranchHost />
+          <FreshHost />
+          <LongHost />
+          <TeamHost />
           <AskHost />
           <NotifyHost />
           <InboxHost />
           <ErrorHosts />
           <Suspense fallback={null}>
             <SessionsHost />
+          </Suspense>
+          <Suspense fallback={null}>
+            <SpringHost />
           </Suspense>
         </>
       }
@@ -221,10 +236,14 @@ export function RootLayout(): ReactNode {
  */
 function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }): ReactNode {
   // The column is the rail and the list; folded, the rail alone.
-  const [width, setWidth, rail] = useColumnWidth();
+  const { width, setWidth, rail, windowWidth } = useColumnWidth();
+  // The provider writes the choice to its cookie as it calls `setChosen`.
+  const [chosen, setChosen] = useState(() => sidebarChoice(document.cookie));
   // On a phone (lib/phone.ts) no column: the bar at the bottom instead (docs/web.md, "On a phone").
   const phone = usePhoneLayout();
   const bare = useBare();
+  // ⌘O opens the header's session switcher (features/switcher/), from the pending page's header too.
+  useSwitcherKey(!bare);
   const parts = shellParts(phone, bare);
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -236,9 +255,10 @@ function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }):
   }, [phone]);
   return (
     <SidebarProvider
-      // Open on every wide screen unless folded (the column holds the Sessions list), a window
-      // first opened narrow and widened later too; under md a drawer, which keeps its own state.
-      defaultOpen={sidebarOpenFromCookie(document.cookie)}
+      // The column holds the Sessions list. Until the person folds or unfolds it, the window's width
+      // says whether it is open (lib/app.ts); under md it is a drawer, which keeps its own state.
+      open={sidebarOpen(chosen, windowWidth)}
+      onOpenChange={setChosen}
       style={
         {
           '--sidebar-width': `${width + rail}px`,

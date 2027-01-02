@@ -1,8 +1,16 @@
-import type { CheckLabel, CheckRun, Item, VerificationRecord, WorkRecord } from '@shared/types';
+import type {
+  CheckLabel,
+  CheckRun,
+  HumanActionRecord,
+  Item,
+  OwnerWord,
+  VerificationRecord,
+  WorkRecord,
+} from '@shared/types';
 import { Check, ChevronRight, CircleCheck, ExternalLink, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
-import { useVerdict } from '@/api/checks';
+import { useReportAnswer, useVerdict } from '@/api/checks';
 import { CopyButton } from '@/components/copy-button';
 import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
@@ -19,6 +27,7 @@ import {
   CHECK_LABEL_HELP,
   CHECK_RESULT,
   CHECK_YOURSELF,
+  CONFIRM,
   COPY_CHECK_YOURSELF,
   DID_NOT_PASS,
   DOES_NOT_APPLY,
@@ -27,7 +36,9 @@ import {
   NOT_CHECKED,
   NOT_RIGHT,
   NOT_RIGHT_NOTE,
+  NOT_WHAT_I_SAID,
   NOTHING_CHECKED,
+  REPORTED_THEN_CONFIRMED,
   SEEN_IN_SESSION,
   SEND,
   STEPS,
@@ -39,7 +50,7 @@ import { onlyRecorded } from '@/lib/owners-word';
 import { cn } from '@/lib/utils';
 import { type CheckRow, stateLine, type VerifiedView, verifiedView } from '@/lib/verified';
 import { Evidence, TONE_CLASS, type Tone } from './record-list';
-import { ROW_TRIGGER } from './row-look';
+import { ROW_BODY, ROW_TRIGGER } from './row-look';
 
 const LABEL_TONE: Record<CheckLabel, Tone> = {
   ran: 'good',
@@ -90,7 +101,7 @@ function CheckYourself({ text }: { text: string }) {
     <figure
       aria-labelledby={id}
       data-check-yourself=""
-      className="grid min-w-0 gap-0.5 rounded-lg bg-tint px-3 pt-1 pb-2 text-foreground"
+      className="grid min-w-0 gap-0.5 rounded-sm bg-tint px-3 pt-1 pb-2 text-foreground"
     >
       <figcaption className="flex items-center justify-between gap-2">
         <span id={id} className="font-semibold text-tint-ink text-xs">
@@ -115,7 +126,7 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
     <li
       data-record={c.id}
       tabIndex={-1}
-      className="grid scroll-mt-24 gap-2 rounded-md bg-(--card-nested) px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="grid scroll-mt-24 gap-2 rounded-md bg-(--card-nested) px-3.5 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-start gap-2">
         <LabelChip label={row.label} />
@@ -124,7 +135,7 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
             {CHECK_RESULT[c.state] ?? c.state}
           </span>
         )}
-        <p className="min-w-0 flex-1 break-words font-semibold leading-5">{c.text}</p>
+        <p className="min-w-0 flex-1 break-words font-semibold text-base">{c.text}</p>
       </div>
       {(c.command || c.at || (row.failedFirst && !row.red)) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
@@ -196,9 +207,9 @@ function NotChecked({ checks }: { checks: readonly VerificationRecord[] }) {
             key={c.id}
             data-record={c.id}
             tabIndex={-1}
-            className="grid gap-1.5 rounded-lg border border-dashed px-4 py-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="grid gap-1.5 rounded-md border border-dashed px-3.5 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <p className="break-words font-semibold leading-5">{c.text}</p>
+            <p className="break-words font-semibold text-base">{c.text}</p>
             {c.why && <p className="break-words text-muted-foreground leading-5">{c.why}</p>}
             {c.checkYourself && <CheckYourself text={c.checkYourself} />}
           </li>
@@ -208,7 +219,43 @@ function NotChecked({ checks }: { checks: readonly VerificationRecord[] }) {
   );
 }
 
-/** The owner's word: what they said last, and the two buttons that say it again. */
+/** The owner's answer to a check the session reports they did: theirs with one press, or not. */
+function ReportAnswer({ sessionId, report }: { sessionId: string; report: HumanActionRecord }) {
+  const answer = useReportAnswer(sessionId);
+  const say = (word: OwnerWord) =>
+    answer.mutate(
+      { id: report.id, word },
+      {
+        onSuccess: () =>
+          toast.success(word === 'confirmed' ? YOU_SAID.checked : NOT_WHAT_I_SAID, {
+            description: 'The session hears it at its next prompt.',
+          }),
+        onError: (error) => toastFailure('Could not save it', error),
+      },
+    );
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={answer.isPending}
+        onClick={() => say('confirmed')}
+      >
+        <Check aria-hidden="true" />
+        {CONFIRM}
+      </Button>
+      <Button size="sm" variant="ghost" disabled={answer.isPending} onClick={() => say('disputed')}>
+        {NOT_WHAT_I_SAID}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * The owner's word: what they said last, and the two buttons that say it again. A check only the
+ * session reports has the answers to it beside it; while it stands, Confirm says what Looks right
+ * would, so that one is left out.
+ */
 function OwnerBar({ sessionId, view }: { sessionId: string; view: VerifiedView }) {
   const now = useNow();
   const verdict = useVerdict(sessionId);
@@ -216,6 +263,7 @@ function OwnerBar({ sessionId, view }: { sessionId: string; view: VerifiedView }
   const [note, setNote] = useState('');
   const noteId = useId();
   const said = view.verdict;
+  const report = said && onlyRecorded(said) ? said : null;
   const send = (right: boolean) =>
     verdict.mutate(
       {
@@ -263,19 +311,37 @@ function OwnerBar({ sessionId, view }: { sessionId: string; view: VerifiedView }
               {said.text.replace(/^Not right: /, '')}
             </span>
           )}
-          {onlyRecorded(said) && <span className="mt-0.5 block break-words">{said.text}</span>}
+          {(report || said.ownerWord) && (
+            <span className="mt-0.5 block break-words">{said.text}</span>
+          )}
+          {said.ownerWord?.word === 'confirmed' && (
+            <span className="mt-0.5 block text-muted-foreground text-xs">
+              {REPORTED_THEN_CONFIRMED(ago(said.createdAt, now), ago(said.ownerWord.at, now))}
+            </span>
+          )}
+        </p>
+      )}
+      {report && <ReportAnswer sessionId={sessionId} report={report} />}
+      {view.disputed && (
+        <p className="text-sm" data-disputed="">
+          <span className="text-muted-foreground">
+            {YOU_SAID.disputed}, {ago(view.disputed.ownerWord?.at ?? 0, now)}
+          </span>
+          <span className="mt-0.5 block break-words">{view.disputed.text}</span>
         </p>
       )}
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={verdict.isPending}
-          onClick={() => send(true)}
-        >
-          <Check aria-hidden="true" />
-          {LOOKS_RIGHT}
-        </Button>
+        {!(report && view.verdictStands) && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={verdict.isPending}
+            onClick={() => send(true)}
+          >
+            <Check aria-hidden="true" />
+            {LOOKS_RIGHT}
+          </Button>
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -360,7 +426,12 @@ export function VerifiedBlock({
         : 'checked';
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} asChild>
-      <section id={id} data-row={id} aria-label={VERIFIED} className="scroll-mt-20">
+      <section
+        id={id}
+        data-row={id}
+        aria-label={VERIFIED}
+        className="grouped grouped-rows scroll-mt-20"
+      >
         <h2>
           <CollapsibleTrigger data-row-trigger="" className={ROW_TRIGGER}>
             <ChevronRight
@@ -382,7 +453,7 @@ export function VerifiedBlock({
             )}
           </CollapsibleTrigger>
         </h2>
-        <CollapsibleContent className="grid gap-4 pt-1 pb-4 sm:pl-6">
+        <CollapsibleContent className={cn(ROW_BODY, 'grid gap-4 pt-3')}>
           {view.rows.length > 0 && (
             <ol className="grid max-w-[80ch] gap-3">
               {view.rows.map((row) => (

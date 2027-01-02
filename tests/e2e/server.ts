@@ -6,7 +6,8 @@
 // The seeded folder is kept as a template. The web server (app-server.ts) and the session daemon
 // run on a copy of it at the path it was seeded at, and each spec file asks for a new copy with both
 // started anew before its first test: `POST /reset` on a port of this process's own
-// (VITRINE_E2E_CONTROL_PORT, reset.ts). `GET /ready` there answers 200 once both answer. This
+// (VITRINE_E2E_CONTROL_PORT, reset.ts). `GET /ready` there answers 200 once both answer, and
+// `POST /jira` makes the fake Jira fail or know more issues until the next reset (jira.ts). This
 // process keeps what outlives a reset: the ports, the template, the fake Jira (its address is in
 // the seeded connections), the icon CDN and the process the seeded live sessions name.
 //
@@ -23,9 +24,10 @@ import type { HostedSessionsResponse } from '../../src/shared/types.ts';
 import { writeFakeBw } from '../bw-stub.ts';
 import { fakeIconCdn } from '../fake-icon-cdn.ts';
 import { bareRepository, writeFakeGh } from '../github-stub.ts';
-import { startFakeJira } from '../jira-stub.ts';
+import { type FakeIssue, startFakeJira } from '../jira-stub.ts';
 import { FAKE_SDK, MAIN, writeFakeClaude } from '../sessions-env.ts';
 import { GITHUB, TICKET_SEARCH } from './fixture.ts';
+import type { JiraState } from './jira.ts';
 import { Restorable } from './restorable.ts';
 import { seed } from './seed.ts';
 
@@ -149,6 +151,10 @@ Object.assign(process.env, {
   VITRINE_PS_BIN: join(root, 'fake-ps'),
   // The heavy slot's automatic count reads this machine, not the one running the specs: one slot.
   VITRINE_SLOT_MACHINE: '16,4,6',
+  // How loaded this machine is: quiet, or what a spec writes to machine-load-now (load.e2e.ts),
+  // never the load of the machine running the specs. Four readings a second shorten every window.
+  VITRINE_TEST_LOAD: join(root, 'machine-load-now'),
+  VITRINE_LOAD_SAMPLE_MS: '250',
   // The scheduler's clock (docs/scheduling.md): a tick every half second, and moved forward by
   // what a spec writes to clock-skew (milliseconds), never by waiting.
   VITRINE_SCHEDULER_TICK_MS: '500',
@@ -173,12 +179,19 @@ const fakeBw = writeFakeBw(join(root, 'bw'));
 process.env.PATH = `${fakeBw.dir}:${fakeGh.dir}:${process.env.PATH ?? ''}`;
 
 // Jira, faked: a small server on this machine (tests/jira-stub.ts), connected as Settings connects
-// a site (connections.json, mode 0600). Nothing talks to a real Jira site.
+// a site (connections.json, mode 0600). Nothing talks to a real Jira site. It outlives a reset, which
+// takes back what a spec changed of it (`POST /jira`, jira.ts).
+const jiraSeeded = (): FakeIssue[] => TICKET_SEARCH.jira.issues.map((i) => ({ ...i }));
+const jiraIssues = jiraSeeded();
+function setJira({ fail = null, issues = [] }: JiraState): void {
+  jira.fail = fail;
+  jiraIssues.splice(0, jiraIssues.length, ...jiraSeeded(), ...issues);
+}
 const jira = startFakeJira({
   email: TICKET_SEARCH.jira.email,
   token: TICKET_SEARCH.jira.token,
   account: TICKET_SEARCH.jira.account,
-  issues: TICKET_SEARCH.jira.issues.map((i) => ({ ...i })),
+  issues: jiraIssues,
 });
 // Settings' Test connection reaches it over plain http on this machine.
 process.env.VITRINE_TEST_JIRA_HTTP = '1';
@@ -270,10 +283,15 @@ const control = Bun.serve({
   async fetch(req) {
     const { pathname } = new URL(req.url);
     if (pathname === '/ready') return new Response(null, { status: server.ready ? 200 : 503 });
+    if (pathname === '/jira' && req.method === 'POST') {
+      setJira((await req.json()) as JiraState);
+      return new Response(null, { status: 204 });
+    }
     if (pathname !== '/reset' || req.method !== 'POST') {
-      return new Response('POST /reset or GET /ready', { status: 404 });
+      return new Response('POST /reset, POST /jira or GET /ready', { status: 404 });
     }
     try {
+      setJira({});
       const took = await server.reset();
       const { stop, copy, start } = took;
       console.log(

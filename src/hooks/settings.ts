@@ -39,19 +39,37 @@ export interface HookSpec {
   /** Tool or source filter; null for none. */
   matcher: string | null;
   /** The argument of `vitrine hook`. */
-  arg:
-    | 'session-start'
-    | 'prompt'
-    | 'post-tool'
-    | 'post-tool-failure'
-    | 'stop'
-    | 'pre-tool'
-    | 'session-end';
+  arg: HookArg;
+  /** More commands of the same event, each for an answer of its own beside the first. */
+  also?: readonly HookArg[];
 }
+
+export type HookArg =
+  | 'session-start'
+  | 'long-start'
+  | 'instructions'
+  | 'subagent-start'
+  | 'prompt'
+  | 'post-tool'
+  | 'post-tool-failure'
+  | 'pre-compact'
+  | 'stop'
+  | 'pre-tool'
+  | 'session-end';
 
 /** The hooks Vitrine installs. */
 export const HOOKS: readonly HookSpec[] = [
-  { event: 'SessionStart', matcher: null, arg: 'session-start' },
+  // long-start: a long-living session's charter and playbook (src/hooks/long.ts); instructions: what
+  // Vitrine tells every session (src/hooks/instructions-note.ts). Each in an answer of its own,
+  // since Claude Code passes at most 10,000 characters of each hook's on whole.
+  {
+    event: 'SessionStart',
+    matcher: null,
+    arg: 'session-start',
+    also: ['long-start', 'instructions'],
+  },
+  // Two sentences for a subagent, which starts with a context of its own.
+  { event: 'SubagentStart', matcher: null, arg: 'subagent-start' },
   { event: 'UserPromptSubmit', matcher: null, arg: 'prompt' },
   {
     event: 'PostToolUse',
@@ -60,11 +78,18 @@ export const HOOKS: readonly HookSpec[] = [
   },
   // Improvements: the same command failing three times (src/hooks/improve.ts).
   { event: 'PostToolUseFailure', matcher: 'Bash', arg: 'post-tool-failure' },
+  // Before Claude Code compacts a long-living session by itself: what its summary must keep
+  // (beforeCompact in src/hooks/long.ts). Not before a /compact somebody asked for.
+  { event: 'PreCompact', matcher: 'auto', arg: 'pre-compact' },
   // Self-compaction: the end of a turn, after a reminder that went unanswered (docs/compaction.md).
   { event: 'Stop', matcher: null, arg: 'stop' },
 ];
 
-/** The heavy slot's hooks (src/core/slot.ts), installed while it is on. */
+/**
+ * The heavy slot's hooks (src/core/slot.ts), installed while it is on. The never-run list
+ * (src/shared/never-run.ts) is looked at by the same PreToolUse on Bash, which is installed while
+ * either is on: one process before a command, whichever asks.
+ */
 export const SLOT_HOOKS: readonly HookSpec[] = [
   { event: 'PreToolUse', matcher: 'Bash', arg: 'pre-tool' },
   { event: 'SessionEnd', matcher: null, arg: 'session-end' },
@@ -74,11 +99,19 @@ export const SLOT_HOOKS: readonly HookSpec[] = [
 export const ASK_TOOL = 'AskUserQuestion';
 
 /**
- * The hooks an install writes: always HOOKS; the heavy slot's while it is on; PreToolUse on
- * AskUserQuestion too while the question tool is on (`ask`), in the same group as the slot's.
+ * The hooks an install writes: always HOOKS; the heavy slot's while it is on; PreToolUse on Bash
+ * too while the never-run list has a line (`never`) or a session is long-living (`guard`,
+ * src/hooks/long-guard.ts), and on AskUserQuestion while the question tool is on (`ask`), all in one
+ * group.
  */
-export function hookSpecs({ slot = false, ask = false } = {}): HookSpec[] {
-  const matcher = [slot ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
+export function hookSpecs({
+  slot = false,
+  ask = false,
+  never = false,
+  guard = false,
+} = {}): HookSpec[] {
+  const bash = slot || never || guard;
+  const matcher = [bash ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
   return [
     ...HOOKS,
     ...(matcher ? [{ event: 'PreToolUse', matcher, arg: 'pre-tool' as const }] : []),
@@ -86,7 +119,7 @@ export function hookSpecs({ slot = false, ask = false } = {}): HookSpec[] {
   ];
 }
 
-/** Whether Vitrine's PreToolUse hook sees a tool (Bash for the heavy slot) in these settings. */
+/** Whether Vitrine's PreToolUse hook sees a tool (Bash for the heavy slot and the never-run list) in these settings. */
 export function preToolSees(text: string, tool: string): boolean {
   if (text.trim() === '') return false;
   const groups = eventGroups(read(text), 'PreToolUse') ?? [];
@@ -99,6 +132,10 @@ export function preToolSees(text: string, tool: string): boolean {
     );
   });
 }
+
+/** Whether the heavy slot's hooks are in these settings: SessionEnd is the slot's alone. */
+export const slotHooked = (text: string): boolean =>
+  preToolSees(text, 'Bash') && installedHooks(text).includes('SessionEnd');
 
 /** Whether Vitrine's PreToolUse hook sees AskUserQuestion (the question tool's refusal). */
 export const askHooked = (text: string): boolean => preToolSees(text, ASK_TOOL);
@@ -121,17 +158,20 @@ export const RETIRED_RULES: readonly string[] = ['Bash(vitrine vault *)'];
 
 /**
  * Rules Vitrine adds to `permissions.allow`: `vitrine compact` carries the handoff and schedules
- * the compaction, `vitrine wake` sets a wake-up, `vitrine session sleep` and
+ * the compaction, `vitrine wake` sets a wake-up (it runs no command of the session's: a check
+ * command is `vitrine wake-check`, which has no rule), `vitrine session sleep` and
  * `vitrine session archive --why` end the session that runs them once its turn has ended (never
  * another one: neither form takes one), `vitrine remind` sets a reminder for the owner,
  * `vitrine routine` proposes a routine (it runs nothing until the owner accepts it on the Routines
- * page; inside a session the command only lists, shows and proposes), `vitrine suggest` files
+ * page; inside a session the command only lists, shows and proposes, and says what came of the
+ * session's own run), `vitrine suggest` files
  * an improvement, `vitrine vault` finds, reads or stores a login the owner keeps in the vault
  * (each use recorded; not `vault run`: VAULT_RULES), `vitrine mail` reads a code, a link or a mail
  * from a mailbox the owner added (read-only, each read recorded), `vitrine access` looks for
- * what a session lacks before it says so and `vitrine presence` says whether the person is at the
- * computer (it reads, and takes nothing but --word and --json): things a session must be able to do
- * by itself (Claude Code asks before any unlisted command in Manual and accept-edits mode). The
+ * what a session lacks before it says so, `vitrine presence` says whether the person is at the
+ * computer (it reads, and takes nothing but --word and --json), `vitrine lesson` keeps a long-living
+ * session's notes, `vitrine next` its list of steps, `vitrine charter propose` asks its owner for a
+ * change of its charter, and `vitrine team` reads who is in its team and says how its own work goes: things a session must be able to do by itself (Claude Code asks before any unlisted command in Manual and accept-edits mode). The
  * question tool's rule is here for the same reason:
  * a session's question for the owner must not wait behind a permission prompt first. A rule
  * matches any arguments, so before one goes in here: can they make the command run another one,
@@ -153,6 +193,22 @@ export const ALLOW_RULES: readonly string[] = [
   ...VAULT_RULES,
   'Bash(vitrine access *)',
   'Bash(vitrine presence *)',
+  // A long-living session's notes about its own work, and a change of its charter that waits for the
+  // owner (src/cli/long.ts). Both write this session's memory alone; `lesson import` reads a file of
+  // its own folder only. None for the rest of `vitrine charter`, nor for `session memory export`,
+  // which writes a file where it is told to.
+  'Bash(vitrine lesson *)',
+  // What it has left to do: its own list, which allows it nothing (src/cli/next.ts).
+  'Bash(vitrine next *)',
+  'Bash(vitrine charter propose *)',
+  // Its team in one read, and this session's own word on its own work (src/cli/team.ts): neither
+  // touches another session. None for `vitrine team *`: new, add, lead, goal and dissolve change
+  // whom the owner sees together, so Claude Code asks as for any command.
+  'Bash(vitrine team)',
+  'Bash(vitrine team list *)',
+  'Bash(vitrine team on *)',
+  'Bash(vitrine team blocked *)',
+  'Bash(vitrine team done *)',
   // It asks the person, who decides on a page (docs/desktop.md): the command itself opens nothing.
   'Bash(vitrine system *)',
   'Bash(vitrine mail *)',
@@ -189,7 +245,7 @@ const TIMEOUT = 10;
 /** True for a command Vitrine installed: `<path>/vitrine hook <event>`. */
 export const isVitrineCommand = (command: unknown): boolean =>
   typeof command === 'string' &&
-  /(^|[/\s'"])vitrine['"]? hook (session-start|prompt|post-tool-failure|post-tool|stop|pre-tool|session-end)\b/.test(
+  /(^|[/\s'"])vitrine['"]? hook (session-start|long-start|instructions|subagent-start|prompt|post-tool-failure|post-tool|pre-compact|stop|pre-tool|session-end)\b/.test(
     command,
   );
 
@@ -210,13 +266,14 @@ interface Group {
   hooks: Handler[];
 }
 
+/** Every command of an event, in the order they are written. */
+export const argsOf = (spec: HookSpec): HookArg[] => [spec.arg, ...(spec.also ?? [])];
+
 function desiredGroup(spec: HookSpec, bin: string): Group {
-  const handler: Handler = {
-    type: 'command',
-    command: hookCommand(bin, spec.arg),
-    timeout: TIMEOUT,
-  };
-  return spec.matcher === null ? { hooks: [handler] } : { matcher: spec.matcher, hooks: [handler] };
+  const hooks = argsOf(spec).map(
+    (arg): Handler => ({ type: 'command', command: hookCommand(bin, arg), timeout: TIMEOUT }),
+  );
+  return spec.matcher === null ? { hooks } : { matcher: spec.matcher, hooks };
 }
 
 export class SettingsError extends Error {}
@@ -425,19 +482,27 @@ function removeRules(text: string, rules: readonly string[]): string {
 /**
  * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
  * the heavy slot's hooks too; without it they are taken out. `ask`: PreToolUse sees
- * AskUserQuestion (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
+ * AskUserQuestion, and with `never` (the never-run list) or `guard` (long-living sessions) Bash too (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
  * without it it is taken out; `mail`: the mailboxes' the same; `composio`: the relayed reading
  * tools' the same (allowRules). The rules an earlier Vitrine wrote go (RETIRED_RULES).
  */
 export function installHooks(
   text: string,
   bin: string,
-  { slot = false, ask = false, vault = false, mail = false, composio = false } = {},
+  {
+    slot = false,
+    ask = false,
+    never = false,
+    guard = false,
+    vault = false,
+    mail = false,
+    composio = false,
+  } = {},
 ): string {
   let out = text.trim() === '' ? '{}\n' : text;
   read(out);
   const format = formatOf(out);
-  const specs = hookSpecs({ slot, ask });
+  const specs = hookSpecs({ slot, ask, never, guard });
   for (const spec of SLOT_HOOKS) {
     if (!specs.some((s) => s.event === spec.event)) out = removeEvent(out, spec.event);
   }
@@ -445,15 +510,10 @@ export function installHooks(
     const want = desiredGroup(spec, bin);
     const groups = eventGroups(read(out), spec.event) ?? [];
     const found = ours(groups);
-    const only = found.length === 1 ? groups[found[0]?.[0] ?? -1] : undefined;
+    const [at, more] = [...new Set(found.map(([group]) => group))];
+    const only = at !== undefined && more === undefined ? groups[at] : undefined;
     if (only !== undefined && same(only, want)) continue;
-    out = removeEvent(out, spec.event);
-    const root = read(out);
-    if (root.hooks === undefined)
-      out = insertAt(out, [], 'hooks', { [spec.event]: [want] }, format);
-    else if (eventGroups(root, spec.event) === null) {
-      out = insertAt(out, ['hooks'], spec.event, [want], format);
-    } else out = insertAt(out, ['hooks', spec.event], null, want, format);
+    out = placeGroup(out, spec.event, want, format);
   }
   out = addRules(out, format, allowRules({ vault, mail, composio }));
   return removeRules(out, [
@@ -462,6 +522,53 @@ export function installHooks(
     ...(mail ? [] : [MAIL_RULE]),
     ...(composio ? [] : [COMPOSIO_RULE]),
   ]);
+}
+
+/** Vitrine's group of an event put in place of the one before it. */
+function placeGroup(
+  text: string,
+  event: string,
+  want: Group,
+  format: FormattingOptions | undefined,
+): string {
+  const out = removeEvent(text, event);
+  const root = read(out);
+  if (root.hooks === undefined) return insertAt(out, [], 'hooks', { [event]: [want] }, format);
+  if (eventGroups(root, event) === null) {
+    return insertAt(out, ['hooks'], event, [want], format);
+  }
+  return insertAt(out, ['hooks', event], null, want, format);
+}
+
+/**
+ * The edit the first long-living session makes in settings.json: PreToolUse sees Bash, so that the
+ * guard is asked (src/hooks/long-guard.ts). It runs the command the other hooks run. Only where
+ * Vitrine's hooks are installed; the same text when it sees it already.
+ */
+export function guardEdit(text: string): string {
+  if (preToolSees(text, 'Bash')) return text;
+  const stop = eventGroups(text.trim() === '' ? {} : read(text), 'Stop') ?? [];
+  const command = ours(stop).map(([g, h]) => {
+    const group = stop[g];
+    const handler = isObject(group) && Array.isArray(group.hooks) ? group.hooks[h] : null;
+    return isObject(handler) ? String(handler.command) : '';
+  })[0];
+  if (!command?.includes(' hook stop ')) return text;
+  const [spec] = hookSpecs({ guard: true, ask: preToolSees(text, ASK_TOOL) }).filter(
+    (s) => s.event === 'PreToolUse',
+  );
+  const matcher = spec?.matcher ?? 'Bash';
+  const want: Group = {
+    matcher,
+    hooks: [
+      {
+        type: 'command',
+        command: command.replace(' hook stop ', ' hook pre-tool '),
+        timeout: TIMEOUT,
+      },
+    ],
+  };
+  return placeGroup(text, 'PreToolUse', want, formatOf(text));
 }
 
 /**
@@ -502,6 +609,33 @@ export function installedHooks(text: string): string[] {
     .filter((spec) => ours(eventGroups(root, spec.event) ?? []).length > 0)
     .map((spec) => spec.event);
 }
+
+/** Those of them with every command of theirs: an update may have added a second one. */
+export function wholeHooks(text: string): string[] {
+  if (text.trim() === '') return [];
+  const root = read(text);
+  return [...HOOKS, ...SLOT_HOOKS]
+    .filter((spec) => {
+      const groups = eventGroups(root, spec.event) ?? [];
+      const commands = ours(groups).map(([g, h]) => {
+        const group = groups[g];
+        const handler = isObject(group) && Array.isArray(group.hooks) ? group.hooks[h] : null;
+        return isObject(handler) ? String(handler.command) : '';
+      });
+      return argsOf(spec).every((arg) => commands.some((c) => c.includes(` hook ${arg} `)));
+    })
+    .map((spec) => spec.event);
+}
+
+/** Whether the settings hold the commands that carry Vitrine's instructions into a session. */
+export const instructionsHooked = (text: string): boolean => {
+  const whole = wholeHooks(text);
+  return ['SessionStart', 'SubagentStart'].every((event) => whole.includes(event));
+};
+
+/** Whether these settings turn every hook off (`disableAllHooks`). */
+export const allHooksOff = (text: string): boolean =>
+  text.trim() !== '' && read(text).disableAllHooks === true;
 
 /** Which of Vitrine's allow rules (`among`: those an install writes) the settings hold. */
 export function installedRules(text: string, among: readonly string[] = ALLOW_RULES): string[] {
@@ -550,11 +684,20 @@ export function editSettingsFile(
   return { changed: true, backup };
 }
 
+/** Whether the never-run list is looked at before a command: Vitrine's hook on Bash is in this file. */
+export function neverRunHooked(path: string): boolean {
+  try {
+    return preToolSees(existsSync(path) ? readFileSync(path, 'utf8') : '', 'Bash');
+  } catch {
+    return false;
+  }
+}
+
 /** What the heavy slot needs to know of a settings file: whether its hook is in it. */
 export function slotHookStatus(path: string): { settings: string; installed: boolean } {
   try {
     const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
-    return { settings: path, installed: installedHooks(text).includes('PreToolUse') };
+    return { settings: path, installed: slotHooked(text) };
   } catch {
     return { settings: path, installed: false };
   }

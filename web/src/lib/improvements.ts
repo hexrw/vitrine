@@ -25,9 +25,11 @@ import {
   type SuggestionTarget,
   type SuggestionVerdict,
 } from '@shared/types';
+import type { Marks } from './card-mark';
 import { formatDate } from './format';
 import { ONLY_ON_MAC } from './glossary';
 import { AUDIT, countsLine, DECIDE, IMPROVE, RULES } from './glossary-improvements';
+import type { MarkOf } from './icons';
 import type { MenuEntry } from './row-menu';
 
 export type ImprovementTab = SuggestionState | 'all';
@@ -231,6 +233,19 @@ export function improvementRow(e: SuggestionEntry, names: Names): ImprovementRow
     duplicateOf: e.duplicateOf ?? null,
     suspicious: (e.suspicious ?? []).length > 0,
   };
+}
+
+/**
+ * Whose a suggestion or a change is, as the mark at its line's left: the session's that filed it
+ * (`session` names another, the first a change came from), else its project's; null for neither.
+ */
+export function suggestionOwner(
+  e: Pick<SuggestionEntry, 'sessionId' | 'projectId'>,
+  names: Names,
+  marks: Marks,
+  session: string | null | undefined = e.sessionId,
+): MarkOf | null {
+  return session ? marks.session(session, sessionName(session, names)) : marks.project(e.projectId);
 }
 
 export interface DetailField {

@@ -8,7 +8,7 @@
 
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
 import type { SidebarItem } from '@shared/types';
-import { columnShows, type ModeContext } from './modes';
+import { columnShows, type ModeContext } from './modes-shell';
 
 /** The window's width, in px, below which a touch screen gets the phone layout (Tailwind's sm). */
 export const PHONE_WIDTH = 640;
@@ -69,9 +69,9 @@ export const BAR_ENTRIES: readonly BarEntry[] = [
   { place: 'more', path: null, count: null },
 ];
 
-/** The entry the page in view belongs to: a session's pages are under Sessions, the rest More. */
+/** The entry the page in view belongs to: a session's and a team's are under Sessions, the rest More. */
 export function barPlace(pathname: string): BarPlace {
-  if (pathname === '/' || /^\/(sessions|terminals|s)(\/|$)/.test(pathname)) return 'sessions';
+  if (pathname === '/' || /^\/(sessions|terminals|s|team)(\/|$)/.test(pathname)) return 'sessions';
   if (/^\/todo(\/|$)/.test(pathname)) return 'todo';
   if (/^\/inbox(\/|$)/.test(pathname)) return 'inbox';
   return 'more';
@@ -91,6 +91,7 @@ const PAGE_PATH: Partial<Record<SidebarItem, string>> = {
   routines: '/routines',
   improvements: '/improvements',
   vault: '/vault',
+  map: '/map',
   skills: '/skills',
   days: '/days',
   projects: '/projects',

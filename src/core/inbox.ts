@@ -41,6 +41,7 @@ import {
   SENT_KINDS,
   togetherTitle,
 } from '../shared/inbox-kinds.ts';
+import { pausedItself } from '../shared/routine-check.ts';
 import { sessionTitle } from '../shared/session-title.ts';
 import { settingOf } from '../shared/settings-registry.ts';
 import type {
@@ -56,11 +57,14 @@ import type {
   InboxSummary,
   SessionInboxMark,
 } from '../shared/types.ts';
+import { pendingRestart } from './daemon-restart-store.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { givenTitleOf } from './given-titles.ts';
 import { findRecord, getRecord } from './records.ts';
+import { declinedCall } from './refusals.ts';
 import * as t from './schema.ts';
 import { getSettings, setSettings } from './settings.ts';
+import { answered } from './unanswered.ts';
 
 export const DAY_MS = 86_400_000;
 /** A title is one line of at most this many characters. */
@@ -248,7 +252,7 @@ function sessionLabel(
 }
 
 /** What a stored notification is about, with its name and link now. */
-function aboutOf(db: Db, type: string | null, id: string | null): InboxAbout | null {
+export function aboutOf(db: Db, type: string | null, id: string | null): InboxAbout | null {
   if (!type || !id) return null;
   switch (type) {
     case 'session': {
@@ -385,6 +389,8 @@ export interface RaiseOptions {
   now?: number;
   /** When a notification with this key is stored (even dismissed), change nothing. */
   once?: boolean;
+  /** What the stored one is about moved on, as from asked to done: it is not counted once more. */
+  goesOn?: boolean;
   /** Who raises it; Vitrine when absent. */
   from?: { by: 'session'; sessionId: string } | { by: 'outside' };
 }
@@ -593,7 +599,7 @@ export function raiseNotification(
       db.update(t.notifications)
         .set({
           ...fields,
-          count: sql`${t.notifications.count} + 1`,
+          ...(options.goesOn ? {} : { count: sql`${t.notifications.count} + 1` }),
           latestAt: now,
           // One that arrives read leaves the marks as they are: read or dismissed, it stays so.
           ...(read ? {} : { readAt: null, dismissedAt: null }),
@@ -617,6 +623,22 @@ export function raiseNotification(
     const folded = fields.raisedBy === 'vitrine' ? gather(db, id, input.kind, now) : null;
     return folded ?? { outcome: 'added', id, sessionId: placed.sessionId };
   });
+}
+
+/** Other words for a stored notice whose matter moved on: read or not, it stays as it was. */
+export function rewordNotification(
+  db: Db,
+  key: string,
+  words: { title?: string; body?: string },
+): void {
+  const { title, body } = words;
+  db.update(t.notifications)
+    .set({
+      ...(title === undefined ? {} : { title: oneLine(title) }),
+      ...(body === undefined ? {} : { body: bodyText(body) }),
+    })
+    .where(eq(t.notifications.key, key))
+    .run();
 }
 
 /** Raises one, and tells the pages of its session; errors are logged, never thrown. */
@@ -795,8 +817,7 @@ export function actsOf(
       // `<routine>:<when>`: one that was resumed and paused itself again has a newer notice.
       const [of = '', at] = id.split(':');
       const r = routineRow(db, of);
-      const still =
-        r?.state === 'paused' && r.pausedWhy === 'failures' && r.pausedAt === Number(at);
+      const still = r?.state === 'paused' && pausedItself(r.pausedWhy) && r.pausedAt === Number(at);
       return only('resume', still ? of : null);
     }
     case 'routine-proposed':
@@ -809,6 +830,12 @@ export function actsOf(
     case 'wake-held': {
       const e = entryRow(db, id);
       return only('wake', e?.state === 'held' && e.action === 'wake' && e.targetId ? id : null);
+    }
+    case 'plan-held': {
+      // A routine's has its Run now on its page.
+      const e = entryRow(db, id);
+      const open = e?.state === 'active' || e?.state === 'queued' || e?.state === 'held';
+      return only('wake', open && e.action === 'wake' && e.targetId ? id : null);
     }
     case 'after-sleep': {
       const held = db
@@ -825,6 +852,27 @@ export function actsOf(
         .limit(1)
         .get();
       return only('carryOn', held?.id);
+    }
+    case 'auto-declined': {
+      // `<session>:<call>`: the newest decline of that call, until the owner allows it.
+      const [of = '', call = ''] = id.split(':');
+      return only('allow', declinedCall(db, of, call)?.id);
+    }
+    case 'team-made': {
+      // Undo: the team ends, its sessions stay (docs/teams.md).
+      const team = db
+        .select({ ended: t.teams.dissolvedAt })
+        .from(t.teams)
+        .where(eq(t.teams.id, id))
+        .get();
+      return only('endTeam', team && team.ended === null ? id : null);
+    }
+    case 'daemon-restart': {
+      // Cancel while it waits; what the notice says after that is how it ended.
+      const waits = pendingRestart(db);
+      return waits?.id === id && waits.goingAt === undefined
+        ? [{ act: 'cancelRestart', id }]
+        : undefined;
     }
     default:
       return undefined;
@@ -1192,7 +1240,9 @@ const SETTLES: readonly string[] = [
   'routine-waiting',
   'wake-held',
   'after-sleep',
+  'plan-held',
   'plugin-update',
+  'unanswered',
   // About a session, over once that was looked at.
   'done',
   'note',
@@ -1228,6 +1278,20 @@ function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>, now: num
     case 'reminder-due':
     case 'wake-held':
       return entryRow(db, id)?.state !== 'held';
+    case 'plan-held': {
+      // Of a long-living session (src/server/long/keeper.ts): it waits for something else, or goes on.
+      if (id.startsWith('long:')) {
+        const memory = db
+          .select({ state: t.longMemories.state, why: t.longMemories.stoppedWhy })
+          .from(t.longMemories)
+          .where(eq(t.longMemories.id, id.split(':')[1] ?? ''))
+          .get();
+        return memory?.state !== 'waiting' || memory.why !== 'plan-share';
+      }
+      // It ran, or was cancelled: it waits no longer.
+      const state = entryRow(db, id)?.state;
+      return state !== 'active' && state !== 'queued' && state !== 'held';
+    }
     case 'routine-proposed':
     case 'routine-paused':
     case 'routine-missed':
@@ -1235,6 +1299,8 @@ function isSettled(db: Db, row: Row, behind: () => ReadonlySet<string>, now: num
       return actsOf(db, row, now)?.length === 0;
     case 'routine-waiting':
       return runRow(db, id)?.outcome !== 'waiting';
+    case 'unanswered':
+      return answered(db, id);
     case 'plugin-update':
       return row.aboutId !== null && !behind().has(row.aboutId);
     default:
@@ -1276,6 +1342,21 @@ export function settleInbox(
 
 // --------------------------------------------------------------------- sweep
 
+/** Nor do they stay among those whose prompts wait however long (`declineExcept`, hosted ids). */
+function forgetLeftWaiting(db: Db): void {
+  const left = getSettings(db).declineExcept ?? [];
+  if (left.length === 0) return;
+  const there = db
+    .select({ id: t.hostedSessions.id })
+    .from(t.hostedSessions)
+    .where(inArray(t.hostedSessions.id, left))
+    .all()
+    .map((r) => r.id);
+  if (there.length < left.length) {
+    setSettings(db, { declineExcept: left.filter((id) => there.includes(id)) });
+  }
+}
+
 /** Sessions the store no longer has leave the muted ones: nothing can be raised about them. */
 function forgetMutedSessions(db: Db): void {
   const muted = getSettings(db).inboxMutedSessions ?? [];
@@ -1301,6 +1382,7 @@ export function sweepInbox(db: Db, now = Date.now()): number {
   const days = getSettings(db).inboxKeepDays ?? 30;
   return atomic(db, () => {
     forgetMutedSessions(db);
+    forgetLeftWaiting(db);
     db.delete(t.notificationRaises)
       .where(lt(t.notificationRaises.at, now - RATE_WINDOW_MS))
       .run();

@@ -8,19 +8,21 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { dirname, join } from 'node:path';
-import { type APIResponse, expect, type Page, test } from '@playwright/test';
+import { type APIResponse, expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { openLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -120,382 +122,397 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
   const bash = (command: string, suggestions: unknown[] = []) =>
     ask({ tool_name: 'Bash', tool_input: { command }, permission_suggestions: suggestions });
 
-  try {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/sessions/${session.id}`);
-    await page
-      .getByRole('radiogroup', { name: 'Chat or terminal' })
-      .getByRole('radio', { name: 'Chat' })
-      .click();
-    const chat = page.locator('[data-chat-view]');
-    const card = chat.locator('[data-request-card]');
-
-    // A permission: allowed once.
-    let answer = bash('rm -rf build');
-    await expect(card).toContainText('Run a command?');
-    await expect(card).toContainText('rm -rf build');
-    // That the terminal shows it too is in the heading's tooltip, on no line of the card.
-    await expect(card.getByTitle(/^The terminal shows the same question/)).toHaveCount(1);
-    await expect(card).not.toContainText('The terminal shows the same question');
-    await card.getByRole('button', { name: 'Allow once' }).click();
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-    await expect(chat.locator('[data-request-ended="answered"]')).toContainText('Allowed once');
-    // It says so for a few seconds, not for the minute the server keeps it.
-    await expect(chat.locator('[data-request-ended]')).toHaveCount(0, { timeout: 8_000 });
-    // The card gone, the focus is in the message box, not on the page.
-    const message = chat.locator('[data-chat-input]');
-    await expect(message).toBeFocused();
-
-    // A second card comes: its key answers it from the empty message box, as the line under the box
-    // says once the card has stood for half a second. With something written the line is the box's.
-    answer = bash('ls build');
-    const allowOnce = card.getByRole('button', { name: 'Allow once' });
-    await expect(allowOnce.locator('kbd')).toBeVisible();
-    // Title, command and one row of actions, on the message box's own edges.
-    const stands = await card.boundingBox();
-    const beside = await chat.locator('[data-prompt-box]').boundingBox();
-    expect(stands?.height ?? 999).toBeLessThanOrEqual(132);
-    expect(Math.abs((stands?.x ?? 0) - (beside?.x ?? 99))).toBeLessThanOrEqual(1);
-    expect(Math.abs((stands?.width ?? 0) - (beside?.width ?? 99))).toBeLessThanOrEqual(1);
-    const keyLine = chat.getByText(/presses Allow once while nothing is written$/);
-    await expect(keyLine).toBeVisible();
-    await message.fill('not yet');
-    await expect(keyLine).toHaveCount(0);
-    await message.fill('');
-    await expect(keyLine).toBeVisible();
-    await expect(message).toBeFocused();
-    // The key that emptied the box was pressed with words in it: half a second from there.
-    await page.waitForTimeout(600);
-    await page.keyboard.press('ControlOrMeta+Enter');
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-    await expect(keyLine).toHaveCount(0);
-
-    // Never from another field, the card's own reason among them; from the page it does.
-    answer = bash('ls src');
-    await expect(keyLine).toBeVisible();
-    await card.getByRole('button', { name: 'Deny…' }).click();
-    await expect(card.getByRole('textbox', { name: 'Why you deny it' })).toBeFocused();
-    await page.keyboard.press('ControlOrMeta+Enter');
-    await page.waitForTimeout(200);
-    await expect(allowOnce).toBeEnabled();
-    await card.getByRole('button', { name: 'Cancel' }).click();
-    await page.keyboard.press('ControlOrMeta+Enter');
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-
-    // One that asks to run outside the sandbox: said over the buttons, its other options beside the
-    // command. No key allows it, as the line under the box says; a click does.
-    answer = ask({
-      tool_name: 'Bash',
-      tool_input: {
-        command: 'npm run build',
-        dangerouslyDisableSandbox: true,
-        run_in_background: true,
-        timeout: 600_000,
-      },
-      permission_suggestions: [],
-    });
-    await expect(card.getByText('Runs outside the sandbox', { exact: true })).toBeVisible();
-    await expect(card).toContainText('in the background · up to 10 min');
-    await message.focus();
-    await expect(chat.getByText(/^Click Allow once: /)).toBeVisible();
-    await expect(keyLine).toHaveCount(0);
-    await expect(allowOnce.locator('kbd')).toHaveCount(0);
-    await page.waitForTimeout(600);
-    await page.keyboard.press('ControlOrMeta+Enter');
-    await page.waitForTimeout(200);
-    await expect(allowOnce).toBeEnabled();
-    await allowOnce.click();
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-
-    // An edit of one line among three: the other two stay, and the numbers are of what changes.
-    answer = ask({
-      tool_name: 'Edit',
-      tool_input: {
-        file_path: join(shop, 'sum.ts'),
-        old_string: 'const a = 1;\nconst b = 2;\nreturn a;',
-        new_string: 'const a = 1;\nconst b = 3;\nreturn a;',
-      },
-    });
-    await expect(card).toContainText('1 added, 1 removed');
-    await expect(card.locator('[data-diff-lines]')).toContainText('const b = 3;');
-    await card.getByRole('button', { name: 'Allow once' }).click();
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-    // One that changes nothing says so, and has no diff.
-    const same = 'return a;';
-    answer = ask({
-      tool_name: 'Edit',
-      tool_input: { file_path: join(shop, 'sum.ts'), old_string: same, new_string: same },
-    });
-    await expect(card).toContainText('Changes nothing: the old and the new text are the same');
-    await expect(card.locator('[data-asked="edit"]')).toHaveCount(0);
-    await card.getByRole('button', { name: 'Allow once' }).click();
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-
-    // An edit: a diff, no JSON, the path once. Longer than its box, the key first reads it on.
-    const file = join(shop, 'total.ts');
-    const lines = (word: string) =>
-      Array.from({ length: 30 }, (_, i) => `const ${word}${i} = ${i};`).join('\n');
-    answer = ask({
-      tool_name: 'Edit',
-      tool_input: { file_path: file, old_string: lines('was'), new_string: lines('now') },
-    });
-    const diff = card.locator('[data-asked="edit"]');
-    await expect(diff.locator('[data-diff-lines]')).toContainText('const now29 = 29;');
-    await expect(card).toContainText('Edit a file?');
-    await expect(card).toContainText('30 added, 30 removed');
-    await expect(card).not.toContainText('old_string');
-    expect(((await card.textContent()) ?? '').split('total.ts').length - 1).toBe(1);
-    const diffBox = await diff.boundingBox();
-    expect(diffBox?.height ?? 0).toBeLessThanOrEqual(900 * 0.4 + 1);
-    await expect(allowOnce).toBeInViewport({ ratio: 1 });
-    await expect(allowOnce.locator('kbd')).toHaveCount(0);
-    const more = card.getByRole('button', { name: 'Read on' });
-    await expect(more).toBeVisible();
-    await page.waitForTimeout(600);
-    for (let i = 0; i < 30 && (await more.count()) > 0; i++) {
-      await page.keyboard.press('ControlOrMeta+Enter');
-      await page.waitForTimeout(50);
-    }
-    await expect(allowOnce.locator('kbd')).toBeVisible();
-    await page.waitForTimeout(600);
-    await page.keyboard.press('ControlOrMeta+Enter');
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-
-    // Always: Claude Code's own suggestion, sent back as it came, with where it is saved.
-    answer = bash('npm test cart', [SUGGESTION]);
-    const always = card.getByRole('button', { name: /Always allow Bash\(npm test \*\)/ });
-    await expect(always).toContainText('.claude/settings.local.json');
-    await always.click();
-    expect(await decision(answer)).toEqual({ behavior: 'allow', updatedPermissions: [SUGGESTION] });
-
-    // Denied, with a reason Claude reads.
-    answer = bash('rm notes.txt');
-    await card.getByRole('button', { name: 'Deny…' }).click();
-    await card.getByRole('textbox', { name: 'Why you deny it' }).fill('Keep the notes for now.');
-    await card.getByRole('button', { name: 'Deny', exact: true }).click();
-    expect(await decision(answer)).toEqual({
-      behavior: 'deny',
-      message: 'Keep the notes for now.',
-    });
-
-    // Two questions, one of them multi-select, answered as the dialog would.
-    answer = ask({ tool_name: 'AskUserQuestion', tool_input: { questions: QUESTIONS } });
-    await expect(card).toContainText('Claude asks you 2 questions');
-    const send = card.getByRole('button', { name: 'Send answers' });
-    await expect(send).toBeDisabled();
-    const answered = card.locator('[data-request-answered]');
-    await expect(answered).toHaveText('0 of 2 answered, left: Colour, Fruits');
-    await expect(card.getByRole('button', { name: 'Skip the questions…' })).toBeVisible();
-    // Each option is a row with its description inside, the width of the card.
-    const colours = card.getByRole('radiogroup', { name: 'What is your favourite colour?' });
-    const blue = colours.getByRole('radio', { name: 'Blue' });
-    await expect(blue).toContainText('Calm, and the colour of the links.');
-    const wide = await colours.evaluate((el) => el.getBoundingClientRect().width);
-    const row = await blue.evaluate((el) => el.getBoundingClientRect().width);
-    expect(Math.abs(wide - row)).toBeLessThanOrEqual(1);
-    // The last one opens the field of the person's own words, which takes the caret.
-    const own = card.getByRole('textbox', { name: /^Your own answer to: What is your fav/ });
-    await expect(own).toHaveCount(0);
-    await colours.getByRole('radio', { name: 'Something else' }).click();
-    await expect(own).toBeFocused();
-    await own.fill('Teal');
-    await expect(answered).toHaveText('1 of 2 answered, left: Fruits');
-    await blue.click();
-    await expect(own).toHaveCount(0);
-    // Its number chooses an option, once the focus is in no field and the card has stood half a second.
-    await blue.focus();
-    await page.waitForTimeout(600);
-    await page.keyboard.press('1');
-    await expect(colours.getByRole('radio').first()).toBeChecked();
-    await blue.click();
-    await expect(blue).toBeChecked();
-    const fruits = card.getByRole('toolbar', { name: 'Which fruits do you like?' });
-    await fruits.getByRole('button', { name: 'Apple' }).click();
-    await fruits.getByRole('button', { name: 'Plum' }).click();
-    await send.click();
-    expect(await decision(answer)).toEqual({
-      behavior: 'allow',
-      updatedInput: {
-        questions: QUESTIONS,
-        answers: {
-          'What is your favourite colour?': 'Blue',
-          'Which fruits do you like?': 'Apple, Plum',
-        },
-      },
-    });
-
-    // A plan: approved into accept edits; then one sent back with what to change.
-    answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
-    await expect(card).toContainText('Add the tax line.');
-    // A picture elsewhere is its words and a link, and nothing is asked of that server.
-    await expect(card).toContainText('The cart (picture at pictures.example)');
-    await expect(card.getByRole('link', { name: 'picture at pictures.example' })).toHaveAttribute(
-      'href',
-      'https://pictures.example/cart.png?d=1',
-    );
-    await expect(card.locator('img')).toHaveCount(0);
-    await card.getByRole('radio', { name: 'accept edits' }).click();
-    await card.getByRole('button', { name: 'Approve' }).click();
-    expect(await decision(answer)).toEqual({
-      behavior: 'allow',
-      updatedInput: PLAN,
-      updatedPermissions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
-    });
-    await expect(chat.locator('[data-request-ended]')).toContainText('Plan approved, accept edits');
-    answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
-    await card.getByRole('button', { name: 'Keep planning…' }).click();
-    await card.getByRole('textbox', { name: 'What to change' }).fill('Add a test first.');
-    await card.getByRole('button', { name: 'Keep planning', exact: true }).click();
-    expect(await decision(answer)).toEqual({ behavior: 'deny', message: 'Add a test first.' });
-
-    // A long plan: a tall box whose end fades while there is more, and the whole of it in a dialog
-    // with the same buttons, where what was written on the card is there too.
-    const long = {
-      ...PLAN,
-      plan: `# Long plan\n\n${Array.from({ length: 40 }, (_, i) => `${i + 1}. Step ${i + 1}.`).join('\n')}\n\nThe last line.`,
-    };
-    answer = ask({ tool_name: 'ExitPlanMode', tool_input: long, permission_mode: 'plan' });
-    await expect(card).toContainText('Long plan');
-    const plan = card.locator('[data-plan-text]');
-    expect(await plan.evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(420);
-    await expect(card.locator('[data-plan-more]')).toHaveCount(1);
-    await plan.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await expect(card.locator('[data-plan-more]')).toHaveCount(0);
-    // One filled button: the chosen mode stands in the tint, not in the accent.
-    const filled = await card.getByRole('button', { name: 'Approve' }).evaluate((el) => {
-      return getComputedStyle(el).backgroundColor;
-    });
-    await expect(card.getByRole('radio', { name: 'auto' })).toBeChecked();
-    await expect(card.getByRole('radio', { name: 'auto' })).not.toHaveCSS(
-      'background-color',
-      filled,
-    );
-    await card.getByRole('button', { name: 'Keep planning…' }).click();
-    await card.getByRole('textbox', { name: 'What to change' }).fill('Shorter, please.');
-    await card.getByRole('button', { name: 'Read the whole plan' }).click();
-    const whole = page.getByRole('dialog', { name: 'Claude has a plan for you to approve' });
-    await expect(whole).toContainText('The last line.');
-    await whole.getByRole('button', { name: 'Keep planning…' }).click();
-    await expect(whole.getByRole('textbox', { name: 'What to change' })).toHaveValue(
-      'Shorter, please.',
-    );
-    await whole.getByRole('button', { name: 'Approve' }).click();
-    expect(await decision(answer)).toMatchObject({ behavior: 'allow', updatedInput: long });
-    await expect(whole).toHaveCount(0);
-
-    // Accepted by itself (Settings, Permission prompts): a countdown with Accept now and Don't
-    // accept; once the wait is over, allow once, said on the card, the row and the Activity. The
-    // wait is long for the one declined, which must be pressed within it, and short for the other.
-    const settings = (data: Record<string, unknown>) =>
-      page.request.patch('/api/settings', { data });
-    expect((await settings({ autoAccept: 'edits', autoAcceptWaitSeconds: 20 })).ok()).toBe(true);
-    const writeIn = (file: string) =>
-      ask({ tool_name: 'Write', tool_input: { file_path: join(shop, file), content: 'x' } });
-    answer = writeIn('notes.md');
-    const countdown = card.locator('[data-auto-countdown]');
-    await expect(countdown).toContainText('Accepted by itself in');
-    await card.getByRole('button', { name: 'Don’t accept' }).click();
-    await expect(card).toContainText('This one waits for you.');
-    await expect(countdown).toHaveCount(0);
-    await card.getByRole('button', { name: 'Allow once' }).click();
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-    expect((await settings({ autoAcceptWaitSeconds: 3 })).ok()).toBe(true);
-    answer = writeIn('todo.md');
-    await expect(countdown).toBeVisible();
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-    await expect(chat.locator('[data-request-ended="auto"]')).toContainText('Accepted by itself');
-    await expect(
-      page.locator('[data-session-link][data-active="true"]').first(),
-    ).toHaveAccessibleDescription(/Accepts permission prompts by itself; 1 accepted so far/);
-    // A command from the never list waits, saying why; commands are not chosen anyway.
-    expect((await settings({ autoAccept: 'edits-commands' })).ok()).toBe(true);
-    answer = bash('rm -rf build');
-    await expect(card.locator('[data-auto-never]')).toContainText('deletes a folder');
-    await expect(countdown).toHaveCount(0);
-    await card.getByRole('button', { name: 'Allow once' }).click();
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-    expect((await settings({ autoAccept: 'nothing', autoAcceptWaitSeconds: 20 })).ok()).toBe(true);
-
-    // Answered in the terminal: Claude Code gives up on the hook, and the card says so.
-    // A plain request: the hook intake refuses the headers a browser's fetch, and Node's, adds.
-    const hook = httpRequest(new URL('/api/hooks/PermissionRequest', page.url()), {
-      method: 'POST',
-      headers: { 'X-Vitrine-Hook': secret, 'content-type': 'application/json' },
-    });
-    hook.on('error', () => {});
-    hook.end(JSON.stringify(request({ tool_name: 'Bash', tool_input: { command: 'pwd' } })));
-    await expect(card).toContainText('pwd');
-    hook.destroy();
-    await expect(chat.locator('[data-request-ended="elsewhere"]')).toContainText(
-      'Answered in the terminal',
-      { timeout: 10_000 },
-    );
-
-    // To do: the same card where Claude Code's dialogs are listed (the fake waits on the owner).
-    await page.request.post(`/api/hosted-sessions/${session.id}/chat/prompt`, {
-      headers,
-      data: { text: 'ask' },
-    });
-    await expect.poll(async () => (await hosted())?.status).toBe('waiting');
-    answer = bash('git push');
-    await page.goto('/todo');
-    const listed = (await openLine(page, page.locator(`li[data-native-dialog="${sid}"]`))).locator(
-      '[data-request-card]',
-    );
-    await expect(listed).toContainText('git push');
-    await listed.getByRole('button', { name: 'Allow once' }).click();
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-
-    // On a paired device a plan is approved only into the mode that asks.
-    answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
-    const device = await page.context().newPage();
-    await asDevice(device, baseURL);
-    await device.setViewportSize({ width: 1440, height: 900 });
-    await device.goto(`${DEVICE_ORIGIN}/todo`);
-    const there = (
-      await openLine(device, device.locator(`li[data-native-dialog="${sid}"]`))
-    ).locator('[data-request-card]');
-    await expect(there).toContainText('Auto and accept edits are chosen at the Mac.');
-    await expect(there.getByRole('radio')).toHaveCount(1);
-    await expect(there.getByRole('radio', { name: 'ask before edits' })).toBeChecked();
-    await there.getByRole('button', { name: 'Approve' }).click();
-    expect(await decision(answer)).toEqual({
-      behavior: 'allow',
-      updatedInput: PLAN,
-      updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }],
-    });
-    await device.close();
-
-    // A session Vitrine does not run: its page's conversation shows the card too.
-    const other = SESSIONS.search.id;
-    answer = ask({ tool_name: 'Bash', tool_input: { command: 'make' } }, other);
-    await page.goto(`/s/${other}`);
-    await showEntry(page, 'Conversation');
-    const section = page.getByRole('region', { name: 'Conversation' });
-    await section.getByRole('button', { name: 'Show' }).click();
-    await expect(section.locator('[data-request-card]')).toContainText('make');
-    await expect(
-      section.getByText(/^Running elsewhere.*Here you can read it and answer its questions/),
-    ).toBeVisible();
-    await page.setViewportSize({ width: 390, height: 800 });
-    const allow = section.getByRole('button', { name: 'Allow once' });
-    await allow.scrollIntoViewIfNeeded();
-    await expect(allow).toBeInViewport();
-    const box = await allow.boundingBox();
-    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      390,
-    );
-    await allow.click();
-    expect(await decision(answer)).toEqual({ behavior: 'allow' });
-  } finally {
+  const cleanUp = afterTest(async () => {
     await page.request.patch('/api/settings', {
       data: { autoAccept: 'nothing', autoAcceptWaitSeconds: 20 },
     });
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/sessions/${session.id}`);
+  await page
+    .getByRole('radiogroup', { name: 'Chat or terminal' })
+    .getByRole('radio', { name: 'Chat' })
+    .click();
+  const chat = page.locator('[data-chat-view]');
+  const card = chat.locator('[data-request-card]');
+
+  // A permission: allowed once.
+  let answer = bash('rm -rf build');
+  await expect(card).toContainText('Run a command?');
+  await expect(card).toContainText('rm -rf build');
+  // That the terminal shows it too is in the heading's tooltip, on no line of the card.
+  await expect(card.getByTitle(/^The terminal shows the same question/)).toHaveCount(1);
+  await expect(card).not.toContainText('The terminal shows the same question');
+  await card.getByRole('button', { name: 'Allow once' }).click();
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+  await expect(chat.locator('[data-request-ended="answered"]')).toContainText('Allowed once');
+  // It says so for a few seconds, not for the minute the server keeps it.
+  await expect(chat.locator('[data-request-ended]')).toHaveCount(0, { timeout: 8_000 });
+  // The card gone, the focus is in the message box, not on the page.
+  const message = chat.locator('[data-chat-input]');
+  await expect(message).toBeFocused();
+
+  // A second card comes: its key answers it from the empty message box, as the line under the box
+  // says once the card has stood for half a second. With something written the line is the box's.
+  answer = bash('ls build');
+  const allowOnce = card.getByRole('button', { name: 'Allow once' });
+  await expect(allowOnce.locator('kbd')).toBeVisible();
+  // Title, command and one row of actions, on the message box's own edges.
+  const stands = await card.boundingBox();
+  const beside = await chat.locator('[data-prompt-box]').boundingBox();
+  expect(stands?.height ?? 999).toBeLessThanOrEqual(132);
+  expect(Math.abs((stands?.x ?? 0) - (beside?.x ?? 99))).toBeLessThanOrEqual(1);
+  expect(Math.abs((stands?.width ?? 0) - (beside?.width ?? 99))).toBeLessThanOrEqual(1);
+  const keyLine = chat.getByText(/presses Allow once while nothing is written$/);
+  await expect(keyLine).toBeVisible();
+  await message.fill('not yet');
+  await expect(keyLine).toHaveCount(0);
+  await message.fill('');
+  await expect(keyLine).toBeVisible();
+  await expect(message).toBeFocused();
+  // The key that emptied the box was pressed with words in it: half a second from there.
+  await page.waitForTimeout(600);
+  await page.keyboard.press('ControlOrMeta+Enter');
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+  await expect(keyLine).toHaveCount(0);
+
+  // Never from another field, the card's own reason among them; from the page it does.
+  answer = bash('ls src');
+  await expect(keyLine).toBeVisible();
+  await card.getByRole('button', { name: 'Deny…' }).click();
+  await expect(card.getByRole('textbox', { name: 'Why you deny it' })).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await page.waitForTimeout(200);
+  await expect(allowOnce).toBeEnabled();
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
+  // One that asks to run outside the sandbox: said over the buttons, its other options beside the
+  // command. No key allows it, as the line under the box says; a click does.
+  answer = ask({
+    tool_name: 'Bash',
+    tool_input: {
+      command: 'npm run build',
+      dangerouslyDisableSandbox: true,
+      run_in_background: true,
+      timeout: 600_000,
+    },
+    permission_suggestions: [],
+  });
+  await expect(card.getByText('Runs outside the sandbox', { exact: true })).toBeVisible();
+  await expect(card).toContainText('in the background · up to 10 min');
+  await message.focus();
+  await expect(chat.getByText(/^Click Allow once: /)).toBeVisible();
+  await expect(keyLine).toHaveCount(0);
+  await expect(allowOnce.locator('kbd')).toHaveCount(0);
+  await page.waitForTimeout(600);
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await page.waitForTimeout(200);
+  await expect(allowOnce).toBeEnabled();
+  await allowOnce.click();
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
+  // An edit of one line among three: the other two stay, and the numbers are of what changes.
+  answer = ask({
+    tool_name: 'Edit',
+    tool_input: {
+      file_path: join(shop, 'sum.ts'),
+      old_string: 'const a = 1;\nconst b = 2;\nreturn a;',
+      new_string: 'const a = 1;\nconst b = 3;\nreturn a;',
+    },
+  });
+  await expect(card).toContainText('1 added, 1 removed');
+  await expect(card.locator('[data-diff-lines]')).toContainText('const b = 3;');
+  await card.getByRole('button', { name: 'Allow once' }).click();
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+  // One that changes nothing says so, and has no diff.
+  const same = 'return a;';
+  answer = ask({
+    tool_name: 'Edit',
+    tool_input: { file_path: join(shop, 'sum.ts'), old_string: same, new_string: same },
+  });
+  await expect(card).toContainText('Changes nothing: the old and the new text are the same');
+  await expect(card.locator('[data-asked="edit"]')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Allow once' }).click();
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
+  // An edit: a diff, no JSON, the path once. Longer than its box, the key first reads it on.
+  const file = join(shop, 'total.ts');
+  const lines = (word: string) =>
+    Array.from({ length: 30 }, (_, i) => `const ${word}${i} = ${i};`).join('\n');
+  answer = ask({
+    tool_name: 'Edit',
+    tool_input: { file_path: file, old_string: lines('was'), new_string: lines('now') },
+  });
+  const diff = card.locator('[data-asked="edit"]');
+  await expect(diff.locator('[data-diff-lines]')).toContainText('const now29 = 29;');
+  await expect(card).toContainText('Edit a file?');
+  await expect(card).toContainText('30 added, 30 removed');
+  await expect(card).not.toContainText('old_string');
+  expect(((await card.textContent()) ?? '').split('total.ts').length - 1).toBe(1);
+  const diffBox = await diff.boundingBox();
+  expect(diffBox?.height ?? 0).toBeLessThanOrEqual(900 * 0.4 + 1);
+  await expect(allowOnce).toBeInViewport({ ratio: 1 });
+  await expect(allowOnce.locator('kbd')).toHaveCount(0);
+  const more = card.getByRole('button', { name: 'Read on' });
+  await expect(more).toBeVisible();
+  await page.waitForTimeout(600);
+  for (let i = 0; i < 30 && (await more.count()) > 0; i++) {
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await page.waitForTimeout(50);
   }
+  await expect(allowOnce.locator('kbd')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.keyboard.press('ControlOrMeta+Enter');
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
+  // Always: Claude Code's own suggestion, sent back as it came, with where it is saved.
+  answer = bash('npm test cart', [SUGGESTION]);
+  const always = card.getByRole('button', { name: /Always allow Bash\(npm test \*\)/ });
+  await expect(always).toContainText('.claude/settings.local.json');
+  await always.click();
+  expect(await decision(answer)).toEqual({ behavior: 'allow', updatedPermissions: [SUGGESTION] });
+
+  // Denied, with a reason Claude reads.
+  answer = bash('rm notes.txt');
+  await card.getByRole('button', { name: 'Deny…' }).click();
+  await card.getByRole('textbox', { name: 'Why you deny it' }).fill('Keep the notes for now.');
+  await card.getByRole('button', { name: 'Deny', exact: true }).click();
+  expect(await decision(answer)).toEqual({
+    behavior: 'deny',
+    message: 'Keep the notes for now.',
+  });
+
+  // Two questions, one of them multi-select, answered as the dialog would.
+  answer = ask({ tool_name: 'AskUserQuestion', tool_input: { questions: QUESTIONS } });
+  await expect(card).toContainText('Claude asks you 2 questions');
+  const send = card.getByRole('button', { name: 'Send answers' });
+  await expect(send).toBeDisabled();
+  const answered = card.locator('[data-request-answered]');
+  await expect(answered).toHaveText('0 of 2 answered, left: Colour, Fruits');
+  await expect(card.getByRole('button', { name: 'Skip the questions…' })).toBeVisible();
+  // Each option is a row with its description inside, the width of the card.
+  const colours = card.getByRole('radiogroup', { name: 'What is your favourite colour?' });
+  const blue = colours.getByRole('radio', { name: 'Blue' });
+  await expect(blue).toContainText('Calm, and the colour of the links.');
+  const wide = await colours.evaluate((el) => el.getBoundingClientRect().width);
+  const row = await blue.evaluate((el) => el.getBoundingClientRect().width);
+  expect(Math.abs(wide - row)).toBeLessThanOrEqual(1);
+  // The last one opens the field of the person's own words, which takes the caret.
+  const own = card.getByRole('textbox', { name: /^Your own answer to: What is your fav/ });
+  await expect(own).toHaveCount(0);
+  await colours.getByRole('radio', { name: 'Something else' }).click();
+  await expect(own).toBeFocused();
+  await own.fill('Teal');
+  await expect(answered).toHaveText('1 of 2 answered, left: Fruits');
+  await blue.click();
+  await expect(own).toHaveCount(0);
+  // Its number chooses an option, once the focus is in no field and the card has stood half a second.
+  await blue.focus();
+  await page.waitForTimeout(600);
+  await page.keyboard.press('1');
+  await expect(colours.getByRole('radio').first()).toBeChecked();
+  await blue.click();
+  await expect(blue).toBeChecked();
+  const fruits = card.getByRole('toolbar', { name: 'Which fruits do you like?' });
+  // The keys show on the question they answer alone, which the focus chooses.
+  const keys = (group: Locator) => group.locator('kbd:visible');
+  await expect(keys(colours)).toHaveCount(3);
+  await expect(keys(fruits)).toHaveCount(0);
+  await fruits.getByRole('button', { name: 'Apple' }).focus();
+  await expect(keys(colours)).toHaveCount(0);
+  await expect(keys(fruits)).toHaveCount(4);
+  // From the message box a figure is written, so no option says that a key chooses it.
+  await chat.locator('[data-chat-input]').focus();
+  await expect(keys(colours)).toHaveCount(0);
+  await expect(keys(fruits)).toHaveCount(0);
+  // A label stands at one place in every question, with its key and without.
+  const edge = (group: Locator, word: string) =>
+    group.getByText(word, { exact: true }).evaluate((el) => el.getBoundingClientRect().left);
+  expect(await edge(fruits, 'Apple')).toBe(await edge(colours, 'Blue'));
+  // Two questions are two blocks: a line and more room between them than between two options.
+  const apart = await fruits.evaluate((el) => {
+    const second = el.closest('[data-question]')?.parentElement;
+    return second ? getComputedStyle(second).borderTopWidth : '';
+  });
+  expect(apart).toBe('1px');
+  await fruits.getByRole('button', { name: 'Apple' }).click();
+  await fruits.getByRole('button', { name: 'Plum' }).click();
+  await send.click();
+  expect(await decision(answer)).toEqual({
+    behavior: 'allow',
+    updatedInput: {
+      questions: QUESTIONS,
+      answers: {
+        'What is your favourite colour?': 'Blue',
+        'Which fruits do you like?': 'Apple, Plum',
+      },
+    },
+  });
+
+  // A plan: approved into accept edits; then one sent back with what to change.
+  answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
+  await expect(card).toContainText('Add the tax line.');
+  // A picture elsewhere is its words and a link, and nothing is asked of that server.
+  await expect(card).toContainText('The cart (picture at pictures.example)');
+  await expect(card.getByRole('link', { name: 'picture at pictures.example' })).toHaveAttribute(
+    'href',
+    'https://pictures.example/cart.png?d=1',
+  );
+  await expect(card.locator('img')).toHaveCount(0);
+  await card.getByRole('radio', { name: 'accept edits' }).click();
+  await card.getByRole('button', { name: 'Approve' }).click();
+  expect(await decision(answer)).toEqual({
+    behavior: 'allow',
+    updatedInput: PLAN,
+    updatedPermissions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+  });
+  await expect(chat.locator('[data-request-ended]')).toContainText('Plan approved, accept edits');
+  answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
+  await card.getByRole('button', { name: 'Keep planning…' }).click();
+  await card.getByRole('textbox', { name: 'What to change' }).fill('Add a test first.');
+  await card.getByRole('button', { name: 'Keep planning', exact: true }).click();
+  expect(await decision(answer)).toEqual({ behavior: 'deny', message: 'Add a test first.' });
+
+  // A long plan: a tall box whose end fades while there is more, and the whole of it in a dialog
+  // with the same buttons, where what was written on the card is there too.
+  const long = {
+    ...PLAN,
+    plan: `# Long plan\n\n${Array.from({ length: 40 }, (_, i) => `${i + 1}. Step ${i + 1}.`).join('\n')}\n\nThe last line.`,
+  };
+  answer = ask({ tool_name: 'ExitPlanMode', tool_input: long, permission_mode: 'plan' });
+  await expect(card).toContainText('Long plan');
+  const plan = card.locator('[data-plan-text]');
+  expect(await plan.evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(420);
+  await expect(card.locator('[data-plan-more]')).toHaveCount(1);
+  await plan.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(card.locator('[data-plan-more]')).toHaveCount(0);
+  // One filled button: the chosen mode stands in the tint, not in the accent.
+  const filled = await card.getByRole('button', { name: 'Approve' }).evaluate((el) => {
+    return getComputedStyle(el).backgroundColor;
+  });
+  await expect(card.getByRole('radio', { name: 'auto' })).toBeChecked();
+  await expect(card.getByRole('radio', { name: 'auto' })).not.toHaveCSS('background-color', filled);
+  await card.getByRole('button', { name: 'Keep planning…' }).click();
+  await card.getByRole('textbox', { name: 'What to change' }).fill('Shorter, please.');
+  await card.getByRole('button', { name: 'Read the whole plan' }).click();
+  const whole = page.getByRole('dialog', { name: 'Claude has a plan for you to approve' });
+  await expect(whole).toContainText('The last line.');
+  await whole.getByRole('button', { name: 'Keep planning…' }).click();
+  await expect(whole.getByRole('textbox', { name: 'What to change' })).toHaveValue(
+    'Shorter, please.',
+  );
+  await whole.getByRole('button', { name: 'Approve' }).click();
+  expect(await decision(answer)).toMatchObject({ behavior: 'allow', updatedInput: long });
+  await expect(whole).toHaveCount(0);
+
+  // Accepted by itself (Settings, Permission prompts): a countdown with Accept now and Don't
+  // accept; once the wait is over, allow once, said on the card, the row and the Activity. The
+  // wait is long for the one declined, which must be pressed within it, and short for the other.
+  const settings = (data: Record<string, unknown>) => page.request.patch('/api/settings', { data });
+  expect((await settings({ autoAccept: 'edits', autoAcceptWaitSeconds: 20 })).ok()).toBe(true);
+  const writeIn = (file: string) =>
+    ask({ tool_name: 'Write', tool_input: { file_path: join(shop, file), content: 'x' } });
+  answer = writeIn('notes.md');
+  const countdown = card.locator('[data-auto-countdown]');
+  await expect(countdown).toContainText('Accepted by itself in');
+  await card.getByRole('button', { name: 'Don’t accept' }).click();
+  await expect(card).toContainText('This one waits for you.');
+  await expect(countdown).toHaveCount(0);
+  await card.getByRole('button', { name: 'Allow once' }).click();
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+  expect((await settings({ autoAcceptWaitSeconds: 3 })).ok()).toBe(true);
+  answer = writeIn('todo.md');
+  await expect(countdown).toBeVisible();
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+  await expect(chat.locator('[data-request-ended="auto"]')).toContainText('Accepted by itself');
+  await expect(
+    page.locator('[data-session-link][data-active="true"]').first(),
+  ).toHaveAccessibleDescription(/Accepts permission prompts by itself; 1 accepted so far/);
+  // A command from the never list waits, saying why; commands are not chosen anyway.
+  expect((await settings({ autoAccept: 'edits-commands' })).ok()).toBe(true);
+  answer = bash('rm -rf build');
+  await expect(card.locator('[data-auto-never]')).toContainText('deletes a folder');
+  await expect(countdown).toHaveCount(0);
+  await card.getByRole('button', { name: 'Allow once' }).click();
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+  expect((await settings({ autoAccept: 'nothing', autoAcceptWaitSeconds: 20 })).ok()).toBe(true);
+
+  // Answered in the terminal: Claude Code gives up on the hook, and the card says so.
+  // A plain request: the hook intake refuses the headers a browser's fetch, and Node's, adds.
+  const hook = httpRequest(new URL('/api/hooks/PermissionRequest', page.url()), {
+    method: 'POST',
+    headers: { 'X-Vitrine-Hook': secret, 'content-type': 'application/json' },
+  });
+  hook.on('error', () => {});
+  hook.end(JSON.stringify(request({ tool_name: 'Bash', tool_input: { command: 'pwd' } })));
+  await expect(card).toContainText('pwd');
+  hook.destroy();
+  await expect(chat.locator('[data-request-ended="elsewhere"]')).toContainText(
+    'Answered in the terminal',
+    { timeout: 10_000 },
+  );
+
+  // To do: the same card where Claude Code's dialogs are listed (the fake waits on the owner).
+  await page.request.post(`/api/hosted-sessions/${session.id}/chat/prompt`, {
+    headers,
+    data: { text: 'ask' },
+  });
+  await expect.poll(async () => (await hosted())?.status).toBe('waiting');
+  answer = bash('git push');
+  await page.goto('/todo');
+  const waits = page.locator(`li[data-native-dialog="${sid}"]`);
+  // The line asks it as the session's row in the Sessions list does.
+  await expect(waits.locator('[data-line-words]')).toContainText('Run git push?');
+  const listed = (await openLine(page, waits)).locator('[data-request-card]');
+  await expect(listed).toContainText('git push');
+  await listed.getByRole('button', { name: 'Allow once' }).click();
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
+  // On a paired device a plan is approved only into the mode that asks.
+  answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
+  const device = await page.context().newPage();
+  await asDevice(device, baseURL);
+  await device.setViewportSize({ width: 1440, height: 900 });
+  await device.goto(`${DEVICE_ORIGIN}/todo`);
+  const there = (await openLine(device, device.locator(`li[data-native-dialog="${sid}"]`))).locator(
+    '[data-request-card]',
+  );
+  await expect(there).toContainText('Auto and accept edits are chosen at the Mac.');
+  await expect(there.getByRole('radio')).toHaveCount(1);
+  await expect(there.getByRole('radio', { name: 'ask before edits' })).toBeChecked();
+  await there.getByRole('button', { name: 'Approve' }).click();
+  expect(await decision(answer)).toEqual({
+    behavior: 'allow',
+    updatedInput: PLAN,
+    updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }],
+  });
+  await device.close();
+
+  // A session Vitrine does not run: its page's conversation shows the card too.
+  const other = SESSIONS.search.id;
+  answer = ask({ tool_name: 'Bash', tool_input: { command: 'make' } }, other);
+  await page.goto(`/s/${other}`);
+  await showEntry(page, 'Conversation');
+  const section = page.getByRole('region', { name: 'Conversation' });
+  await expect(section.locator('[data-request-card]')).toContainText('make');
+  await expect(
+    section.getByText(/^Running elsewhere.*Here you can read it and answer its questions/),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  const allow = section.getByRole('button', { name: 'Allow once' });
+  await allow.scrollIntoViewIfNeeded();
+  await expect(allow).toBeInViewport();
+  const box = await allow.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await allow.click();
+  expect(await decision(answer)).toEqual({ behavior: 'allow' });
+  await cleanUp();
   expect(problems).toEqual([]);
 });
 
@@ -562,8 +579,11 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   await expect.poll(async () => (await under()).gap).toBeLessThanOrEqual(16);
   await page.setViewportSize({ width: 420, height: 560 });
   await expect.poll(async () => Math.round((await under()).foot)).toBe(560);
-  // A 40 px bar, the card, a 48 px foot.
+  // A 40 px bar, the session's card as in the list, what it asks, a 48 px foot.
   expect((await panel.locator('header').boundingBox())?.height).toBe(40);
+  const who = panel.locator('[data-panel-session]');
+  expect((await who.boundingBox())?.height).toBe(52);
+  await expect(who.locator('[data-session-icon]')).toBeVisible();
   expect((await panel.locator('footer').boundingBox())?.height).toBe(48);
 
   const held = panel.locator('[data-panel-card]');

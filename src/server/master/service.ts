@@ -18,6 +18,7 @@ import {
   startTurn,
   ToolRefusal,
   type Turn,
+  type TurnEvent,
 } from '../../core/agent/driver.ts';
 import type { Db } from '../../core/db.ts';
 import { HostedError } from '../../core/hosted.ts';
@@ -30,6 +31,9 @@ import { gapAround } from '../../core/schedule-store.ts';
 import { secret, secretsFile } from '../../core/secrets.ts';
 import { MASTER_FOLDER } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
+import { mayStartByItself, type PlanAsk, type StartHold } from '../../core/start-gate.ts';
+import { tellHeld } from '../../core/start-held.ts';
+import { dissolveTeam, TeamError } from '../../core/teams.ts';
 import { timed } from '../../core/timed.ts';
 import { APART_MS, checkInTimes, dueSlot, nextSlot } from '../../shared/check-ins.ts';
 import { remoteAnswerRefusal } from '../../shared/sdk-control.ts';
@@ -53,6 +57,7 @@ import type {
 import type { Caller } from '../gate.ts';
 import { knownSessions, revertChanges } from '../helper/tools.ts';
 import { MAC_ONLY_TOOLS } from '../mac-only.ts';
+import { storedPlan } from '../plan-gate.ts';
 import { daemonActs, type MasterActs, type MasterAnswers } from './acts.ts';
 import { type CardDeps, runCard, startUndoStale } from './cards.ts';
 import {
@@ -130,6 +135,7 @@ import {
   updateConversation,
 } from './store.ts';
 import { OFF_WHY, switchActs } from './switch.ts';
+import { MasterTalks, talkBlock } from './talk.ts';
 import { helperView, type MasterTool, masterTools } from './tools.ts';
 import { Watches } from './watches.ts';
 
@@ -203,6 +209,8 @@ export interface MasterOptions {
   eventsEveryMs?: number;
   /** The helper's newest usage-limit warning: a check-in holds two hours after one, as the reviewer. */
   limitSeen?: () => number | null;
+  /** What the plan's limits say to the gate (src/server/plan-gate.ts); default from those kept. */
+  plan?: PlanAsk;
 }
 
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
@@ -239,6 +247,8 @@ export class Master {
   readonly #acts: MasterActs;
   readonly #watches: Watches;
   readonly #events: MasterEvents;
+  /** What sessions write to the master, and the answers they get (talk.ts). */
+  readonly talks: MasterTalks;
   #eventsTimer: ReturnType<typeof setInterval> | null = null;
   readonly #listeners = new Set<(event: MasterEvent) => void>();
   #running: Running | null = null;
@@ -281,6 +291,26 @@ export class Master {
         claudeSession: currentConversation(options.db)?.claudeSessionId ?? null,
       }),
       post: (target, entry) => this.#postEvent(target, entry),
+    });
+    this.talks = new MasterTalks({
+      db: options.db,
+      now: () => this.#now(),
+      hosted: options.hosted,
+      acts: this.#acts,
+      sdk: options.sdk ?? loadSdk,
+      claude: options.claude ?? checkClaude,
+      folder: () => this.folder(),
+      conversationId: () => this.#conversationId(),
+      settings: () => this.#settings(),
+      limitNear: (now) => this.#limitNear(now),
+      limited: (event) => this.#limited(event),
+      posted: (message) => {
+        this.#emit({ t: 'message', message });
+        this.#emitState();
+        const session = message.note?.talk?.session;
+        options.notify(session ? [session] : undefined);
+      },
+      log: options.log,
     });
     const every = options.eventsEveryMs ?? EVENTS_EVERY_MS;
     if (every > 0) {
@@ -366,6 +396,19 @@ export class Master {
    */
   limitWarnedAt(): number | null {
     return this.#warnedAt;
+  }
+
+  /** A rate-limit event of a turn: what it says of the owner's usage limit now. */
+  #limited(event: Extract<TurnEvent, { t: 'limit' }>): void {
+    this.#limitAt = this.#now();
+    this.#limit =
+      event.status === 'allowed'
+        ? null
+        : {
+            status: event.status === 'rejected' ? 'reached' : 'warning',
+            resetsAt: event.resetsAt,
+          };
+    if (this.#limit) this.#warnedAt = this.#limitAt;
   }
 
   /** The running answer as it stands, with its cards. */
@@ -517,7 +560,7 @@ export class Master {
   }
 
   settled(): Promise<void> {
-    return Promise.all([this.#done, this.#passes]).then(() => {});
+    return Promise.all([this.#done, this.#passes, this.talks.settled()]).then(() => {});
   }
 
   /** The closing pass over a conversation that closed, one at a time, after the others. */
@@ -577,6 +620,7 @@ export class Master {
     const ctx = {
       db,
       now: () => this.#now(),
+      held: () => this.#held('session', this.#now()),
       hosted: this.#o.hosted,
       notify: () => this.#o.notify(),
       message,
@@ -665,6 +709,14 @@ export class Master {
       } catch (error) {
         console.warn('vitrine: master digests:', error);
       }
+      // What sessions wrote to the master: marked as theirs, counted as read for the forward rule,
+      // and with it in front no act of this turn runs right away (rules.ts, cardOrNow).
+      const told = this.talks.hear(started);
+      if (told) {
+        since = [since, talkBlock(told)].filter(Boolean).join('\n\n');
+        seen.push(...told.texts);
+        turnFacts.told = true;
+      }
       updateConversation(db, running.conversationId, { seenAt: started });
     }
 
@@ -726,15 +778,7 @@ export class Master {
             afterTool = true;
             break;
           case 'limit':
-            this.#limitAt = this.#now();
-            this.#limit =
-              event.status === 'allowed'
-                ? null
-                : {
-                    status: event.status === 'rejected' ? 'reached' : 'warning',
-                    resetsAt: event.resetsAt,
-                  };
-            if (this.#limit) this.#warnedAt = this.#limitAt;
+            this.#limited(event);
             break;
           case 'result': {
             ended = true;
@@ -874,6 +918,7 @@ export class Master {
   off(): MasterState {
     this.#refuseIfOff();
     switchActs(this.#o.db, false, this.#now());
+    this.talks.halt('off');
     const running = this.#running;
     if (running) {
       running.why = 'off';
@@ -901,6 +946,7 @@ export class Master {
   async eventsTick(): Promise<number> {
     if (!this.enabled()) return 0;
     if (this.#settings().acts === 'off') {
+      this.talks.halt('off');
       const running = this.#running;
       if (running) {
         running.why ??= 'off';
@@ -1017,6 +1063,9 @@ export class Master {
 
   // ---------------------------------------------------------------- check-ins
 
+  /** The check-in held while this machine is under load. */
+  #heldSlot: number | null = null;
+
   /**
    * The scheduler's tick (src/server/scheduler.ts, `settled` as it decides it): the check-in slot
    * due now, if any, decided once (docs/master.md, "Check-ins"). Off: nothing runs and nothing is
@@ -1030,11 +1079,24 @@ export class Master {
       settled,
       times: checkInTimes(getSettings(db).masterCheckInTimes),
       decided: decidedSlot(db),
-      gapAt: (at) => gapAround(db, at) !== null,
+      // One that this machine's load held is late as one the Mac slept through is.
+      gapAt: (at) => gapAround(db, at) !== null || at === this.#heldSlot,
     });
     if (slot === null) return false;
-    await this.#checkIn('schedule', slot, now);
+    const gate = this.#held('check-in', now);
+    if (gate?.why === 'load') {
+      this.#heldSlot = slot;
+      tellHeld(db, gate, 'a check-in of the Master');
+      return false;
+    }
+    // The plan's kept share holds this one as a limit that is near does: the next slot decides anew.
+    await this.#checkIn('schedule', slot, now, gate !== null);
     return true;
+  }
+
+  /** Why the master may not start this by itself now (src/core/start-gate.ts); null when it may. */
+  #held(kind: 'check-in' | 'session', now: number): StartHold | null {
+    return mayStartByItself(kind, now, this.#o.plan ?? storedPlan(this.#o.db));
   }
 
   /**
@@ -1050,7 +1112,7 @@ export class Master {
   }
 
   /** What holds a check-in now, or null. */
-  #checkInHold(by: 'schedule' | 'owner', now: number): MasterCheckInHold | null {
+  #checkInHold(by: 'schedule' | 'owner', now: number, kept = false): MasterCheckInHold | null {
     const { db } = this.#o;
     const s = this.#settings();
     if (!this.enabled()) return 'master-off';
@@ -1059,6 +1121,7 @@ export class Master {
     if (spentSince(db, startOfDay(now)).costUsd >= s.cap) return 'budget';
     if (this.#limitNear(now)) return 'limit';
     if (by === 'schedule') {
+      if (kept) return 'limit';
       const sent = lastCheckIn(db, (c) => c.outcome === 'sent');
       if (sent && now - sent.at < APART_MS) return 'recent';
     }
@@ -1086,6 +1149,7 @@ export class Master {
     by: 'schedule' | 'owner',
     slot: number,
     now: number,
+    kept = false,
   ): Promise<{ outcome: MasterCheckInOutcome; why: string | null }> {
     const { db } = this.#o;
     const held = (hold: MasterCheckInHold) => {
@@ -1104,7 +1168,7 @@ export class Master {
       this.#o.notify();
       return { outcome: 'held' as const, why };
     };
-    const hold = this.#checkInHold(by, now);
+    const hold = this.#checkInHold(by, now, kept);
     if (hold) return held(hold);
 
     let sessions: HostedSession[] = [];
@@ -1130,7 +1194,9 @@ export class Master {
     });
     const hash = factsHash(facts);
     // Nothing new: no facts, or nothing happened since and the standing facts are the last one's.
-    if (isEmpty(facts) || (!hasNews(facts) && hash === sent?.hash)) {
+    // A session's message to the master is news of its own.
+    const told = this.talks.waiting(now) > 0;
+    if (!told && (isEmpty(facts) || (!hasNews(facts) && hash === sent?.hash))) {
       recordCheckIn(db, {
         slot,
         at: now,
@@ -1185,7 +1251,9 @@ export class Master {
     };
     // Not the owner's turn, whoever pressed: only the tools that write to no session (Master.only).
     const turn: TurnFacts = { startedBy: 'schedule', text: '', picks: [], done: new Set() };
-    const prompt = checkInPrompt(factsText(facts, now, prefs), at, nowLine(now));
+    const heard = this.talks.hear(now);
+    const text = [factsText(facts, now, prefs), heard ? talkBlock(heard) : null];
+    const prompt = checkInPrompt(text.filter(Boolean).join('\n'), at, nowLine(now));
     this.#done = this.#answer(turn, [], { kind: 'local' }, prompt)
       .then(() => this.#checkInEnd(row, message.id, facts, at))
       .catch((error: unknown) => {
@@ -1347,6 +1415,8 @@ export class Master {
       return this.state();
     }
     const run = await runCard(this.#deps(), taken, 'press', choice);
+    // A team is in the store alone: no daemon tells the pages that the sessions' list changed.
+    if (taken.kind === 'team' || taken.kind === 'team_act') this.#o.notify();
     this.#emitState();
     if (run.state === 'stale') {
       throw new MasterError(`This card is stale: ${run.outcome}. Nothing was done.`, 409);
@@ -1379,6 +1449,14 @@ export class Master {
       // One of its own instructions: the version before comes back (memory.ts).
       const why = undoRule(db, plan, this.#now());
       if (why) throw new MasterError(why, 409);
+    } else if (plan.kind === 'team') {
+      try {
+        dissolveTeam(db, plan.team, 'owner', this.#now());
+      } catch (error) {
+        if (error instanceof TeamError) throw new MasterError(error.message, 409);
+        throw error;
+      }
+      this.#o.notify();
     } else await this.#undoAct(plan);
     const at = this.#now();
     markUndone(db, action.id, at);
@@ -1395,7 +1473,12 @@ export class Master {
             ? (plan.before?.text ?? null)
             : null,
       approvedBy: 'undo',
-      outcome: plan.kind === 'start' ? 'Stopped and archived.' : 'Put back.',
+      outcome:
+        plan.kind === 'start'
+          ? 'Stopped and archived.'
+          : plan.kind === 'team'
+            ? 'Ended the team.'
+            : 'Put back.',
       now: at,
     });
     this.#emitState();
@@ -1432,7 +1515,7 @@ export class Master {
   }
 
   /** Puts back an act on a session, checked against the session now. */
-  async #undoAct(plan: Exclude<Undo, { kind: 'rule' }>): Promise<void> {
+  async #undoAct(plan: Exclude<Undo, { kind: 'rule' | 'team' }>): Promise<void> {
     const now = (await this.#o.hosted()).find((h) => h.id === plan.hosted) ?? null;
     if (!now) throw new MasterError('The session is gone; nothing to put back.', 409);
     const changed = 'It was changed since; left as it is.';
@@ -1661,6 +1744,7 @@ export class Master {
   }
 
   async close(): Promise<void> {
+    this.talks.halt('closed');
     const running = this.#running;
     if (running) {
       running.why = 'closed';

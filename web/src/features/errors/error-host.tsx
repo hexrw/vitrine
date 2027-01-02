@@ -7,8 +7,9 @@ import type { ErrorComponentProps } from '@tanstack/react-router';
 import { Component, type ErrorInfo, type ReactNode, useEffect, useSyncExternalStore } from 'react';
 import { Wordmark } from '@/components/brand';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { isPairedDevice } from '@/features/remote/caller';
-import { PLAIN_ERROR } from '@/lib/glossary';
+import { PLAIN_ERROR } from '@/lib/glossary-shell';
 import { cn } from '@/lib/utils';
 
 type Surfaces = typeof import('./surfaces');
@@ -175,6 +176,16 @@ function PlainPart({ className }: { className?: string }): ReactNode {
   );
 }
 
+/** While the chunk is on its way, which on a slow connection takes a while: never an empty page. */
+function Waiting(): ReactNode {
+  return (
+    <div role="status" aria-label="Loading" className="grid w-full gap-3 p-4">
+      <Skeleton className="h-7 w-[min(20rem,60%)]" />
+      <Skeleton className="h-4 w-[min(28rem,80%)]" />
+    </div>
+  );
+}
+
 /** Draws `draw` with the chunk once it is here; `plain` (the plain page) if it cannot be had. */
 function WithSurfaces({
   draw,
@@ -185,7 +196,7 @@ function WithSurfaces({
 }): ReactNode {
   const { loaded, away } = useSurfaces();
   if (loaded) return draw(loaded);
-  return away ? plain : null;
+  return away ? plain : <Waiting />;
 }
 
 /**

@@ -1,6 +1,5 @@
 // Which of two views of a hosted session is the later. Apart from ./hosted, whose words for a
-// terminal (./glossary-terminal) come with the pages that show one: api/hosted.ts is in the first
-// load, and what it imports is too.
+// terminal (./glossary-terminal) come with the pages that show one: api/hosted.ts asks this too.
 import type { HostedSession } from '@shared/types';
 
 /**

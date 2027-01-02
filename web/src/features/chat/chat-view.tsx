@@ -63,8 +63,10 @@ import {
   NOTE_MS,
   noteSince,
   noteStays,
+  refusedPrompt,
 } from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
+import { loginRefusedAt } from '@/lib/chat-login';
 import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
 import { chatStrips } from '@/lib/chat-strips';
 import {
@@ -72,6 +74,7 @@ import {
   canSend,
   chatRows,
   growWindow,
+  holdsStart,
   needsOlder,
   promptHistory,
   restoredPrompts,
@@ -101,6 +104,7 @@ import { ChatQuestions } from './chat-questions';
 import { ChatSystemAsks } from './chat-system-asks';
 import { firstPromptOf, forgetFirstPrompt } from './first-prompts';
 import { HooksNote } from './hooks-note';
+import { LoginNeeded } from './login-needed';
 import { hasMenu, MessageMenu, MessageMore, messageTriggers, useMessageMenu } from './message-menu';
 import { NextPrompt } from './next-prompt';
 import { PhoneCards } from './phone-cards';
@@ -441,7 +445,7 @@ export default function ChatView({
   });
   const shown = rows.slice(start);
   const startKey = rows[start]?.key ?? null;
-  if (rows.length > 0 && (found < 0 || start !== found)) {
+  if (rows.length > 0 && holdsStart(held) && (found < 0 || start !== found)) {
     const paid = found > start ? found - start : 0;
     const owed = atEnd.current ? 0 : Math.max(0, anchor.owed - paid);
     if (startKey !== anchor.key || owed !== anchor.owed) setAnchor({ key: startKey, owed });
@@ -498,21 +502,30 @@ export default function ChatView({
     return () => observer.disconnect();
   }, []);
 
-  // Folded calls can leave the rows read shorter than the view, and an older page can come into a
-  // fold without moving the top away: no scroll then asks for the next one, so it is asked here.
-  const folded = rows.some((r) => r.kind === 'fold');
+  // The observer tells of a top that comes near, not of one that never was far: rows read that are
+  // shorter than the view or little more (folded calls, a few with long outputs), an older page that
+  // came into a fold, a scroll in the moment the rows were drawn. So it is looked at again here.
   // biome-ignore lint/correctness/useExhaustiveDependencies: atEnd is a ref; again as a page comes (held)
   useEffect(() => {
-    if (!active || !folded || start > 0 || older !== 'idle' || (held?.from ?? null) === null)
-      return;
-    const timer = window.setTimeout(() => {
-      const box = scroller.current;
-      if (!box || box.clientHeight === 0) return;
-      const short = box.scrollHeight - box.clientHeight < 1;
-      if (short || (!atEnd.current && box.scrollTop < 600)) growRef.current();
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [active, folded, start, older, held]);
+    const box = scroller.current;
+    const whole = start === 0 && (held?.from ?? null) === null;
+    if (!box || !active || whole || older !== 'idle') return;
+    let timer: number | undefined;
+    const look = () => {
+      timer ??= window.setTimeout(() => {
+        timer = undefined;
+        if (box.clientHeight === 0) return;
+        const short = box.scrollHeight - box.clientHeight < 1;
+        if (short || (!atEnd.current && box.scrollTop < 600)) growRef.current();
+      }, 150);
+    };
+    look();
+    box.addEventListener('scroll', look, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      box.removeEventListener('scroll', look);
+    };
+  }, [active, start, older, held]);
 
   // ------------------------------------------------------------------ find
 
@@ -698,6 +711,21 @@ export default function ChatView({
   // they do in the terminal. After an Interrupt here, and when Claude stops working (an interrupt
   // from a menu or the terminal).
   const [restore, setRestore] = useState<{ text: string; key: number; note?: string } | null>(null);
+  // The model refused, and its turn was ended to change the prompt: it comes back to the box, in a
+  // page that showed the card.
+  const refusal = useRef<string | null>(null);
+  if (liveRequest?.kind === 'refusal') refusal.current = liveRequest.id;
+  const ended = live?.ended ?? null;
+  const toChange =
+    ended?.answer?.kind === 'refusal' && ended.answer.choice === 'edit' ? ended.id : null;
+  const refused = useRef<() => string | null>(() => null);
+  refused.current = () => refusedPrompt(items, sentLog.current);
+  useEffect(() => {
+    if (!toChange || refusal.current !== toChange) return;
+    refusal.current = null;
+    const text = refused.current();
+    if (text) setRestore({ text, key: Date.now(), note: CARD.refusal.back });
+  }, [toChange]);
   const taking = useRef(false);
   const takeBack = () => {
     const id = hosted?.id;
@@ -854,6 +882,7 @@ export default function ChatView({
     <section
       aria-label={labelled ? CHAT.conversation : undefined}
       data-chat-view=""
+      data-reading=""
       className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col bg-card', className)}
       onKeyDown={(event) => {
         // Find open: Esc closes it from anywhere in the chat but the box (where Esc interrupts).
@@ -896,7 +925,12 @@ export default function ChatView({
         }}
         data-code-root=""
         // Room for a scrollbar at both sides: the column stays in the middle, over the box's own.
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges]"
+        // In a page of its own (a session's), a scroll past its end goes on in the page: on a phone
+        // it takes most of the window, and a finger would find no way out of it.
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges] sm:@max-xl/pane:px-3',
+          labelled && 'overscroll-contain',
+        )}
       >
         <ConversationColumn
           className={cn(
@@ -1005,10 +1039,10 @@ export default function ChatView({
                     : {})}
                   className={cn(
                     // The ring is drawn inside: the row clips what leaves it, and calls touch.
-                    'group/message relative min-w-0 scroll-mt-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                    'group/message relative min-w-0 scroll-mt-2 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                     // The gap is this alone, not the last paragraph's margin over it too.
                     gapHolds(row) &&
-                      'pointer-coarse:pb-[1.375rem] pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
+                      'pointer-coarse:pb-6 pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
                   )}
                 >
                   {row.kind === 'item' && sessionId ? (
@@ -1023,7 +1057,9 @@ export default function ChatView({
                           <MessageMore
                             menu={messageMenu}
                             item={row.item}
-                            className="size-7 opacity-0 focus-visible:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
+                            // On the chat's ground, its hover fill over that: in a narrow pane it
+                            // stands over the end of the first line.
+                            className="size-7 bg-card opacity-0 hover:bg-card hover:[background-image:linear-gradient(var(--fill),var(--fill))] dark:hover:bg-card focus-visible:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
                           />
                         )
                       }
@@ -1095,7 +1131,10 @@ export default function ChatView({
           {phone && <div aria-hidden="true" className="h-[var(--card-room,0px)]" />}
         </ConversationColumn>
       </div>
-      <div className="relative bg-card px-3 pt-2 pb-3 sm:px-6">
+      <div
+        data-chat-foot=""
+        className="relative bg-card px-3 pt-2 pb-3 sm:px-6 sm:@max-xl/pane:px-3"
+      >
         {/* The way back to the end floats above what stands at the box, out of its row: at a desk
             over the middle of the box, clear of the calls' durations, on a phone at the right. */}
         {showJump &&
@@ -1205,6 +1244,7 @@ export default function ChatView({
               )}
             </p>
           )}
+          {hosted && loginRefusedAt(hosted, live?.sdk) !== null && <LoginNeeded session={hosted} />}
           <QueuedMessages view={queue} onWithdraw={withdraw} />
           {inSheet && (
             <PhoneCards

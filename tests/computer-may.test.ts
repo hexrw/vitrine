@@ -62,6 +62,7 @@ const ROWS: readonly (readonly [what: string, levels: string, requests: readonly
       'POST /api/routines/x/skip-next',
     ],
   ],
+  ['trying a routine’s check', '', ['POST /api/routines/try-check']],
   ['the vault', '', ['GET /api/vault', 'POST /api/vault/unlock', 'POST /api/vault/agent/get']],
   [
     'logins and tokens',
@@ -117,6 +118,11 @@ const ROWS: readonly (readonly [what: string, levels: string, requests: readonly
   ],
   ['the slot’s configuration', '', ['GET /api/slot/config', 'PATCH /api/slot/config']],
   ['settings', '', ['PATCH /api/settings', 'POST /api/settings/reset']],
+  [
+    'the notifications of this computer and of the phones paired with it',
+    '',
+    ['POST /api/notices/x/claim', 'GET /api/phone-notices/test', 'GET /api/phone-notices/x'],
+  ],
   [
     'the desktop app: what it opens and runs, who may ask, the saved actions',
     '',

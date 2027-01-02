@@ -9,10 +9,12 @@ import type {
   ProjectsResponse,
   RemindersResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { resetState } from './reset.ts';
 import { openLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -39,6 +41,7 @@ test('one that comes due after To do was read and before the page listens shows'
   });
   expect(made.status()).toBe(200);
   const id = ((await made.json()) as { reminder: { reminderId: string } }).reminder.reminderId;
+  afterTest(() => page.request.post(`/api/reminders/${id}/done`));
   try {
     // The page's stream of changes opens once the reminder came due, as on a slow machine.
     let open = () => {};
@@ -62,7 +65,6 @@ test('one that comes due after To do was read and before the page listens shows'
     ).toBeVisible();
   } finally {
     writeFileSync(skew, '0');
-    await page.request.post(`/api/reminders/${id}/done`);
   }
 });
 
@@ -73,8 +75,6 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   const { shop, skew } = await folders(page);
   writeFileSync(skew, '0');
-  // The session Remind me is linked to goes at the end: later specs count the sessions they start.
-  let remindedOf: { id: string; headers: Record<string, string> } | null = null;
   try {
     // Quick entry by keys: the palette's Remind me…, one line, Enter.
     await page.goto('/todo');
@@ -149,9 +149,19 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     });
     expect(started.status()).toBe(201);
     const session = ((await started.json()) as HostedSessionResponse).session;
-    remindedOf = { id: session.id, headers: { 'X-Vitrine-Token': token } };
+    // It goes at the end: later specs count the sessions they start.
+    afterTest(() =>
+      page.request.delete(`/api/hosted-sessions/${session.id}`, {
+        headers: { 'X-Vitrine-Token': token },
+      }),
+    );
     await page.goto('/sessions');
-    await page.getByText('Fix the cart').first().click({ button: 'right' });
+    // Its row in the list: the home pane beside it names another session, "Fix the cart total…",
+    // and may be drawn before the list is.
+    const inList = page
+      .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+      .locator(`[data-session-link][href$="/${session.id}"]`);
+    await inList.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Remind me…' }).click();
     await expect(dialog).toContainText('Linked to session Fix the cart');
@@ -177,10 +187,6 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     }
   } finally {
     writeFileSync(skew, '0');
-    if (remindedOf) {
-      const { id, headers } = remindedOf;
-      await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
-    }
   }
   expect(problems).toEqual([]);
 });

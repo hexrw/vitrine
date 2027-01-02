@@ -14,6 +14,7 @@ import {
   growWindow,
   hardBreaks,
   historyStep,
+  holdsStart,
   isCommand,
   mergeConversation,
   needsOlder,
@@ -221,6 +222,12 @@ describe('the window', () => {
     expect(windowStart(60, 100, { atEnd: false })).toBe(60);
     // Back at the end, nothing owed is drawn.
     expect(windowStart(60, 100, { atEnd: true, owed: 30 })).toBe(60);
+  });
+
+  test('its first row is held only once the transcript is read, not what is drawn before it', () => {
+    expect(holdsStart(undefined)).toBe(false);
+    expect(holdsStart(mergeConversation(undefined, answer([])))).toBe(false);
+    expect(holdsStart(mergeConversation(undefined, answer([prompt('p', 1, 'x')])))).toBe(true);
   });
 
   test('older items are read once the window reaches the top of what is held', () => {

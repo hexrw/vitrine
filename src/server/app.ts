@@ -10,6 +10,7 @@ import * as browse from '../core/browse.ts';
 import { sessionCaches } from '../core/cache.ts';
 import { dayOf, daysBetween } from '../core/calendar.ts';
 import { sessionContext } from '../core/compact.ts';
+import { compactionsOf } from '../core/compactions.ts';
 import { lastCheck } from '../core/connections.ts';
 import {
   checkStatement,
@@ -27,6 +28,7 @@ import { atomic, type Db, storeVersion } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
 import { waitingDialogs } from '../core/dialogs.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
+import { freshFacts } from '../core/fresh.ts';
 import { getHosted } from '../core/hosted.ts';
 import { IconSource } from '../core/icon-source.ts';
 import { inboxSummary, TOAST_WINDOW_MS } from '../core/inbox.ts';
@@ -47,6 +49,7 @@ import {
 import { allProjectRefs } from '../core/refs.ts';
 import { removeWorkItem } from '../core/removal.ts';
 import { sessionReport } from '../core/reports.ts';
+import { diffSince, fileDiffSince } from '../core/reviews.ts';
 import { openWakesOf, wakeForecast, wakeView } from '../core/schedule-store.ts';
 import { searchEngine } from '../core/search.ts';
 import { secret } from '../core/secrets.ts';
@@ -68,6 +71,7 @@ import {
   saveSources,
   sourcePlan,
 } from '../core/ticket-sources.ts';
+import { TicketReader } from '../core/tickets/read.ts';
 import { inParts, part } from '../core/timed.ts';
 import {
   bringBackTodo,
@@ -83,6 +87,7 @@ import {
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import { type FindSession, traceOverAt } from '../core/vault/caller.ts';
 import { whereSoon } from '../core/where-running.ts';
+import { overlapsWith } from '../core/worktree-overlaps.ts';
 import { archiveSessions } from '../daemon/archive.ts';
 import { DaemonError } from '../daemon/client.ts';
 import { renameSession } from '../daemon/rename.ts';
@@ -157,9 +162,17 @@ import { inboxRoutes } from './inbox-routes.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
+import { LoadWatch, loadRoutes } from './load-watch.ts';
+import { longModeOf, longRoutes } from './long-routes.ts';
 import { machineRoutes } from './machine-routes.ts';
+import { MapKeeper } from './map-keeper.ts';
+import { mapRoutes } from './map-routes.ts';
+import { neverRunRoutes } from './never-run-routes.ts';
+import { noticeRoutes } from './notice-routes.ts';
+import type { SystemNotices } from './notices.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
+import { reviewAnswer, reviewRoutes } from './review-routes.ts';
 import { savedRoutes } from './saved-routes.ts';
 import { SavedRuns } from './saved-runs.ts';
 import { sectionRoutes } from './section-routes.ts';
@@ -167,7 +180,9 @@ import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './setti
 import { skillRoutes } from './skill-routes.ts';
 import { suggestionRoutes } from './suggestion-routes.ts';
 import { appInstalled, type SystemRouteOptions, systemRoutes } from './system-routes.ts';
+import { ticketBoardRoutes } from './ticket-board-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
+import { type WorktreeRouteOptions, worktreeRoutes } from './worktree-routes.ts';
 
 /**
  * `sessions`: the sessions that changed, or null when it may be anything. `only`: the kinds of
@@ -315,6 +330,8 @@ export interface AppOptions {
   hub: ChangeHub;
   /** Where GitHub's login is found for a project's ticket sources; the machine's by default. */
   credentials?: Credentials;
+  /** Reads a project's tickets from GitHub and Jira (src/core/tickets/read.ts); one is made when not given. */
+  tickets?: TicketReader;
   /** How the session behind a connection is found (the Inbox's marks); tests hand their own. */
   findSession?: FindSession;
   /** The built UI; defaults to web/dist. */
@@ -342,14 +359,22 @@ export interface AppOptions {
   awake?: SettingsRouteOptions['awake'];
   /** Whether the desktop app sends the system notifications (desktop-lease.ts). */
   lease?: DesktopLease;
+  /** Finds and sends the system notifications (notices.ts); absent: none are. */
+  notices?: SystemNotices;
   /** What reads this computer for GET /api/machine; the system's when not given (tests). */
   machine?: MachineReader;
+  /** This machine's load (load-watch.ts); one that never reads when not given. */
+  load?: LoadWatch;
+  /** The worktrees' routes: what the heavy slot's holders run, and git's stand-ins (tests). */
+  worktrees?: Partial<Pick<WorktreeRouteOptions, 'heavy' | 'git'>>;
   /** Whether the desktop app is on this computer; its settings' folder tells when not given. */
   desktopInstalled?: () => boolean;
   /** Where this Vitrine answers itself, remote access's name too (system-routes.ts). */
   own?: SystemRouteOptions['own'];
   /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
   icons?: IconSource;
+  /** Who keeps the places on the map (map-keeper.ts); one that knows no linked computer if not given. */
+  map?: () => MapKeeper;
 }
 
 const SESSION_ID = /^[\w.-]+$/;
@@ -490,7 +515,7 @@ function isFile(path: string): boolean {
 export const PAGE_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
 
 /** A file of the built UI; extension-less paths fall back to index.html. */
-function sendUi(c: Context, webRoot: string): Response {
+async function sendUi(c: Context, webRoot: string): Promise<Response> {
   if (!existsSync(webRoot)) {
     return c.text(NOT_BUILT, 503, { 'Cache-Control': 'no-store' });
   }
@@ -508,7 +533,11 @@ function sendUi(c: Context, webRoot: string): Response {
   if (!realpathSync(target).startsWith(root + sep)) return notFound();
   const immutable = path.startsWith('/assets/') && target !== resolve(root, 'index.html');
   const type = contentType(target);
-  return new Response(Bun.file(target), {
+  // A built file goes out as bytes: the time set for the request (serve.ts, route) counts for them,
+  // and a line that is to close does so at the end. Given the file itself, Bun 1.3.14 takes the
+  // server's own time and leaves such a line open until it is over (slow-line.ts).
+  const body = immutable ? await Bun.file(target).bytes() : Bun.file(target);
+  return new Response(body, {
     headers: {
       ...(type.startsWith('text/html') ? { 'Content-Security-Policy': PAGE_POLICY } : {}),
       'Content-Type': type,
@@ -619,6 +648,7 @@ export function createApp({
   sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
   skillPlaces,
   skillToken,
+  worktrees,
   chat = new ChatLive(),
   boardToken = () => secret('boardToken'),
   gateLog = new GateLog(),
@@ -626,12 +656,16 @@ export function createApp({
   loadLog,
   icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false }),
   credentials,
+  tickets = new TicketReader(credentials ? { credentials } : {}),
   planLimits,
   awake,
   machine = new MachineReader(),
+  load,
   lease = new DesktopLease(db),
+  notices,
   desktopInstalled = appInstalled,
   own,
+  map,
 }: AppOptions) {
   const app = new Hono();
   let githubCredentials: Credentials | undefined = credentials;
@@ -717,6 +751,7 @@ export function createApp({
     const asked = openSelfOf(db, id);
     const context =
       wakes.length > 0 ? sessionContext(id, locateTranscript(id, session.cwd), session.cwd) : null;
+    const compactions = compactionsOf(db, id);
     return c.json({
       session: {
         ...session,
@@ -726,15 +761,19 @@ export function createApp({
       items,
       now: Date.now(),
       work: browse.sessionWork(db, id),
+      overlaps: overlapsWith(id),
       liveWhere: session.status === 'ended' ? null : whereSoon(readLive().get(id)),
       sections: sessionSections(db, id, items),
       wakeUps: wakes.map((w) => ({
-        ...wakeView(w),
+        ...wakeView(w, (other) => getHosted(db, other)?.title ?? null),
         forecast: wakeForecast(w, { state: hosted?.state ?? 'sleeping', cache, context }),
       })),
       selfControl: asked ? selfView(asked) : null,
       carryOns: carryOnViews(db, id, Date.now()),
+      long: longModeOf(db, id),
       ...threadFacts(db, id),
+      ...freshFacts(db, id),
+      ...(compactions ? { compactions } : {}),
     } satisfies SessionResponse);
   });
 
@@ -952,6 +991,8 @@ export function createApp({
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
+  neverRunRoutes(app); // whether the never-run list's hook is in place (never-run-routes.ts)
+  longRoutes(app, db, { notify: (sessions) => hub.notify(sessions) }); // a long-living session's memory
   usageRoutes(app, db, { indexer, ...(planLimits ? { limits: planLimits } : {}) });
   iconRoutes(app, db, icons, { notify: (sessions) => hub.notify(sessions) });
 
@@ -1198,6 +1239,9 @@ export function createApp({
     return c.json((await ticketSources(id)) satisfies ProjectTicketSourcesResponse | null);
   });
 
+  // Its tickets by status, as last read and read anew (ticket-board-routes.ts).
+  ticketBoardRoutes(app, db, { reader: tickets, notify: () => hub.notify() });
+
   app.get('/api/work-items', (c) =>
     c.json({
       workItems: browse.listWorkItems(db, projectFilter(c)),
@@ -1429,6 +1473,8 @@ export function createApp({
   app.get('/api/sessions/:id/diff', async (c) => {
     const found = indexed(c);
     if (!found) return noSession(c);
+    const since = c.req.query('since');
+    if (since) return reviewAnswer(c, () => diffSince(db, found.session.id, since));
     return c.json((await sessionDiff(db, found.session.id)) satisfies DiffResponse);
   });
 
@@ -1439,6 +1485,10 @@ export function createApp({
     if (!path) return c.json({ error: 'expected ?path=' }, 400);
     const uncommitted = c.req.query('uncommitted') === '1';
     const repository = c.req.query('repository') || null;
+    const since = c.req.query('since');
+    if (since) {
+      return reviewAnswer(c, () => fileDiffSince(db, found.session.id, since, path, repository));
+    }
     return c.json(
       (await sessionFileDiff(
         db,
@@ -1449,6 +1499,8 @@ export function createApp({
       )) satisfies FileDiffResponse,
     );
   });
+
+  reviewRoutes(app, db, { notify: (id) => hub.notify([id]) });
 
   /** ?from=&to= as local days: today by default, `to` defaulting to `from`. */
   const dayRange = (c: Context): { from: string; to: string } | null => {
@@ -1526,6 +1578,9 @@ export function createApp({
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
   machineRoutes(app, db, { reader: machine, awake });
+  const ownMap = new MapKeeper({ db, notify: () => hub.notify(undefined, ['map']) });
+  mapRoutes(app, db, map ?? (() => ownMap)); // where each session stands on the map
+  loadRoutes(app, load ?? new LoadWatch({ db }));
   // What a session asks the desktop app to do, and the owner's answer.
   const runs = new SavedRuns();
   const desktop = { open: () => lease.open(), installed: desktopInstalled };
@@ -1550,8 +1605,10 @@ export function createApp({
     lease,
     machine,
     runs,
+    notices,
     notify: (sessions) => hub.notify(sessions),
   });
+  if (notices) noticeRoutes(app, db, notices);
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills
@@ -1561,6 +1618,8 @@ export function createApp({
   // ------------------------------------------------------- project sections
 
   sectionRoutes(app, db, { token: skillToken, notify: () => hub.notify() });
+  // A project's worktrees: what may go, how large, who else changes the same files.
+  worktreeRoutes(app, db, { token: skillToken, notify: () => hub.notify(), ...worktrees });
 
   app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 

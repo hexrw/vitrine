@@ -6,7 +6,7 @@
 // phone, one at a time: the list, then the terminal. Only the terminal on screen holds a
 // connection. Opening a sleeping session wakes it (use-wake-on-open.ts); Done archives the open
 // session or the rows chosen, after the Done dialog's look at what they leave open.
-import { settingOf } from '@shared/settings-registry';
+import { AUTO_ACCEPT_KINDS } from '@shared/auto-accept-words';
 import type { AutoAcceptVia, HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -14,7 +14,6 @@ import {
   Activity as ActivityIcon,
   Archive,
   ArrowDownToLine,
-  ChevronLeft,
   Ellipsis,
   MessageSquareCode,
   Minimize2,
@@ -29,8 +28,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  lazy,
-  Suspense,
   useDeferredValue,
   useEffect,
   useLayoutEffect,
@@ -55,20 +52,22 @@ import {
   useReorderHosted,
 } from '@/api/hosted';
 import {
-  useArchiveHosted,
   useCancelSelfControl,
   useCompactHosted,
   useContinueHosted,
   useKeepAwake,
+  useLimitCarryOn,
   useOpenHosted,
   useWakeUpAction,
 } from '@/api/lifecycle';
+import { usePatchSettings } from '@/api/mutations';
 import { doingFrom, useNowData, useRunningPoller } from '@/api/now';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { switchBacking } from '@/api/sdk';
 import { useGroupWrites } from '@/api/session-groups';
 import { slotQuery } from '@/api/slot';
 import { AppHeader, HeaderToggle, useSwitcherShown } from '@/components/app-header';
+import { BarBack } from '@/components/bar-back';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { claimList, useColumnSlot } from '@/components/column-slot';
@@ -77,6 +76,7 @@ import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
 import { KindMark } from '@/components/kind-mark';
+import { LongMark } from '@/components/long-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import {
@@ -102,7 +102,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
 import { onBranched } from '@/features/branch/branch-store';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
-import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
+import { PaneSwitch, type PaneView, usePaneView, VIEW_ICONS } from '@/features/chat/pane-switch';
 import { SdkPanel } from '@/features/chat/sdk-panel';
 import { useComputerRows } from '@/features/computers/use-computer-rows';
 import { PartBoundary } from '@/features/errors/error-host';
@@ -114,16 +114,17 @@ import { press } from '@/features/shortcuts/line-menu';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
+import { keptScroll } from '@/hooks/kept-scroll';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { useStored } from '@/hooks/use-stored';
-import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
 import { computerGroups } from '@/lib/computer-rows';
-import { listRows } from '@/lib/computers';
+import { filterNow, listRows, passesComputer } from '@/lib/computers';
+import { computerGroup } from '@/lib/filter-menu';
 import { EVERYTHING, PHONE, REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
@@ -149,10 +150,7 @@ import {
   hostedTitle,
   sawSession,
   sawSessions,
-  shortName,
   shortPath,
-  stoppable,
-  UNDO_TOAST_MS,
   waitingWords,
 } from '@/lib/hosted';
 import { switchRefusal } from '@/lib/kind-switch';
@@ -176,6 +174,7 @@ import { kindOffer, noTerminal, paneOf, removeWords } from '@/lib/session-kind';
 import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
 import { type SessionView, viewEntries } from '@/lib/session-views';
 import { slotRole } from '@/lib/slot';
+import { hasTeamHeadings, teamChoices, teamFilter, teamOfKey, teamSeed } from '@/lib/team';
 import {
   barState,
   DEFAULT_VIEW,
@@ -207,8 +206,13 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { nextWakeUp, wokenWords } from '@/lib/wake-ups';
+import { PausedAll } from '../long/paused-all';
+import { usePauseAll } from '../long/use-pause';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
+import { StoppedEarlyStrip } from '../session/stopped-early';
 import { Keys, onMac } from '../shortcuts/keys-view';
+import { askTeam } from '../team/team-store';
+import { useTeamActions } from '../team/use-team-actions';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
 import { putOnClipboard } from './clipboard';
 import { ColdNotice } from './cold-notice';
@@ -219,30 +223,37 @@ import { CopyPanel } from './copy-panel';
 import { DoneDialog } from './done-dialog';
 import { HerdrDialog } from './herdr-dialog';
 import { KeepAwakeMark } from './keep-awake-mark';
+import { LateNewSession } from './late-new-session';
+import { LateChat, LateHome } from './late-panes';
+import { LateTerminal, type TerminalViewHandle } from './late-terminal';
 import { ListControls } from './list-controls';
-import { NewSessionDialog } from './new-session-dialog';
 import { usePhoneFit } from './phone-fit-store';
 import { RenameField } from './rename-field';
 import { SdkControls } from './sdk-controls';
 import { SelfControlLine } from './self-control-mark';
-import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
+import {
+  type GroupActions,
+  rowLink,
+  SessionList,
+  type SessionListActions,
+  type SessionListProps,
+} from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
+import { SessionMenuAlone } from './session-menu-alone';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
-import { TerminalView, type TerminalViewHandle } from './terminal-view';
+import { TeamMark, TeamSheet } from './team-mark';
 import { ThreadEntries, ThreadMark } from './thread-mark';
 import { useArrivalFocus } from './use-arrival-focus';
 import { useSeen } from './use-seen';
+import { useSessionEnds } from './use-session-ends';
 import { useWakeOnOpen } from './use-wake-on-open';
 import { WakeUpMark } from './wake-up-mark';
 
-/** The session's chat view (features/chat/), loaded the first time it shows. */
-const ChatView = lazy(loadChatView);
-/** What needs the owner and what is new, while no session is open (home-pane.tsx). */
-const HomePane = lazy(loadHomePane);
-
 /** Where the list and the terminal sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
+/** On a phone a session takes the list's place: Back finds the list where it was left. */
+const PHONE_LIST = keptScroll('sessions');
 /** A link inside a sentence. */
 const INLINE_LINK =
   'rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
@@ -302,7 +313,8 @@ export function TerminalsPage({
   const sessions = list.data?.sessions ?? [];
   const daemon = list.data?.daemon ?? true;
   // The linked computers' sessions, asked for once this computer's own stand.
-  const linked = useComputerRows(list.data !== undefined).rows;
+  const others = useComputerRows(list.data !== undefined);
+  const linked = others.rows;
   const known = id ? sessions.find((s) => s.id === id) : undefined;
   useEffect(() => sawSessions(sessions.map((s) => s.id)), [sessions]);
   // The list follows every change; until it has the session, what its terminal said of it. What
@@ -452,6 +464,7 @@ export function TerminalsPage({
   // A grouping and order this browser has not chosen follow the owner's settings.
   const settingsRead = useQuery(settingsQuery);
   const settings = settingsRead.data?.settings;
+  const pauseAll = usePauseAll();
   // Chat | Terminal: two views of the open session (features/chat/pane-switch.tsx).
   const chatInput = useRef<HTMLTextAreaElement>(null);
   // On a phone a session opens on its chat unless this browser chose the terminal (docs/web.md,
@@ -537,7 +550,18 @@ export function TerminalsPage({
     archiveAfterDays: settings?.sessionArchiveAfterDays ?? 30,
   };
   const [storedView, setStoredView] = useStored(LIST_VIEW_KEY, (raw) => raw);
-  const view = parseView(storedView, listDefaults);
+  const stored = parseView(storedView, listDefaults);
+  // One computer's sessions, while the one chosen is linked; else every computer's.
+  const computer = filterNow(stored.filters.computer ?? 'all', others.list);
+  const hereToo = passesComputer(computer, null);
+  const view: ListView = {
+    ...stored,
+    filters: {
+      ...stored.filters,
+      computer: computer === 'all' ? undefined : computer,
+      team: teamFilter(stored.filters.team, list.data),
+    },
+  };
   const setView = (next: ListView) => setStoredView(viewWord(next, listDefaults));
   // The Archived view, from a toast that outlives this render.
   const showArchived = useRef(() => {});
@@ -549,19 +573,24 @@ export function TerminalsPage({
   const filtering = hasFilters(view.filters);
   // By project, the owner's groups inside each project (lib/session-groups.ts).
   const sessionGroups = list.data?.groups;
+  // The teams, whose headings come first (docs/teams.md); absent while they are off.
+  const teams = list.data?.teams;
   // By ticket, the headings name each ticket's title as the board's cards know it.
   const cards = useQuery({ ...boardQuery, enabled: view.group === 'ticket' }).data?.sessions;
   // Filtered, ordered, grouped: the same function draws the header's session switcher.
   const { sorted, groups } = listShown(
     {
-      sessions,
+      sessions: hereToo ? sessions : [],
       view,
       sessionGroups,
       stateLabel: TERMINAL.state,
       titles: ticketTitles(cards ?? []),
+      teams,
     },
     query,
   );
+  // A team just made has its heading before it has a session.
+  const listed = sorted.length > 0 || hasTeamHeadings(groups);
   // The Archived view's rows shown under the filter: what Remove for good offers to take, on the
   // Mac only (src/server/mac-only.ts), so a paired device has none.
   const archivedShown =
@@ -576,7 +605,8 @@ export function TerminalsPage({
     isNew: isNewBranch,
   };
   const shownIds = visibleIds(groups, (run) => threadIds(run, threads));
-  const computers = computerGroups(listRows(linked), view.collapsed);
+  const linkedShown = linked.filter((r) => passesComputer(computer, r.computerId));
+  const computers = computerGroups(listRows(linkedShown), view.collapsed);
   const needs = askingCount(sessions);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
@@ -640,10 +670,12 @@ export function TerminalsPage({
     sessionGroups
       ? groupChoices([s], [projectKey(s)], sessionGroups, view.group === 'project')
       : undefined;
+  const teamActions = useTeamActions();
+  const teamById = (team: string) => teams?.find((t) => t.id === team);
   const openHosted = useOpenHosted();
   const keepAwake = useKeepAwake();
+  const limitCarryOn = useLimitCarryOn();
   const continueHosted = useContinueHosted();
-  const archiveHosted = useArchiveHosted();
   const sendAnswer = useSendAnswer();
   const compactHosted = useCompactHosted();
   const wakeUpAction = useWakeUpAction();
@@ -682,6 +714,8 @@ export function TerminalsPage({
     chosen.length > 0,
   );
 
+  // Whose prompts are declined while the owner is away is a setting: the sessions left waiting.
+  const patchSettings = usePatchSettings();
   // Accept prompts by itself: the session whose switch asks to be turned on (null: no question).
   const [accepting, setAccepting] = useState<{ session: HostedSession; via: AutoAcceptVia } | null>(
     null,
@@ -696,11 +730,7 @@ export function TerminalsPage({
     );
   /** What the setting accepts, in its own words, and after how long. */
   const acceptKinds = settings?.autoAccept ?? accepting?.session.autoAccept?.kinds ?? 'nothing';
-  const kindsSetting = settingOf('autoAccept');
-  const acceptWords =
-    (kindsSetting?.type === 'choice'
-      ? kindsSetting.options.find((o) => o.value === acceptKinds)?.label
-      : null) ?? acceptKinds;
+  const acceptWords = AUTO_ACCEPT_KINDS.find((o) => o.value === acceptKinds)?.label ?? acceptKinds;
 
   // Done: the dialog first (what each leaves open), then archive, with Undo in the toast.
   const [doneFor, setDoneFor] = useState<HostedSession[] | null>(null);
@@ -712,72 +742,16 @@ export function TerminalsPage({
       (row ?? document.querySelector<HTMLElement>('[data-new-session]'))?.focus();
     });
   };
-  const archive = (targets: readonly HostedSession[], archived: boolean, undo = true) => {
-    const ids = targets.map((s) => s.id);
-    const one = targets.length === 1 ? targets[0] : undefined;
-    archiveHosted.mutate(
-      { ids, archived },
-      {
-        onSuccess: () => {
-          setChosen((was) => was.filter((c) => !ids.includes(c)));
-          if (archived && id && ids.includes(id)) go(null, false);
-          // Done leaves the list, Bring back the Archived view; Undo brings them back.
-          if (undo) focusNext(ids);
-          const words = archived
-            ? one
-              ? LIFECYCLE.archivedToast(shortName(hostedTitle(one)))
-              : LIFECYCLE.archivedToastMany(ids.length)
-            : one
-              ? LIFECYCLE.backToast(shortName(hostedTitle(one)))
-              : LIFECYCLE.backToastMany(ids.length);
-          toast.success(words, {
-            // Long enough to reach Undo; the one after Undo itself goes as any other.
-            duration: undo ? UNDO_TOAST_MS : undefined,
-            action: undo
-              ? { label: LIFECYCLE.undo, onClick: () => archive(targets, !archived, false) }
-              : undefined,
-            // Where they went: the Archived view, beside Undo.
-            cancel:
-              undo && archived
-                ? { label: LIFECYCLE.showArchived, onClick: () => showArchived.current() }
-                : undefined,
-          });
-        },
-        onError: fail(archived ? LIFECYCLE.archiveFailed : LIFECYCLE.bringBackFailed),
-      },
-    );
-  };
-  /**
-   * Stop: puts the ones that run to sleep, as the list has them now (one that fell asleep since its
-   * menu opened has nothing to stop). The toast names it, or how many, and Wake takes it back.
-   */
-  const putToSleep = (targets: readonly HostedSession[]) => {
-    const run = (list: readonly HostedSession[], what: 'stop' | 'wake') =>
-      Promise.all(
-        list.map((s) =>
-          action.mutateAsync({ id: s.id, action: what }).then(
-            () => [s],
-            (error: Error) => {
-              fail(`${TERMINAL[what]}: ${hostedTitle(s)}`)(error);
-              return [];
-            },
-          ),
-        ),
-      ).then((done) => done.flat());
-    void run(stoppable(targets, sessions), 'stop').then((slept) => {
-      const one = slept[0];
-      if (!one) return;
-      toast.success(
-        slept.length === 1
-          ? LIFECYCLE.sleptToast(shortName(hostedTitle(one)))
-          : LIFECYCLE.sleptToastMany(slept.length),
-        {
-          duration: UNDO_TOAST_MS,
-          action: { label: TERMINAL.wake, onClick: () => void run(slept, 'wake') },
-        },
-      );
-    });
-  };
+  const { archive, stop: putToSleep } = useSessionEnds({
+    sessions,
+    onMoved: (ids, { archived, undone }) => {
+      setChosen((was) => was.filter((c) => !ids.includes(c)));
+      if (archived && id && ids.includes(id)) go(null, false);
+      // Done leaves the list, Bring back the Archived view; Undo brings them back.
+      if (!undone) focusNext(ids);
+    },
+    showArchived: () => showArchived.current(),
+  });
   /** Done on the rows chosen, else on the open session. */
   const doneWith = (fallback: HostedSession | undefined) => {
     const picked = sessions.filter((s) => chosen.includes(s.id) && !isArchived(s));
@@ -800,6 +774,19 @@ export function TerminalsPage({
     // On lets the session act without being asked: it asks once, naming it. Off does not ask.
     autoAccept: (s, on, via) =>
       on ? setAccepting({ session: s, via }) : switchAccept(s, false, via),
+    declineAway: (s, on) => {
+      const left = (settings?.declineExcept ?? []).filter((of) => of !== s.id);
+      patchSettings.mutate(
+        { declineExcept: on ? left : [...left, s.id] },
+        {
+          onSuccess: () => {
+            void client.invalidateQueries({ queryKey: HOSTED_KEY });
+            toast.success((on ? AUTO.declined : AUTO.leftWaiting)(hostedTitle(s)));
+          },
+          onError: fail(`${AUTO.failed}: ${hostedTitle(s)}`),
+        },
+      );
+    },
     view: (s, view) => {
       showView(s, view);
       if (s.id === id) return;
@@ -814,6 +801,11 @@ export function TerminalsPage({
         { id: s.id, on },
         { onError: fail(`${LIFECYCLE.keepAwake}: ${hostedTitle(s)}`) },
       ),
+    limitCarryOn: (s, on) =>
+      limitCarryOn.mutate(
+        { id: s.id, on },
+        { onError: fail(`${WAKE_UP.carryOnSwitch}: ${hostedTitle(s)}`) },
+      ),
     rename: (s, title) =>
       rename.mutate(
         { id: s.id, title },
@@ -827,7 +819,8 @@ export function TerminalsPage({
       ),
     remove: (s) => setRemoving(s),
     reorder: (ids) => reorder.mutate(ids, { onError: fail(TERMINAL.reorder) }),
-    newSession: (seed, from) => openNewSession(seed, from),
+    newSession: (seed, from) =>
+      openNewSession(seed.team ? { ...teamSeed(seed.team, sessions), ...seed } : seed, from),
     show: (s, then) => {
       const here = s.id === id;
       if (here && then === 'full') return setFull((f) => !f);
@@ -951,6 +944,31 @@ export function TerminalsPage({
         },
       );
     },
+    addToTeam: (list, id, ask) => {
+      const team = teamById(id);
+      if (!team || list.length === 0) return;
+      if (ask) askTeam({ kind: 'add', sessions: list, team });
+      else teamActions.add(list, team);
+    },
+    newTeam: (list) => askTeam({ kind: 'new', sessions: list }),
+    // Those of it under Needs you or a team's heading too: the group is where it says it is.
+    teamOfGroup: (group) =>
+      askTeam({
+        kind: 'new',
+        name: group.name,
+        sessions: sessions.filter((s) => s.groupId === group.id && !isArchived(s)),
+      }),
+    leaveTeam: teamActions.takeOut,
+    makeLead: teamActions.makeLead,
+    openTeam: teamActions.open,
+    renameTeam: teamActions.rename,
+    endTeam: (id) => {
+      const team = teamById(id);
+      if (team) teamActions.end(team);
+    },
+    messageTeam: (id) => teamActions.message(id, 'all'),
+    pauseTeam: teamActions.pause,
+    goOnTeam: teamActions.goOn,
   };
 
   /** What a group's heading menu does: rename it, move it among its project's, remove it. */
@@ -1069,13 +1087,13 @@ export function TerminalsPage({
   });
   // o: folds the group of the heading in focus, else the chosen session's.
   const foldGroup = () => {
-    if (view.group === 'none') return false;
     const heading = document.activeElement?.getAttribute('data-group-heading');
     // The innermost: the chosen session's group when it is in one, else its heading.
     const key =
       heading ??
       (current ? (innerKey(groups, current.id) ?? groupKeyOf(current, view.group)) : null);
-    if (!key) return false;
+    // Not grouped, the teams alone fold.
+    if (!key || (view.group === 'none' && !teamOfKey(key))) return false;
     toggleGroup(key);
     if (!heading && current && !view.collapsed.includes(key)) {
       // The chosen row folds away: the focus waits on its heading.
@@ -1338,6 +1356,38 @@ export function TerminalsPage({
     </EmptyState>
   );
 
+  const listProps: SessionListProps = {
+    groups,
+    allIds: sessions.map((s) => s.id),
+    selected: id,
+    actions,
+    daemon,
+    renaming,
+    onRenaming: setRenaming,
+    dragOff: view.order === 'manual' ? null : TERMINAL.dragOff(TERMINAL.order[view.order]),
+    byProject: view.group === 'project',
+    now,
+    isUnseen,
+    onToggleGroup: toggleGroup,
+    computers,
+    threads,
+    onToggleThread: (head, folded) =>
+      setView({ ...view, collapsed: toggleThread(view.collapsed, head, folded) }),
+    slotRoleOf: (s) => slotRole(slot.data, s),
+    doingOf,
+    chosen,
+    limits,
+    openView: { activity: panelOpen, full, list: listState },
+    paneView,
+    sessionGroups,
+    groupActions,
+    teams,
+    renamingGroup,
+    onRenamingGroup: setRenamingGroup,
+    openProject: (project) => void navigate({ to: '/p/$id', params: { id: project } }),
+    openTickets: (project) => void navigate({ to: '/p/$id/tickets', params: { id: project } }),
+    pageList: !listOnly,
+  };
   const nav = (
     <nav
       aria-label={TERMINAL.list}
@@ -1354,9 +1404,12 @@ export function TerminalsPage({
             : null
         }
         density={settingsRead.data?.settings.sessionsDensity ?? 'compact'}
+        pauseAll={sessions.some((s) => s.long) ? pauseAll : null}
         notice={
           list.data &&
-          !daemon && (
+          (daemon ? (
+            <PausedAll all={pauseAll} shown={sessions.some((s) => s.long)} />
+          ) : (
             <div
               role="status"
               className="mx-3 my-2 border-mark-waiting border-l-2 pl-2 text-waiting-ink text-xs"
@@ -1366,7 +1419,7 @@ export function TerminalsPage({
                 <Phrase>{TERMINAL.daemonCommand}</Phrase> {TERMINAL.daemonAfter}
               </p>
             </div>
-          )
+          ))
         }
         view={view}
         onView={setView}
@@ -1374,13 +1427,24 @@ export function TerminalsPage({
         sdkOn={settingsRead.data?.settings.sdkSessions === true}
         groupKeys={
           view.group === 'none'
-            ? []
+            ? groups.filter((g) => g.team).map((g) => g.key)
             : groups.flatMap((g) => [g.key, ...(g.folders ?? []).map((f) => f.key)])
         }
+        teams={teams}
         inputRef={filterInput}
         openHidden={Boolean(id && current && filtering && !sorted.some((s) => s.id === id))}
-        matches={sorted.length > 0}
-        shown={sorted.length}
+        // With one computer chosen, linked ones' rows count too; else the count is this one's.
+        matches={sorted.length > 0 || (computer !== 'all' && linkedShown.length > 0)}
+        shown={sorted.length + (computer === 'all' ? 0 : linkedShown.length)}
+        total={sessions.length + (computer === 'all' ? 0 : linked.length)}
+        computers={computerGroup({
+          choices: others.filters,
+          value: computer,
+          here: sessions.filter((s) => !isArchived(s)).length,
+          rows: linked,
+          onChange: (next) =>
+            setFilters({ ...view.filters, computer: next === 'all' ? undefined : next }),
+        })}
         onSubmit={() => {
           const first = shownIds[0];
           if (!first) return;
@@ -1392,6 +1456,7 @@ export function TerminalsPage({
       {/* Rows truncate to the list's width: it never scrolls sideways, at any width. On a phone
           the page's one scrolling region, under the filter (app.css, "Scrolling on a phone"). */}
       <div
+        ref={phone ? PHONE_LIST : undefined}
         data-page-scroll="list"
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pt-0.5 pb-2 phone:px-3 phone:pb-4"
       >
@@ -1436,7 +1501,7 @@ export function TerminalsPage({
               )}
             </div>
           )
-        ) : sorted.length === 0 ? (
+        ) : !hereToo && linkedShown.length > 0 ? null : !listed ? (
           <div role="status" className="grid justify-items-start gap-2 px-3 py-3 text-sm">
             <p className="text-muted-foreground">{empty.text}</p>
             <Button
@@ -1451,42 +1516,12 @@ export function TerminalsPage({
             </Button>
           </div>
         ) : (
-          <SessionList
-            groups={groups}
-            allIds={sessions.map((s) => s.id)}
-            selected={id}
-            actions={actions}
-            daemon={daemon}
-            renaming={renaming}
-            onRenaming={setRenaming}
-            dragOff={view.order === 'manual' ? null : TERMINAL.dragOff(TERMINAL.order[view.order])}
-            byProject={view.group === 'project'}
-            now={now}
-            isUnseen={isUnseen}
-            onToggleGroup={toggleGroup}
-            computers={computers}
-            threads={threads}
-            onToggleThread={(head, folded) =>
-              setView({ ...view, collapsed: toggleThread(view.collapsed, head, folded) })
-            }
-            slotRoleOf={(s) => slotRole(slot.data, s)}
-            doingOf={doingOf}
-            chosen={chosen}
-            limits={limits}
-            openView={{ activity: panelOpen, full, list: listState }}
-            paneView={paneView}
-            sessionGroups={sessionGroups}
-            groupActions={groupActions}
-            renamingGroup={renamingGroup}
-            onRenamingGroup={setRenamingGroup}
-            openProject={(project) => void navigate({ to: '/p/$id', params: { id: project } })}
-            pageList={!listOnly}
-          />
+          <SessionList {...listProps} />
         )}
         {/* A linked computer's sessions are listed too where this one has none to list. */}
         {list.data !== undefined &&
           !refused &&
-          sorted.length === 0 &&
+          !listed &&
           computers.map((group) => (
             <ComputerGroup
               key={group.key}
@@ -1577,6 +1612,7 @@ export function TerminalsPage({
         list: listState,
         view: paneView,
         groups: groupsOf(of),
+        teams: teamChoices([of], teams),
         phoneFit,
       }}
       actions={actions}
@@ -1603,7 +1639,9 @@ export function TerminalsPage({
         !id && !home && 'max-md:hidden',
         // On a phone the Sessions page is the list, full width: no home pane over it.
         !id && 'phone:hidden',
-        home && 'max-md:order-first max-md:max-h-[60%] max-md:flex-none',
+        // Over the list, which goes on under this line: a heading of it was cut through with none.
+        home &&
+          'max-md:order-first max-md:max-h-[60%] max-md:flex-none max-md:border-(--glass-line) max-md:border-b',
         full &&
           'fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
       )}
@@ -1629,17 +1667,18 @@ export function TerminalsPage({
               // On a phone, Back leads to the page whose header has it.
               <HeaderToggle className="size-7 shrink-0 text-glass-ink-soft hover:text-glass-ink max-md:hidden pointer-coarse:size-11" />
             )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={cn(!phone && 'md:hidden', 'pointer-coarse:size-11', full && 'hidden')}
+            <BarBack
+              name={TERMINAL.back}
+              className={cn(!phone && 'md:hidden', full && 'hidden')}
               data-phone-keep=""
-              aria-label={TERMINAL.back}
-              onClick={() => go(null, false)}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-            <StateMark state={stateOf(current)} label={look.label} className="mx-1" />
+              onBack={() => go(null, false)}
+            />
+            <StateMark
+              state={stateOf(current)}
+              label={look.label}
+              // The title's button has its own room before the words: the mark stands by them.
+              className={switcherInBar ? '-mr-1 ml-1' : 'mx-1'}
+            />
             {/* On a phone the bar keeps Back, this and its one menu (app.css). */}
             <div data-phone-keep="" className="contents">
               {barRenaming === current.id ? (
@@ -1724,6 +1763,7 @@ export function TerminalsPage({
               <StateMarks
                 sessionId={current.state === 'running' ? current.claudeSessionId : null}
               />
+              <LongMark long={current.long} />
               <AutoAcceptMark auto={current.autoAccept} />
               <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
               <WakeUpMark session={current} now={now} wide className="px-1" />
@@ -1740,6 +1780,7 @@ export function TerminalsPage({
             {/* Kept: a button (it opens the answers waiting), then the cache and the context. */}
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
             <ThreadMark session={current} sessions={sessions} />
+            <TeamMark session={current} sessions={sessions} teams={teams} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
             <ContextMeter
               context={current.context}
@@ -1776,7 +1817,8 @@ export function TerminalsPage({
                     size="icon-sm"
                     data-chat-find-open=""
                     aria-keyshortcuts="s"
-                    className="pointer-coarse:size-11 max-sm:hidden"
+                    // In the menu too, so a narrow pane gives its room to the title.
+                    className="@max-xl/pane:hidden pointer-coarse:size-11 max-sm:hidden"
                     aria-label={CHAT.find.action}
                     onClick={() => actions.show(current, 'find')}
                   >
@@ -1816,7 +1858,7 @@ export function TerminalsPage({
                     data-activity-toggle=""
                     aria-pressed={panelOpen}
                     aria-keyshortcuts="a"
-                    className="pointer-coarse:size-11 max-sm:hidden"
+                    className="@max-md/pane:hidden pointer-coarse:size-11 max-sm:hidden"
                     aria-label={PANEL.title}
                     onClick={() => setPanelOpen(!panelOpen)}
                   >
@@ -1880,6 +1922,7 @@ export function TerminalsPage({
                 >
                   <SheetEntries<SessionView>
                     heading={PHONE.views}
+                    icons={VIEW_ICONS}
                     entries={viewEntries(
                       paneView,
                       Boolean(current.claudeSessionId),
@@ -1889,6 +1932,7 @@ export function TerminalsPage({
                       view === 'overview' ? openOverview(current) : showView(current, view)
                     }
                   />
+                  <TeamSheet session={current} sessions={sessions} teams={teams} />
                   <ThreadEntries session={current} sessions={sessions} />
                   {barMenuBody(current)}
                 </SheetMenu>
@@ -1991,6 +2035,7 @@ export function TerminalsPage({
               className="mx-2 mt-2"
             />
           )}
+          <StoppedEarlyStrip session={current} className="border-b px-3 py-1" />
           {!chat && <ColdNotice session={current} />}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* The terminal stays under the chat with its size, screen and scroll, and says no size
@@ -2002,7 +2047,7 @@ export function TerminalsPage({
                   inert={chat}
                 >
                   <PartBoundary name={ERRORS.parts.terminal} resetKey={id} className="m-2 flex-1">
-                    <TerminalView
+                    <LateTerminal
                       ref={terminal}
                       sessionId={id}
                       className="min-w-0"
@@ -2029,25 +2074,23 @@ export function TerminalsPage({
                   resetKey={current.claudeSessionId}
                   className="absolute inset-2"
                 >
-                  <Suspense fallback={null}>
-                    <ChatView
-                      // Each session its own view: what is sent, put back and written in the box.
-                      key={current.id}
-                      className="absolute inset-0"
-                      sessionId={current.claudeSessionId}
-                      hosted={current}
-                      daemon={daemon}
-                      status={current.state === 'running' ? (current.status ?? null) : null}
-                      cwd={current.cwd}
-                      doing={doing?.words ?? null}
-                      inputRef={chatInput}
-                      onTerminal={kind.terminal ? showForScreen : undefined}
-                      find={findAsk}
-                      bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
-                      leftAsleep={wakeOnOpen.leftAsleep ? wakeOnOpen.wakeNow : null}
-                      wake={() => wakeSession(current)}
-                    />
-                  </Suspense>
+                  <LateChat
+                    // Each session its own view: what is sent, put back and written in the box.
+                    key={current.id}
+                    className="absolute inset-0"
+                    sessionId={current.claudeSessionId}
+                    hosted={current}
+                    daemon={daemon}
+                    status={current.state === 'running' ? (current.status ?? null) : null}
+                    cwd={current.cwd}
+                    doing={doing?.words ?? null}
+                    inputRef={chatInput}
+                    onTerminal={kind.terminal ? showForScreen : undefined}
+                    find={findAsk}
+                    bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
+                    leftAsleep={wakeOnOpen.leftAsleep ? wakeOnOpen.wakeNow : null}
+                    wake={() => wakeSession(current)}
+                  />
                 </PartBoundary>
               )}
             </div>
@@ -2076,9 +2119,7 @@ export function TerminalsPage({
           <Skeleton className="h-6 w-48" />
         </div>
       ) : home ? (
-        <Suspense fallback={null}>
-          <HomePane intro={noneHosted ? intro : undefined} />
-        </Suspense>
+        <LateHome intro={noneHosted ? intro : undefined} />
       ) : (
         intro
       )}
@@ -2087,7 +2128,7 @@ export function TerminalsPage({
 
   const dialogs = (
     <>
-      <NewSessionDialog
+      <LateNewSession
         open={newSeed !== null}
         onOpenChange={(open) => {
           if (!open) setNewSeed(null);
@@ -2134,6 +2175,7 @@ export function TerminalsPage({
           list: listState,
           view: paneView,
           groups: current ? groupsOf(current) : undefined,
+          teams: current ? teamChoices([current], teams) : undefined,
           phoneFit,
         }}
         actions={actions}
@@ -2224,7 +2266,8 @@ export function TerminalsPage({
   if (listOnly) {
     return (
       <>
-        {listOut}
+        {/* On a phone, which has no column: what the Map asks it for. */}
+        {listOut ?? <SessionMenuAlone {...listProps} />}
         {dialogs}
       </>
     );

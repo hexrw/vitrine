@@ -3,7 +3,7 @@
 // desk's box, the text box taking the rest of the width, and one button at the right, Send or
 // Interrupt. What is written goes past one line: the text takes the whole width and the three stand
 // under it. One state line above the row; placeholders short enough for one line. The desk's row
-// has the same three with Speak beside the box, its "+" a menu. Plain data.
+// keeps them, and Speak, in a row of their own under the text, its "+" a menu. Plain data.
 import type { ChatStrip } from './chat-strips';
 import type { BoxState } from './conversation';
 import { BOX, CHAT, PREPARED, SAVED } from './glossary-chat';
@@ -82,6 +82,7 @@ export type PlusId =
   | 'pick'
   | 'attachImage'
   | 'attach'
+  | 'window'
   | 'saved'
   | 'setAside'
   | 'prepared';
@@ -127,7 +128,7 @@ export function plusEntries(
       id: 'attach',
       label: BOX.attach.action,
       group: 'open',
-      note: box.images ? BOX.attach.fileHint : BOX.attach.hint,
+      note: box.images ? BOX.attach.fileHint : BOX.attach.hintPhone,
     });
   }
   if (box.saved) {
@@ -164,23 +165,36 @@ export function plusEntries(
 /**
  * The same at a desk, in the menu of the "+" before the box: Attach a file (images too, where they
  * go as images), Saved prompts, Set aside and the prepared prompts. Send now stands beside Send, and
- * Pick a session is a button of its own.
+ * Pick a session is a button of its own. `capture`: in the desktop app a window's picture too.
  */
 export function deskPlusEntries(
   box: Pick<BoxConfig, 'attach' | 'images' | 'saved' | 'prepare'>,
-  s: { empty: boolean; prepared: number },
+  { capture = false, ...s }: { empty: boolean; prepared: number; capture?: boolean },
 ): MenuEntry<PlusId>[] {
-  return plusEntries({ ...box, images: false }, { ...s, pick: null }).map((entry) =>
-    entry.id === 'attach' && box.images ? { ...entry, note: BOX.attach.hintImages } : entry,
+  const picture: MenuEntry<PlusId> = {
+    id: 'window',
+    label: BOX.attach.window,
+    group: 'open',
+    note: BOX.attach.windowHint,
+  };
+  return plusEntries({ ...box, images: false }, { ...s, pick: null }).flatMap((entry) =>
+    entry.id !== 'attach'
+      ? [entry]
+      : [
+          { ...entry, note: box.images ? BOX.attach.hintImages : BOX.attach.hint },
+          ...(capture ? [picture] : []),
+        ],
   );
 }
 
 /** The field's height with one line in it (px); a second line adds 24. */
 const ONE_LINE = 46;
 
-/** The text's width in the row of one line: less "+" and Send with their gaps, and the paddings. */
-export const lineRoom = (row: number, plus: boolean): number =>
-  row - (plus ? 52 : 0) - 52 - /* the field's edges, its start, the microphone */ 58;
+/**
+ * The text's width in the row of one line, which is the field: less its start ("+" and 6 px, or 14
+ * px alone), the microphone and Send.
+ */
+export const lineRoom = (row: number, plus: boolean): number => row - (plus ? 50 : 14) - 44 - 44;
 
 /**
  * Whether the buttons stand under the text. They go there as the text wraps beside them, and come

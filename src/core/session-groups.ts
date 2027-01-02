@@ -28,15 +28,14 @@ export const GROUPS_MAX = 500;
 const CONTROL = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
 const hasControl = (text: string) => new RegExp(CONTROL.source).test(text);
 
-/** A name as kept: control and direction marks out, spaces folded, trimmed, cut; GroupError when empty. */
+/** One line as kept: control and direction marks out, spaces folded, trimmed, cut. */
+export const cleanLine = (raw: string, max: number): string =>
+  raw.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+
+/** A group's name as kept (cleanLine); GroupError when empty. */
 export function groupName(raw: unknown): string {
   if (typeof raw !== 'string') throw new GroupError('expected a name');
-  const name = raw
-    .replace(CONTROL, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, GROUP_NAME_MAX)
-    .trim();
+  const name = cleanLine(raw, GROUP_NAME_MAX);
   if (!name) throw new GroupError('a group needs a name');
   return name;
 }

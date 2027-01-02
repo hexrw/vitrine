@@ -31,8 +31,10 @@ import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts'
 import { ChatLive } from '../src/server/chat-live.ts';
 import { desktopKey, proofOf } from '../src/server/desktop-key.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
+import { SystemNotices } from '../src/server/notices.ts';
 import { needsYou } from '../src/shared/needs-you.ts';
 import type { DesktopStatusResponse, HostedSession } from '../src/shared/types.ts';
+import { asApp } from './desktop-proof.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'vd-'));
 process.env.VITRINE_HOME = join(dir, 'data');
@@ -51,10 +53,11 @@ const leases: boolean[] = [];
 const closings: number[] = [];
 // As the server gives it: a caller on this computer (peerOf in src/server/gate.ts).
 const env = { requestIP: () => ({ address: '127.0.0.1' }) };
-const appOn = (socket: string) => {
+const appOn = (socket: string, notices?: SystemNotices) => {
   const app = new Hono();
   desktopRoutes(app, db, {
     live: chat,
+    notices,
     lease: {
       take: (notifying) => void leases.push(notifying),
       closed: () => void closings.push(leases.length),
@@ -65,7 +68,9 @@ const appOn = (socket: string) => {
 };
 
 const ask = async (socket: string, headers: Record<string, string> = {}) => {
-  const res = await appOn(socket).request('/api/desktop/status', { headers }, env);
+  const path = '/api/desktop/status';
+  const all = { ...asApp('GET', path), ...headers };
+  const res = await appOn(socket).request(path, { headers: all }, env);
   expect(res.status).toBe(200);
   return (await res.json()) as DesktopStatusResponse;
 };
@@ -80,6 +85,7 @@ const NOTHING = {
   openAtLogin: false,
   notify: { on: true, answers: true, hide: false },
   work: 0,
+  saved: null,
 };
 
 /** A daemon on a socket of its own, with these sessions; null: it says nothing. */
@@ -369,11 +375,9 @@ describe('what a notification may answer', () => {
 describe('what the app says', () => {
   const NONE = join(dir, 'none.sock');
   const post = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
-    const res = await appOn(NONE).request(
-      path,
-      { method: 'POST', headers, body: JSON.stringify(body) },
-      env,
-    );
+    const said = JSON.stringify(body);
+    const all = { ...asApp('POST', path, said), ...headers };
+    const res = await appOn(NONE).request(path, { method: 'POST', headers: all, body: said }, env);
     return [res.status, await res.json().catch(() => null)] as const;
   };
 
@@ -420,6 +424,51 @@ describe('what the app says', () => {
     const sure = { request: deletes.id, answer: 'allow', whole: 'rm -rf build' };
     expect((await post('/api/desktop/answer', sure))[0]).toBe(409);
     expect(chat.state('asks').request?.id).toBe(deletes.id);
+  });
+
+  test('a press on a notification the server made reaches the held request the same way, once', async () => {
+    db.delete(t.sessions).run();
+    let hosted: HostedSession[] = [];
+    const notices = new SystemNotices({
+      db,
+      hosted: async () => hosted,
+      live: chat,
+      lease: { app: () => 'rich', toldElsewhere: () => false },
+      pages: () => 0,
+      offer: () => {},
+      send: async () => true,
+    });
+    await notices.look();
+    ensureSession(db, 'asks', { cwd: '/srv/shop', name: 'Asks' });
+    db.update(t.sessions).set({ status: 'waiting' }).where(eq(t.sessions.id, 'asks')).run();
+    const one = createHosted(db, {
+      cwd: '/srv/shop',
+      claudeSessionId: 'asks',
+      origin: 'new',
+      state: 'running',
+    });
+    hosted = [{ ...toHosted(one), status: 'waiting' }];
+    const { reply } = hold('Bash', { command: 'npm test' });
+    await notices.look();
+    const [made] = notices.forApp().show;
+    expect(made).toMatchObject({ kind: 'permission', body: 'Bash: npm test' });
+    const path = `/api/desktop/notices/${encodeURIComponent(made?.id ?? '')}/press`;
+    const press = async (headers = asApp('POST', path, '{"action":"allow"}')) =>
+      (
+        await appOn(NONE, notices).request(
+          path,
+          { method: 'POST', headers, body: '{"action":"allow"}' },
+          env,
+        )
+      ).status;
+    // Without the app's proof the request goes on waiting.
+    expect(await press({})).toBe(403);
+    expect(chat.state('asks').request).not.toBeNull();
+    expect(await press()).toBe(204);
+    expect(await reply).toEqual({
+      hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } },
+    });
+    expect(await press()).toBe(409);
   });
 
   test('that it notifies, in a word', async () => {

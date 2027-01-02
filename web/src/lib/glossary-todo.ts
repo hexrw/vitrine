@@ -4,7 +4,14 @@
 // do, a session's page), so the board's first load does not carry them. The same rule holds:
 // one label per concept, taken from here.
 import type { LaterChoice } from '@shared/repeat';
-import type { ActionKind, RecordAuthor, TodoAutomationKind } from '@shared/types';
+import type {
+  ActionKind,
+  AnswerFixed,
+  AnswerFrom,
+  GivenAnswer,
+  RecordAuthor,
+  TodoAutomationKind,
+} from '@shared/types';
 
 export const ACTION_KIND: Record<ActionKind, string> = {
   manual: 'By hand',
@@ -77,7 +84,6 @@ export const NEW_ABOVE = (n: number) => `${n} new above`;
 export const NEW_ABOVE_HINT = 'Sorts the list again';
 /** To do's own controls: the list, the chosen line's detail and the page's menu. */
 export const TODO_PAGE_WORDS = {
-  back: 'Back to the list',
   menu: 'More for To do',
   selected: 'Selected items',
   selectAll: 'Select every item shown',
@@ -110,6 +116,8 @@ export const RECORD_FIELD = {
   answer: 'Answer',
   options: 'Suggested answers',
   delivery: 'Delivery',
+  remember: 'Noted for itself',
+  wentOn: 'Went on with',
   closedWhy: 'Why it was closed',
 } as const;
 /** Opens a session's checks, from the To do page's "Waiting for your check". */
@@ -182,6 +190,9 @@ export const ANSWER = {
     'This session is archived. Sending now brings it back; an answer for the next prompt waits until you bring it back and prompt it.',
   archivedNext: 'This session is archived: the answer waits until you bring it back and prompt it.',
   archivedSend: 'This session is archived: sending now brings it back.',
+  /** Its folder is gone: the answer goes nowhere, and says so. */
+  keep: 'Keep it on the card',
+  lost: 'The folder the session ran in is gone: your answer is kept on its card, and nobody is told.',
   waiting: (n: number) =>
     `${n} ${n === 1 ? 'answer' : 'answers'} waiting to be sent with the next prompt`,
   waitingShort: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} waiting`,
@@ -217,6 +228,68 @@ export const ANSWER = {
   openSession: 'Open the session',
   dialogSent: 'Answered in the session',
   dialogFailed: 'Could not answer the dialog',
+} as const;
+
+/**
+ * Changing an answer the session has heard (docs/questions.md, "Changing an answer"). Never "take
+ * back": the session is told, it does not forget.
+ */
+export const CHANGE = {
+  name: 'Change answer',
+  /** The form, and what sending it means. */
+  about:
+    'The session is told that you changed your mind, with both answers. What it did on the first one stays done until it redoes it.',
+  why: 'Why (optional)',
+  whyPlaceholder: 'What changed your mind; the session reads it',
+  now: 'Tell it now',
+  wake: 'Wake it and tell it',
+  hintWake: 'Wakes the session and tells it now.',
+  asleep: 'This session does not run now: the change waits for your next prompt to it.',
+  cancel: 'Cancel',
+  toldToast: 'Telling the session that you changed your answer',
+  keptToast: 'Changed; the session hears it with your next prompt',
+  undoneToast: 'Your answer before stands again',
+  failed: 'Could not change the answer',
+  changed: 'Changed',
+  before: 'Before',
+  noWords: 'marked answered, without words',
+  because: 'Why',
+  /** Why no change is offered (AnswerFixed). */
+  fixed: {
+    waiting: 'The session has not heard this answer yet: edit or withdraw it where it waits.',
+    'no-answer': 'Closed without an answer.',
+    acted: 'Cannot be changed: the command has run, or it did not.',
+    plan: 'Cannot be changed: the session went on from it. Stop the session and write what to do.',
+    moved: 'The session is on another computer now: change it there.',
+    folder: 'The folder the session ran in is gone, so it takes no prompt any more.',
+  } satisfies Record<AnswerFixed, string>,
+} as const;
+
+/** What the owner answered a session, listed on its page. */
+export const GIVEN = {
+  title: 'You answered',
+  count: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'}`,
+  search: 'Find an answer',
+  none: 'No answer holds these words.',
+  all: (n: number) => `Show all ${n}`,
+  fewer: 'Show fewer',
+  kind: {
+    question: 'Question',
+    dialog: 'Question card',
+    permission: 'Permission',
+    plan: 'Plan',
+  } satisfies Record<GivenAnswer['kind'], string>,
+  /** Where the answer was given. */
+  from: {
+    page: 'in Vitrine',
+    phone: 'on your phone',
+    computer: 'from a linked computer',
+    master: 'through the Master',
+    command: 'with vitrine answer',
+    claude: 'in Claude Code',
+  } satisfies Record<AnswerFrom, string>,
+  chat: 'in the chat',
+  byDefault: 'going with its default',
 } as const;
 
 /** Agreeing to what a session does if nobody answers its question. */
@@ -307,6 +380,20 @@ export const AUTOMATION = {
       did: (name: string) => `${name} carries on`,
       left: (name: string) => `Left ${name} as it is`,
     },
+    charter: {
+      what: 'Proposed for its charter',
+      main: 'Keep',
+      leave: 'Drop',
+      did: (name: string) => `Kept in the charter of ${name}`,
+      left: (name: string) => `Dropped what ${name} proposed`,
+    },
+    lesson: {
+      what: 'A lesson for the whole project',
+      main: 'Share',
+      leave: 'Do not share',
+      did: (name: string) => `Shared with the project: a lesson of ${name}`,
+      left: (name: string) => `The lesson stays with ${name}`,
+    },
   } satisfies Record<
     TodoAutomationKind,
     {
@@ -326,6 +413,8 @@ export const AUTOMATION = {
   effort: 'Effort',
   permissions: 'Permissions',
   reading: 'Reading the whole of it',
+  /** Over a proposed routine's check. */
+  check: 'Its check: runs first, with your rights',
   notRead: 'The whole of it could not be read, so it cannot be accepted here.',
   failed: (act: string) => `${act} did not work`,
 } as const;
@@ -354,6 +443,28 @@ export const QUESTION_CARD = {
       : 'An attachment is no longer on the session’s page',
   waiting: 'The session is waiting for your answer now',
   left: (clock: string) => `${clock} left`,
+} as const;
+
+/**
+ * A question that has waited (docs/questions.md, "A late answer"): how it stands, in parts that make
+ * one sentence, what its session noted for itself, and To do's place for those a session went on
+ * without.
+ */
+export const LATE = {
+  asked: (when: string) => `Asked ${when}`,
+  session: 'the session',
+  it: 'it',
+  wentOn: (what: string) => `the session went on with: ${what}`,
+  /** `times`: "once", "twice", "3 times". */
+  compacted: (times: string) => `was compacted ${times} since`,
+  and: ' and ',
+  withNotes: 'gets your answer with its own notes',
+  withQuestion: 'gets your answer with the whole question and what it did since',
+  noted: 'What the session noted for itself',
+  notedAbout: 'Only this session gets it back, with an answer that comes late.',
+  /** A line of To do, before what the session went on with. */
+  row: 'Went on with',
+  section: 'Answer when you can: the session went on',
 } as const;
 
 /** To do's entry per reviewer batch with changes waiting for the owner (docs/improvements.md). */

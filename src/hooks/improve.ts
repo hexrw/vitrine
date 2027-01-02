@@ -44,14 +44,20 @@ export const FAILURES = 3;
 export const CORRECTION =
   /^\s*(no|nope)\b|\b(don['’]?t|do not|didn['’]?t|did not|stop|again|always|never)\b|\bwhy (did|didn['’]?t|did not) you\b|\bi (said|told you)\b/i;
 
+/** What Vitrine types after a compaction or a restart, whole: words with no marker of their own. */
+const OWN_PROMPTS =
+  /^(Continue from the handoff\.|Vitrine was restarted while you were working, which cut off your last turn\. Continue where you left off\.)$/;
+
 /**
  * The owner typed it: not a prompt the master agent typed (`master`, from matchSend: a send
  * matched, or the master's first line claimed), not teammate or harness text (it begins with a
- * tag), not one of Vitrine's own (a wake-up's marker), not a slash or shell command.
+ * tag), not one of Vitrine's own (a wake-up's marker, "Continue from the handoff."), not a slash or
+ * shell command.
  */
 export function ownerTyped(prompt: string, master: 'master' | 'claimed' | null): boolean {
   const text = prompt.trim();
-  return !!text && master === null && !/^(<|\[Vitrine\b|\/|!)/.test(text);
+  if (!text || master !== null || OWN_PROMPTS.test(text)) return false;
+  return !/^(<|\[Vitrine\b|\/|!)/.test(text);
 }
 
 /** At the end of the work, once per session; null when said already or improvements are off. */

@@ -14,10 +14,12 @@ import type {
   HostedSessionResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { openListFilters, openListView } from './column.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 const MIN = 60_000;
 const encode = (cwd: string) => cwd.replace(/[^A-Za-z0-9-]/g, '-');
@@ -130,148 +132,147 @@ test("each session's cache: its mark and words, the order soonest to expire, the
     made.push(session);
     return session;
   };
-  try {
-    const alive = await start('Coupon totals', sessions[0]?.id ?? null);
-    for (const s of sessions.slice(1)) await start(s.title, s.id);
-    await start('Fresh start', null);
-
-    // The page's clock starts where the transcripts were written; it runs on from there.
-    await page.clock.install({ time: now });
-    await page.goto(`/sessions/${alive.id}`);
-
-    // At rest a row shows its cache only once it runs out, with the minutes left; the others say
-    // theirs in the row's description (and its tooltip).
-    const link = (title: string) =>
-      page
-        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
-        .locator('[data-session-link]', { hasText: title });
-    await expect(mark(page, 'Cart rounding')).toHaveAttribute('data-cache-mark', 'ending', {
-      timeout: 30_000,
-    });
-    await expect(mark(page, 'Cart rounding')).toHaveAttribute(
-      'title',
-      /^Cache running out: [56] min left · 412 k tokens cached\nClaude reads a conversation cheaply/,
-    );
-    await expect(mark(page, 'Cart rounding').locator('span[aria-hidden="true"]')).toHaveText(
-      /^[56]m$/,
-    );
-    await expect(link('Coupon totals')).toHaveAccessibleDescription(
-      /Cache alive for 5\d min · 412 k tokens cached/,
-    );
-    await expect(link('Tax report')).toHaveAccessibleDescription(
-      /Cache expired 2 h ago · next prompt re-reads 412 k tokens/,
-      { timeout: 30_000 },
-    );
-    for (const title of ['Coupon totals', 'Search ranking', 'Tax report', 'Fresh start']) {
-      await expect(mark(page, title)).toHaveCount(0);
-    }
-
-    // The terminal's bar: the minutes left, and the words in a tooltip that focus opens.
-    const bar = page.locator('[data-terminal-bar] [data-cache-mark]');
-    await expect(bar).toHaveText(/^5\dm$/);
-    await bar.focus();
-    await expect(page.getByRole('tooltip')).toContainText(/Cache alive for 5\d min/);
-
-    // Ordered by cache: alive by time left, then expired, then nothing known.
-    await openListView(page);
-    await page.getByRole('menuitemradio', { name: 'Cache: soonest to expire' }).click();
-    await page.keyboard.press('Escape');
-    const titles = sessions.map((s) => s.title).concat('Fresh start');
-    const order = async () =>
-      (
-        await page
-          .getByRole('navigation', { name: 'Sessions running in Vitrine' })
-          .locator('[data-session-link]')
-          .allInnerTexts()
-      )
-        .map((text) => titles.find((t) => text.includes(t)))
-        .filter(Boolean);
-    await expect
-      .poll(order)
-      .toEqual(['Cart rounding', 'Search ranking', 'Coupon totals', 'Tax report', 'Fresh start']);
-
-    // Ordered by it, every row shows its cache: alive, running out, expired and quiet, or nothing.
-    await expect(mark(page, 'Coupon totals')).toHaveAttribute('data-cache-mark', 'alive');
-    await expect(mark(page, 'Search ranking')).toHaveAttribute('data-cache-mark', 'alive');
-    await expect(mark(page, 'Tax report')).toHaveAttribute('data-cache-mark', 'expired');
-    await expect(mark(page, 'Tax report')).toContainText(/Cache expired 2 h ago/);
-    await expect(mark(page, 'Fresh start')).toHaveCount(0);
-
-    // Two minutes on, the next one is in its last ten minutes too: the mark turns by itself.
-    await page.clock.fastForward('02:00');
-    await expect(mark(page, 'Search ranking')).toHaveAttribute('data-cache-mark', 'ending');
-    await expect(mark(page, 'Search ranking').locator('span[aria-hidden="true"]')).toHaveText(
-      /^\dm$/,
-    );
-
-    // The filter keeps the sessions whose cache is alive, and says so in a chip.
-    await openListFilters(page);
-    await page.getByRole('menuitemcheckbox', { name: /^Cache alive/ }).click();
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Remove the filter Cache alive' })).toBeVisible();
-    await expect.poll(order).toEqual(['Cart rounding', 'Search ranking', 'Coupon totals']);
-
-    // A card's line of facts wraps; a line the mark starts is as tall as the others, at each
-    // density and text size, so the line below it is not cut into a sliver. The line is made as
-    // narrow as the mark, which puts the next fact on a line of its own.
-    await page.goto('/everything');
-    const onCard = page.locator('main a[href^="/s/"] [data-cache-mark]').first();
-    await expect(onCard).toBeVisible({ timeout: 30_000 });
-    const lines = await onCard.evaluate((mark) => {
-      const line = mark.parentElement;
-      const next = mark.nextElementSibling;
-      if (!line || !next) return [];
-      const root = document.documentElement;
-      const kept = { density: root.dataset.density, textSize: root.dataset.textSize };
-      line.style.flex = 'none';
-      const out: { at: string; height: number; line: number }[] = [];
-      for (const density of ['comfortable', 'compact']) {
-        for (const textSize of ['default', 'largest']) {
-          Object.assign(root.dataset, { density, textSize });
-          line.style.width = `${mark.getBoundingClientRect().width}px`;
-          out.push({
-            at: `${density}, ${textSize}`,
-            height: next.getBoundingClientRect().top - line.getBoundingClientRect().top,
-            line: Number.parseFloat(getComputedStyle(line).lineHeight),
-          });
-        }
-      }
-      line.style.cssText = '';
-      for (const [key, value] of Object.entries(kept)) {
-        if (value === undefined) delete root.dataset[key];
-        else root.dataset[key] = value;
-      }
-      return out;
-    });
-    expect(lines).toHaveLength(4);
-    for (const l of lines) expect(l.height, l.at).toBeCloseTo(l.line, 1);
-    const sessionPage = await onCard.evaluate((m) => m.closest('a')?.getAttribute('href') ?? '');
-
-    // A phone: the list, the terminal's bar, the board's cards and a session's page with the
-    // mark's words fit its width, marks and all, at every text size.
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/sessions');
-    await expect(mark(page, 'Coupon totals')).toBeVisible();
-    const list = await page.evaluate(() => {
-      const nav = document.querySelector<HTMLElement>('[aria-label="Sessions running in Vitrine"]');
-      return nav ? nav.scrollWidth - nav.clientWidth : 0;
-    });
-    expect(list).toBe(0);
-    const fits = { small: 0, default: 0, large: 0, larger: 0, largest: 0 };
-    expect(await sideways(page), '/sessions').toEqual(fits);
-    for (const path of [`/sessions/${alive.id}`, '/', sessionPage]) {
-      await page.goto(path);
-      const shown = page.locator('[data-cache-mark]').filter({ visible: true });
-      await expect(shown.first()).toBeVisible({ timeout: 30_000 });
-      expect(await sideways(page), path).toEqual(fits);
-    }
-    expect(problems).toEqual([]);
-  } finally {
+  afterTest(async () => {
     for (const s of made) {
       await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
     }
     // Later specs list the folder's sessions to resume: these were only for this one.
     for (const s of sessions) rmSync(join(transcripts, `${s.id}.jsonl`), { force: true });
+  });
+  const alive = await start('Coupon totals', sessions[0]?.id ?? null);
+  for (const s of sessions.slice(1)) await start(s.title, s.id);
+  await start('Fresh start', null);
+
+  // The page's clock starts where the transcripts were written; it runs on from there.
+  await page.clock.install({ time: now });
+  await page.goto(`/sessions/${alive.id}`);
+
+  // At rest a row shows its cache only once it runs out, with the minutes left; the others say
+  // theirs in the row's description (and its tooltip).
+  const link = (title: string) =>
+    page
+      .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+      .locator('[data-session-link]', { hasText: title });
+  await expect(mark(page, 'Cart rounding')).toHaveAttribute('data-cache-mark', 'ending', {
+    timeout: 30_000,
+  });
+  await expect(mark(page, 'Cart rounding')).toHaveAttribute(
+    'title',
+    /^Cache running out: [56] min left · 412 k tokens cached\nClaude reads a conversation cheaply/,
+  );
+  await expect(mark(page, 'Cart rounding').locator('span[aria-hidden="true"]')).toHaveText(
+    /^[56]m$/,
+  );
+  await expect(link('Coupon totals')).toHaveAccessibleDescription(
+    /Cache alive for 5\d min · 412 k tokens cached/,
+  );
+  await expect(link('Tax report')).toHaveAccessibleDescription(
+    /Cache expired 2 h ago · next prompt re-reads 412 k tokens/,
+    { timeout: 30_000 },
+  );
+  for (const title of ['Coupon totals', 'Search ranking', 'Tax report', 'Fresh start']) {
+    await expect(mark(page, title)).toHaveCount(0);
   }
+
+  // The terminal's bar: the minutes left, and the words in a tooltip that focus opens.
+  const bar = page.locator('[data-terminal-bar] [data-cache-mark]');
+  await expect(bar).toHaveText(/^5\dm$/);
+  await bar.focus();
+  await expect(page.getByRole('tooltip')).toContainText(/Cache alive for 5\d min/);
+
+  // Ordered by cache: alive by time left, then expired, then nothing known.
+  await openListView(page);
+  await page.getByRole('menuitemradio', { name: 'Cache: soonest to expire' }).click();
+  await page.keyboard.press('Escape');
+  const titles = sessions.map((s) => s.title).concat('Fresh start');
+  const order = async () =>
+    (
+      await page
+        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+        .locator('[data-session-link]')
+        .allInnerTexts()
+    )
+      .map((text) => titles.find((t) => text.includes(t)))
+      .filter(Boolean);
+  await expect
+    .poll(order)
+    .toEqual(['Cart rounding', 'Search ranking', 'Coupon totals', 'Tax report', 'Fresh start']);
+
+  // Ordered by it, every row shows its cache: alive, running out, expired and quiet, or nothing.
+  await expect(mark(page, 'Coupon totals')).toHaveAttribute('data-cache-mark', 'alive');
+  await expect(mark(page, 'Search ranking')).toHaveAttribute('data-cache-mark', 'alive');
+  await expect(mark(page, 'Tax report')).toHaveAttribute('data-cache-mark', 'expired');
+  await expect(mark(page, 'Tax report')).toContainText(/Cache expired 2 h ago/);
+  await expect(mark(page, 'Fresh start')).toHaveCount(0);
+
+  // Two minutes on, the next one is in its last ten minutes too: the mark turns by itself.
+  await page.clock.fastForward('02:00');
+  await expect(mark(page, 'Search ranking')).toHaveAttribute('data-cache-mark', 'ending');
+  await expect(mark(page, 'Search ranking').locator('span[aria-hidden="true"]')).toHaveText(
+    /^\dm$/,
+  );
+
+  // The filter keeps the sessions whose cache is alive, and says so in a chip.
+  await openListFilters(page);
+  await page.getByRole('menuitemcheckbox', { name: /^Cache alive/ }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Remove the filter Cache alive' })).toBeVisible();
+  await expect.poll(order).toEqual(['Cart rounding', 'Search ranking', 'Coupon totals']);
+
+  // A card's line of facts wraps; a line the mark starts is as tall as the others, at each
+  // density and text size, so the line below it is not cut into a sliver. The line is made as
+  // narrow as the mark, which puts the next fact on a line of its own.
+  await page.goto('/everything');
+  const onCard = page.locator('main a[href^="/s/"] [data-cache-mark]').first();
+  await expect(onCard).toBeVisible({ timeout: 30_000 });
+  const lines = await onCard.evaluate((mark) => {
+    const line = mark.parentElement;
+    const next = mark.nextElementSibling;
+    if (!line || !next) return [];
+    const root = document.documentElement;
+    const kept = { density: root.dataset.density, textSize: root.dataset.textSize };
+    line.style.flex = 'none';
+    const out: { at: string; height: number; line: number }[] = [];
+    for (const density of ['comfortable', 'compact']) {
+      for (const textSize of ['default', 'largest']) {
+        Object.assign(root.dataset, { density, textSize });
+        line.style.width = `${mark.getBoundingClientRect().width}px`;
+        out.push({
+          at: `${density}, ${textSize}`,
+          height: next.getBoundingClientRect().top - line.getBoundingClientRect().top,
+          line: Number.parseFloat(getComputedStyle(line).lineHeight),
+        });
+      }
+    }
+    line.style.cssText = '';
+    for (const [key, value] of Object.entries(kept)) {
+      if (value === undefined) delete root.dataset[key];
+      else root.dataset[key] = value;
+    }
+    return out;
+  });
+  expect(lines).toHaveLength(4);
+  for (const l of lines) expect(l.height, l.at).toBeCloseTo(l.line, 1);
+  const sessionPage = await onCard.evaluate((m) => m.closest('a')?.getAttribute('href') ?? '');
+
+  // A phone: the list, the terminal's bar, the board's cards and a session's page with the
+  // mark's words fit its width, marks and all, at every text size.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/sessions');
+  await expect(mark(page, 'Coupon totals')).toBeVisible();
+  const list = await page.evaluate(() => {
+    const nav = document.querySelector<HTMLElement>('[aria-label="Sessions running in Vitrine"]');
+    return nav ? nav.scrollWidth - nav.clientWidth : 0;
+  });
+  expect(list).toBe(0);
+  const fits = { small: 0, default: 0, large: 0, larger: 0, largest: 0 };
+  expect(await sideways(page), '/sessions').toEqual(fits);
+  for (const path of [`/sessions/${alive.id}`, '/', sessionPage]) {
+    await page.goto(path);
+    const shown = page.locator('[data-cache-mark]').filter({ visible: true });
+    await expect(shown.first()).toBeVisible({ timeout: 30_000 });
+    expect(await sideways(page), path).toEqual(fits);
+  }
+  expect(problems).toEqual([]);
 });

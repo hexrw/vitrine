@@ -76,7 +76,7 @@ export function MonthView({
   };
 
   return (
-    <section ref={grid} aria-label={title} className="border-y" data-calendar-month="">
+    <section ref={grid} aria-label={title} className="card overflow-hidden" data-calendar-month="">
       <div className="grid grid-cols-7 border-b" aria-hidden="true">
         {weekdayNames(weekStart, prefs, locale).map((name) => (
           <div key={name} className="px-2 py-1 text-muted-foreground text-xs max-sm:text-center">

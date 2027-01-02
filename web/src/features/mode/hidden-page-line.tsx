@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
 import { MODE } from '@/lib/glossary-mode';
-import { macPage, pageShows } from '@/lib/modes';
+import { macPage, pageShows } from '@/lib/modes-shell';
 
 /**
  * One quiet line under the page's bar when the simple mode hides the page on screen (opened by its
@@ -15,7 +15,7 @@ import { macPage, pageShows } from '@/lib/modes';
 export function HiddenPageLine(): ReactNode {
   const routeId = useMatches({ select: (matches) => matches.at(-1)?.routeId });
   const { ctx, phone, turn } = useMode();
-  // The vault's page and Data say themselves that they open only on the Mac.
+  // The vault's page, Data and a project's tickets say themselves that they open only on the Mac.
   const shown = !pageShows(routeId, ctx) && !(macPage(routeId) && isPairedDevice());
   const line = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {

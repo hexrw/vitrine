@@ -75,7 +75,23 @@ describe('an Inbox row’s menu', () => {
       { open: false, path: '/s/c1', kind: 'Note' },
     );
     expect(ids(menu)).toEqual(['open', 'go', 'read', 'dismiss', 'copy', 'mute']);
-    expect(find(menu, 'go')?.label).toBe('Open Notes');
+    // The line names the session already; anything else is named here.
+    expect(find(menu, 'go')?.label).toBe('Open the session');
+    const routine = {
+      type: 'routine' as const,
+      id: 'r1',
+      label: 'Daily review',
+      path: '/routines',
+    };
+    expect(
+      find(
+        inboxMenu(
+          { kind: 'note', readAt: null, about: routine },
+          { open: false, path: '/routines', kind: 'Note' },
+        ),
+        'go',
+      )?.label,
+    ).toBe('Open Daily review');
     expect(find(menu, 'read')?.label).toBe('Mark read');
     expect(
       grouped(menu)

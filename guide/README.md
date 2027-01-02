@@ -1,6 +1,6 @@
 # Vitrine's user guide
 
-This folder is the guide for the people who use Vitrine: one task per page, in the words the app shows. It is kept apart from `docs/`, which is for the people who work on Vitrine's code. Documentation pages will be built from this folder later; there is no build step yet.
+This folder is the guide for the people who use Vitrine: one task per page, in the words the app shows. It is kept apart from `docs/`, which is for the people who work on Vitrine's code. The docs site is built from this folder too (`docs/releasing.md`, "The docs site").
 
 The helper and the master read it too: their `search_guide` and `read_guide` tools search and read these pages, and both agents are told what the guide covers (`docs/guide.md` says how). `vitrine guide <words>` runs the same search in a terminal, and the app's Guide page shows the pages with it.
 
@@ -41,7 +41,7 @@ since: 2026-12
 - Write "the Mac" for the computer Vitrine runs on: on Linux every page says "computer" there by itself. A sentence that names Linux or macOS, or says "on a Mac", is shown as written (`docs/web.md`, "The word for this computer").
 - Invented names only: `mac.example.ts.net`, a project called Shop.
 - Never say something exists that the code does not have. When `docs/` and the code disagree, the code wins.
-- A change a person can see updates its page here, in the same pull request.
+- A change a person can see updates its page here, in the same pull request. A new page gets a line in `start/i-want-to.md`, in the words of somebody who wants it done.
 
 ## Marking, which the tests check
 

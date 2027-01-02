@@ -36,6 +36,8 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *   /status, /model  a slash command's screen as Claude Code 2.1.346 draws one in place of its
  *               input box (a line of ▔, its title, its key line at the foot), waiting for
  *               "dialog open" until Esc closes it (the panel goes, a line says so, idle)
+ *   offer       an offer in place of the input box while it reports idle, as Claude Code 2.1.358
+ *               shows one after a turn: Enter takes Yes ("offer: yes"), n puts it away ("offer: no")
  *   other       busy 0.4 s, then "reply: <line>"
  * A line that starts with the master agent's first line does what follows it.
  * It prints its ready line (and the first prompt), and each turn its last line ("done",
@@ -173,6 +175,19 @@ panel() {
   echo "$3"
   status idle
 }
+# What Claude Code offers after a turn, idle all the while.
+offer() {
+  saved=$(stty -g)
+  stty raw -echo
+  printf '%s\\r\\n  Teach auto mode about your environment?\\r\\n\\r\\n  ❯ 1. Yes\\r\\n    2. Not now\\r\\n\\r\\n  enter to confirm · n to cancel' "$rule"
+  while :; do
+    key=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \\n')
+    case "$key" in 0d) took=yes; break ;; 6e) took=no; break ;; esac
+  done
+  stty "$saved"
+  printf '\\r\\033[6A\\033[J'
+  echo "offer: $took"
+}
 # The quote reply: drawn as Claude Code draws it (the content 4 columns in from the left edge, the
 # quote wrapped at the terminal's width, each line under the bar), then written to the transcript.
 reply_quote() {
@@ -276,6 +291,7 @@ while ask_line; IFS= read -r line; do
     /compact*) status busy; sleep 0.5; compact "\${line#/compact }"; hook compact; echo Compacted; status idle ;;
     /status*) panel 'Settings  Status   Config   Usage   Stats' '←/→ to switch · esc to close' 'Status dialog dismissed' ;;
     /model*) panel 'Select model' '↑/↓ to navigate · enter to save · esc to cancel' 'Kept model as fake' ;;
+    offer) offer ;;
     keys) keys ;;
     'keys mouse') keys mouse ;;
     # Working for N seconds, as Claude Code's turn: Esc interrupts it, as it does there.
@@ -409,6 +425,7 @@ export function sandbox(prefix = 'vitrine-sessions-'): Sandbox {
     VITRINE_NOTIFY_LOG: join(root, 'notify.log'),
     VITRINE_CLASSIFIER_MODEL: 'off',
     VITRINE_TOKEN_HELPERS: 'off',
+    VITRINE_SWITCHER_HOME: join(home, 'no-switcher'),
     VITRINE_URL: 'http://vitrine.test',
     FAKE_BUN: process.execPath,
     FAKE_MAIN: MAIN,

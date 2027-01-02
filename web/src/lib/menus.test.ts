@@ -53,6 +53,7 @@ import {
 import { viewEntries } from './session-views';
 import { matchesText } from './settings-page';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
+import { ticketMenu } from './ticket-menu';
 import {
   closedToast,
   reopenedToast,
@@ -72,6 +73,7 @@ const ROW_SCOPES: readonly ShortcutScope[] = [
   'skills',
   'improvements',
   'vault',
+  'tickets',
 ];
 
 /** Keys of those screens that act on no single row, and where a person finds them instead. */
@@ -129,6 +131,8 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'vault.lock': 'the Lock the vault button in the header',
   'vault.import': 'the Import entries button in the header',
   'vault.export': 'Export the vault in the header’s more menu',
+  'tickets.move': 'moves the focus: the cards themselves',
+  'tickets.filter': 'the Filter the tickets field',
 };
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -289,11 +293,22 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
       return entryMenu({ vaultId: 'g', username: 'me', hasPassword: true, totp: TOTP }, [
         { id: 'g', label: 'Global' },
       ]);
+    case 'tickets':
+      return [
+        ...ticketMenu({ ...TICKET, workItemId: 'w1' }),
+        ...ticketMenu({ ...TICKET, workItemId: null }),
+      ];
     default:
       return [];
   }
 }
 
+const TICKET = {
+  key: '#31',
+  url: 'https://github.com/example/shop/issues/31',
+  source: 'github',
+  session: null,
+} as const;
 const TOTP = { algorithm: 'SHA1', digits: 6, period: 30 } as const;
 
 const label = (id: ShortcutId) =>

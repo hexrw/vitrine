@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { briefCard, buildCard, cardGaps, parseRef, refOf } from '../src/core/card.ts';
 import { type Db, open } from '../src/core/db.ts';
-import { createRecord, listRecords } from '../src/core/records.ts';
+import { createRecord, listRecords, updateRecord } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
 import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../src/core/task-types.ts';
 import { claimNotice } from '../src/hooks/state.ts';
@@ -62,14 +62,14 @@ describe('gaps by type', () => {
     expect(gaps(sid)).toEqual(['evidence for c1']);
   });
 
-  test('a met criterion the human checked needs no item', () => {
+  test('a met criterion the human checked needs no item, once they confirm the report of it', () => {
     const sid = session('feature', [
       { kind: 'goal', text: 'g' },
       { kind: 'criterion', text: 'Total drops', state: 'met' },
       pass,
     ]);
     const c1 = listRecords(db, sid).find((r) => r.kind === 'criterion')!;
-    createRecord(
+    const report = createRecord(
       db,
       sid,
       {
@@ -80,7 +80,20 @@ describe('gaps by type', () => {
         relatesTo: c1.id,
       },
       'agent',
-    );
+    )!;
+    expect(gaps(sid)).toEqual(['evidence for c1']);
+    updateRecord(db, report.id, { ownerWord: 'confirmed' }, 'owner');
+    expect(gaps(sid)).toEqual([]);
+  });
+
+  test('a report of the human’s check is no passing check until they confirm it', () => {
+    const sid = session('refactor', [
+      { kind: 'goal', text: 'g' },
+      { kind: 'human', text: 'Ran it at home', category: 'checked', asked: true },
+    ]);
+    expect(gaps(sid)).toEqual(['passing check']);
+    const report = listRecords(db, sid).find((r) => r.kind === 'human')!;
+    updateRecord(db, report.id, { ownerWord: 'confirmed' }, 'owner');
     expect(gaps(sid)).toEqual([]);
   });
 

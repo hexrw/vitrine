@@ -9,12 +9,14 @@
 // SQLite's data_version once a second, to notice writes made by the CLI, read
 // live sessions' transcripts as they grow (see src/core/indexer.ts), and
 // refresh pull requests and work items from their providers (src/core/sync.ts).
+
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import { watchTurns } from '../core/agent/driver.ts';
 import { sweepAttachments } from '../core/attachments.ts';
 import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
+import { linkedComputers } from '../core/computers.ts';
 import { tightenDataFolder } from '../core/data-folder.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import {
@@ -27,6 +29,7 @@ import { pruneHistory } from '../core/history.ts';
 import { allowedNames, listenWarning, serverNames } from '../core/host-names.ts';
 import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
+import { IconSource } from '../core/icon-source.ts';
 import { foldTogether, sweepInbox } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { sweepDrafts } from '../core/kept-drafts.ts';
@@ -34,34 +37,44 @@ import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readPlugins } from '../core/plugins.ts';
 import { AUDIT_SWEEP_MS } from '../core/prompt-audit.ts';
 import { sweepReadMarks } from '../core/read-marks.ts';
+import { allowedCall, grantFor, spendAllow } from '../core/refusals.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
+import { settleReviews } from '../core/reviews.ts';
 import { secret } from '../core/secrets.ts';
+import { pictureFile } from '../core/session-picture.ts';
 import { liveSignature, readLive, syncLive } from '../core/sessions.ts';
-import { getSettings } from '../core/settings.ts';
+import { followNeverRun, getSettings } from '../core/settings.ts';
 import { skillPlaces } from '../core/skills.ts';
 import { sweepSkillsTrash } from '../core/skills-manage.ts';
+import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { applyVideoRetention } from '../core/storage.ts';
 import { purgeExpiredTrash } from '../core/store.ts';
-import { fileVitrineSuggestions } from '../core/suggestion-signals.ts';
+import { fileVitrineSuggestions, proposeRepeatedLessons } from '../core/suggestion-signals.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { settle } from '../core/system-requests.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
+import { TicketReader } from '../core/tickets/read.ts';
 import { setPartSink, setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
 import { accountBehind, type FindAccount, type FindSession } from '../core/vault/caller.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
-import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
+import { call, DaemonUnavailable, hello, promptSender } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
-import { Notifier } from '../daemon/notify.ts';
+import { guardInstalled } from '../hooks/guard-install.ts';
+import type { AutoAcceptRule, NoticeOffer } from '../shared/types.ts';
 import { accountCheck, asksAccount } from './account.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
+import { PowerReader } from './awake/power.ts';
+import { MacSlept } from './awake/slept.ts';
+import { AwayDecline } from './away-decline.ts';
 import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
 import { compressor } from './compress.ts';
 import { COMPUTERS_PREFIX } from './computer-routes.ts';
+import { DaemonRestart, type RestartDaemon } from './daemon-restart.ts';
 import { DesktopLease } from './desktop-lease.ts';
 import { type Answer, errorsSaid } from './errors.ts';
 import { followsOwner } from './follow-routes.ts';
@@ -71,11 +84,11 @@ import {
   GateLog,
   type GateStep,
   gate,
-  heldAnswer,
   outsideRefusal,
   peerAddress,
   type RemoteOn,
   RemoteSwitch,
+  sentWhileOn,
   verdictOf,
 } from './gate.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
@@ -83,10 +96,12 @@ import { PromptAudit } from './improve/audit.ts';
 import { Reviewer, type ReviewerOptions } from './improve/service.ts';
 import { InboxEvents } from './inbox-events.ts';
 import { lifecycleSweep } from './lifecycle.ts';
-import { PlanLimitsService, readAlone } from './limits.ts';
+import { LimitCarryOn } from './limit-carry-on.ts';
+import { PlanLimitsService, readAlone, spentReset } from './limits.ts';
 import { LinkBoard } from './link/board.ts';
 import { LinkClient } from './link/client.ts';
 import { LinkDoor } from './link/door.ts';
+import { HeldBack } from './link/held-back.ts';
 import { LinkMine } from './link/mine.ts';
 import { storeLookMs } from './link/modes.ts';
 import { LinkNotices } from './link/notices.ts';
@@ -97,6 +112,9 @@ import { isForget, isLinkPath, isLinkStream, linkApp } from './link/routes.ts';
 import { Self } from './link/self.ts';
 import { LinkShared } from './link/shared.ts';
 import { LoadLog } from './load-log.ts';
+import { LoadWatch } from './load-watch.ts';
+import { LongKeeper } from './long/keeper.ts';
+import { MapKeeper } from './map-keeper.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
 import { Far } from './move/far.ts';
@@ -104,6 +122,9 @@ import { MoveIn } from './move/in.ts';
 import { MoveOut } from './move/out.ts';
 import { isMovePath } from './move/routes.ts';
 import { LINK_MOVES } from './move/words.ts';
+import { sendHere } from './notice-sender.ts';
+import { SystemNotices } from './notices.ts';
+import { onScreen } from './on-screen.ts';
 import { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX, warnOwner } from './remote/routes.ts';
 import { RemoteAccess } from './remote/switch.ts';
@@ -111,12 +132,17 @@ import { tailscale } from './remote/tailscale.ts';
 import type { WayIn } from './remote/way-in.ts';
 import { type RegisteredRoute, routesOf } from './route-names.ts';
 import { WhenReader } from './routine-when.ts';
-import { Scheduler } from './scheduler.ts';
+import { Scheduler, testClock } from './scheduler.ts';
 import { SdkSessions } from './sdk-sessions.ts';
 import { SelfControl } from './self-control.ts';
 import { ServerSlot } from './slot-routes.ts';
+import { bringsMuch, FILE_QUIET_S, forSlowReader, QUIET_S, UPLOAD_QUIET_S } from './slow-line.ts';
 import { ownNames } from './system-routes.ts';
+import { TeamPost } from './team-post.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
+import { Unanswered } from './unanswered.ts';
+import { WORKTREES_PATH } from './worktree-routes.ts';
+import { OverlapWatch } from './worktree-watch.ts';
 
 /** How long after a start several notices of one kind are one (src/core/inbox.ts foldTogether). */
 const START_NOTICES_MS = 60_000;
@@ -296,6 +322,8 @@ export interface ServeOptions {
   findAccount?: FindAccount;
   /** Keep this Mac awake's hold, power source and working sessions (tests hand fakes). */
   awake?: Pick<MacAwakeOptions, 'hold' | 'power' | 'working'>;
+  /** What restarts the session daemon when nothing works (tests hand one that restarts nothing). */
+  restartDaemon?: RestartDaemon;
 }
 
 export interface Running {
@@ -321,6 +349,7 @@ export function serve({
   findSession,
   findAccount = accountBehind,
   awake: awakeOptions,
+  restartDaemon,
 }: ServeOptions = {}): Running {
   const db = open();
   const loose = tightenDataFolder();
@@ -348,13 +377,18 @@ export function serve({
   });
   const indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) });
   const sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) });
+  // A prompt was accepted by itself: by the owner's Allow for that very call, declined while they
+  // were away (src/core/refusals.ts), which is then used up; else by the setting, which says so.
+  const accepted = (input: Record<string, unknown>, rule: AutoAcceptRule) => {
+    if (!spendAllow(db, input)) tellAccepted(db, input, rule, (ids) => hub.notify(ids));
+  };
   // What sessions do now, from their hooks; a held request's session status from its live file.
   const chat = new ChatLive({
     notify: (ids) => hub.notify(ids),
     status: (id) => readLive().get(id)?.status ?? null,
     // Prompts accepted by themselves, by the setting; each kept and told (src/core/auto-accept.ts).
-    auto: (input) => verdictFor(db, input),
-    onAuto: (input, rule) => tellAccepted(db, input, rule, (ids) => hub.notify(ids)),
+    auto: (input) => allowedCall(db, input) ?? verdictFor(db, input),
+    onAuto: accepted,
   });
   // The sessions the daemon runs through the Agent SDK, read into the same live state.
   const sdkSessions = new SdkSessions({
@@ -365,8 +399,13 @@ export function serve({
       policy: policyOf(db),
       session: { hosted: true, on: switchedOn(db, [id]).has(id) },
       cwd,
+      granted: (tool, input) => {
+        const of = getHosted(db, id)?.claudeSessionId;
+        return Boolean(of && grantFor(db, of, tool, input));
+      },
     }),
-    onAuto: (input, rule) => tellAccepted(db, input, rule, (ids) => hub.notify(ids)),
+    onAuto: accepted,
+    onLimit: (limit, at) => planLimits.heard(limit, at),
   });
   sdkSessions.start();
   // The gate's refusals: a line each in the log, within its caps, and a count for the doctor.
@@ -379,7 +418,7 @@ export function serve({
   setPartSink((name, ms) => loadLog.part(name, ms));
   const stopLoopWatch = loadLog.watchLoop();
   // The plan's limits (src/server/limits.ts): asked of every turn's open Query through the
-  // driver's watcher; a Query of their own on the owner's Refresh, or every 10 minutes while a
+  // driver's watcher; a Query of their own on the owner's Read now, or every 10 minutes while a
   // page is open when planLimitsRefresh is on.
   const planLimits = new PlanLimitsService({
     db,
@@ -389,10 +428,42 @@ export function serve({
     readAlone: () => readAlone({ ...helperOptions, folder: helperFolder() }),
   });
   watchTurns(planLimits.watcher());
+  // What the plan's limits say to the gate every start nobody pressed passes (src/core/start-gate.ts).
+  const plan: PlanAsk = (kind, now) => {
+    planLimits.look();
+    return planLimits.held(kind, now);
+  };
   // Who sends the system notifications (desktop-lease.ts): right from the start, whatever a server
   // that was cut off left in the store.
-  const lease = new DesktopLease(db);
+  const lease = new DesktopLease(db, Date.now, true);
   lease.settle();
+  // The system notifications (notices.ts): found here, and sent by the app, a page or from here. The
+  // daemon, which sent them, is silent meanwhile.
+  const icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false });
+  const notices = new SystemNotices({
+    db,
+    hosted: () => call('list', {}, { timeoutMs: 5000 }),
+    live: chat,
+    lease,
+    pages: () => hub.pages,
+    offer: (id) => hub.tell('notice', { id } satisfies NoticeOffer),
+    phones: (one) => hub.tell('phone-notice', one),
+    send: (notice, session) =>
+      sendHere(notice, async () => (session ? pictureFile(db, icons, session, 256) : null)),
+    notify: (ids) => hub.notify(ids),
+  });
+  notices.start();
+  // Told within moments of a change that reached the server, such as a prompt a hook holds.
+  const stopNotices = hub.onChange(() => notices.soon());
+  // How loaded this machine is, read every 15 s (src/server/load-watch.ts).
+  const load = new LoadWatch({ db, notify: () => hub.notify(undefined, ['machine-load']) });
+  load.start();
+  // The never-run list as the setting has it, in the file the hook before each command reads.
+  try {
+    followNeverRun(db);
+  } catch (error) {
+    console.error('vitrine: the never-run list could not be written:', error);
+  }
   const app = createApp({
     db,
     hub,
@@ -400,16 +471,22 @@ export function serve({
     sync,
     chat,
     lease,
+    notices,
+    icons,
     own: () => ({
       port: server.port ?? port,
       names: [...ownNames(), ...(remote.on ? [remote.on.name] : [])],
     }),
     gateLog,
     loadLog,
+    load,
     planLimits,
     findSession,
     awake: { state: () => awake.state(), changed: () => void awake.evaluate() },
+    worktrees: { heavy: () => slot.get(false)?.state().holds ?? [] },
+    map: () => map,
     ...(github?.credentials ? { credentials: github.credentials } : {}),
+    tickets: new TicketReader({ credentials: github?.credentials, githubFetch: github?.fetch }),
   });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
   // hear through the hub when a starting session's dialog comes or goes.
@@ -457,6 +534,7 @@ export function serve({
     folder: masterFolder(),
     // A check-in holds two hours after the helper met the usage limits, as the reviewer does.
     limitSeen: () => helper.limitWarnedAt(),
+    plan,
     // Answer cards go through To do's own functions: the held requests, the answers' delivery.
     answers: serverAnswers(db, chat, (ids) => hub.notify(ids)),
     ...masterOptions,
@@ -484,6 +562,8 @@ export function serve({
   const improve = new Reviewer(improving);
   // The monthly prompt audit (src/server/improve/audit.ts): asked every ten minutes, so the first
   // time is ten minutes after the start; it closes an audit a stopped server left open.
+  // Comments the server before this one was sending when it stopped (reviews.ts).
+  settleReviews(db);
   const audit = new PromptAudit(improving);
   const auditing = setInterval(() => {
     try {
@@ -508,6 +588,7 @@ export function serve({
   const afterSleep: AfterSleep = new AfterSleep({
     db,
     notify: (ids) => hub.notify(ids),
+    plan,
     others: {
       daySpent: (now) => scheduler.scheduledSpentToday(now),
       routinesRunning: () => scheduler.routines.running(),
@@ -515,21 +596,70 @@ export function serve({
   });
   // Sessions that asked to sleep or be archived once their turn ends, on the same tick.
   const selfControl = new SelfControl({ db, notify: (ids) => hub.notify(ids) });
+  // Long-living sessions going on by themselves (docs/long-living.md), on the same tick.
+  const power = new PowerReader();
+  const longKeeper = new LongKeeper({
+    db,
+    notify: (ids) => hub.notify(ids),
+    index: (sid, cwd) => void indexer.request(sid, cwd),
+    limits: () => planLimits.active(),
+    plan,
+    readLimits: () => planLimits.whileGoing(),
+    power: () => power.read(),
+    guarded: guardInstalled,
+  });
+  // What the sessions of a team and their owner write to one another, on the same tick, and at once
+  // after the owner's press (docs/teams.md).
+  const teamPost = new TeamPost({
+    db,
+    notify: (ids) => hub.notify(ids),
+    index: (sid, cwd) => void indexer.request(sid, cwd),
+    plan,
+  });
+  // The session daemon restarted when nothing works, once that was asked for, on the same tick.
+  const daemonRestart = new DaemonRestart({
+    db,
+    notify: () => hub.notify(),
+    now: testClock(),
+    ...(restartDaemon ? { daemon: restartDaemon } : {}),
+  });
   const scheduler: Scheduler = new Scheduler({
     db,
     notify: (ids) => hub.notify(ids),
     index: (sid, cwd) => void indexer.request(sid, cwd),
+    onScreen: (sid, now) => onScreen(db, (id) => chat.watched(id), sid, now),
     afterSleep,
+    longKeeper,
     selfControl,
+    teamPost,
+    daemonRestart,
+    plan,
+    limitCarryOn: new LimitCarryOn({
+      db,
+      stopped: (stop) => planLimits.stopped(stop),
+      said: (id) => sdkSessions.limitStop(id),
+      resetKnown: (stop, now) => spentReset(db, stop.window, now),
+    }),
     // The master's scheduled check-ins ride on this clock (docs/master.md, "Check-ins").
     // So do messages waiting for a session's turn to end (send_when_idle).
     checkIns: async (now, settled) => {
       await master.pendingTick(now).catch((error: unknown) => {
         console.warn('vitrine: master send when idle:', error);
       });
+      // And the master's answers to sessions whose command no longer waits for them.
+      await master.talks.tick(now).catch((error: unknown) => {
+        console.warn('vitrine: master answer to a session:', error);
+      });
       return master.checkInTick(now, settled);
     },
     everyTick: () => void awake.evaluate(),
+    // This Mac slept while sessions were working: the Inbox says so, once per sleep.
+    slept: new MacSlept({
+      db,
+      state: () => awake.state(),
+      working: awakeOptions?.working,
+      notify: () => hub.notify(),
+    }),
   });
   // The New routine form's When box: words its reader refused, read by the helper's small model
   // (src/server/routine-when.ts), through the helper's SDK and claude (tests hand a fake).
@@ -583,8 +713,10 @@ export function serve({
     db,
     self,
     client: linkClient,
-    notifier: new Notifier(() => getSettings(db).systemNotifications !== false),
+    tell: (facts) => notices.tell(facts),
   });
+  // And what waits here, told there alone while the person is there.
+  const heldBack = new HeldBack({ db, self, lease });
   linkClient.hears({
     mine: (id, before, after) =>
       void linkNotices
@@ -592,9 +724,44 @@ export function serve({
         .catch((error: unknown) => console.error('vitrine: a notification:', error)),
     live: (id) => void linkShared.exchange(id),
     shared: (id, to) => linkShared.heard(id, to),
+    tells: (id, on) =>
+      void heldBack
+        .said(id, on)
+        .catch((error: unknown) => console.error('vitrine: who notifies:', error)),
   });
   linkClient.start();
   linkShared.follow();
+  // Everybody's place on the map (docs/map.md), the linked computers' sessions too.
+  const map: MapKeeper = new MapKeeper({
+    db,
+    notify: () => hub.notify(undefined, ['map']),
+    linked: () =>
+      linkedComputers(db).map(({ id }) => ({
+        computer: id,
+        sessions: linkClient.view(id).sessions,
+      })),
+  });
+  map.start();
+  const stopMap = hub.onChange(() => map.changed());
+  // What nobody answered, told again (unanswered.ts), by the way the first notification came.
+  const unanswered = new Unanswered({
+    db,
+    presence: () => self.presence(),
+    watched: (id) => chat.watched(id),
+    lease,
+    tell: (facts, options) => notices.tell(facts, options),
+    notify: (ids) => hub.notify(ids),
+  });
+  unanswered.start();
+  // Prompts nobody answers, declined while the person is away (away-decline.ts). Off by default.
+  const awayDecline = new AwayDecline({
+    db,
+    chat,
+    presence: () => self.presence(),
+    sender: promptSender(),
+    notify: (ids) => hub.notify(ids),
+  });
+  awayDecline.start();
   const linking: LinkPairing = new LinkPairing({
     db,
     self,
@@ -628,14 +795,19 @@ export function serve({
     pairing: linking,
     moves: moves.in,
     arrived: (id) => linkClient.arrived(id),
+    tells: (id) => linkNotices.tells(id),
+    heldFor: (id) => heldBack.heldFor(id),
   });
   const terminals: TerminalBridge = new TerminalBridge({
     db,
     host,
     hub,
     scheduler,
+    teamPost,
     afterSleep,
+    awayDecline,
     selfControl,
+    daemonRestart,
     whenReader,
     github: new GitHubAccess(github),
     // The Ticket field's search reads GitHub as the dialog's clones do (tests hand their answers).
@@ -696,7 +868,7 @@ export function serve({
       const first = await answerWhileOn(remote, device, answer);
       if (first === null) return endedAnswer();
       res = first;
-      return res && heldAnswer(remote, device, res);
+      return res && (await sentWhileOn(remote, device, res));
     } finally {
       const { pathname } = new URL(req.url);
       const opened = isChatStream(pathname) && res?.ok ? sessionOfPath(pathname) : null;
@@ -737,7 +909,7 @@ export function serve({
     if (isForget(new URL(req.url).pathname)) return answer;
     const res = await answerWhileOn(remote, computer, answer, { direct });
     if (res === null) return endedAnswer();
-    return res && heldAnswer(remote, computer, res, { direct });
+    return res && sentWhileOn(remote, computer, res, { direct });
   };
   const compress = compressor();
   // Another account of this machine is no owner (src/server/account.ts).
@@ -746,7 +918,11 @@ export function serve({
     hostname: host,
     port,
     websocket: terminals.websocket,
+    // For an answer whose body is a file Bun takes this time and not the request's own. Every
+    // request is given the short one first, so the long one is the files' alone (slow-line.ts).
+    idleTimeout: FILE_QUIET_S,
     fetch(req, srv) {
+      srv.timeout(req, QUIET_S);
       // Every request meets the gate first, whatever it asks for (src/server/gate.ts); it keeps
       // who is asking for the routes behind it (callerOf).
       const peer = peerAddress(req, srv);
@@ -761,7 +937,8 @@ export function serve({
   function answerTo(req: Request, srv: typeof server) {
     const caller = verdictOf(req, () => null);
     // From outside, a write without the board access token goes no further, whatever its route.
-    const answer = errorsSaid(outsideRefusal(req, () => secret('boardToken')) ?? route(req, srv));
+    const said = errorsSaid(outsideRefusal(req, () => secret('boardToken')) ?? route(req, srv));
+    const answer = forSlowReader(srv, req, said);
     // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
     if (caller.kind === 'local' || answer === undefined) return answer;
     // Beyond this machine what is sent is made smaller first, so that forDevice still holds the
@@ -775,6 +952,8 @@ export function serve({
     // The event stream is quiet between changes; keep Bun from closing it.
     // A provider sync of every record can take a minute before it answers.
     const path = new URL(req.url).pathname;
+    // An upload over a slow line; the time a route sets below counts over this one.
+    if (bringsMuch(req)) srv.timeout(req, UPLOAD_QUIET_S);
     // Each answer is timed, but those that wait by design (the event streams, a sync of every
     // record, a model's read): a slow one is a line in the log (src/server/load-log.ts).
     if (isOpenRemotePath(path))
@@ -798,6 +977,12 @@ export function serve({
       return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
     if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
     else if (path === '/api/providers/sync') srv.timeout(req, 600);
+    // A large file of the page over a slow line: its reader takes the next piece when it can, which
+    // may be longer than Bun's 10 s after the last one, and a file cut off is a page that fails.
+    else if (path.startsWith('/assets/')) srv.timeout(req, FILE_QUIET_S);
+    // A folder of many files is counted, and removed, slowly (worktree-routes.ts).
+    else if (path.startsWith(`${WORKTREES_PATH}/`)) srv.timeout(req, 0);
+    else if (path === WORKTREES_PATH) srv.timeout(req, 120);
     // The When box's model read may take its whole 20 s timeout (routine-when.ts).
     else if (path === '/api/routines/read-when') srv.timeout(req, 30);
     // The server goes along as the app's env: the Skills page's changes check the peer's address.
@@ -819,13 +1004,19 @@ export function serve({
   loadLog.nameRoutes(routes);
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
   const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';
+  // Who else is changing the same files (docs/worktrees.md).
+  const overlaps = new OverlapWatch(db, () => hub.notify());
+  overlaps.start();
   const stopWatching = watchChanges({
     db,
     hub,
     indexer,
     sync: background ? sync : undefined,
     slot,
-    sessionsChanged: () => void awake.evaluate(),
+    sessionsChanged: () => {
+      void awake.evaluate();
+      overlaps.sessionsChanged();
+    },
   });
   // What the Inbox hears from the server itself (src/server/inbox-events.ts): a new schema, the
   // daemon started anew, sessions it resumed, plugins behind, caches about to run out.
@@ -909,9 +1100,17 @@ export function serve({
         if (fileVitrineSuggestions(db, Date.now()).length > 0) hub.notify();
       },
     ],
+    // A long-living session's lesson seen a third time: asked whether the project gets it.
+    [
+      'repeated lessons',
+      () => {
+        if (proposeRepeatedLessons(db, Date.now()) > 0) hub.notify();
+      },
+    ],
     // The improvements' reviewer: one batch when enough suggestions wait and nothing holds it,
     // not waited for; otherwise why is kept for its status (src/core/review-schedule.ts).
-    ['reviewer', () => void improve.sweep()],
+    // Held while this machine is under load: the next sweep tries again.
+    ['reviewer', () => (mayStartByItself('review') ? undefined : void improve.sweep())],
   ];
   const purge = ([name, step]: (typeof purges)[number]) => {
     try {
@@ -977,12 +1176,15 @@ export function serve({
     async stop() {
       // First: the hold's child goes whatever fails below (it would go with this process anyway).
       awake.stop();
+      stopNotices();
+      notices.stop();
       // The daemon runs on: it has the owner's own switch again, whatever fails below.
       lease.stop();
       remoteAccess.stop();
       clearInterval(purging);
       clearInterval(auditing);
       clearInterval(movesLeft);
+      overlaps.stop();
       moves.in.stop();
       await moves.out.stop();
       clearInterval(lapsing);
@@ -997,11 +1199,18 @@ export function serve({
       clearInterval(lifecycling);
       await scheduler.stop();
       await afterSleep.settle();
+      await longKeeper.settle();
+      await teamPost.settle();
       inbox.stop();
+      unanswered.stop();
+      awayDecline.stop();
       watchTurns(null);
       planLimits.stop();
+      stopMap();
+      map.stop();
       linkShared.stop();
       linkClient.stop();
+      load.stop();
       slot.close();
       terminals.close();
       stopWatching();

@@ -11,8 +11,10 @@ import {
   statusOf,
   withSdkStatus,
 } from '../core/hosted.ts';
+import { locateTranscript } from '../core/indexer.ts';
 import { hostedReplies } from '../core/replies.ts';
 import { readLive } from '../core/sessions.ts';
+import { transcriptEnd, turnOver } from '../core/turn-end.ts';
 import { call } from '../daemon/client.ts';
 import type { SessionStatus } from '../shared/types.ts';
 
@@ -27,6 +29,20 @@ export async function statusNow(row: HostedRow): Promise<SessionStatus | null> {
     // The daemon restarts, or the session went: its record says so at the next look.
     return null;
   }
+}
+
+/**
+ * Whether its turn has ended, so that a /compact may be typed. One whose own command still runs in
+ * the background (a server, a watcher) reads as working, yet its turn is over once its last reply is.
+ */
+export async function turnEnded(
+  row: HostedRow,
+  transcript: typeof locateTranscript = locateTranscript,
+): Promise<boolean> {
+  if (row.state !== 'running') return false;
+  const rec = hasTerminal(row) ? liveRecordOf(row, readLive()) : undefined;
+  if (rec?.status !== 'shell') return (await statusNow(row)) === 'idle';
+  return !!row.claudeSessionId && turnOver(transcriptEnd(transcript(row.claudeSessionId, row.cwd)));
 }
 
 /**

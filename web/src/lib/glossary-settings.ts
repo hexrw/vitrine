@@ -12,6 +12,28 @@ export const SETTINGS = {
   neverBuiltIn: 'Always waits for you',
   neverBuiltInAbout:
     'Whatever you choose above, a prompt that does one of these is never accepted by itself:',
+  /** The sessions whose prompts wait however long the owner is away. */
+  leftWaiting: {
+    none: 'None: switch it in a session’s menu.',
+    remove: 'Decline its prompts too',
+    removeOf: (title: string) => `Decline the prompts of “${title}” too`,
+  },
+  /** The never-run list's editor. */
+  neverRun: {
+    lines: 'Commands never run, one per line',
+    hint: 'A line is a command as you would type it: rm -r ~, git push --force. Its words may stand in any order with others between them, * is any text, and a folder is that folder however it is written. curl | sudo sh is a download run as root.',
+    save: 'Save the list',
+    defaults: 'Use the default list',
+    saved: 'Never run: list saved',
+    empty: 'Empty: sessions run every command their permission mode lets them.',
+    notHooked:
+      'Not in place yet: Claude Code asks Vitrine before a command only once its hook is there. Run vitrine hooks install in a terminal.',
+    try: 'Try a command',
+    tryPlaceholder: 'Such as sudo rm -rf ~/',
+    tryNote: 'Nothing runs. It is read as in a project’s folder in your home folder.',
+    caught: (line: string) => `Refused, by the line “${line}”`,
+    passes: 'Not on the list: runs as the session’s permission mode has it',
+  },
   wordAdd: 'Add',
   wordAddLabel: (setting: string) => `Add to ${setting}`,
   wordPlaceholder: 'Such as deploy or .env',
@@ -41,6 +63,7 @@ export const SETTINGS = {
     off: 'Now: no button. This device’s dictation still works in every box.',
   },
   languagePlaceholder: 'Such as en-US',
+  quietHoursPlaceholder: 'Such as 23:00-07:00',
   languageRefused: (word: string) => `“${word}” is not a language tag: write it as en or en-US.`,
   wordAdded: (word: string) => `“${word}” added`,
   wordRemoved: (word: string) => `“${word}” removed`,
@@ -72,8 +95,6 @@ export const SETTINGS = {
   groupsLabel: 'Groups of settings',
   /** The list of a long group's sections, under its name in the index. */
   sectionsLabel: (group: string) => `Sections of ${group}`,
-  /** On a phone, over one group: back to the list of them. */
-  allGroups: 'All groups',
   goToGroup: (group: string) => `Go to ${group}`,
   nextGroup: 'Next group',
   prevGroup: 'Previous group',
@@ -134,26 +155,43 @@ export const SETTINGS = {
 
 /** The sample a terminal preview shows: a prompt, a command and what it printed. */
 /**
- * Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the line under its two rows, what
- * it does now. The machine's idle sleep, held off by Vitrine; never a session's Keep awake
- * (LIFECYCLE.keepAwake in glossary-terminal.ts), which only keeps one session from being put to
- * sleep. The setting's own name and choices come from the registry.
+ * Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): what its explanation says, the time
+ * it ends and the line beside it. The machine's idle sleep, held off by Vitrine; never a session's
+ * Keep awake (LIFECYCLE.keepAwake in glossary-terminal.ts), which only keeps one session from being
+ * put to sleep. The settings' own names and choices come from the registry, the line's reasons from
+ * src/shared/keep-awake.ts, as `vitrine doctor` says them too.
  */
 export const KEEP_MAC_AWAKE = {
   off: 'Off: Vitrine does not keep the Mac awake.',
-  holding: (what: string) => `Keeping the Mac awake: ${what}.`,
-  working: (n: number) => (n === 1 ? '1 session working' : `${n} sessions working`),
-  remote: 'remote access is on',
-  always: 'always',
-  notHolding: (why: string) => `Not holding: ${why}.`,
-  idleSessions: 'nothing is working',
-  idleRemote: 'remote access is off',
-  idleBoth: 'nothing is working and remote access is off',
-  battery: 'on battery',
-  unknownPower: 'the power source is not known, so it counts as battery',
-  couldNot: (problem: string) => `Could not hold: ${problem}.`,
+  /** Kept awake always, which the chooser over it says already; `ends`: "at 15:00". */
+  always: (ends: string | null) => (ends ? `Awake now; ends ${ends}.` : 'Awake now.'),
   /** The line while its state is not read yet. */
   reading: 'Reading what it does now…',
+  explain: {
+    does: ['Does', 'the Mac does not go to sleep by itself, so sessions go on working.'],
+    not: [
+      'Does not',
+      'keep the display lit, or stop the sleep of a closed lid, a low battery or heat.',
+    ],
+    costs: ['Costs', 'some charge and warmth. On battery it lets go unless you allow it.'],
+    now: 'Now',
+  },
+  until: {
+    none: 'No end',
+    hours: (n: number) => (n === 1 ? 'For 1 hour' : `For ${n} hours`),
+    time: 'Until a time…',
+    timeLabel: 'Keep this Mac awake until',
+    set: (when: string) => `Until ${when}`,
+    ended: (when: string) => `Ended ${when}`,
+  },
+} as const;
+
+/** The palette's way to it: the setting, found by the words people have for it. */
+export const KEEP_MAC_AWAKE_PALETTE = {
+  id: 'keep-mac-awake',
+  label: 'Keep this Mac awake…',
+  words: 'sleep asleep slept stay awake battery caffeinate no sleep settings',
+  search: { q: 'Keep this Mac awake' },
 } as const;
 
 /** This computer's line on the Settings page: what was detected, and whether you are at it. */
@@ -198,6 +236,43 @@ export const SHORTCUT_FIELD = {
 } as const;
 
 /** In the desktop app, under Notifications from the desktop app: how the system stands to them. */
+/** The palette's way to Settings, Notifications; `find` is what its search is given. */
+export const NOTIFICATIONS_PALETTE = {
+  label: 'Notification settings',
+  words:
+    'system notifications browser phone iphone app sound alerts quiet kinds test hide settings',
+  find: 'Notifications',
+} as const;
+
+/** Settings, Notifications: the button that shows one, and what came of it, by the way it went. */
+export const TEST_NOTICE = {
+  title: 'Try it',
+  about: 'Shows one now, as the session that moved last would send it, the way they come here.',
+  send: 'Send a test notification',
+  sending: 'Sending…',
+  ways: {
+    app: 'Sent to the desktop app, which shows it within a few seconds.',
+    page: 'Shown by a page in this computer’s browser.',
+    fallback: 'Shown by Vitrine’s server. The desktop app’s have buttons as well.',
+    phone: 'Handed to the app, which shows it at once.',
+    off: 'Not shown: System notifications is off.',
+    'nothing-here':
+      'This computer has nothing to show one with. Open the desktop app, or turn on Browser notifications.',
+  },
+  failed: 'Could not send it',
+} as const;
+
+/** In the iPhone app, Settings, Notifications: its own switch, and how the phone stands to them. */
+export const PHONE_NOTICES = {
+  title: 'Notifications in this app',
+  hint: 'This phone shows them too, each with the session’s picture; a tap opens the session. They come while the app is open and for a few moments after you leave it. Once the phone has stopped the app, none do.',
+  allowed: 'On: the phone lets Vitrine notify.',
+  'not-asked': 'The phone asks you once whether Vitrine may notify.',
+  denied: 'Off in the phone’s Settings. Turn on Vitrine there, under Notifications.',
+  /** More for the search. */
+  words: 'iphone ipad phone app notify banner permission',
+} as const;
+
 export const DESKTOP_NOTICES = {
   allowed: 'On: the system lets Vitrine’s app notify.',
   /** With the button beside it. */

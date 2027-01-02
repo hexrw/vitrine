@@ -205,7 +205,7 @@ export interface Calls {
   };
   /**
    * Answers a held request; the first answer counts. Refused: the request is not held any more
-   * (answered elsewhere, cancelled, lost), or `result` is of the other kind (a tool's for an
+   * (answered elsewhere, cancelled, lost), or `result` is of another kind (a tool's for an
    * elicitation), which leaves it held.
    */
   sdkAnswer: {
@@ -213,8 +213,8 @@ export interface Calls {
     result: { ok: true } | { ok: false; why: string };
   };
   /**
-   * Says that this connection's server shows a held elicitation to a person: the daemon then no
-   * longer declines it after its time. It waits until it is answered, cancelled or lost; once the
+   * Says that this connection's server shows a held elicitation, or a dialog of Claude Code's own,
+   * to a person: the daemon then no longer declines it after its time. It waits until it is answered, cancelled or lost; once the
    * last connection that holds it has closed, its time runs again from the start. So make the call
    * on the connection that is attached: one made for the call alone lets go of it at once. Any
    * number of connections may hold one request, and one may say so twice. Refused: the request is
@@ -293,7 +293,7 @@ export function modelRefusal(model: string, hello: Pick<Hello, 'features'> | nul
   if (!hello.features?.includes(MODEL_FEATURE)) {
     return (
       'the session daemon runs an older build that cannot choose the model: start without one, ' +
-      'or restart the daemon first (vitrine session daemon --stop; running sessions go to sleep)'
+      'or have the daemon restarted first, once nothing works (vitrine daemon restart --when-idle)'
     );
   }
   return null;
@@ -345,10 +345,20 @@ export const SDK_SWITCH_FEATURE = 'sdk-switch';
 export const SDK_HOLD_FEATURE = 'sdk-hold';
 
 /**
+ * Hello.features of a daemon whose sessions through the Agent SDK keep a copy of each file before
+ * Claude changes it, and put the files back (sdkControl's rewindFiles).
+ */
+export const SDK_FILES_FEATURE = 'sdk-files';
+
+/**
  * What a session through the Agent SDK answers to anything that needs a terminal: an attach
  * without `view: 'sdk'`, keys, `send` (except a lone Esc) and `resize`.
  */
 export const SDK_NO_TERMINAL = 'This session runs without a terminal.';
+/** After a forced stop of the daemon: why one without a terminal is not woken yet. */
+export const FINISHES_TURN =
+  'Claude still finishes the turn it was in when the session daemon was cut off. ' +
+  'The session wakes by itself once that turn has ended: send this again then.';
 
 /** Why a build whose daemon lacks SDK_FEATURE cannot run a session through the Agent SDK. */
 export const SDK_NOT_YET =
@@ -382,8 +392,8 @@ export interface Hello {
    * What this daemon does beyond protocol 1: wake-queue (queueWake, wakeAhead), restart-resume
    * (rule C, lifecycle.json), draft (ReadResult.draft), model (CreateParams.model),
    * start-options (CreateParams.startOptions), sdk (SDK_FEATURE: CreateParams.backing, the sdk
-   * calls and the attach view), sdk-switch (switchBacking), sdk-hold (sdkHold). Absent from older
-   * daemons.
+   * calls and the attach view), sdk-switch (switchBacking), sdk-hold (sdkHold),
+   * sdk-files (sdkControl's rewindFiles). Absent from older daemons.
    */
   features?: string[];
 }

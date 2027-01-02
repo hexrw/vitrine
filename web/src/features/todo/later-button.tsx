@@ -16,6 +16,7 @@ export function LaterButton({
   act = 'later',
   count,
   disabled,
+  className,
   onChoose,
 }: {
   /** What the page's `l` presses: the detail's, or the one for the selected items. */
@@ -23,6 +24,7 @@ export function LaterButton({
   /** How many it puts off, over the list. */
   count?: number;
   disabled?: boolean;
+  className?: string;
   /** One of laterChoices' args. */
   onChoose: (arg: string) => void;
 }) {
@@ -35,6 +37,7 @@ export function LaterButton({
           variant="outline"
           data-act={act}
           disabled={disabled}
+          className={className}
           aria-keyshortcuts={keyShortcut({ shortcut: 'todo.later' })}
         >
           <AlarmClock aria-hidden="true" />

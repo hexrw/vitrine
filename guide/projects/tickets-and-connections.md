@@ -23,7 +23,7 @@ Each login shows where it comes from, who it is and which projects use it (**Use
 
 ## Ticket sources of a project
 
-New session's **Ticket** button, in the line under the first prompt, searches each project's tickets as you type. On the project's page, under **Ticket sources**:
+New session's **Ticket**, the last row of the group under the first prompt, searches each project's tickets as you type. On the project's page, under **Ticket sources**:
 
 - **GitHub**: the repository's issues and pull requests.
 - **Jira**: a **Site** and a **Project key**, or a **JQL filter**.
@@ -31,12 +31,20 @@ New session's **Ticket** button, in the line under the first prompt, searches ea
 
 A line under each says what it searches, or why not. **Connect a Jira site** or **Connect GitHub** opens the connection form right there.
 
+The same sources fill the project's board, where its tickets stand by status: [See a project's tickets by status](tickets-board.md).
+
+## A ticket's page
+
+Press a ticket's key, on a session's row, its page or a card. The ticket's page shows every session that worked on it, with what each produced, and **New session** there starts another one on the same ticket.
+
 ## From a terminal
 
 ```bash
 vitrine connections
 pbpaste | vitrine connections add github     # in your own terminal: refused inside a session
 vitrine connections test
+vitrine connections move github.com           # copy a login from the environment into Vitrine
+vitrine connections remove example.atlassian.net
 ```
 
 Other apps (a mailbox, a calendar, a chat): [Composio's apps](composio-apps.md).

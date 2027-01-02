@@ -21,6 +21,7 @@ import {
   Play,
   SquareArrowOutUpRight,
   Undo2,
+  Users,
   VolumeX,
   X,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ import { boardQuery, inboxQuery, settingsQuery } from '@/api/queries';
 import { AppHeader } from '@/components/app-header';
 import { BarBack } from '@/components/bar-back';
 import { EmptyLine } from '@/components/empty-state';
+import { GROUP_PAD } from '@/components/group-list';
 import { ListDetail } from '@/components/list-detail';
 import {
   MenuEntries,
@@ -80,7 +82,7 @@ import {
   stepTo,
   UNDO_MS,
 } from '@/lib/inbox';
-import { actsOf, keyAct } from '@/lib/inbox-acts';
+import { actsOf, keyAct, teamOfNotice } from '@/lib/inbox-acts';
 import {
   canDismiss,
   canMute,
@@ -92,6 +94,7 @@ import { menuIn, pageShows } from '@/lib/modes';
 import { titleText } from '@/lib/names';
 import { focusAfter } from '@/lib/row-menu';
 import { UNDO_TOAST_MS } from '@/lib/swipe';
+import { cn } from '@/lib/utils';
 import { BarActions, BarName, openFilters, SearchField, Views } from './inbox-bar';
 import { type DetailActions, FoldDetail, NoticeDetail } from './inbox-detail';
 import { InboxList, type LineActions, type ListGroup, type ListView } from './inbox-list';
@@ -109,14 +112,23 @@ const lineOf = (id: string) =>
 const placeNow = () =>
   document.querySelector('[data-list-detail]')?.getAttribute('data-list-detail') ?? null;
 
+/** What the menu and the keys do; the detail's buttons are some of them. */
 interface PageActions extends DetailActions, Pick<LineActions, 'pick'> {
   /** Its text shows, open already or not. */
   show: (id: string) => void;
+  /** Keeps its kind quiet, or counts it again; absent where the server knows no quiet kinds. */
+  quiet?: (n: InboxNotification) => void;
+  isQuiet: (n: InboxNotification) => boolean;
+  mute: (n: InboxNotification) => void;
+  /** Mutes its session, or counts it again. */
+  muteSession: (n: InboxNotification) => void;
+  /** Whether its session is muted; undefined where it has none, or the server cannot mute one. */
+  sessionMuted: (n: InboxNotification) => boolean | undefined;
 }
 
 /**
  * The Inbox's menu, for the line it opened on (a right-click, the menu key, Shift+F10, a long
- * press or the line's "more" button): what its keys and buttons do, by the same names.
+ * press, the line's "more" button or its detail's): what its keys and buttons do, by the same names.
  */
 function InboxRowMenu({
   menu,
@@ -136,7 +148,10 @@ function InboxRowMenu({
       case 'accept':
       case 'decline':
       case 'wake':
-      case 'carryOn': {
+      case 'carryOn':
+      case 'allow':
+      case 'endTeam':
+      case 'cancelRestart': {
         const act = actsOf(n).find((a) => a.act === id);
         if (act?.act === 'accept') actions.show(n.id);
         else if (act) actions.act(n, act);
@@ -148,6 +163,11 @@ function InboxRowMenu({
       case 'go':
         actions.go(n);
         return;
+      case 'openTeam': {
+        const team = teamOfNotice(n);
+        if (team) actions.goTo(n, `/team/${encodeURIComponent(team)}`);
+        return;
+      }
       case 'read':
         actions.read(n, n.readAt === null);
         return;
@@ -195,6 +215,9 @@ function InboxRowMenu({
             decline: X,
             wake: AlarmClock,
             carryOn: Play,
+            endTeam: Undo2,
+            cancelRestart: X,
+            openTeam: Users,
             open: PanelTopOpen,
             go: SquareArrowOutUpRight,
             read: n.readAt ? Mail : MailOpen,
@@ -800,7 +823,9 @@ export function InboxPage() {
       );
     }
     const n = byId(id);
-    return n && <NoticeDetail key={n.id} n={n} now={now} inline={inline} actions={actions} />;
+    return (
+      n && <NoticeDetail key={n.id} n={n} now={now} inline={inline} actions={actions} menu={menu} />
+    );
   };
 
   const views = (className: string) => (
@@ -851,7 +876,12 @@ export function InboxPage() {
       among: find?.view === 'any',
     };
     return (
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-3">
+      <div
+        className={cn(
+          'bg-(--group-ground) min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden',
+          GROUP_PAD,
+        )}
+      >
         {tools && views('hidden h-9 items-center @max-[36rem]/pane:flex phone:h-12')}
         {only}
         <InboxList groups={groups} open={folds} view={listView}>
@@ -859,7 +889,7 @@ export function InboxPage() {
             <Button
               variant="outline"
               size="sm"
-              className="mt-3 ml-1 pointer-coarse:h-11"
+              className="mt-3 ml-(--group-heading-pad) pointer-coarse:h-11"
               disabled={found.isFetching}
               onClick={showMore}
             >
@@ -885,7 +915,7 @@ export function InboxPage() {
             : INBOX.empty;
   /** No line to show: what the page is for, or the way out of what hides them. */
   const none = (
-    <div className="min-w-0 flex-1 px-3 py-2 phone:px-4">
+    <div className="bg-(--group-ground) min-w-0 flex-1 px-3 py-2 phone:px-4">
       {tools && views('hidden h-9 items-center @max-[36rem]/pane:flex phone:h-12')}
       {only}
       <EmptyLine
@@ -948,8 +978,8 @@ export function InboxPage() {
             )
           }
         >
-          <BarBack label={INBOX.back} onBack={back} />
-          <BarName unread={0} />
+          <BarBack name={INBOX_PAGE} onBack={back} />
+          <BarName unread={0} under />
         </AppHeader>
       ) : (
         <AppHeader
@@ -993,10 +1023,10 @@ export function InboxPage() {
           <div
             role="status"
             aria-label={find ? INBOX.finding : INBOX.loading}
-            className="grid flex-1 content-start gap-1 p-2"
+            className="bg-(--group-ground) grid flex-1 content-start gap-(--session-gap) p-2 phone:px-3"
           >
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-(--row-two-h) rounded-sm" />
+              <Skeleton key={i} className="h-(--group-two-h) rounded-(--list-radius)" />
             ))}
           </div>
         ) : shown.length === 0 && page === null ? (

@@ -75,6 +75,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['GET', '/api/events'],
       ['GET', '/api/sessions'],
       ['GET', CARD],
+      ['GET', `${CARD}/icon.png`],
       ['GET', `${CARD}/work`],
       ['GET', `${CARD}/activity`],
       ['GET', `${CARD}/plan`],
@@ -113,6 +114,8 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['GET', `${HOSTED}/leftovers`],
       ['GET', `${HOSTED}/slot`],
       ['GET', `${ONE}/replies`],
+      ['GET', `${ONE}/context`],
+      ['GET', `${ONE}/sdk/files`],
       ['GET', `${ONE}/chat/screen`],
       ['GET', `${ONE}/chat/draft`],
       ['GET', `${ONE}/asks`],
@@ -125,11 +128,14 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['GET', '/api/chat/requests'],
       ['POST', `${HOSTED}/chat/requests/:request`],
       ['POST', `${HOSTED}/chat/requests/:request/keep`],
+      ['POST', `${HOSTED}/declined/:id/allow`],
       ['GET', `${HOSTED}/answers`],
       ['POST', `${HOSTED}/answers`],
       ['PATCH', `${HOSTED}/answers/:question`],
       ['DELETE', `${HOSTED}/answers/:question`],
       ['POST', `${HOSTED}/answers/:question/send`],
+      ['GET', `${HOSTED}/answers/given`],
+      ['POST', `${HOSTED}/answers/:question/change`],
       ['GET', `${HOSTED}/dialogs/:session`],
       ['POST', `${HOSTED}/dialogs/:session`],
     ],
@@ -150,6 +156,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['POST', `${ONE}/ask/stop`],
       ['POST', `${ONE}/rewind`],
       ['POST', `${ONE}/restore-files`],
+      ['POST', `${ONE}/sdk/files`],
       ['GET', `${ONE}/terminal`],
     ],
   },
@@ -164,6 +171,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['POST', `${ONE}/continue`],
       ['POST', `${ONE}/compact`],
       ['POST', `${ONE}/keep-awake`],
+      ['POST', `${ONE}/carry-on-after-limit`],
       ['POST', `${HOSTED}/archive`],
       ['POST', `${HOSTED}/after-sleep/:id/carry-on`],
       ['POST', `${HOSTED}/self-control/:id/cancel`],
@@ -225,6 +233,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
     rules: [
       ['POST', HOSTED],
       ['POST', `${ONE}/branch`],
+      ['POST', `${ONE}/fresh`],
       ['GET', `${HOSTED}/start-options`],
       ['GET', `${HOSTED}/start/:project`],
       ['GET', `${HOSTED}/start/:project/tickets`],
@@ -244,6 +253,25 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['POST', `${HOSTED}/clones`],
       ['DELETE', `${HOSTED}/clones/:id`],
     ],
+  },
+  {
+    may: 'work',
+    what: 'the teams of the sessions here',
+    rules: [
+      ['GET', '/api/teams/:id'],
+      ['POST', '/api/teams'],
+      ['PATCH', '/api/teams/:id'],
+      ['DELETE', '/api/teams/:id'],
+      ['PUT', '/api/teams/:id/members'],
+      ['POST', '/api/teams/:id/messages'],
+      ['POST', '/api/teams/:id/pause'],
+      ['POST', '/api/teams/:id/go-on'],
+    ],
+  },
+  {
+    may: 'never',
+    what: 'what a team may spend and how many it runs',
+    rules: [['PATCH', '/api/teams/:id/limits']],
   },
   {
     may: 'host',
@@ -267,6 +295,8 @@ export const RELAY_MAY: readonly RelayRow[] = [
     ],
   },
   // -------------------------------------------------------------------------------------- never
+  // It runs a command line as it was typed, at once, and keeps no trace of it.
+  { may: 'never', what: 'trying a routine’s check', rules: [['POST', '/api/routines/try-check']] },
   // The Mac-only list (mac-only.ts) is never a computer's either: relayReach asks it first.
   {
     may: 'never',
@@ -288,11 +318,13 @@ export const RELAY_MAY: readonly RelayRow[] = [
   },
   {
     may: 'never',
-    what: 'the store: its backup, the Data page and SQL, what it takes on the disk',
+    what: 'the store: its backup, the Data page and SQL, what it takes on the disk; the worktrees',
     rules: [
       ['all', '/api/backup'],
       ['all', '/api/data/*'],
       ['all', '/api/storage'],
+      ['all', '/api/worktrees'],
+      ['all', '/api/worktrees/*'],
     ],
   },
   {
@@ -307,6 +339,31 @@ export const RELAY_MAY: readonly RelayRow[] = [
       ['all', `${LINK_PREFIX}/*`],
       ['all', AT_PREFIX],
       ['all', `${AT_PREFIX}/*`],
+    ],
+  },
+  {
+    may: 'never',
+    what: 'the map: each computer has its own, with the computers linked to it on it',
+    rules: [
+      ['all', '/api/map'],
+      ['all', '/api/map/*'],
+    ],
+  },
+  {
+    may: 'never',
+    what: 'the comments on a session’s changes: written at its own computer, or by a device paired with it',
+    rules: [
+      ['all', `${CARD}/review`],
+      ['all', `${CARD}/review/*`],
+      ['all', `${ONE}/review/*`],
+    ],
+  },
+  {
+    may: 'never',
+    what: 'a long-living session’s memory: seen and changed on its own computer',
+    rules: [
+      ['all', `${CARD}/long`],
+      ['all', `${CARD}/long/*`],
     ],
   },
   {
@@ -351,12 +408,25 @@ export const RELAY_MAY: readonly RelayRow[] = [
   },
   {
     may: 'never',
+    what: 'restarting the session daemon here',
+    rules: [
+      ['GET', '/api/session-daemon'],
+      ['writes', '/api/session-daemon/*'],
+    ],
+  },
+  {
+    may: 'never',
     what: 'this computer’s settings',
     rules: [
       ['writes', '/api/settings'],
       ['all', '/api/settings/*'],
+      ['GET', '/api/never-run'],
       ['all', '/api/machine'],
+      ['all', '/api/machine/*'],
       ['all', '/api/desktop/*'],
+      // Shown on this computer's screen, by a page or the app on it.
+      ['all', '/api/notices/*'],
+      ['all', '/api/phone-notices/*'],
       ['all', '/api/gate'],
     ],
   },
@@ -371,6 +441,7 @@ export const RELAY_MAY: readonly RelayRow[] = [
     rules: [
       ['all', '/api/master'],
       ['all', '/api/master/*'],
+      ['all', '/api/master-talk/*'],
       ['all', '/api/helper'],
       ['all', '/api/helper/*'],
       ['all', '/api/improve/*'],

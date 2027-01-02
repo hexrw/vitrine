@@ -219,6 +219,47 @@ export const TICKET_SEARCH = {
 } as const;
 
 /**
+ * What the shop's tickets board has beyond the issues above (tickets-board.e2e.ts). GitHub's are
+ * answered only when the repository's issues are read, not when New session's Ticket field searches
+ * (app-server.ts): #31 with a label, the invoices session's #12, open though its pull request is
+ * merged, and one closed. The seed keeps an older reading that had `gone`, which GitHub does not have
+ * any more. Jira's are the tickets of the cart and checkout sessions: a spec adds them (jira.ts).
+ */
+export const TICKET_BOARD_SEED = {
+  labels: { 31: ['receipts'] },
+  github: [
+    {
+      owner: 'example',
+      name: 'shop',
+      number: 12,
+      title: WORK_ITEMS.invoices.title,
+      labels: ['billing'],
+      updatedHoursAgo: 20,
+    },
+    {
+      owner: 'example',
+      name: 'shop',
+      number: 24,
+      title: 'Old prices in the footer',
+      state: 'CLOSED' as const,
+      updatedHoursAgo: 30,
+    },
+  ],
+  gone: { number: 28, title: 'Banner on the front page' },
+  jira: [
+    {
+      key: WORK_ITEMS.cart.key,
+      summary: WORK_ITEMS.cart.title,
+      status: 'In Progress',
+      category: 'indeterminate' as const,
+      type: 'Bug',
+      updatedHoursAgo: 2,
+    },
+    { key: WORK_ITEMS.checkout.key, summary: WORK_ITEMS.checkout.title, updatedHoursAgo: 2 },
+  ],
+} as const;
+
+/**
  * Skills (the Skills page): personal ones in the seeded Claude folder (one reached through a link,
  * one with supporting files, one with no description), the shop's own, and a plugin's. The
  * shipping session used the shop's through the Skill tool; the invoices session typed /csv-export.

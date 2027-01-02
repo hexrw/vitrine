@@ -1,5 +1,9 @@
 # Composio
 
+Sessions use other apps of yours, such as a calendar, as far as you let them. How to, step by step, and what to do when it does not work: [Composio's apps](../guide/projects/composio-apps.md), [Settings: Composio](../guide/settings/composio.md).
+
+## How it works
+
 Vitrine reaches GitHub, GitLab and Jira with its own logins (Settings, Connections). Other apps (a mailbox, a calendar, a chat) come through Composio, a hosted service that holds the apps' logins and offers their actions as tools behind one project API key. This page grows with each stage; what is built now is stage 1, the key, its check and its switch; stage 2, the apps: connecting them, their scope and mode, removing them; stage 3, a Composio session per scope and the relay that checks, caps and records every call; and stage 4, the apps' tools in every hosted Claude Code session through `vitrine mcp`.
 
 ## What stage 1 gives

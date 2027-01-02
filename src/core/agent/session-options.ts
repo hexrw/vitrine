@@ -57,6 +57,8 @@ export function sessionOptions(start: SessionStart): SessionOptions {
       // Always named: left out, Claude Code picks one as for `claude -p`, which may not ask.
       permissionMode: modeOf(mode),
       includePartialMessages: true,
+      // A copy of each file before Claude changes it, as in a terminal: Restore files puts them back.
+      enableFileCheckpointing: true,
       ...(start.record.claudeSessionId ? { resume: start.record.claudeSessionId } : {}),
       ...(start.model ? { model: start.model } : {}),
       ...(chosen.effort ? { effort: chosen.effort } : {}),

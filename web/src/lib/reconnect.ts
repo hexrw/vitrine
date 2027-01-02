@@ -18,7 +18,7 @@ export type PageSight = 'hidden' | 'lapsed' | 'shown' | 'online';
 export interface ReconnectState {
   /** The stream was closed for the page being hidden. */
   closed: boolean;
-  /** The page is hidden (a desk's; a remote client's stream is closed then). */
+  /** The page is hidden (a remote client's stream is closed then, but for one that stays). */
   hidden: boolean;
 }
 
@@ -39,7 +39,8 @@ export const HIDDEN_TURN_MS = 5 * 60_000;
 
 /**
  * How long a hidden desk's page keeps an event stream. `turn`: it is the chat of a session whose
- * turn runs. `notifies`: this browser's notifications hang on it, so it stays (null).
+ * turn runs. `notifies`: this page's notifications hang on it, so it stays (null), on a remote
+ * client too: that is the iPhone app, and the phone stops the page a while after it is left.
  */
 export const stayHidden = ({
   turn = false,
@@ -53,15 +54,21 @@ export const stayHidden = ({
  * One stream's next state and what to do, for the page going out of sight or coming back. Closed
  * once, it is reopened once and what it missed is asked once (visibilitychange and pageshow may
  * both say `shown`). A remote client's page (`remote`) closes as it is hidden, and opens anew when
- * the network is back while it shows; a desk's closes only when `lapsed`.
+ * the network is back while it shows; a desk's closes only when `lapsed`. `stays`: a remote
+ * client's that is kept while hidden; as the page shows it is opened anew all the same, since the
+ * phone may have cut it with no word.
  */
 export function reconnectStep(
   state: ReconnectState,
   sight: PageSight,
   remote: boolean,
+  stays = false,
 ): { state: ReconnectState; actions: ReconnectAction[] } {
   if (sight === 'shown') {
     if (state.closed) return { state: STREAM_OPEN, actions: ['reopen', 'refetch'] };
+    if (remote && state.hidden) {
+      return { state: STREAM_OPEN, actions: ['close', 'reopen', 'refetch'] };
+    }
     if (remote) return { state, actions: [] };
     return { state: STREAM_OPEN, actions: state.hidden ? ['hurry', 'look'] : ['hurry'] };
   }
@@ -69,7 +76,8 @@ export function reconnectStep(
   if (sight === 'online') {
     return { state, actions: remote ? ['close', 'reopen', 'refetch'] : ['hurry'] };
   }
-  if (sight === 'hidden' && !remote) return { state: { closed: false, hidden: true }, actions: [] };
+  if (sight === 'hidden' && (!remote || stays))
+    return { state: { closed: false, hidden: true }, actions: [] };
   return { state: STREAM_CLOSED, actions: ['close'] };
 }
 
@@ -86,7 +94,8 @@ export interface HeldStream {
   hurry?(): void;
   /**
    * How long it may stay open in a hidden desk's page (stayHidden), asked as the page is hidden and
-   * again when that time is over. Absent or null: as long as the page is there (a terminal).
+   * again when that time is over. Absent or null: as long as the page is there (a terminal). In a
+   * remote client's page only null keeps it.
    */
   hiddenFor?(): number | null;
 }
@@ -139,7 +148,9 @@ export class StreamKeeper {
   }
 
   private tell(held: Held, sight: PageSight, hiddenAt: number | null): void {
-    const step = reconnectStep(held.state, sight, this.options.remote());
+    const remote = this.options.remote();
+    const stays = remote && held.stream.hiddenFor?.() === null;
+    const step = reconnectStep(held.state, sight, remote, stays);
     held.state = step.state;
     if (hiddenAt === null || held.state.closed) {
       held.callOff?.();

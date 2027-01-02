@@ -109,16 +109,21 @@ export function sessionId(input: Input, reads?: ReadsAny): string {
 
 /**
  * Refuses, inside a Claude Code session, a change to what the owner said themselves in Vitrine:
- * the question they answered (its words, their answer, or opening it again) and their own word on
- * the work ("Looks right", "Not right"). Both show as theirs, so a session that changed one would
+ * the question they answered (its words, their answer, or opening it again), their own word on
+ * the work ("Looks right", "Not right") and the session's report of their check once they
+ * confirmed it or said it is not what they said. All show as theirs, so a session that changed one would
  * speak for them. Evidence may still be added.
  */
 export function keepOwnersWord(command: string, record: WorkRecord, patch: object): void {
   if (!insideSession() || Object.keys(patch).every((key) => key === 'evidence')) return;
   const answered = record.kind === 'question' && record.closedBy === 'owner';
-  const said = record.kind === 'human' && record.createdBy === 'owner';
+  const said = record.kind === 'human' && (record.createdBy === 'owner' || !!record.ownerWord);
   if (!answered && !said) return;
-  const what = answered ? 'the owner answered this question' : 'the owner wrote this';
+  const what = answered
+    ? 'the owner answered this question'
+    : record.createdBy === 'owner'
+      ? 'the owner wrote this'
+      : 'the owner answered this report';
   die(
     `${command}: ${refOf(record)} is not changed inside a Claude Code session: ${what} in Vitrine, and it shows as their word. ` +
       'They change it on the session’s page; what they tell you in the chat is a record of its own (vitrine human)',

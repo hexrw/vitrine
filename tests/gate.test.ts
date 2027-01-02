@@ -49,6 +49,7 @@ import {
   OUTSIDE_READS,
   RemoteSwitch,
   refusalSummary,
+  sentWhileOn,
   traceSummary,
   type Verdict,
 } from '../src/server/gate.ts';
@@ -983,6 +984,40 @@ describe('the ten checks, one request each', () => {
     ]);
     expect(ended).toBe('ended');
   });
+
+  test("a device's JSON is read whole while it is held, and sent in one piece", async () => {
+    const remote = new RemoteSwitch({ name: TAILNET, login: OWNER }, { keepOpen: SKIP.has('off') });
+    const json = { 'Content-Type': 'application/json; charset=utf-8', ETag: '"a"' };
+    const sent = await sentWhileOn(remote, 'phone-1', new Response('{"a":1}', { headers: json }));
+    // Nothing of it is open any more, so there is nothing to end.
+    remote.endDevice('phone-1');
+    expect([await sent.json(), sent.headers.get('etag')]).toEqual([{ a: 1 }, '"a"']);
+    remote.letBack('phone-1');
+    // One whose body is still on its way when the device is revoked is not sent.
+    const slow = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"a":'));
+      },
+    });
+    const late = sentWhileOn(remote, 'phone-1', new Response(slow, { headers: json }));
+    remote.endDevice('phone-1');
+    expect((await late).status).toBe(401);
+    remote.letBack('phone-1');
+    // A stream, and a body that declares its length, are ended as they are sent.
+    for (const headers of [
+      { 'Content-Type': 'text/event-stream' },
+      { 'Content-Type': 'application/json', 'Content-Length': '100' },
+    ]) {
+      const open = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new Uint8Array(1)) });
+      const held = await sentWhileOn(remote, 'phone-1', new Response(open, { headers }));
+      remote.endDevice('phone-1');
+      expect(await held.text().catch(() => 'ended')).toBe('ended');
+      remote.letBack('phone-1');
+    }
+    // No body, nothing to hold.
+    const none = new Response(null, { status: 304, headers: json });
+    expect(await sentWhileOn(remote, 'phone-1', none)).toBe(none);
+  });
 });
 
 describe('the Mac-only list', () => {
@@ -1110,7 +1145,7 @@ describe('the Mac-only list', () => {
       expect(macOnlyRoute(method, `/api/hosted-sessions/h1/${what}`)).toBe(false);
     }
     // Rewind to before this and Restore files type into a session a device may prompt.
-    for (const what of ['rewind', 'restore-files']) {
+    for (const what of ['rewind', 'restore-files', 'sdk/files']) {
       expect(routeAnswer('POST', `/api/hosted-sessions/:id/${what}`)).toBe('device');
       expect(macOnlyRoute('POST', `/api/hosted-sessions/h1/${what}`)).toBe(false);
     }
@@ -1951,6 +1986,7 @@ describe('the server', () => {
       '/api/sessions/x/chat/events',
       '/api/helper/stream',
       '/api/master/stream',
+      '/api/map/previews',
     ]) {
       const res = await send('GET', path, { Host: `${REBOUND}:${port}` });
       if (res.status !== 421) await res.body?.cancel();

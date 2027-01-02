@@ -2,6 +2,7 @@
 // the cards for what Claude Code asks the owner. Loaded with the view (on demand), so the board's
 // first load does not carry it. One label per concept, taken from here; a tool call's verb comes
 // from glossary-activity.ts (VERB), as the Activity panel says it.
+import { refusedWords } from '@shared/refusal';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -38,8 +39,6 @@ export const CHAT = {
   /** The rows of the conversation, one Tab stop with the arrows inside. */
   rows: 'Messages and tool calls',
   conversationNote: 'What the session said, from its transcript',
-  show: 'Show',
-  hide: 'Hide',
   reading: 'Reading the conversation…',
   missing: 'No transcript yet: the conversation shows once Claude Code writes one.',
   empty: 'Nothing said yet.',
@@ -69,6 +68,8 @@ export const CHAT = {
   you: 'You',
   /** A prompt Vitrine typed for the session's own wake-up (docs/scheduling.md), not the owner's. */
   wakeUp: (asked: string, due: string) => `Its own wake-up, asked for at ${asked}, due ${due}`,
+  /** One Vitrine made after a plan limit stopped the session, neither its own nor the owner's. */
+  limitCarryOn: (at: string) => `Vitrine, after the plan limit that stopped it at ${at} reset`,
   /** A prompt Vitrine typed after the Mac slept mid-response (docs/scheduling.md), not the owner's. */
   carryOn: (at: string) => `Vitrine, after the Mac slept mid-response at ${at}`,
   /** A prompt a session sent by command (docs/sessions.md), not the owner's; its title follows. */
@@ -282,12 +283,18 @@ export const BOX = {
   attach: {
     action: 'Attach a file',
     hint: 'Images, PDFs and text files up to 10 MB; or paste or drop one here',
+    /** On a phone, which has nothing to drop. */
+    hintPhone: 'Images, PDFs and text files up to 10 MB',
     /** The same where images go to Claude as images (a session through the Agent SDK). */
     hintImages: 'Images up to 3.75 MB, PDFs and text files up to 10 MB; or paste or drop one here',
     /** Its own entry of the "+" sheet on a phone, there. */
     addImage: 'Attach an image',
     imageHint: 'PNG, JPEG, HEIC, GIF or WebP, up to 3.75 MB each and 10 to a message',
     fileHint: 'PDFs and text files up to 10 MB: Claude reads them by their path',
+    /** In the desktop app alone. */
+    window: 'Attach a picture of a window',
+    windowHint: 'You choose the window, and nothing is sent until you send the message',
+    windowFailed: 'No picture taken',
     remove: (name: string) => `Remove ${name}`,
     /** The bar of a file on its way, and the share sent beside it; all sent, the server keeps it. */
     sending: (name: string) => `Attaching ${name}`,
@@ -298,6 +305,16 @@ export const BOX = {
     againFor: (name: string) => `Try again: ${name}`,
     tooBig: 'Larger than 10 MB',
     drop: 'Drop to attach',
+    /** At the box while a file is dragged over the window: whose message it goes into. */
+    dropTo: (title: string) => `Drop to attach to ${title}`,
+    /** A file let go on a session's card, which stays closed. */
+    attachingTo: (title: string) => `Attaching to ${title}…`,
+    attachedTo: (title: string) => `Attached to ${title}`,
+    notAttachedTo: (title: string) => `Not attached to ${title}`,
+    notUndone: (title: string) => `Still attached to ${title}`,
+    /** Undo, once the message went or was changed. */
+    goneFrom: (title: string) => `No longer in the message to ${title}`,
+    refused: 'The server did not keep it',
     /** What the desktop app made of files dropped on the box, and the button that changes it. */
     droppedPath: (n: number) => (n === 1 ? 'Added as its path' : `Added as ${n} paths`),
     droppedCopy: (n: number) => (n === 1 ? 'Attached as a copy' : `Attached as ${n} copies`),
@@ -449,6 +466,14 @@ export const MODE_WORDS: Record<string, string> = {
   dontAsk: 'only what is allowed',
   bypassPermissions: 'bypass permissions',
 };
+/** The same in one word, where a narrow message box has no room for all of them. */
+export const MODE_SHORT: Record<string, string> = {
+  acceptEdits: 'edits',
+  auto: 'auto',
+  plan: 'plan',
+  dontAsk: 'allowed',
+  bypassPermissions: 'bypass',
+};
 
 /** What a tool asks to do, as the card's first line. */
 const ASKS: Record<string, string> = {
@@ -464,12 +489,18 @@ const ASKS: Record<string, string> = {
 
 /** The cards for what Claude Code asks the owner (a held PermissionRequest). */
 export const CARD = {
+  /** In the card's place while its code comes. */
+  loading: 'Loading what Claude asks',
   asks: (tool: string) => ASKS[tool] ?? `Use ${tool}?`,
   questions: (n: number) => (n === 1 ? 'Claude asks you' : `Claude asks you ${n} questions`),
   plan: 'Claude has a plan for you to approve',
   allowOnce: 'Allow once',
   /** Under a command longer than its box: brings the next part of it. */
   readOn: 'Read on',
+  /** On a card that comes up over other work (the map's). */
+  readFirst: 'Read it to its end first.',
+  openFirst: 'Allow it in the session.',
+  openSession: 'Open the session',
   moreBelow: 'There is more below.',
   /** The card holds only the start of a very long command, input or plan. */
   cut: 'Too long to show whole here: read the rest in the session before you answer.',
@@ -595,6 +626,29 @@ export const CARD = {
       most: (n: number, text: boolean) => (text ? `At most ${n} characters.` : `At most ${n}.`),
     },
     answered: { accept: 'Sent', decline: 'Declined', cancel: 'Cancelled' },
+  },
+  /** The model refused to answer: only of a session through the Agent SDK. */
+  refusal: {
+    asks: refusedWords,
+    /** Claude Code's word for what it refused. */
+    category: (word: string) => `What it refused: ${word}`,
+    explain:
+      'Another model can answer in its place, or you change the prompt. Claude Code waits a few minutes, then the turn ends with the refusal.',
+    fallback: (model: string) => `Answer with ${model}`,
+    otherModel: 'another model',
+    fallbackHint: 'The turn goes on with that model',
+    edit: 'Change the prompt',
+    editHint: 'The turn ends and your prompt comes back to the box',
+    leave: 'End the turn',
+    leaveHint: 'The turn ends with the refusal, as if nobody chose',
+    learnMore: 'Read about these refusals',
+    answered: {
+      fallback: 'Another model answers',
+      edit: 'Turn ended, to change the prompt',
+      leave: 'Turn ended',
+    },
+    /** Under the box, over the prompt that came back. */
+    back: 'The prompt the model refused: change it and send it again.',
   },
   answer: {
     allow: 'Allowed once',
@@ -745,4 +799,26 @@ export const NEXT = {
     `${vitrineOnly ? 'Vitrine' : 'Hooks'} added ${plural(n, 'note', 'notes')} for the session`,
   showText: 'Show what Claude read',
   hideText: 'Hide what Claude read',
+} as const;
+
+/** A session without a terminal whose Claude Code is not logged in (lib/chat-login.ts). */
+export const LOGIN = {
+  /** The line above the box, for screen readers. */
+  name: 'Not logged in',
+  line: 'Log in once in a terminal, then try again here.',
+  open: 'Open a terminal to log in',
+  openNote: 'Starts Claude Code in a terminal, in this session’s folder, and types /login there',
+  /** While the terminal opened for it still runs. */
+  show: 'Show the login',
+  /** That terminal's title in the Sessions list. */
+  title: 'Log in to Claude Code',
+  opened: 'Log in here, then press Try again in the chat',
+  back: 'Back to the chat',
+  openFailed: 'Could not open a terminal',
+  again: 'Try again',
+  againNote: 'Asks the session to go on with your last message, with the new login',
+  /** What Try again sends, as the owner's own. */
+  prompt:
+    'Claude Code was not logged in, which stopped your last turn. It is logged in again: go on with my last message.',
+  againFailed: 'Could not try again',
 } as const;

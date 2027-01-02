@@ -189,6 +189,7 @@ export function CalendarPage() {
     <PageFrame
       crumb={CALENDAR_PAGE}
       underBoard={false}
+      ground="grouped"
       actions={
         <div className="flex flex-wrap gap-2">
           <Button
@@ -206,7 +207,7 @@ export function CalendarPage() {
       }
     >
       <PageTitle>{CALENDAR_PAGE}</PageTitle>
-      <div className="flex flex-wrap items-center gap-2" data-calendar-header="">
+      <div className="flex flex-wrap items-center gap-2 phone:gap-1.5" data-calendar-header="">
         <Button size="sm" variant="outline" onClick={today}>
           {CALENDAR.today}
         </Button>
@@ -231,11 +232,15 @@ export function CalendarPage() {
           </div>
         )}
         {grid && (
-          <h2 className="min-w-0 type-section" aria-live="polite" data-calendar-title="">
+          <h2
+            className="min-w-0 font-semibold text-lg phone:text-base"
+            aria-live="polite"
+            data-calendar-title=""
+          >
             {title}
           </h2>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 phone:gap-1.5">
           <ToggleGroup
             type="single"
             variant="default"

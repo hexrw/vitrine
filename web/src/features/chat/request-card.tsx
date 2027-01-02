@@ -44,6 +44,7 @@ import {
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
 import { DiffLines } from '@/components/diff-lines';
+import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -64,16 +65,20 @@ import {
   answersOf,
   autoSecondsLeft,
   type CardKeySays,
+  type CarefulStep,
   cardFoot,
   cardHeading,
   cardHint,
   cardNotes,
   cardReason,
+  carefulStep,
   changesNothing,
   editLine,
   endedAnswered,
   endWords,
+  fallbackName,
   goneWords,
+  keysGoTo,
   OTHER,
   offeredSuggestions,
   otherOpen,
@@ -84,6 +89,7 @@ import {
   pickedIn,
   planAsks,
   planModes,
+  refusalLines,
   shellFacts,
   suggestionWords,
   unreadPart,
@@ -98,6 +104,7 @@ import {
   useCardKey,
   useCardKeyName,
   useFocusAfter,
+  useKeysAnswer,
   useOptionKeys,
 } from './card-keys';
 import { ElicitForm } from './elicit-form';
@@ -121,6 +128,35 @@ interface AnswerRoute {
   cwd?: string | null;
 }
 const ROUTE = createContext<AnswerRoute>({});
+/** The card came up over other work (carefulStep): how to get to its session. */
+const CAREFUL = createContext<(() => void) | null>(null);
+
+/**
+ * Whether the sheet a card is drawn in scrolls what it asks, in place of a box inside it. Not where it
+ * has to be read to its end first: only its own box knows when that was.
+ */
+function useSheetScrolls(): boolean {
+  const careful = useContext(CAREFUL) !== null;
+  return useInCardSheet() && !careful;
+}
+
+/** Why Allow is off on such a card, or the way to where it is. */
+function CarefulLine({ step, open }: { step: CarefulStep; open: () => void }) {
+  if (step === 'allow') return null;
+  return (
+    <p
+      data-card-careful={step}
+      className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs"
+    >
+      {step === 'read' ? CARD.readFirst : CARD.openFirst}
+      {step === 'open' && (
+        <Button size="xs" variant="outline" onClick={open}>
+          {CARD.openSession}
+        </Button>
+      )}
+    </p>
+  );
+}
 
 function useAnswer(request: ChatRequest) {
   const client = useQueryClient();
@@ -300,12 +336,13 @@ function AutoLine({
 }: {
   request: ChatRequest;
   pending: boolean;
-  onAccept: () => void;
+  /** Null: not from this card. */
+  onAccept: (() => void) | null;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [kept, setKept] = useState(false);
-  // The sheet's head counts down already.
-  const counted = useInCardSheet();
+  // The head of the chat's sheet counts down already; that of the map's has no room for it.
+  const counted = useSheetScrolls();
   const counting = Boolean(request.auto);
   useEffect(() => {
     if (!counting) return;
@@ -343,9 +380,11 @@ function AutoLine({
         )}
         <span className="text-muted-foreground">{CARD.auto.rule[request.auto.rule]}</span>
       </span>
-      <Button size="xs" disabled={pending} onClick={onAccept}>
-        {CARD.auto.now}
-      </Button>
+      {onAccept && (
+        <Button size="xs" disabled={pending} onClick={onAccept}>
+          {CARD.auto.now}
+        </Button>
+      )}
       <Button size="xs" variant="outline" disabled={pending} onClick={() => void keep()}>
         {CARD.auto.keep}
       </Button>
@@ -405,6 +444,7 @@ function Fade({ className, ...props }: { 'data-plan-more'?: string; className?: 
 /** Under a box with more below: the button that brings the next part of it. */
 function ReadOn({ reading, keyed }: { reading: ReturnType<typeof useReading>; keyed: boolean }) {
   const { box, more, on } = reading;
+  const careful = useContext(CAREFUL) !== null;
   if (!more) return null;
   return (
     <p className="flex items-center gap-1.5 text-xs">
@@ -422,7 +462,7 @@ function ReadOn({ reading, keyed }: { reading: ReturnType<typeof useReading>; ke
         <ArrowDown aria-hidden="true" /> {CARD.readOn}
         {keyed && <CardKeyHint plain />}
       </Button>
-      <span className="text-muted-foreground">{CARD.moreBelow}</span>
+      <span className="text-muted-foreground">{careful ? CARD.readFirst : CARD.moreBelow}</span>
     </p>
   );
 }
@@ -445,7 +485,7 @@ function Asked({
   children: string;
 }) {
   const Text = code ? 'pre' : 'p';
-  const inSheet = useInCardSheet();
+  const sheetScrolls = useSheetScrolls();
   const { box, measure, cut, more } = reading;
   return (
     <div className="grid min-w-0 gap-1">
@@ -462,7 +502,7 @@ function Asked({
               ? 'max-h-[max(10rem,24dvh)] rounded-md border bg-(--code-bg) px-2.5 py-1 text-(--code-plain)'
               : 'max-h-32 text-muted-foreground',
             // The sheet scrolls, not a box inside it.
-            inSheet && 'max-h-none',
+            sheetScrolls && 'max-h-none',
           )}
         >
           <Text
@@ -499,7 +539,7 @@ function AskedEdit({
   keyed: boolean;
   onDrawn: () => void;
 }) {
-  const inSheet = useInCardSheet();
+  const sheetScrolls = useSheetScrolls();
   const { cwd } = useContext(ROUTE);
   const { box, measure, cut, more } = reading;
   const inside = cwd ? `${cwd.replace(/\/+$/, '')}/` : null;
@@ -527,7 +567,7 @@ function AskedEdit({
               // At most 40% of the window, less in a low one: the buttons stay in view under it.
               'max-h-[max(6rem,min(40dvh,calc(76dvh-17rem)))] min-w-0 overflow-auto rounded-b-md outline-none focus-visible:ring-2 focus-visible:ring-ring',
               // The sheet scrolls, not a box inside it.
-              inSheet && 'max-h-none',
+              sheetScrolls && 'max-h-none',
             )}
           >
             <div>
@@ -586,6 +626,8 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   });
   const unread = part && parts[part];
   const key = permissionKey(request, unread !== null);
+  const openInstead = useContext(CAREFUL);
+  const step = openInstead ? carefulStep(request, unread !== null) : 'allow';
   const reads = key === 'read';
   const byKey = key === 'allow';
   const keyName = useCardKeyName();
@@ -596,11 +638,11 @@ function PermissionCard({ request }: { request: ChatRequest }) {
     reads ? CARD.readOn : CARD.allowOnce,
     key === 'click',
   );
-  const allow = (
+  const allow = step !== 'open' && (
     <Button
       size="sm"
       variant={no ? 'outline' : 'default'}
-      disabled={pending}
+      disabled={pending || step === 'read'}
       aria-keyshortcuts={byKey ? keyName : undefined}
       onClick={() => void send({ kind: 'allow' })}
     >
@@ -617,12 +659,17 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   );
   const always =
     !inSheet &&
+    step !== 'open' &&
     suggestions.map((s) => (
-      <AlwaysButton key={s.index} suggestion={s} pending={pending} send={send} />
+      <AlwaysButton key={s.index} suggestion={s} pending={pending || step === 'read'} send={send} />
     ));
   return (
     <Frame request={request} reason={reason}>
-      <AutoLine request={request} pending={pending} onAccept={() => void send({ kind: 'allow' })} />
+      <AutoLine
+        request={request}
+        pending={pending}
+        onAccept={step === 'allow' ? () => void send({ kind: 'allow' }) : null}
+      />
       {request.target && diff === null && (
         <Asked code reading={target} keyed={reads && unread === target}>
           {request.target}
@@ -663,6 +710,8 @@ function PermissionCard({ request }: { request: ChatRequest }) {
           {CARD.shell.unsandboxed}
         </p>
       )}
+      {/* That it is read first stands beside Read on. */}
+      {openInstead && step === 'open' && <CarefulLine step={step} open={openInstead} />}
       <CardActions className="flex flex-wrap items-start gap-2">
         {no ? (
           <>
@@ -679,11 +728,11 @@ function PermissionCard({ request }: { request: ChatRequest }) {
         )}
       </CardActions>
       {/* The sheet's footer holds the two answers; what is kept for later scrolls with the card. */}
-      {inSheet && suggestions.length > 0 && (
+      {inSheet && step !== 'open' && suggestions.length > 0 && (
         <ul className="grid gap-1.5">
           {suggestions.map((s) => (
             <li key={s.index}>
-              <AlwaysButton suggestion={s} pending={pending} send={send} where />
+              <AlwaysButton suggestion={s} pending={pending || step === 'read'} send={send} where />
             </li>
           ))}
         </ul>
@@ -716,10 +765,10 @@ function AlwaysButton({
       disabled={pending}
       title={[words.label, words.where].filter(Boolean).join(', ')}
       aria-describedby={words.where ? id : undefined}
-      className="h-auto min-h-8 max-w-full justify-start whitespace-normal py-0.5 text-left phone:w-full phone:py-1"
+      className="h-auto min-h-8 max-w-full justify-start whitespace-normal py-0.5 text-left phone:w-full phone:justify-center phone:py-1 phone:text-center"
       onClick={() => void send({ kind: 'always', suggestion: s.index })}
     >
-      <span className="grid min-w-0 text-left">
+      <span className="grid min-w-0">
         <span className="[overflow-wrap:anywhere]">{words.label}</span>
         {words.where && (
           <span id={id} className={where ? 'font-normal text-muted-foreground text-xs' : 'sr-only'}>
@@ -737,10 +786,11 @@ const described = (o: { label: string; description: string | null }) =>
 
 /**
  * An option: a line the width of the card with its key (a mark where no key answers), its label and
- * what it means, and a check on the one taken. On a phone the meaning stands beneath the label; in a
+ * what it means, and a check on the one taken. Of a question that takes several each has its box
+ * there, the sign that more than one may be taken, and its key at the row's end. On a phone the meaning stands beneath the label; in a
  * wide card beside it, the meanings in one column.
  */
-const ROW = 'min-h-11 w-full justify-start gap-2.5 rounded-sm px-2 py-2.5 text-left';
+const ROW = 'min-h-11 w-full items-start justify-start gap-2.5 rounded-sm px-2 py-3 text-left';
 // The key and the check stand on the label's first line, however many lines its meaning takes.
 const DESK_ROW = 'w-full items-start justify-start gap-2.5 rounded-sm px-2 py-1.5 text-left';
 function OptionRow({
@@ -750,6 +800,7 @@ function OptionRow({
   chosen,
   several,
   columns,
+  answers,
 }: {
   /** Its place, which is its key. */
   n: number;
@@ -759,16 +810,22 @@ function OptionRow({
   several: boolean;
   /** Labels in one column and meanings in the next, where the card is wide enough. */
   columns: boolean;
+  /** The keys choose among this question's options now. */
+  answers: boolean;
 }) {
   const keyed = useContext(CardKeyed) !== null;
   const Mark = several ? (chosen ? SquareCheck : Square) : chosen ? CircleDot : Circle;
   return (
     <>
-      {keyed ? (
-        <OptionKeyHint n={n} />
-      ) : (
-        <Mark aria-hidden="true" className="mt-0.5 size-4 shrink-0 self-start" />
-      )}
+      {/* One width with the key and without: nothing moves as the keys go to another question, and
+          the labels of all of them share an edge. */}
+      <span className={cn('grid shrink-0 place-items-center self-start', keyed && 'w-5')}>
+        {keyed && answers && !several ? (
+          <OptionKeyHint n={n} />
+        ) : (
+          <Mark aria-hidden="true" className="mt-0.5 size-4" />
+        )}
+      </span>
       <span
         className={cn(
           'grid min-w-0 flex-1 gap-0.5',
@@ -778,7 +835,8 @@ function OptionRow({
       >
         <span
           className={cn(
-            'font-semibold [overflow-wrap:anywhere]',
+            // The question is the heading, in bold; its options read as what one chooses from.
+            'font-normal [overflow-wrap:anywhere]',
             columns && !description && '@lg:col-span-2',
           )}
         >
@@ -795,7 +853,14 @@ function OptionRow({
           </span>
         )}
       </span>
-      {keyed && chosen && <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
+      {keyed && chosen && !several && (
+        <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      )}
+      {keyed && several && (
+        <span className={cn('shrink-0 self-start', !answers && 'invisible')}>
+          <OptionKeyHint n={n} />
+        </span>
+      )}
     </>
   );
 }
@@ -840,12 +905,21 @@ function Question({
   question: q,
   draft,
   pending,
+  answers,
+  apart,
   onDraft,
+  onFocused,
 }: {
   question: AskedQuestion;
   draft: AnswerDraft;
+  /** The keys choose among its options now. */
+  answers: boolean;
+  /** Another question stands over it: a line between the two. */
+  apart: boolean;
   pending: boolean;
   onDraft: (next: AnswerDraft) => void;
+  /** The focus came into it, or left it. */
+  onFocused: (on: boolean) => void;
 }) {
   const phone = usePhoneLayout();
   const keyed = useContext(CardKeyed) !== null;
@@ -862,7 +936,7 @@ function Question({
       key={value}
       value={value}
       data-option={n}
-      aria-keyshortcuts={keyed && n <= 9 ? String(n) : undefined}
+      aria-keyshortcuts={keyed && answers && n <= 9 ? String(n) : undefined}
       className={cn(CHOICE, phone ? ROW : DESK_ROW)}
     >
       <OptionRow
@@ -872,6 +946,7 @@ function Question({
         chosen={chosen}
         several={several}
         columns={columns}
+        answers={answers}
       />
     </ToggleGroupItem>
   );
@@ -900,22 +975,33 @@ function Question({
     'aria-label': q.question,
     // The options' own padding stands outside the words' edge, so key and question line up.
     className: '-mx-2 flex w-[calc(100%+1rem)] flex-wrap justify-start gap-0',
-    // The labels' column is as wide as the longest of them (semibold letters are about 0.86 of a
-    // figure), up to 36 letters; the meanings take the rest.
+    // The labels' column is as wide as the longest of them (letters are about 0.86 of a figure), up
+    // to 36 letters; the meanings take the rest.
     style: { '--option-w': `${Math.ceil(longest * 0.86)}ch` } as CSSProperties,
   } as const;
   const values = pickedIn(draft);
   return (
     // Around the fieldset, not in it: Chrome drew no options once the field came under them.
-    <div className="@container">
-      <fieldset className="grid min-w-0 gap-1.5" data-question={q.question}>
+    <div className={cn('@container', apart && 'mt-1 border-t pt-3')}>
+      <fieldset
+        className="grid min-w-0 gap-1.5"
+        data-question={q.question}
+        onFocus={() => onFocused(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) onFocused(false);
+        }}
+      >
         <legend className="mb-1 font-semibold">
           {q.header && (
             <span className="mr-2 font-normal text-muted-foreground text-xs">{q.header}</span>
           )}
           {q.question}
+          {/* A space and no margin: on a line of its own it starts where the question does. */}
           {several && (
-            <span className="ml-2 font-normal text-muted-foreground text-xs">{CARD.multi}</span>
+            <>
+              {' '}
+              <span className="font-normal text-muted-foreground text-xs">{CARD.multi}</span>
+            </>
           )}
         </legend>
         {several ? (
@@ -960,12 +1046,12 @@ function QuestionCard({ request }: { request: ChatRequest }) {
     if (answers) void send({ kind: 'answers', answers });
   };
   useCardKey(submit, !pending && answers !== null, CARD.send);
-  // 1 to 9: an option of the question the focus is in, else of the first without an answer.
+  // 1 to 9: an option of one question, which shows its keys while they answer.
+  const keysAnswer = useKeysAnswer();
+  const [focused, setFocused] = useState(-1);
+  const [last, setLast] = useState(-1);
+  const at = keysGoTo(questions, drafts, focused, last);
   useOptionKeys((n) => {
-    const focused = document.activeElement?.closest<HTMLElement>('[data-question]')?.dataset;
-    const inFocus = questions.findIndex((q) => q.question === focused?.question);
-    const open = drafts.findIndex((d) => d.chosen.length === 0 && !d.own.trim());
-    const at = inFocus >= 0 ? inFocus : Math.max(open, 0);
     const q = questions[at];
     const draft = drafts[at];
     const value = q && (n === q.options.length + 1 ? OTHER : q.options[n - 1]?.label);
@@ -977,6 +1063,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
         ? now.filter((v) => v !== value)
         : [...now, value];
     setDrafts((all) => all.map((d, i) => (i === at ? picked(q, draft, next) : d)));
+    setLast(at);
     return true;
   }, !pending);
   return (
@@ -987,7 +1074,10 @@ function QuestionCard({ request }: { request: ChatRequest }) {
           question={q}
           draft={drafts[i] ?? { chosen: [], own: '' }}
           pending={pending}
+          answers={keysAnswer && i === at}
+          apart={i > 0}
           onDraft={(next) => setDrafts((all) => all.map((d, j) => (j === i ? next : d)))}
+          onFocused={(on) => setFocused((now) => (on ? i : now === i ? -1 : now))}
         />
       ))}
       <CardActions className="flex flex-wrap items-center gap-2">
@@ -1028,8 +1118,20 @@ function QuestionCard({ request }: { request: ChatRequest }) {
  * A plan's text in the card: as much of it as the window has room for, its last lines fading while
  * there is more to scroll to, and then a button that opens the whole of it (`onWhole`).
  */
-function PlanText({ plan, onWhole }: { plan: string; onWhole: () => void }) {
-  const { box, measure, cut, more } = useReading();
+function PlanText({
+  plan,
+  onWhole,
+  onRead,
+}: {
+  plan: string;
+  onWhole: () => void;
+  /** Its end was in view. */
+  onRead: () => void;
+}) {
+  const { box, measure, cut, more, read } = useReading();
+  useEffect(() => {
+    if (read) onRead();
+  }, [read, onRead]);
   return (
     <div className="grid min-w-0 gap-1.5">
       <div className="relative min-w-0">
@@ -1065,8 +1167,12 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const away = isPairedDevice();
   const modes = planModes(away);
   const [mode, setMode] = useState<PlanMode>(modes[0] ?? 'default');
-  const inSheet = useInCardSheet();
+  const sheetScrolls = useSheetScrolls();
   const [whole, setWhole] = useState(false);
+  const [read, setRead] = useState(false);
+  const onRead = useCallback(() => setRead(true), []);
+  const openInstead = useContext(CAREFUL);
+  const step = openInstead ? carefulStep(request, !!request.plan && !read) : 'allow';
   // What to change, the same on the card and in the whole plan's dialog.
   const change = useState('');
   const keyName = useCardKeyName();
@@ -1091,6 +1197,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
         </div>
       )}
       {request.cut && <CutLine />}
+      {openInstead && <CarefulLine step={step} open={openInstead} />}
       {/* With the actions, so what Approve leads to is in view beside it. */}
       <CardActions className="flex flex-wrap items-center gap-2">
         <span className="text-muted-foreground text-xs">{CARD.thenMode}</span>
@@ -1119,7 +1226,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
       <CardActions className="flex flex-wrap items-start gap-2">
         <Button
           size="sm"
-          disabled={pending}
+          disabled={pending || step !== 'allow'}
           aria-keyshortcuts={byKey ? keyName : undefined}
           onClick={approve}
         >
@@ -1148,16 +1255,16 @@ function PlanCard({ request }: { request: ChatRequest }) {
   return (
     <Frame request={request}>
       {request.plan &&
-        (inSheet ? (
+        (sheetScrolls ? (
           // The sheet scrolls, not a box inside it.
           <div className="min-w-0 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2">
             <Markdown text={request.plan} />
           </div>
         ) : (
-          <PlanText plan={request.plan} onWhole={() => setWhole(true)} />
+          <PlanText plan={request.plan} onWhole={() => setWhole(true)} onRead={onRead} />
         ))}
       {actions}
-      {request.plan && !inSheet && (
+      {request.plan && !sheetScrolls && (
         <Dialog open={whole} onOpenChange={setWhole}>
           <DialogContent
             data-plan-dialog=""
@@ -1194,6 +1301,70 @@ function ElicitationCard({ request }: { request: ChatRequest }) {
   );
 }
 
+/** The model refused: another one answers, the prompt is changed, or the turn ends. */
+function RefusalCard({ request }: { request: ChatRequest }) {
+  const { pending, send } = useAnswer(request);
+  const { refusal } = request;
+  const another = CARD.refusal.fallback(fallbackName(refusal));
+  const choose = (choice: Extract<ChatAnswer, { kind: 'refusal' }>['choice']) =>
+    void send({ kind: 'refusal', choice });
+  useCardKey(() => choose('fallback'), !pending, another);
+  return (
+    <Frame request={request}>
+      {refusal && refusalLines(refusal).length > 0 && (
+        <div className="grid gap-1">
+          {refusalLines(refusal).map((line) => (
+            <p key={line} className="[overflow-wrap:anywhere]">
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
+      <p className="text-muted-foreground text-xs">{CARD.refusal.explain}</p>
+      {refusal?.learnMore && (
+        <p className="text-xs">
+          <OutLink
+            url={refusal.learnMore}
+            linkClassName="text-primary underline underline-offset-4"
+          >
+            {CARD.refusal.learnMore}
+          </OutLink>
+        </p>
+      )}
+      <CardActions className="flex flex-wrap items-start gap-2">
+        <Button
+          size="sm"
+          title={CARD.refusal.fallbackHint}
+          disabled={pending}
+          onClick={() => choose('fallback')}
+        >
+          {pending && <Spinner className="size-3" aria-hidden="true" />}
+          {another}
+          <CardKeyHint />
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          title={CARD.refusal.editHint}
+          disabled={pending}
+          onClick={() => choose('edit')}
+        >
+          {CARD.refusal.edit}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          title={CARD.refusal.leaveHint}
+          disabled={pending}
+          onClick={() => choose('leave')}
+        >
+          {CARD.refusal.leave}
+        </Button>
+      </CardActions>
+    </Frame>
+  );
+}
+
 export function RequestCard({
   request,
   className,
@@ -1203,8 +1374,11 @@ export function RequestCard({
   waiting,
   cwd,
   keyed = null,
+  careful = null,
 }: {
   request: ChatRequest;
+  /** It came up over other work (carefulStep, lib/chat-cards.ts); opens the session itself. */
+  careful?: (() => void) | null;
   className?: string;
   /** The session's folder, where the caller knows it. */
   cwd?: string | null;
@@ -1226,6 +1400,8 @@ export function RequestCard({
       <PlanCard key={request.id} request={request} />
     ) : request.kind === 'elicitation' ? (
       <ElicitationCard key={request.id} request={request} />
+    ) : request.kind === 'refusal' ? (
+      <RefusalCard key={request.id} request={request} />
     ) : (
       <PermissionCard key={request.id} request={request} />
     );
@@ -1239,7 +1415,8 @@ export function RequestCard({
     ) : (
       inner
     );
-  const drawn = keyed ? <CardKeyed.Provider value={keyed}>{card}</CardKeyed.Provider> : card;
+  const known = keyed ? <CardKeyed.Provider value={keyed}>{card}</CardKeyed.Provider> : card;
+  const drawn = careful ? <CAREFUL.Provider value={careful}>{known}</CAREFUL.Provider> : known;
   return className ? <div className={className}>{drawn}</div> : drawn;
 }
 

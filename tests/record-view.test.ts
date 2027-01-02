@@ -76,8 +76,17 @@ describe('what showed a criterion met', () => {
 
   test('else the owner, else the reason given, else nothing', () => {
     const c = criterion('Checkout shows the total');
-    const seen = human('Checked it on a phone', c.id);
+    const seen: HumanActionRecord = {
+      ...human('Checked it on a phone', c.id),
+      category: 'checked',
+      createdBy: 'owner',
+    };
     expect(criterionProof(c, [c, seen])).toEqual({ by: 'owner', record: seen });
+    // A check only the session reports is told apart until the owner confirms it.
+    const reported: HumanActionRecord = { ...seen, createdBy: 'agent' };
+    expect(criterionProof(c, [c, reported])).toEqual({ by: 'report', record: reported });
+    const confirmed = { ...reported, ownerWord: { word: 'confirmed' as const, at: 9 } };
+    expect(criterionProof(c, [c, confirmed])).toEqual({ by: 'owner', record: confirmed });
     const reasoned = criterion('The types hold', { na: 'the type checker covers it' });
     expect(criterionProof(reasoned, [reasoned, seen])).toEqual({
       by: 'reason',

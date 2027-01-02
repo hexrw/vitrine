@@ -8,6 +8,7 @@ import { parse } from 'jsonc-parser';
 import { CHAT_HOOKS, installedChatHooks } from './chat-hooks.ts';
 import {
   ALLOW_RULES,
+  argsOf,
   hookSpecs,
   installedHooks,
   installedRules,
@@ -25,16 +26,23 @@ function hooksOf(text: string): Record<string, unknown> {
   return isObject(root) && isObject(root.hooks) ? root.hooks : {};
 }
 
+/** "a", "a and b", "a, b and c". */
+const listed = (names: readonly string[]): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
 /** Every event Vitrine may write, worded for a person: the command hooks with what they run. */
 function hookWords(
   bin: string,
-  { slot, ask }: { slot: boolean; ask: boolean },
+  { slot, ask, never, guard }: { slot: boolean; ask: boolean; never: boolean; guard: boolean },
 ): Map<string, string> {
   const words = new Map<string, string>();
-  for (const spec of [...hookSpecs({ slot, ask }), ...SLOT_HOOKS]) {
+  for (const spec of [...hookSpecs({ slot, ask, never, guard }), ...SLOT_HOOKS]) {
     if (words.has(spec.event)) continue;
     const on = spec.matcher ? ` on ${spec.matcher}` : '';
-    words.set(spec.event, `hook ${spec.event}${on}: runs ${bin} hook ${spec.arg}`);
+    words.set(
+      spec.event,
+      `hook ${spec.event}${on}: runs ${bin} ${listed(argsOf(spec).map((arg) => `hook ${arg}`))}`,
+    );
   }
   for (const spec of CHAT_HOOKS) {
     words.set(spec.event, `hook ${spec.event}: posts to this install's server, for the chat view`);
@@ -50,14 +58,20 @@ function hookWords(
 export function settingsPlan(
   before: string,
   after: string,
-  { bin, slot = false, ask = false }: { bin: string; slot?: boolean; ask?: boolean },
+  {
+    bin,
+    slot = false,
+    ask = false,
+    never = false,
+    guard = false,
+  }: { bin: string; slot?: boolean; ask?: boolean; never?: boolean; guard?: boolean },
 ): string[] {
   const lines: string[] = [];
   const was = hooksOf(before);
   const now = hooksOf(after);
   const oursBefore = new Set([...installedHooks(before), ...installedChatHooks(before)]);
   const oursAfter = new Set([...installedHooks(after), ...installedChatHooks(after)]);
-  const words = hookWords(bin, { slot, ask });
+  const words = hookWords(bin, { slot, ask, never, guard });
   for (const event of new Set([...words.keys(), ...oursBefore, ...oursAfter])) {
     if (JSON.stringify(was[event]) === JSON.stringify(now[event])) continue;
     if (!oursAfter.has(event)) lines.push(`remove hook ${event}`);

@@ -10,6 +10,7 @@ import { ApiError } from '@/api/client';
 import { guidePageQuery, guideQuery, guideSearchQuery } from '@/api/guide';
 import { EmptyState } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { GROUP, GROUP_HEADING } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
@@ -42,14 +43,14 @@ function PageRow({ page, heading }: { page: GuidePageRef; heading?: string | nul
         search={{ page: page.id, ...(heading ? { part: partOf(heading) } : {}) }}
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-about`}
-        className="grid gap-0.5 px-4 py-3 text-sm no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-5"
+        className="grid min-h-(--row-two-h) content-center gap-0.5 rounded-sm px-2 py-2 text-foreground text-sm no-underline outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <span id={`${id}-title`} className="font-medium">
           {page.title}
         </span>
-        <span id={`${id}-about`} className="grid gap-0.5 text-muted-foreground">
+        <span id={`${id}-about`} className="grid gap-0.5 text-muted-foreground text-xs">
           <span>{page.summary}</span>
-          {heading && <span className="text-xs">{GUIDE.part(heading)}</span>}
+          {heading && <span>{GUIDE.part(heading)}</span>}
         </span>
       </Link>
     </li>
@@ -68,7 +69,7 @@ function Sections({ sections }: { sections: GuideResponse['sections'] }): ReactN
   const last = sectionOf(sections, lastRead);
   if (phone) {
     return (
-      <ul className="card mt-4 divide-y overflow-hidden">
+      <ul className={cn(GROUP, 'mt-4')}>
         {sections.map(({ section, pages }) => {
           const [first] = pages;
           if (first && pages.length === 1) return <PageRow key={section} page={first} />;
@@ -80,7 +81,7 @@ function Sections({ sections }: { sections: GuideResponse['sections'] }): ReactN
                 onOpenChange={(next) => setChosen({ ...chosen, [section]: next })}
               >
                 <h2 className="type-section">
-                  <CollapsibleTrigger className="flex min-h-12 w-full items-center gap-2 px-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+                  <CollapsibleTrigger className="flex min-h-(--row-h) w-full items-center gap-2 rounded-sm px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
                     <span className="min-w-0 flex-1">{section}</span>{' '}
                     <span className="font-normal text-muted-foreground tabular-nums">
                       {pages.length}
@@ -95,7 +96,7 @@ function Sections({ sections }: { sections: GuideResponse['sections'] }): ReactN
                   </CollapsibleTrigger>
                 </h2>
                 <CollapsibleContent>
-                  <ul className="divide-y border-t">
+                  <ul className="divide-y border-t pl-2">
                     {pages.map((page) => (
                       <PageRow key={page.id} page={page} />
                     ))}
@@ -109,18 +110,18 @@ function Sections({ sections }: { sections: GuideResponse['sections'] }): ReactN
     );
   }
   return (
-    <div className="mt-6 gap-5 lg:columns-2">
+    <div className="mt-4 gap-5 lg:columns-2">
       {sections.map(({ section, pages }, i) => (
         <section
           key={section}
           data-guide-section={section}
           aria-labelledby={`${id}-${i}`}
-          className="mb-5 grid break-inside-avoid gap-2"
+          className="mb-5 grid break-inside-avoid"
         >
-          <h2 id={`${id}-${i}`} className={cn('type-section', pages.length === 1 && 'sr-only')}>
+          <h2 id={`${id}-${i}`} className={pages.length === 1 ? 'sr-only' : GROUP_HEADING}>
             {section}
           </h2>
-          <ul className="card divide-y overflow-hidden">
+          <ul className={GROUP}>
             {pages.map((page) => (
               <PageRow key={page.id} page={page} />
             ))}
@@ -191,10 +192,10 @@ function GuideList({ q }: { q: string }): ReactNode {
     } else {
       body = (
         <section aria-labelledby={`${id}-found`} className="mt-6">
-          <h2 id={`${id}-found`} className="type-section">
+          <h2 id={`${id}-found`} className={GROUP_HEADING}>
             {GUIDE.results}
           </h2>
-          <ul className="card mt-2 divide-y overflow-hidden">
+          <ul className={GROUP}>
             {hits.map((hit) => (
               <PageRow key={hit.id} page={hit} heading={hit.heading} />
             ))}
@@ -206,15 +207,15 @@ function GuideList({ q }: { q: string }): ReactNode {
   else body = <Sections sections={sections} />;
 
   return (
-    <PageFrame crumb={COLUMN.guide} underBoard={false}>
+    <PageFrame crumb={COLUMN.guide} underBoard={false} ground="grouped">
       <PageTitle>{COLUMN.guide}</PageTitle>
-      <div className="relative mt-3 max-w-2xl">
+      <div className="relative max-w-2xl">
         <label htmlFor={`${id}-q`} className="sr-only">
           {GUIDE.search}
         </label>
         <Search
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
         />
         <Input
           id={`${id}-q`}
@@ -223,7 +224,7 @@ function GuideList({ q }: { q: string }): ReactNode {
           onChange={(event) => setText(event.target.value)}
           placeholder={GUIDE.placeholder}
           autoComplete="off"
-          className="h-11 pl-10 text-[0.9375rem]"
+          className="h-8 pl-9 text-base phone:h-11"
         />
       </div>
       <div data-guide-list="">{body}</div>

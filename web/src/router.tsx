@@ -12,6 +12,7 @@ import {
   dataTablesQuery,
   daysQuery,
   inboxQuery,
+  planLimitsQuery,
   projectQuery,
   projectsQuery,
   sessionQuery,
@@ -30,12 +31,12 @@ import { movedInside, noteArrival } from '@/features/terminal/arrival';
 import '@/features/terminal/looking';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
-import { sessionsOfTicket } from '@/lib/board';
+import { sessionsOfTicket } from '@/lib/board-shell';
 import { crossFades } from '@/lib/cross-fade';
 import { parseDataSearch } from '@/lib/data-search';
-import { addDays, isoDay } from '@/lib/days';
 import { parseGuideSearch } from '@/lib/guide';
-import { modeOf, OWN_MODE_KEY, parseOwnMode, startIn } from '@/lib/modes';
+import { addDays, isoDay } from '@/lib/iso-day';
+import { modeOf, OWN_MODE_KEY, parseOwnMode, startIn } from '@/lib/modes-shell';
 import { parseBoardSearch } from '@/lib/search';
 // Keeps the on-demand chunks' shared modules in the first load (see lazy.ts).
 import '@/lazy';
@@ -45,9 +46,11 @@ import {
   parseFindSearch,
   parseImprovementsSearch,
   parseInboxSearch,
+  parseMapSearch,
   parseRoutinesSearch,
   parseSettingsSearch,
   parseTerminalsSearch,
+  parseTicketsSearch,
   parseTodoSearch,
   parseUsageSearch,
   parseVaultSearch,
@@ -363,6 +366,17 @@ const usageRoute = createRoute({
   ),
 });
 
+/** Every Claude subscription's limits: `/usage/limits` (docs/usage.md, "The screen"). */
+const limitsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/usage/limits',
+  loader: ({ context }) => context.queryClient.prefetchQuery(planLimitsQuery),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/limits-route')),
+    'LimitsRoute',
+  ),
+});
+
 /** Every project: `/projects`. */
 const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -382,6 +396,41 @@ const projectRoute = createRoute({
   component: lazyRouteComponent(
     chunk(() => import('@/routes/work-routes')),
     'ProjectRoute',
+  ),
+});
+
+/** The project's tickets by status (docs/tickets-board.md): `/p/<id>/tickets`. */
+const ticketsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$id/tickets',
+  validateSearch: parseTicketsSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/tickets-route')),
+    'TicketsRoute',
+  ),
+});
+
+/**
+ * A team, who is in it and what each works on: `/team/<id>`. It asks for the team itself, as the
+ * Sessions page does for its list: what asks the bridge is no part of the first load.
+ */
+const teamRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team/$id',
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/team-route')),
+    'TeamRoute',
+  ),
+});
+
+/** The map of all sessions: `/map`, `?at=` where one looks, `?to=` the session to go to. */
+const mapRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/map',
+  validateSearch: parseMapSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/map-route')),
+    'MapRoute',
   ),
 });
 
@@ -510,10 +559,14 @@ const routeTree = rootRoute.addChildren([
   daysRoute,
   searchRoute,
   usageRoute,
+  limitsRoute,
   masterRoute,
   masterMemoryRoute,
   projectsRoute,
   projectRoute,
+  ticketsRoute,
+  teamRoute,
+  mapRoute,
   workItemRoute,
   dataRoute,
   storageRoute,

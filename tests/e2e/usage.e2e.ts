@@ -3,14 +3,15 @@
 // sessions and one session's part; a flagged session's mark on its card and its notice with the
 // link to its part of the page; a session removed for good named plainly, with no link, and its
 // part in one line; nothing scrolls sideways at 390 px. Its Inbox notification is
-// checked by inbox.e2e.ts, which runs earlier and empties the Inbox. Forget on another account's
-// plan limits asks first.
+// checked by inbox.e2e.ts, which runs earlier and empties the Inbox. The plan's limits are one line
+// on it, which leads to their own page (/usage/limits): a card per subscription with its state, at a
+// phone's width too; Read now; Forget on another account asks first.
 import { expect, type Page, test } from '@playwright/test';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../../src/shared/types.ts';
 import { choosePage } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
-import { wholeAnswer } from './whole-answer.ts';
+import { changeAnswer, wholeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -242,7 +243,7 @@ test('Forget on another account asks first: Cancel keeps its reading, Forget dro
     },
   );
 
-  await page.goto('/usage');
+  await page.goto('/usage/limits');
   const group = page.locator('[data-limit-account="ben@example.com"]');
   await expect(group).toBeVisible();
   const forget = group.getByRole('button', { name: 'Forget the limits of be…@example.com' });
@@ -265,7 +266,7 @@ test('Forget on another account asks first: Cancel keeps its reading, Forget dro
   expect(problems).toEqual([]);
 });
 
-test('the spend comes first; stale plan limits are one line that says how old they are and opens', async ({
+test('the spend comes first; the plan limits are one line under it that leads to their page', async ({
   page,
 }) => {
   const problems = guard(page);
@@ -297,16 +298,22 @@ test('the spend comes first; stale plan limits are one line that says how old th
   await page.goto('/usage');
   const spend = page.getByText('Cost at list price', { exact: true }).first();
   await expect(spend).toBeVisible();
-  const limits = page.locator('[data-plan-limits="known"]');
-  await expect(limits).toContainText(/read 2 d/);
-  await expect(limits).toContainText('Weekly, all models: 30% used');
-  await expect(limits.locator('[data-limit-window]')).toHaveCount(0);
-  const [top, block] = [await spend.boundingBox(), await limits.boundingBox()];
-  expect(top?.y ?? 999).toBeLessThan(block?.y ?? 0);
+  const line = page.locator('[data-limits-line="known"]');
+  await expect(line).toContainText('1 subscription · not known now · week 30% · next reset');
+  await expect(line).toContainText('Old reading');
+  const [top, row] = [await spend.boundingBox(), await line.boundingBox()];
+  expect(top?.y ?? 999).toBeLessThan(row?.y ?? 0);
   expect(top?.y ?? 999).toBeLessThan(500);
-  expect(block?.height ?? 999).toBeLessThan(90);
-  await limits.getByRole('button', { name: 'Plan limits' }).click();
-  await expect(limits.locator('[data-limit-window="seven_day"]')).toBeVisible();
+  expect(row?.height ?? 999).toBeLessThan(90);
+  await line.click();
+  await expect(page).toHaveURL(/\/usage\/limits$/);
+  // An old reading is said to be old, never shown as now.
+  const card = page.locator('[data-limit-account]');
+  await expect(card).toHaveAttribute('data-state', 'old');
+  await expect(card.locator('[data-limit-state]')).toHaveText('Old reading');
+  await expect(card).toContainText('active when last read');
+  await expect(card.locator('[data-limit-source]')).toHaveText('Read 2 d ago by Claude Code');
+  await expect(card.locator('[data-limit-window="seven_day"]')).toContainText('30%');
   expect(problems).toEqual([]);
 });
 
@@ -319,16 +326,14 @@ test('a session removed for good: its short id with no link, and its part in one
   const gone = 'feedface-0000-4000-8000-000000000001';
   await page.route(
     (url) => url.pathname === '/api/usage/history',
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as UsageHistoryResponse;
-      const [first, ...rest] = body.topSessions;
-      if (first) {
+    (route) =>
+      changeAnswer<UsageHistoryResponse>(route, (body) => {
+        const [first, ...rest] = body.topSessions;
+        if (!first) return body;
         const unnamed = { name: null, givenTitle: null, cwd: null, ticket: null };
-        body.topSessions = [{ ...first, ...unnamed, id: gone, removed: true }, ...rest];
-      }
-      await route.fulfill({ response, json: body });
-    },
+        const removed = { ...first, ...unnamed, id: gone, removed: true };
+        return { ...body, topSessions: [removed, ...rest] };
+      }),
   );
   const spend = (await (
     await page.request.get(`/api/sessions/${SESSIONS.cart.id}/spend`)
@@ -396,7 +401,7 @@ test('nothing used yet: one line in place of the figures, then the plan limits',
   await expect(
     main.getByText('What your sessions use shows here after the first one works.', { exact: true }),
   ).toBeVisible();
-  await expect(main.getByRole('heading', { level: 2, name: /^Plan limits/ })).toBeVisible();
+  await expect(main.getByRole('link', { name: /^Plan limits/ })).toBeVisible();
   await expect(main.locator('#usage-chart')).toHaveCount(0);
   await expect(main.locator('#usage-time')).toHaveCount(0);
   await expect(main).not.toContainText('about the same');
@@ -420,4 +425,194 @@ test('the usage cannot be loaded: said once, in words that do not contradict, wi
   await main.getByRole('button', { name: 'Try again' }).click();
   await expect(said).toHaveCount(0);
   await expect(main.locator('#usage-chart')).toBeVisible();
+});
+
+test('a limit at this rate: the mark of an even use, when it runs out, all accounts together, what waits', async ({
+  page,
+}) => {
+  const now = Date.now();
+  const resetsAt = now + 2 * 3_600_000;
+  const emptyAt = now + 80 * 60_000;
+  const forecast = { even: 60, ahead: 28, says: 'runs-out', emptyAt };
+  const account = (key: string, label: string, active: boolean) => ({
+    key,
+    label,
+    active,
+    readAt: now,
+    plan: 'max',
+    source: 'sdk',
+    windows: [
+      { key: 'five_hour', kind: 'five-hour', label: '5-hour', usedPercent: 88, resetsAt, forecast },
+    ],
+  });
+  const accounts = [
+    account('ana@example.com', 'an…@example.com', true),
+    account('ben@example.com', 'be…@example.com', false),
+  ];
+  await page.route(
+    (url) => url.pathname === '/api/usage/limits',
+    (route) =>
+      route.fulfill({
+        json: {
+          limits: { readAt: now, plan: 'max', windows: accounts[0]?.windows },
+          reason: null,
+          checkedAt: now,
+          nextReadAt: null,
+          warnAt: 95,
+          now,
+          accounts,
+          together: [
+            {
+              kind: 'five-hour',
+              accounts: 2,
+              used: 88,
+              ahead: 28,
+              says: 'runs-out',
+              emptyAt,
+              resetsAt,
+            },
+          ],
+          held: { why: 'plan-share', about: 'five-hour', until: resetsAt, left: 12, ahead: null },
+        },
+      }),
+  );
+  await page.goto('/usage/limits');
+  await expect(page.locator('[data-limit-account="ana@example.com"]')).toHaveAttribute(
+    'data-state',
+    'ahead',
+  );
+  const row = page.locator(
+    '[data-limit-account="ana@example.com"] [data-limit-window="five_hour"]',
+  );
+  await expect(row.getByRole('img', { name: 'an even use would stand at 60%' })).toBeVisible();
+  await expect(row).toContainText(/At this rate spent at .+, 40 min before it resets/);
+  await expect(page.locator('[data-plan-limits-together]')).toContainText('Across 2 accounts');
+  await expect(page.locator('[data-plan-held]')).toContainText('Routines, wake-ups and sessions');
+  // The rail's mark says it before the limit is near.
+  await expect(page.locator('[data-plan-limit]').first()).toHaveAccessibleName(
+    /88%\. At this rate/,
+  );
+  await expect(page.locator('[data-plan-limit]').first()).toHaveAttribute('href', '/usage/limits');
+  // Nothing is wider than a phone.
+  await page.setViewportSize({ width: 393, height: 852 });
+  // The page takes the phone's layout a moment after the size changes.
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(0);
+});
+
+test('every subscription on a phone: the active one first, its word and its reset in sight, Read now', async ({
+  page,
+}) => {
+  const problems = guard(page);
+  await page.setViewportSize({ width: 393, height: 852 });
+  let asked = 0;
+  const answer = () => {
+    const now = Date.now();
+    const readAt = asked ? now : now - 20 * 60_000;
+    const resetsAt = now + 70 * 60_000;
+    const window = (kind: 'five-hour' | 'weekly', usedPercent: number, at: number) => ({
+      key: kind === 'weekly' ? 'seven_day' : 'five_hour',
+      kind,
+      label: kind,
+      usedPercent,
+      resetsAt: at,
+    });
+    const week = now + 3 * 86_400_000;
+    const spent = [window('five-hour', 100, resetsAt), window('weekly', 60, week)];
+    return {
+      limits: { readAt, plan: 'max', windows: spent },
+      reason: null,
+      checkedAt: readAt,
+      nextReadAt: readAt + 5 * 60_000,
+      warnAt: 90,
+      now,
+      accounts: [
+        {
+          key: 'ana@example.com',
+          label: 'an…@example.com',
+          active: true,
+          readAt,
+          plan: 'max',
+          source: 'sdk',
+          windows: spent,
+        },
+        {
+          key: 'ben@example.com',
+          label: 'be…@example.com',
+          active: false,
+          readAt: now - 6 * 60_000,
+          plan: null,
+          source: 'file',
+          windows: [window('five-hour', 5, resetsAt), window('weekly', 26, week)],
+        },
+      ],
+      unread: [{ key: 'cleo@example.com', label: 'cl…@example.com' }],
+      accountsFrom: { path: '~/switcher/usage.json', found: true },
+      activeReadAt: readAt,
+    };
+  };
+  await page.route(
+    (url) => url.pathname === '/api/usage/limits',
+    (route) => {
+      if (new URL(route.request().url()).searchParams.get('refresh') === '1') asked++;
+      return route.fulfill({ json: answer() });
+    },
+  );
+  await page.goto('/usage/limits');
+  await expect(page.locator('[data-limits-overview]')).toHaveText(
+    /^1\snot\sknown\snow · week\s43%\stogether · next\sreset\s/,
+  );
+  // Which one to use now and when the other is back stand first, by name.
+  await expect(page.locator('[data-limits-usable] p')).toHaveText([
+    /^Usable now: be…\u2060@example\.com\s\(\d+%\sused\)$/,
+    /^an…\u2060@example\.com again from .*\d/,
+  ]);
+  const cards = page.locator('[data-limit-account]');
+  await expect(cards.locator('[data-limit-state]')).toHaveText([
+    /^Spent until /,
+    'Fine',
+    'Never read',
+  ]);
+  await expect(cards.nth(0)).toContainText('active now');
+  await expect(cards.nth(0)).toContainText(/resets in 1 h (9|10) min \(/);
+  await expect(cards.nth(1)).toContainText('From the account switcher’s file, 6 min ago');
+  await expect(cards.nth(2)).toContainText('No reading yet.');
+  await expect(page.locator('[data-limits-from]')).toContainText('~/switcher/usage.json');
+
+  // The first card's word and its reset stand on the first screen; the cards are one column, their
+  // bars as wide as the card, and nothing scrolls sideways.
+  const word = await cards.nth(0).locator('[data-limit-state]').boundingBox();
+  expect((word?.y ?? 999) + (word?.height ?? 0)).toBeLessThan(700);
+  const [first, second] = [await cards.nth(0).boundingBox(), await cards.nth(1).boundingBox()];
+  expect(second?.x).toBe(first?.x);
+  const bar = await cards.nth(0).getByRole('progressbar').first().boundingBox();
+  expect(bar?.width ?? 0).toBeGreaterThan(300);
+  expect(await wide(page)).toBeLessThanOrEqual(0);
+
+  // Read now asks once, then waits for its five minutes, saying from when.
+  const readNow = page.getByRole('button', { name: 'Read now' });
+  await readNow.click();
+  await expect(cards.nth(0).locator('[data-limit-source]')).toHaveText(
+    'Read just now by Claude Code',
+  );
+  await expect(readNow).toBeDisabled();
+  await expect(page.getByText(/; again from /)).toBeVisible();
+  expect(asked).toBe(1);
+
+  // Back leads to Usage.
+  await page.locator('[data-bar-back]').click();
+  await expect(page).toHaveURL(/\/usage$/);
+  expect(problems).toEqual([]);
+});
+
+test('the palette finds the plan limits by the words people type', async ({ page }) => {
+  await page.goto('/usage');
+  // The page listens for the key once it is drawn.
+  await expect(page.getByRole('link', { name: 'Search everything', exact: true })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog');
+  await palette.getByRole('combobox').fill('subscriptions');
+  await palette.getByRole('option', { name: 'Plan limits' }).click();
+  await expect(page).toHaveURL(/\/usage\/limits$/);
 });

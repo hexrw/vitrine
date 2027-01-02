@@ -37,6 +37,7 @@ import {
   Lightbulb,
   ListChecks,
   type LucideIcon,
+  Network,
   Repeat,
   Settings,
   SquareTerminal,
@@ -61,6 +62,7 @@ const ICON: Record<SidebarItem, LucideIcon> = {
   improvements: Lightbulb,
   vault: Vault,
   sessions: SquareTerminal,
+  map: Network,
   skills: Library,
   days: CalendarDays,
   projects: FolderKanban,
@@ -215,7 +217,7 @@ function PageRow({
         transition: sortable.transition,
       }}
       data-dragging={sortable.isDragging || undefined}
-      className="relative flex min-h-9 items-center gap-2 rounded-sm bg-background pr-1 pointer-coarse:min-h-11 data-[dragging]:z-10 data-[dragging]:shadow-lift"
+      className="relative flex min-h-9 items-center gap-2 rounded-md bg-card pr-1 pointer-coarse:min-h-11 data-[dragging]:z-10 data-[dragging]:shadow-lift"
     >
       <button
         type="button"

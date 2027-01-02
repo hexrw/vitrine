@@ -8,17 +8,20 @@ import { boardQuery, todoQuery } from '@/api/queries';
 import { AppHeader } from '@/components/app-header';
 import { BarBack } from '@/components/bar-back';
 import { EmptyLine } from '@/components/empty-state';
-import { Line, lineClass } from '@/components/line';
+import { GROUP_ROWS, GROUP_SECTION, LIST_HEADING, rowTint } from '@/components/group-list';
 import { ListDetail } from '@/components/list-detail';
 import { MoreButton, useRowMenu } from '@/components/row-menu';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { draftOf } from '@/features/answers/answer-drafts';
+import { wantChange } from '@/features/answers/change-wanted';
 import { useAnswerQuestion } from '@/features/answers/use-answer-question';
 import { type PageAction, useOfferActions } from '@/features/palette/page-actions';
 import { useWaiting } from '@/features/panel/use-waiting';
+import { CardFace, cardLink } from '@/features/terminal/session-card';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useMarks } from '@/hooks/use-marks';
 import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { TODO_PAGE } from '@/lib/glossary';
@@ -36,7 +39,7 @@ import {
   TODO_PAGE_WORDS,
 } from '@/lib/glossary-todo';
 import { workingNow } from '@/lib/home';
-import { titleText } from '@/lib/names';
+import { displayTitle, titleText } from '@/lib/names';
 import { asksNow } from '@/lib/panel';
 import { keyHint } from '@/lib/row-menu';
 import {
@@ -72,6 +75,7 @@ import {
 } from '@/lib/todo-lines';
 import { type TodoAction, todoMenu } from '@/lib/todo-menu';
 import { arrangeTodo, type TodoOrder } from '@/lib/todo-order';
+import { cn } from '@/lib/utils';
 import { openRemind } from '../reminders/remind-store';
 import { PickTime, useReminderActs } from '../reminders/reminder-rows';
 import { CloseOlder } from './close-older';
@@ -118,6 +122,7 @@ function NothingWaits({
   sessions: readonly SessionCard[];
 }) {
   const working = view === 'open' ? workingNow(sessions).slice(0, WORKING_SHOWN) : [];
+  const marks = useMarks();
   return (
     <div className="grid max-w-(--page-reading) content-start gap-3 p-6 phone:p-4">
       <EmptyLine
@@ -134,20 +139,26 @@ function NothingWaits({
       </EmptyLine>
       {view === 'open' && !first && <p className="text-muted-foreground">{TODO_ABOUT}</p>}
       {working.length > 0 && (
-        <section aria-label={HOME.workingNow} className="-mx-1">
-          <h2 className="flex h-(--row-h) items-center px-1 font-semibold text-sm">
-            {HOME.workingNow}
-          </h2>
-          <ul>
-            {working.map((s) => (
-              <li key={s.id}>
-                <Link to="/s/$id" params={{ id: s.id }} className={lineClass()}>
-                  <Line mark={<StateShape shape="working" />} facts={s.project}>
-                    {titleText(s)}
-                  </Line>
-                </Link>
-              </li>
-            ))}
+        <section aria-label={HOME.workingNow} className={GROUP_SECTION}>
+          <h2 className={LIST_HEADING}>{HOME.workingNow}</h2>
+          <ul className={GROUP_ROWS}>
+            {working.map((s) => {
+              const mark = marks.session(s.id, displayTitle(s).name);
+              return (
+                <li key={s.id}>
+                  <Link
+                    to="/s/$id"
+                    params={{ id: s.id }}
+                    style={rowTint(mark)}
+                    className={cn(cardLink(false), 'tinted-row')}
+                  >
+                    <CardFace mark={mark} state={<StateShape shape="working" />} age={s.project}>
+                      {titleText(s)}
+                    </CardFace>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -352,6 +363,9 @@ export function TodoPage() {
     else if (id === 'history') {
       setHistory(history === on.key ? null : on.key);
       if (on.key !== at) pick(on.key);
+    } else if (id === 'change') {
+      wantChange(on.item.record.id);
+      if (on.key !== at) pick(on.key);
     } else if (id === 'later' && arg === LATER_PICK) setPutting([on.item]);
     else run(on.item, id, arg);
   };
@@ -479,6 +493,7 @@ export function TodoPage() {
     <TodoDetail
       key={l.key}
       line={l}
+      named={!sections.some((s) => s.session !== undefined && s.lines.includes(l))}
       view={view}
       now={now}
       busy={change.busy === l.key}
@@ -500,7 +515,7 @@ export function TodoPage() {
     );
   const over = viewsAt('hidden h-9 px-2 @max-[36rem]/pane:flex phone:h-12');
   const listOf = (inline: boolean): ReactNode => (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="bg-(--group-ground) flex min-h-0 min-w-0 flex-1 flex-col">
       {over}
       {query !== null && (
         <FindField
@@ -564,7 +579,7 @@ export function TodoPage() {
               <Button
                 variant="outline"
                 size="sm"
-                className="mt-2 ml-7"
+                className="mt-3 ml-(--group-heading-pad)"
                 onClick={() => setLimit(limit + CLOSED_STEP)}
               >
                 {SHOW_MORE_CLOSED(Math.min(left, CLOSED_STEP))}
@@ -619,8 +634,8 @@ export function TodoPage() {
             )
           }
         >
-          <BarBack label={TODO_PAGE_WORDS.back} onBack={back} />
-          <BarName count={undefined} />
+          <BarBack name={TODO_PAGE} onBack={back} />
+          <BarName count={undefined} under />
           <span className="fact">
             {ids.indexOf(at ?? '') + 1} / {ids.length}
           </span>
@@ -658,14 +673,14 @@ export function TodoPage() {
           <div
             role="status"
             aria-label="Loading the list"
-            className="grid flex-1 content-start gap-1 p-2"
+            className="bg-(--group-ground) grid flex-1 content-start gap-(--session-gap) p-2 phone:px-3"
           >
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-(--row-two-h) rounded-sm" />
+              <Skeleton key={i} className="h-(--group-two-h) rounded-(--list-radius)" />
             ))}
           </div>
         ) : none ? (
-          <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+          <div className="bg-(--group-ground) flex min-w-0 flex-1 flex-col overflow-y-auto">
             {over}
             <NothingWaits
               view={place}

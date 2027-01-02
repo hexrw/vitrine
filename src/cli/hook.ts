@@ -7,6 +7,11 @@
 //                  with the owner's instructions (src/hooks/sections.ts); in a terminal the
 //                  session daemon runs ($VITRINE_TERMINAL), tells its record the Claude
 //                  session id
+//   long-start     the second answer to the same event: a long-living session's charter and
+//                  playbook (src/hooks/long.ts); nothing for any other session
+//   instructions   the third: what Vitrine tells every session, by where it was started
+//                  (src/hooks/instructions-note.ts); again after a compaction and /clear
+//   subagent-start two sentences of it for a subagent
 // A claude started from inside another session (a `claude -p` that a tool call or a subagent
 // ran; see nestedSession) gets none of it: no card, no report, no classifier, no reminders.
 //   prompt         adds the owner's answers that wait for the session's next prompt, once
@@ -16,16 +21,23 @@
 //                  session's action items and questions, which expire soon, what the
 //                  owner said of its checks ("Looks right", "Not right"), and once a day
 //                  how many of its open items waited unchanged for todoRemindAfterDays;
+//                  once per question open for questionNoteAfterHours without a note, to note
+//                  what a late answer will need or to say that the session went on;
 //                  the icon's word on a later prompt when its due turn used no tool;
 //                  the session's own wake-ups (src/hooks/wake.ts): a wake-up's prompt said
 //                  for what it is, notes that came due while it worked or waited, its spend;
 //                  and first, on a prompt Vitrine's master agent typed (a master_sends row
 //                  matches its hash within ten minutes, once), that it is the master's and not
 //                  the owner's, and on one carrying the master's first line with no such row,
-//                  that Vitrine has no record of it (src/core/master-sends.ts)
+//                  that Vitrine has no record of it (src/core/master-sends.ts);
+//                  the same of a prompt that a session of its team wrote, and with any prompt what
+//                  waited for it from its team (src/core/team-messages.ts);
 //                  and, when the session has open questions or action items, which they are and how
 //                  to close one the owner settled (src/hooks/settle.ts): only when the open list
-//                  changed, after a compaction or /clear, or 20 of the owner's prompts after
+//                  changed, after a compaction or /clear, or 20 of the owner's prompts after;
+//                  what the owner changed of a long-living session's memory (src/hooks/long.ts)
+//   pre-compact    before Claude Code compacts by itself: what the summary of a long-living session
+//                  must keep, as plain words (src/hooks/long.ts); nothing for any other session
 //   stop           once a turn, the open questions the owner's words recorded this turn may have
 //                  settled, not twice in a row for the same ones (src/hooks/settle.ts), and
 //                  self-compaction's nudge (src/hooks/compact.ts)
@@ -34,7 +46,8 @@
 //                  a word on recording how the work was confirmed; once the project's
 //                  sections the session still owes; once, at the first tool call of its
 //                  second real prompt's turn or after it set its goal, a word asking it
-//                  to pick its icon; a woken session's spend
+//                  to pick its icon; a woken session's spend; once for each file it edits, that
+//                  another session's worktree changes the same one (src/hooks/overlap.ts)
 //   post-tool-failure
 //                  a Bash command failed: the improvements' word once its third failure comes
 //                  (src/hooks/improve.ts; the prompt hook says the owner's correction's word, the
@@ -55,11 +68,11 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { promptAnswers, takeForPrompt } from '../core/answers.ts';
 import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
-import { ownerVerdicts } from '../core/checks.ts';
+import { ownerVerdicts, reportAnswers } from '../core/checks.ts';
 import {
   CLASSIFIER_ENV,
   classifierOff,
@@ -72,8 +85,10 @@ import { type Db, open } from '../core/db.ts';
 import { getHosted, nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { chosenIcon } from '../core/icon-store.ts';
 import { raiseQuietly } from '../core/inbox.ts';
+import { longMemories } from '../core/long/keep-store.ts';
 import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-sends.ts';
 import { movedOf, noteStarted, signpostOf } from '../core/moves.ts';
+import { neverRunLines } from '../core/never-run-file.ts';
 import { claudeDir, dbPath, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import * as t from '../core/schema.ts';
@@ -84,6 +99,14 @@ import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
 import { taskTypeDef } from '../core/task-types.ts';
+import {
+  giveWithPrompt,
+  matchTeamSend,
+  TEAM_CLAIMED_NOTE,
+  TEAM_NOTE,
+  waitingFor,
+} from '../core/team-messages.ts';
+import { teamLine, teamMark, teamRules } from '../core/teams.ts';
 import {
   DAY_MS,
   expiresAt,
@@ -102,6 +125,19 @@ import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { correctionNote, failureNote } from '../hooks/improve.ts';
 import { settingsPlan } from '../hooks/install-plan.ts';
+import { moveBlock } from '../hooks/instructions-move.ts';
+import { hookAnswers, instructionsNote, subagentNote } from '../hooks/instructions-note.ts';
+import { limitsPromptNote } from '../hooks/limits.ts';
+import {
+  beforeCompact,
+  budgetNote,
+  longNews,
+  longStart,
+  noteCommand,
+  noteTurnEnd,
+  noteWritten,
+} from '../hooks/long.ts';
+import { overlapNote } from '../hooks/overlap.ts';
 import { claudeJsonPath, syncMcpEntry } from '../hooks/question-tool.ts';
 import { type Notice, notices, ruleContext } from '../hooks/rules.ts';
 import { endOfWorkNote, noteTold, sectionsBlock } from '../hooks/sections.ts';
@@ -123,6 +159,8 @@ import {
   writeState,
 } from '../hooks/state.ts';
 import { wakePromptNote, wakeToolNote } from '../hooks/wake.ts';
+import { spanWords } from '../shared/late-answer.ts';
+import type { HumanActionRecord, QuestionRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { sessionId, tellOfAct, warn } from './common.ts';
 import { runSlotHook } from './slot-hook.ts';
@@ -243,6 +281,36 @@ export function oldItemsNews(db: Db, sid: string, now = Date.now()): string | nu
   return oldItemsNote(old.length, days);
 }
 
+/** The most questions the note about open ones names. */
+const UNNOTED_SHOWN = 3;
+
+/**
+ * As a turn starts: the session's questions open longer than questionNoteAfterHours (2 by default,
+ * 0 never) with neither a note for a late answer nor word that it went on, each said once. Off with
+ * the other reminders about open items (todoRemindAfterDays at 0).
+ */
+export function unnotedNews(db: Db, sid: string, now = Date.now()): string | null {
+  const { questionNoteAfterHours: hours = 2, todoRemindAfterDays: days = 3 } = getSettings(db);
+  if (hours <= 0 || days <= 0) return null;
+  const old = openOf(db, sid)
+    .filter((r): r is QuestionRecord => r.kind === 'question')
+    .filter((q) => !q.remember && !q.wentOn && now - q.createdAt > hours * 3_600_000)
+    .filter((q) => readState(sid, `unnoted-${q.id}`) === null)
+    .slice(0, UNNOTED_SHOWN)
+    .filter((q) => claim(sid, `unnoted-${q.id}`));
+  const [first] = old;
+  if (!first) return null;
+  const open = (q: QuestionRecord) => spanWords(now - q.createdAt);
+  const which =
+    old.length === 1
+      ? `your question ${refOf(first)} has been open for ${open(first)}`
+      : `your questions ${old.map((q) => `${refOf(q)} (${open(q)})`).join(', ')} are still open`;
+  return (
+    `Vitrine: ${which}: attach what you will need to remember (vitrine question ${refOf(first)} ` +
+    `remember "..."), or say that you went on (vitrine question ${refOf(first)} went-on "...").`
+  );
+}
+
 /** What the owner said of the session's checks on its page: "Looks right", "Not right: ...". */
 export function verdictNote(texts: readonly string[]): string | null {
   return fit(
@@ -252,11 +320,36 @@ export function verdictNote(texts: readonly string[]): string | null {
   );
 }
 
+/** What the owner said on the page of the checks this session reported they did. */
+export function reportNote(records: readonly HumanActionRecord[]): string | null {
+  const not = records.filter((r) => r.ownerWord?.word === 'disputed');
+  const yes = records.filter((r) => r.ownerWord?.word === 'confirmed');
+  const named = (list: readonly HumanActionRecord[]) =>
+    list.map((r) => `${refOf(r)} "${clip(r.text, 80)}"`);
+  return (
+    [
+      fit(
+        'Vitrine, from the owner: this is not what they said, so it is taken back: ',
+        named(not),
+        'Do not count it as their check; record only their own words.',
+      ),
+      fit(
+        'Vitrine, from the owner: they confirmed your report of their check: ',
+        named(yes),
+        'Do not ask them to check it again.',
+      ),
+    ]
+      .filter(Boolean)
+      .join('\n') || null
+  );
+}
+
 /**
  * The prompt hook's word on action items and checks, each thing once: what the owner changed
  * (each version told once), what expires soon (once per expiry), each "Looks right" or
- * "Not right" the owner gave the session's checks, and, once a day, how many of its open items
- * have waited unchanged for todoRemindAfterDays.
+ * "Not right" the owner gave the session's checks, their answer to a check it reported they
+ * did, once a day, how many of its open items have waited unchanged for todoRemindAfterDays, and,
+ * once per question, one open for hours without a note for a late answer.
  */
 function todoNews(sid: string, now = Date.now()): string | null {
   const db = open();
@@ -265,13 +358,19 @@ function todoNews(sid: string, now = Date.now()): string | null {
     .filter((c) => !(c.record.kind === 'question' && c.record.delivery))
     .filter((c) => claim(sid, `o-${c.record.id}-${c.n}`));
   const expiring = expiringSoon(db, sid, now).filter((r) => claim(sid, `x-${r.id}-${r.updatedAt}`));
-  const verdicts = ownerVerdicts(listRecords(db, sid), now).filter((h) => claim(sid, `v-${h.id}`));
+  const records = listRecords(db, sid);
+  const verdicts = ownerVerdicts(records, now).filter((h) => claim(sid, `v-${h.id}`));
+  const answered = reportAnswers(records, now).filter((h) =>
+    claim(sid, `r-${h.id}-${h.ownerWord?.word}`),
+  );
   return (
     [
       ownerNote(changes),
       expiryNote(expiring, db, now),
       verdictNote(verdicts.map((h) => h.text)),
+      reportNote(answered),
       oldItemsNews(db, sid, now),
+      unnotedNews(db, sid, now),
     ]
       .filter(Boolean)
       .join('\n') || null
@@ -295,6 +394,16 @@ function wakeNews(sid: string, text: string): string | null {
     return wakePromptNote(open(), sid, text);
   } catch (error) {
     logError('wake', error);
+    return null;
+  }
+}
+
+/** The plan's limits, when use runs ahead (src/hooks/limits.ts), once per period. Never fails it. */
+async function limitsNews(sid: string): Promise<string | null> {
+  try {
+    return await limitsPromptNote(open(), sid);
+  } catch (error) {
+    logError('limits', error);
     return null;
   }
 }
@@ -358,6 +467,10 @@ function masterNews(said: 'master' | 'claimed' | null): string | null {
   return said === 'master' ? MASTER_NOTE : said === 'claimed' ? MASTER_CLAIMED_NOTE : null;
 }
 
+/** The same of a prompt a session of its team wrote (src/server/team-post.ts typed it). */
+const teamSendNews = (said: 'team' | 'claimed'): string =>
+  said === 'team' ? TEAM_NOTE : TEAM_CLAIMED_NOTE;
+
 /**
  * The owner corrected the session (src/hooks/improve.ts): the improvements' word, twice at most,
  * an hour apart. Never for a prompt the master typed, nor in a claude started inside another
@@ -407,12 +520,33 @@ async function settleNews(
  */
 async function stop(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
+  // Whatever else is said: a long-living session goes on from here (src/server/long/keeper.ts).
+  await quietly('long', () => noteTurnEnd(data));
   if (!usableId(sid) || str(data.agent_id) || data.stop_hook_active === true) return null;
   try {
     const note = stopSettleNote(open(), sid);
     return note && !(await nestedCheck(sid)()) ? note : null;
   } catch (error) {
     logError('settle', error);
+    return null;
+  }
+}
+
+/** Notes something for later; a failure is logged and never the hook's. */
+async function quietly(what: string, note: () => Promise<void>): Promise<void> {
+  try {
+    await note();
+  } catch (error) {
+    logError(what, error);
+  }
+}
+
+/** What a long-living session hears of today's budget. */
+function longBudget(sid: string): string | null {
+  try {
+    return budgetNote(open(), sid);
+  } catch (error) {
+    logError('long', error);
     return null;
   }
 }
@@ -487,6 +621,56 @@ function iconNews(sid: string, moment: { prompt: string } | 'tool' | 'goal'): st
   return claim(sid, 'told-icon') ? ICON_NOTE : null;
 }
 
+/** A command of Claude Code's own that ends the conversation it is typed into: nothing goes with it. */
+const ENDS_TALK = /^\s*\/(clear|compact|exit|quit|resume)\b/;
+
+/**
+ * What sessions of its team wrote while this one slept or worked (docs/teams.md): given with a prompt
+ * it gets anyway, so that nothing is woken for it. Never fails the prompt.
+ */
+async function teamWaits(
+  db: Db,
+  text: string,
+  nested: () => Promise<boolean>,
+): Promise<string | null> {
+  const hosted = process.env[TERMINAL_ENV];
+  if (!hosted || ENDS_TALK.test(text)) return null;
+  try {
+    if (waitingFor(db, hosted).length === 0 || teamRules(getSettings(db)).teams === 'off') {
+      return null;
+    }
+    return (await nested()) ? null : giveWithPrompt(db, hosted);
+  } catch (error) {
+    logError('team', error);
+    return null;
+  }
+}
+
+/**
+ * The team this session is in (docs/teams.md): said at every start, which lost what was said before,
+ * and with a prompt when its team, its part or its lead changed since.
+ */
+async function teamNews(
+  db: Db,
+  sid: string,
+  starts: boolean,
+  nested: () => Promise<boolean>,
+): Promise<string | null> {
+  const hosted = process.env[TERMINAL_ENV];
+  if (!hosted || teamRules(getSettings(db)).teams === 'off') return null;
+  const mark = teamMark(db, hosted);
+  const told = readState(sid, 'told-team');
+  if (mark === null ? !told : !starts && told === mark) return null;
+  // A claude started inside a member has its environment, and is in no team.
+  if (await nested()) return null;
+  if (mark === null) {
+    writeState(sid, 'told-team', '');
+    return 'Vitrine: this session is in no team any more.';
+  }
+  writeState(sid, 'told-team', mark);
+  return teamLine(db, hosted);
+}
+
 async function sessionStart(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
@@ -514,7 +698,14 @@ async function sessionStart(data: Data): Promise<string | null> {
     built && built.hints.length > 0 && claim(sid, 'told-start') ? hintNote(built) : null;
   const now = Date.now();
   const sections = projectSections(db, sid, data);
-  const said = joined(card, hints, staleNote(staleOf(db, sid, now), now), sections?.text ?? null);
+  const team = await teamNews(db, sid, true, nested);
+  const said = joined(
+    card,
+    hints,
+    staleNote(staleOf(db, sid, now), now),
+    sections?.text ?? null,
+    team,
+  );
   if (!said || (await nested())) return null;
   if (sections) noteTold(db, sid, str(data.cwd), sections.ids);
   return said;
@@ -658,23 +849,36 @@ function announcement(sid: string, classified: string): string | null {
 async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
+  const hosted = process.env[TERMINAL_ENV] ?? '';
   // Named by a command run in another session: what waits for this one, the owner's answers first,
   // stays for its own next prompt. Only who wrote the prompt is said, in case it is its own.
   if (await hookOfAnother(sid)) {
-    return masterNews(matchSend(open(), str(data.prompt) ?? '', Date.now(), false));
+    const text = str(data.prompt) ?? '';
+    const byTeam = matchTeamSend(open(), hosted, text, Date.now(), false);
+    return byTeam ? teamSendNews(byTeam) : masterNews(matchSend(open(), text, Date.now(), false));
   }
-  const said = matchSend(open(), str(data.prompt) ?? '', Date.now());
-  const told = joined(
-    masterNews(said),
+  const nested = nestedCheck(sid);
+  const byTeam = matchTeamSend(open(), hosted, str(data.prompt) ?? '', Date.now());
+  // Typed by Vitrine for another session: no more the owner's words than the master's are.
+  const said =
+    matchSend(open(), str(data.prompt) ?? '', Date.now()) ??
+    (byTeam === 'team' ? 'master' : byTeam);
+  await quietly('long', () => noteWritten(sid, str(data.prompt) ?? '', said));
+  const first = joined(
+    byTeam ? teamSendNews(byTeam) : masterNews(said),
     answersNews(sid, str(data.prompt) ?? ''),
     pendingAnnouncement(sid),
     todoNews(sid),
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
     wakeNews(sid, str(data.prompt) ?? ''),
     selfDropped(sid, str(data.prompt) ?? ''),
+    await teamNews(open(), sid, false, nested),
+    await teamWaits(open(), str(data.prompt) ?? '', nested),
+    await limitsNews(sid),
     await correctionNews(sid, str(data.prompt) ?? '', said),
     await settleNews(sid, str(data.prompt) ?? '', said),
   );
+  const told = joined(first, await memoryNews(sid, first?.length ?? 0));
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
   const text = str(data.prompt) ?? '';
@@ -688,7 +892,7 @@ async function prompt(data: Data): Promise<string | null> {
     return told;
   }
   // A claude -p that a session or a subagent started is not the owner's session: no classifier.
-  if (await nestedCheck(sid)()) return null;
+  if (await nested()) return null;
   const attempt = started + 1;
   if (!claim(sid, attemptFile(attempt), JSON.stringify({ at: Date.now(), attempt }))) return told;
   writeState(sid, 'prompt.txt', text.slice(0, 4000));
@@ -726,6 +930,16 @@ export function reminder(fresh: Notice[]): string {
   );
 }
 
+/** The file just edited is also being changed by another session, once a file. */
+function overlapNews(sid: string, data: Data): string | null {
+  try {
+    return overlapNote(sid, data);
+  } catch (error) {
+    logError('overlap', error);
+    return null;
+  }
+}
+
 async function postTool(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
@@ -736,6 +950,10 @@ async function postTool(data: Data): Promise<string | null> {
     str(data.scratchpad_dir),
   );
   const fresh = notices(data, ctx).filter((n) => claimNotice(sid, n));
+  const ran = data.tool_name === 'Bash' ? (data.tool_input as Data | null)?.command : null;
+  if (typeof ran === 'string' && !str(data.agent_id)) {
+    await quietly('long', () => noteCommand(sid, ran, false));
+  }
   // A subagent's context is not the session's: the type is told to the main conversation.
   const told = str(data.agent_id) ? null : pendingAnnouncement(sid);
   const said = [
@@ -744,8 +962,10 @@ async function postTool(data: Data): Promise<string | null> {
     pullRequestSaid(sid, data),
     sectionsAfterPullRequest(sid, data),
     selfFromSubagent(sid, data),
+    overlapNews(sid, data),
     str(data.agent_id) ? null : iconNews(sid, goalSet(data) ? 'goal' : 'tool'),
     str(data.agent_id) ? null : wakeSpend(sid),
+    str(data.agent_id) ? null : longBudget(sid),
   ]
     .filter(Boolean)
     .join('\n');
@@ -764,6 +984,7 @@ async function postToolFailure(data: Data): Promise<string | null> {
   const input = data.tool_input;
   const command = input && typeof input === 'object' ? (input as Data).command : null;
   if (typeof command !== 'string') return null;
+  await quietly('long', () => noteCommand(sid, command, true));
   let note: string | null;
   try {
     note = failureNote(open(), sid, command);
@@ -793,14 +1014,40 @@ function pullRequestSaid(sid: string, data: Data): string | null {
   return note && claim(sid, 'told-pr') ? note : null;
 }
 
+/** What changed of a long-living session's memory; an error in it never costs the other notes. */
+async function memoryNews(sid: string, said: number): Promise<string | null> {
+  try {
+    return await longNews(open(), sid, said);
+  } catch (error) {
+    logError('long', error);
+    return null;
+  }
+}
+
 const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string | null> }> = {
   'session-start': { name: 'SessionStart', run: sessionStart },
+  'long-start': { name: 'SessionStart', run: longStart },
+  instructions: { name: 'SessionStart', run: instructionsNote },
+  'subagent-start': { name: 'SubagentStart', run: async (data) => subagentNote(data) },
   prompt: { name: 'UserPromptSubmit', run: prompt },
   'post-tool': { name: 'PostToolUse', run: postTool },
   'post-tool-failure': { name: 'PostToolUseFailure', run: postToolFailure },
   // Open items to settle (src/hooks/settle.ts); self-compaction's nudge (src/hooks/compact.ts).
   stop: { name: 'Stop', run: stop },
 };
+
+/** Claude Code takes what a PreCompact hook prints, as it is, among the summary's instructions. */
+async function preCompact(): Promise<void> {
+  try {
+    const raw = await Bun.stdin.text();
+    const data: unknown = raw.trim() ? JSON.parse(raw) : {};
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const text = await beforeCompact(data as Data);
+    if (text) process.stdout.write(`${text}\n`);
+  } catch (error) {
+    logError('pre-compact', error);
+  }
+}
 
 async function hook(input: Input): Promise<void> {
   const event = input.str('event') ?? '';
@@ -810,6 +1057,7 @@ async function hook(input: Input): Promise<void> {
   // The classifier's or the helper's own claude run, or anything it starts: never.
   if (process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;
   if (event === 'pre-tool' || event === 'session-end') return runSlotHook(event);
+  if (event === 'pre-compact') return preCompact();
   const handler = EVENTS[event];
   if (!handler) return;
   try {
@@ -891,8 +1139,13 @@ async function hooksCommand(input: Input): Promise<void> {
     // Composio's apps (docs/composio.md): their reading tools' allow rule, and the vitrine MCP
     // entry, which relays them, kept while Composio is on even with the question tool off.
     const composio = stored?.composio === true;
+    // PreToolUse on Bash also without the slot: for the never-run list while a line is on it (the
+    // default list has some), and for the guard while a session is long-living.
+    const never = install && neverRunLines().length > 0;
+    const guard = stored !== null && longMemories(open()).length > 0;
     const edit = install
-      ? (t: string) => chat(installHooks(t, bin, { slot, ask, vault, mail, composio }))
+      ? (t: string) =>
+          chat(installHooks(t, bin, { slot, ask, never, guard, vault, mail, composio }))
       : (t: string) => chat(uninstallHooks(t));
     const mcp = await syncMcpEntry(ask || composio, bin, { dryRun });
     const backup = backupPath(file);
@@ -900,7 +1153,7 @@ async function hooksCommand(input: Input): Promise<void> {
       // What would change, part by part, for install.sh to show before it asks.
       const before = existsSync(file) ? readFileSync(realpathSync(file), 'utf8') : '';
       const after = edit(before);
-      const parts = settingsPlan(before, after, { bin, slot, ask });
+      const parts = settingsPlan(before, after, { bin, slot, ask, never, guard });
       if (parts.length > 0 && install && existsSync(file) && !existsSync(backup)) {
         parts.push(`copy ${file} to ${backup} first`);
       }
@@ -909,6 +1162,7 @@ async function hooksCommand(input: Input): Promise<void> {
       if (mcp.note)
         warn(`ask_owner not ${ask || composio ? 'registered' : 'taken out'}: ${mcp.note}`);
       for (const part of parts) console.log(part);
+      if (install) sayMove(await moved(file, after, bin, true));
       return;
     }
     // First, so install.sh, which reads the first word, sees a change made only here.
@@ -923,6 +1177,11 @@ async function hooksCommand(input: Input): Promise<void> {
     const result = editSettingsFile(file, edit, { dryRun });
     const copy = result.backup ? ` (copy of the old one: ${result.backup})` : '';
     console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${copy}`);
+    // The hooks carry what sessions are told, so the block an older version wrote goes, once they do.
+    if (install) {
+      const now = existsSync(file) ? readFileSync(file, 'utf8') : '';
+      sayMove(await moved(file, now, bin, dryRun));
+    }
     // Not refused: install.sh takes the hooks out by this, in a session too. The owner hears of it.
     if (!install && result.changed && !dryRun) tellOfAct('hooks-uninstall');
     // Uninstalling leaves nothing of the install behind, the copy it made included.
@@ -934,6 +1193,20 @@ async function hooksCommand(input: Input): Promise<void> {
     if (error instanceof SettingsError) die(`hooks: ${file}: ${error.message}`, 1);
     throw error;
   }
+}
+
+/** moveBlock for the instructions file beside the settings file `file`. */
+const moved = (file: string, settings: string, bin: string, dryRun: boolean) =>
+  moveBlock(join(dirname(file), 'CLAUDE.md'), {
+    settings,
+    answers: () => hookAnswers(bin),
+    dryRun,
+  });
+
+/** One line each, with a word in front that install.sh reads. */
+function sayMove({ did, kept }: Awaited<ReturnType<typeof moveBlock>>): void {
+  if (did) console.log(`instructions: ${did}`);
+  if (kept) console.log(`instructions kept: ${kept}`);
 }
 
 /** The plan's line for the ask_owner entry in Claude Code's user-scope MCP servers. */
@@ -951,7 +1224,8 @@ export const HOOK: CommandSpec[] = [
     details: [
       'install.sh runs this. It writes command hooks, each running `vitrine hook <event>`: ' +
         "SessionStart (a typed session's card, also after " +
-        "compaction, with the session's handoff), UserPromptSubmit (the owner's answers that " +
+        "compaction, with the session's handoff; what Vitrine tells every session, see `vitrine " +
+        "instructions`), SubagentStart (two sentences of that), UserPromptSubmit (the owner's answers that " +
         'wait for the next prompt; the task-type classifier on a real prompt, until a run finds ' +
         'a type), PostToolUse on Bash, file edits and MCP tools (a reminder to record changes ' +
         'outside version control; once, after a pull request is opened, a word on how the work ' +
@@ -963,7 +1237,8 @@ export const HOOK: CommandSpec[] = [
         '(vitrine vault) goes in only while the vault setting is on; installing with it off ' +
         'takes it out. While "Coordinate ' +
         'heavy commands" is on (Settings, or vitrine slot on), the heavy slot\'s hooks too ' +
-        '(PreToolUse on Bash and SessionEnd); installing with it off takes them out. While the ' +
+        '(PreToolUse on Bash and SessionEnd); installing with it off takes them out. PreToolUse ' +
+        'on Bash is there too while the never-run list has a line. While the ' +
         'questionTool setting is on, PreToolUse also sees AskUserQuestion (refused while ' +
         'questionToolOnly is on), and ask_owner is registered with Claude Code as a user-scope ' +
         'MCP server (claude mcp add --scope user vitrine -- <bin> mcp); off, or on uninstall, ' +
@@ -973,7 +1248,9 @@ export const HOOK: CommandSpec[] = [
         'marker is the X-Vitrine-Hook header. The marker of the others is the command text ' +
         "itself (the rule's own string): installing again changes nothing, uninstall (or " +
         'remove) removes only these. Formatting and every other setting stay; the first change ' +
-        'keeps settings.json.vitrine-backup, which uninstall removes. --plan prints what would ' +
+        'keeps settings.json.vitrine-backup, which uninstall removes. Once the hooks are in and ' +
+        'answer, install takes the block an older version wrote out of the CLAUDE.md beside the ' +
+        'settings file, and nothing else in it, and keeps a copy of that file. --plan prints what would ' +
         'change, one line per part (add, update or remove), and nothing when nothing would.',
     ],
     args: [
@@ -1028,7 +1305,7 @@ export const HOOK: CommandSpec[] = [
     args: [
       {
         name: 'event',
-        help: 'session-start, prompt, post-tool, post-tool-failure, stop, pre-tool or session-end',
+        help: 'session-start, long-start, instructions, subagent-start, prompt, post-tool, post-tool-failure, pre-compact, stop, pre-tool or session-end',
       },
     ],
     run: hook,

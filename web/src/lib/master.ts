@@ -106,6 +106,12 @@ export function stepLabel(step: HelperStep): string {
     case 'session_changes':
       line = MASTER_STEP.session_changes(subject, count);
       break;
+    case 'list_answers':
+      line = MASTER_STEP.list_answers(subject, count);
+      break;
+    case 'list_teams':
+      line = MASTER_STEP.list_teams(count);
+      break;
     case 'waiting_on_me':
       line = MASTER_STEP.waiting_on_me(count);
       break;
@@ -123,6 +129,8 @@ export function stepLabel(step: HelperStep): string {
     case 'answer_question':
     case 'answer_permission':
     case 'answer_plan':
+    case 'team':
+    case 'team_act':
       line = MASTER_STEP.act(step.tool, subject);
       break;
     default:
@@ -216,7 +224,8 @@ export function cardTitle(card: MasterCard): string {
   if (card.kind === 'archive' && card.on === false) return CARD.bringBack(card.target?.title ?? '');
   if (card.kind === 'keep_awake' && card.on === false)
     return CARD.letSleep(card.target?.title ?? '');
-  const title = card.target?.title ?? card.start?.title ?? '';
+  if (card.team?.act) return CARD.teamAct[card.team.act].title(card.team.name);
+  const title = card.target?.title ?? card.start?.title ?? card.team?.name ?? '';
   return CARD_TITLE[card.kind](title);
 }
 
@@ -236,9 +245,23 @@ export function noteTitle(note: MasterNote): string {
       return NOTE.heavy(title);
     case 'cache':
       return NOTE.cache(title);
+    case 'told':
+      return NOTE.told(title);
+    case 'asked':
+      return NOTE.asked(title);
     default:
       return NOTE.ended(title);
   }
+}
+
+/** Under a session's question to the master: a line, and the answer once there is one. */
+export function askedAnswer(message: MasterMessage): { line: string; text: string | null } | null {
+  if (message.note?.kind !== 'asked') return null;
+  if (message.state === 'answering') return { line: NOTE.answering, text: null };
+  const text = message.state === 'done' ? message.text.trim() : '';
+  return text
+    ? { line: NOTE.answer, text }
+    : { line: NOTE.notAnswered(message.error ?? null), text: null };
 }
 
 /**
@@ -262,6 +285,7 @@ export function cardPress(card: MasterCard, ticked = 1): string {
   }
   if (card.kind === 'archive' && card.on === false) return CARD.unarchive;
   if (card.kind === 'keep_awake' && card.on === false) return CARD.keepAwakeOff;
+  if (card.team?.act) return CARD.teamAct[card.team.act].press;
   return CARD.press[card.kind];
 }
 
@@ -287,9 +311,20 @@ export function cardLines(card: MasterCard): [string, string][] {
     lines.push([CARD.to, card.rename.to]);
   }
   if (card.kind === 'compact') lines.push([CARD.focus, card.focus]);
+  if (card.team) {
+    const { goal, members, lead, act } = card.team;
+    lines.push([CARD.goal, goal]);
+    if (act) lines.push([CARD.means, CARD.teamAct[act].means]);
+    lines.push([
+      CARD.members,
+      members.map((m) => (m.hosted === lead ? CARD.lead(m.title) : m.title)).join(', ') ||
+        CARD.noMembers,
+    ]);
+  }
   const a = card.answer;
   if (a) {
     lines.push([CARD.asks, a.asks]);
+    if (a.change) lines.push([CARD.answeredBefore, a.change.before]);
     if (card.kind === 'answer_question') lines.push([CARD.answerField, a.text]);
     else if (a.answer) lines.push([CARD.suggests, answerWords(a.answer)]);
     lines.push([CARD.because, a.reason]);
@@ -383,6 +418,9 @@ export function answerWords(answer: ChatAnswer): string {
     // The master suggests no answer to an MCP server's question; its card is the chat's alone.
     case 'elicit':
       return CHAT_CARD.elicit.answered[answer.action];
+    // Nor to a refusal.
+    case 'refusal':
+      return CHAT_CARD.refusal.answered[answer.choice];
   }
 }
 
@@ -401,6 +439,7 @@ function pressWords(answer: ChatAnswer): string {
       return CARD.decision.keepPlanning;
     case 'answers':
     case 'elicit':
+    case 'refusal':
       return CARD.press.answer_question;
   }
 }

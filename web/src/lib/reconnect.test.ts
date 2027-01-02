@@ -123,6 +123,26 @@ function page(remote = false) {
 }
 
 describe('StreamKeeper', () => {
+  test('in the iPhone app the live updates its notifications hang on stay while hidden, and come anew as the page shows', () => {
+    const { keeper, stream } = page(true);
+    const live = stream(() => stayHidden({ notifies: true }));
+    const chat = stream(() => stayHidden());
+    const terminal = stream();
+    keeper.sight('hidden');
+    keeper.sight('hidden');
+    expect([live.said, chat.said, terminal.said]).toEqual([[], ['close'], ['close']]);
+    // The phone may have cut it with no word.
+    keeper.sight('shown');
+    keeper.sight('shown');
+    expect(live.said).toEqual(['close', 'open', 'refetch']);
+    expect(chat.said).toEqual(['close', 'open', 'refetch']);
+    // Another network while hidden: the next notification comes over that one.
+    keeper.sight('hidden');
+    keeper.sight('online');
+    expect(live.said.slice(3)).toEqual(['close', 'open', 'refetch']);
+    expect(chat.said.slice(3)).toEqual(['close']);
+  });
+
   test('a desk’s stream closes after 30 s hidden, once, and comes back once as the page shows', () => {
     const { keeper, pass, stream } = page();
     const live = stream(() => stayHidden());

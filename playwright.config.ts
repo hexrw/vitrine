@@ -1,8 +1,8 @@
-// The end-to-end test: one spec (tests/e2e/app.e2e.ts) in Chromium, one
-// worker, against a server Playwright starts on a free port over a freshly
-// seeded store (tests/e2e/server.ts). Run it with
-//   bunx playwright test --project=chromium --workers=1
-// after building the UI (cd web && bun run build).
+// The end-to-end tests: the specs of tests/e2e/*.e2e.ts in Chromium, one worker, against a
+// server Playwright starts on a free port over a freshly seeded store (tests/e2e/server.ts),
+// put back before each file (tests/e2e/reset.ts). Run one with
+//   bunx playwright test tests/e2e/<name>.e2e.ts --project=chromium --workers=1
+// after building the UI (bun run build:web). CI runs them all.
 import { execFileSync } from 'node:child_process';
 import { defineConfig, devices } from '@playwright/test';
 

@@ -10,10 +10,10 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { whenLabel } from '@/lib/format-when';
 import { AUTOMATION } from '@/lib/glossary-todo';
-import { ActButton, OpenSessionButton } from './todo-parts';
+import { ACT_ROW, ActButton, OpenSessionButton } from './todo-parts';
 import { useAutomationActs } from './use-automation';
 
-/** What the routine is, whole: its prompt or command, its folder, its times, how it runs. */
+/** What the routine is, whole: its check, its prompt or command, its folder, its times, how it runs. */
 function Whole({ routine: r, now }: { routine: RoutineView; now: number }) {
   const facts: [string, string][] = [
     [AUTOMATION.folder, r.cwd],
@@ -32,6 +32,14 @@ function Whole({ routine: r, now }: { routine: RoutineView; now: number }) {
   ];
   return (
     <>
+      {r.check && (
+        <div data-automation-check="" className="grid gap-1">
+          <p className="text-muted-foreground text-xs">{AUTOMATION.check}</p>
+          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-(--code-bg) px-3 py-2 font-mono text-sm">
+            {r.check.command}
+          </pre>
+        </div>
+      )}
       {/* As written, never cut: it scrolls. */}
       <pre
         data-automation-whole=""
@@ -73,13 +81,13 @@ export function AutomationParts({ entry: a, now }: { entry: TodoAutomation; now:
         ) : (
           <Skeleton role="status" aria-label={AUTOMATION.reading} className="h-24 rounded-md" />
         ))}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className={ACT_ROW}>
         <ActButton
           act="main"
           label={words.main}
           main
           disabled={busy || (proposed && !whole)}
-          onClick={() => act(a, 'main')}
+          onClick={() => act(a, 'main', whole?.check?.command)}
         />
         {words.leave && (
           <ActButton

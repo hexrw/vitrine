@@ -3,7 +3,7 @@ title: The master
 summary: One chat that knows every session and manages them for you: starts, wakes, stops, compacts, archives and renames, by cards you press or right away.
 section: The master and the helper
 order: 610
-keywords: [master, master agent, manage sessions, orchestrator, act right away, cards, @ mention, pick a session, send as mine, events, check-ins, stop the master]
+keywords: [all my sessions, talk to every session, manage all sessions, master, master agent, manage sessions, orchestrator, act right away, cards, @ mention, pick a session, send as mine, events, check-ins, stop the master, sessions ask the master, message from a session]
 ---
 
 The master is one long-lived chat on its own page: **Master** at the foot of the sidebar, G then M, or the palette. It is part of Advanced mode, so a phone does not list it, and a paired computer does once you turn on **Advanced mode** there. It knows every session and manages the ones Vitrine runs.
@@ -41,6 +41,18 @@ Pick a session with @, write, and press **Send as mine**: your own words are typ
 
 - **Master acts** set to **Also on events**: it posts a line by itself when a session waits on you, crashes or was cut off by a restart, costs far more than usual, or has answers waiting while its cache is about to go, each with a card to press. It never writes to a session by itself.
 - **Check-ins** (off by default): a short summary at **Check-in times** (09:00): what needs you, what finished, what is stuck. **Check in now** in the page's menu (its **More** button) asks for one; above it stands when the next is due.
+
+## When a session writes to it
+
+Your sessions can write to the master too. Each message is an entry in its chat, with the session's name, **Open** and **Reply**.
+
+- A session leaves a message when something is finished or stuck. The master reads it with your next message, or at its next check-in, and tells you what matters.
+- A session asks what your other sessions work on, for example whether another one is changing the same module. It gets one answer, which stands under its question in the chat. The master tells it titles, projects, states, goals, decisions, branches and changed files, never what was said in a session or what you wrote to the master.
+- Work that belongs in a session of its own comes to you as a card. Nothing starts until you press it.
+
+The master does nothing because a session asked. When a session's message comes with your own next message, whatever the master would do right away in that answer is a card instead.
+
+An answer costs a model call: at most 3 an hour for a session, 20 a day in all, and a third of **Master daily limit**. To turn it off, open **Settings**, group **Master**, and switch off **Sessions may write to the master**.
 
 ## Stop it
 

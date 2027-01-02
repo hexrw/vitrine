@@ -18,13 +18,20 @@ import {
   USAGE_METHOD,
   windowOfEvent,
 } from '../src/core/agent/limits.ts';
-import { AccountsFile, accountsOfClaudeSwap, expandPath } from '../src/core/agent/limits-file.ts';
+import {
+  AccountsFile,
+  accountsOfClaudeSwap,
+  expandPath,
+  knownPlaces,
+} from '../src/core/agent/limits-file.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { listInbox } from '../src/core/inbox.ts';
 import * as t from '../src/core/schema.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
   KEPT_KEY,
+  LONG_EVERY_MS,
   loadKept,
   type PlanLimitsOptions,
   PlanLimitsService,
@@ -34,7 +41,7 @@ import {
   REFRESH_EVERY_MS,
   resetClock,
 } from '../src/server/limits.ts';
-import { accountKey, accountLabel } from '../src/shared/plan-accounts.ts';
+import { accountKey, accountLabel, toldApart } from '../src/shared/plan-accounts.ts';
 import type { PlanLimitsRead, PlanLimitsResponse } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-limits-'));
@@ -624,6 +631,28 @@ describe('the service', () => {
     service.stop();
   });
 
+  test('while a long-living session goes on: every 30 minutes, page or not, and not with limits off', async () => {
+    let reads = 0;
+    const { service, clock } = serviceWith({
+      clients: () => 0,
+      readAlone: async () => {
+        reads++;
+        return limitsRead(20, clock.now);
+      },
+    });
+    expect(service.active()).toBeNull();
+    expect(await service.whileGoing()).toBe(true);
+    expect(service.active()?.windows.length).toBeGreaterThan(0);
+    clock.now += LONG_EVERY_MS - 1;
+    expect(await service.whileGoing()).toBe(false);
+    clock.now += 1;
+    expect(await service.whileGoing()).toBe(true);
+    setSettings(db, { planLimits: false });
+    clock.now += LONG_EVERY_MS;
+    expect(await service.whileGoing()).toBe(false);
+    expect(reads).toBe(2);
+  });
+
   test('the owner’s Refresh: at most once per 5 minutes, and only with a read of its own', async () => {
     let reads = 0;
     const { service, clock } = serviceWith({
@@ -704,6 +733,8 @@ describe('the notification', () => {
         'warning',
       ],
     ]);
+    // It leads to the screen with every subscription.
+    expect(listInbox(db).notifications[0]?.about).toMatchObject({ path: '/usage/limits' });
     // Higher, later in the same period: nothing new.
     clock.now += READ_EVERY_MS;
     next = limitsRead(96, clock.now);
@@ -1107,6 +1138,7 @@ describe('the accounts file', () => {
           },
         },
       ],
+      unread: [],
     });
     // One e-mail in two organizations: two accounts, told apart.
     const twice = accountsOfClaudeSwap(
@@ -1126,9 +1158,16 @@ describe('the accounts file', () => {
     const bad = JSON.parse(swapCache([{ email: ADA, at: NOW, five: 1 }]));
     bad.accounts['2'] = { email: 'not an e-mail', lastGood: {}, fetchedAt: 1 };
     bad.accounts['3'] = { email: GRACE, lastGood: { five_hour: { pct: 'x' } }, fetchedAt: 1 };
-    bad.accounts['4'] = { email: GRACE, fetchedAt: 1 };
+    bad.accounts['4'] = { email: 'lin@example.org', lastGood: null };
+    // A row without a reading beside one that has one is the same account, under the same key.
+    bad.accounts['5'] = { email: ADA, organizationUuid: '55555555-aaaa', lastGood: null };
     const checked = accountsOfClaudeSwap(bad, NOW);
     expect(checked.ok && checked.accounts.map((a) => a.key)).toEqual([ADA]);
+    // Known by name, with nothing read that could be used: told of, with no figure.
+    expect(checked.ok && checked.unread).toEqual([
+      { key: GRACE, label: 'gr…@example.com' },
+      { key: 'lin@example.org', label: 'li…@example.org' },
+    ]);
     expect(accountsOfClaudeSwap({ something: 'else' }, NOW).ok).toBe(false);
     expect(accountsOfClaudeSwap([], NOW).ok).toBe(false);
     expect(expandPath('~/x/usage.json', '/Users/me')).toBe('/Users/me/x/usage.json');
@@ -1233,5 +1272,188 @@ describe('the accounts file', () => {
     clock.now += MINUTE;
     await service.poll();
     expect(service.response().accountsFileProblem).toContain('cannot be read');
+  });
+});
+
+test('two e-mails that shorten to the same are told apart', () => {
+  const labels = (keys: string[]) =>
+    toldApart(keys.map((key) => ({ key, label: accountLabel({ email: key }) }))).map(
+      (a) => a.label,
+    );
+  expect(labels(['ada.one@example.com', 'ada.two@example.com', GRACE])).toEqual([
+    'ad…ne@example.com',
+    'ad…wo@example.com',
+    'gr…@example.com',
+  ]);
+  expect(labels(['ada.one@example.com', GRACE])).toEqual(['ad…@example.com', 'gr…@example.com']);
+});
+
+describe('the file found at a switcher’s own place', () => {
+  const FOUND = join(HOME, '.claude-swap-backup', 'cache', 'usage.json');
+  const write = (path: string, text: string) => {
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, text);
+  };
+  afterEach(() => {
+    rmSync(join(HOME, '.claude-swap-backup'), { recursive: true, force: true });
+    rmSync(join(HOME, '.local'), { recursive: true, force: true });
+  });
+  const reader = (platform = 'darwin') => new AccountsFile({ home: () => HOME, platform });
+
+  test('with no file named every subscription it holds shows, and the page is told which file', async () => {
+    write(FOUND, swapCache([{ email: GRACE, at: NOW - MINUTE, five: 5 }]));
+    const { service } = serviceWith({ accountsFile: reader() });
+    expect(await service.poll()).toBe(true);
+    const r = service.response();
+    expect(r.accounts?.map((a) => [a.key, a.active, a.source])).toEqual([[GRACE, false, 'file']]);
+    expect(r.accountsFrom).toEqual({
+      path: '~/.claude-swap-backup/cache/usage.json',
+      found: true,
+    });
+  });
+
+  test('nothing there is nothing wrong; a file there that is not one says so', async () => {
+    const { service, clock } = serviceWith({ accountsFile: reader() });
+    expect(await service.poll()).toBe(false);
+    expect(service.response()).toMatchObject({
+      accounts: [],
+      accountsFrom: null,
+      accountsFileProblem: null,
+    });
+    write(FOUND, '[]');
+    clock.now += MINUTE;
+    await service.poll();
+    expect(service.response().accountsFileProblem).toContain('not an account switcher');
+  });
+
+  test('the switch off looks at nothing; a file named by hand wins over the found one', async () => {
+    write(FOUND, swapCache([{ email: GRACE, at: NOW - MINUTE, five: 5 }]));
+    setSettings(db, { planLimitsFindAccounts: false });
+    const { service, clock } = serviceWith({ accountsFile: reader() });
+    expect(await service.poll()).toBe(false);
+    expect(service.response().accounts).toEqual([]);
+    // Turned on, it is looked at at once; then another is named, and only that one is read.
+    setSettings(db, { planLimitsFindAccounts: true });
+    expect(await service.poll()).toBe(true);
+    writeCache(swapCache([{ email: ADA, at: NOW - MINUTE, five: 7 }]), clock.now);
+    setSettings(db, { planLimitsAccountsFile: FILE });
+    expect(await service.poll()).toBe(true);
+    const r = service.response();
+    expect(r.accounts?.map((a) => a.key)).toEqual([ADA]);
+    expect(r.accountsFrom).toEqual({ path: FILE, found: false });
+  });
+
+  test('on Linux: the data folder first, then the older place', () => {
+    expect(knownPlaces('/home/me', 'linux').map((p) => p.said)).toEqual([
+      '~/.local/share/claude-swap/cache/usage.json',
+      '~/.claude-swap-backup/cache/usage.json',
+    ]);
+    expect(knownPlaces('/home/me', 'linux', '/data')[0]?.path).toBe(
+      '/data/claude-swap/cache/usage.json',
+    );
+    expect(knownPlaces('/Users/me', 'darwin').map((p) => p.path)).toEqual([
+      '/Users/me/.claude-swap-backup/cache/usage.json',
+    ]);
+  });
+
+  test('an account with no reading is listed until something reads it, and not once forgotten', async () => {
+    const cache = JSON.parse(swapCache([{ email: GRACE, at: NOW, five: 5 }]));
+    cache.accounts['9'] = { email: ADA, lastGood: null };
+    write(FOUND, JSON.stringify(cache));
+    const { service } = serviceWith({
+      accountsFile: reader(),
+      readAlone: async () => readAs(ADA, 40, NOW),
+    });
+    await service.poll();
+    expect(service.response().unread).toEqual([{ key: ADA, label: 'ad…@example.com' }]);
+    expect(service.response().activeReadAt).toBeNull();
+    await service.refresh();
+    expect(service.response().unread).toEqual([]);
+    expect(service.response().activeReadAt).toBe(NOW);
+  });
+
+  test('a found file lets no held work go; a named one does', async () => {
+    const text = swapCache([{ email: GRACE, at: NOW - MINUTE, five: 5 }]);
+    write(FOUND, text);
+    writeCache(text, NOW);
+    const { service, clock } = serviceWith({
+      accountsFile: reader(),
+      readAlone: async () => readAs(ADA, 95, clock.now),
+    });
+    await service.refresh();
+    await service.poll();
+    expect(service.response().accounts).toHaveLength(2);
+    expect(service.held('routine')).toMatchObject({ about: 'five-hour' });
+    setSettings(db, { planLimitsAccountsFile: FILE });
+    await service.poll();
+    expect(service.held('routine')).toBeNull();
+  });
+});
+
+describe('the forecast and the kept share', () => {
+  const at = (used: number, readAt: number): PlanLimitsRead => limitsRead(used, readAt);
+
+  test('a few readings are kept across a restart and give each window its rate', async () => {
+    const { service, clock } = serviceWith({ readOpen: async () => at(20, clock.now) });
+    const read = async (used: number) => {
+      service.o.readOpen = async () => at(used, clock.now);
+      service.turnOpened({}, { apiKey: false });
+      await service.settled();
+    };
+    await read(20);
+    clock.now += 30 * MINUTE;
+    await read(50);
+    // 30 points in half an hour: the other 50 take 50 minutes.
+    const five = (s: PlanLimitsService) =>
+      s.response().accounts?.[0]?.windows.find((w) => w.kind === 'five-hour');
+    expect(five(service)?.forecast).toMatchObject({
+      says: 'runs-out',
+      emptyAt: clock.now + 50 * MINUTE,
+    });
+    const again = serviceWith({ at: clock }).service;
+    expect(five(again)?.forecast?.emptyAt).toBe(clock.now + 50 * MINUTE);
+  });
+
+  test('a session a limit stopped tells the reading, unless it was another account’s window', async () => {
+    const { service, clock } = serviceWith();
+    service.turnOpened({}, { apiKey: false });
+    service.limit({
+      status: 'allowed',
+      resetsAt: FIVE_RESET,
+      rateLimitType: 'five_hour',
+      usedPercent: 40,
+    });
+    const used = () => service.response().limits?.windows[0]?.usedPercent;
+    service.stopped({ window: 'five_hour', resetsAt: FIVE_RESET + 2 * HOUR });
+    expect(used()).toBe(40);
+    expect(service.held('routine')).toBeNull();
+    service.stopped({ window: 'five_hour', resetsAt: FIVE_RESET });
+    expect(used()).toBe(100);
+    expect(service.held('routine')).toMatchObject({ about: 'five-hour', until: FIVE_RESET });
+    expect(service.response().held).toMatchObject({ left: 0 });
+    clock.now = FIVE_RESET;
+    expect(service.held('routine')).toBeNull();
+  });
+
+  test('a session through the Agent SDK tells the reading what its limit event says', async () => {
+    const { service, clock } = serviceWith();
+    service.turnOpened({}, { apiKey: false });
+    const event = { resetsAt: FIVE_RESET, rateLimitType: 'five_hour' };
+    const window = () => service.response().limits?.windows[0];
+    const from = clock.now;
+    service.heard({ ...event, status: 'allowed', usedPercent: 40 }, from);
+    expect(window()).toMatchObject({ usedPercent: 40, severity: 'normal', readAt: from });
+    clock.now += MINUTE;
+    // Nothing new, another account's, one that reset, one without a reset, one from before.
+    service.heard({ ...event, status: 'allowed', usedPercent: null }, clock.now);
+    const other = FIVE_RESET + 2 * HOUR;
+    service.heard({ ...event, resetsAt: other, status: 'rejected', usedPercent: null }, clock.now);
+    service.heard({ ...event, resetsAt: from, status: 'rejected', usedPercent: null }, clock.now);
+    service.heard({ ...event, resetsAt: null, status: 'rejected', usedPercent: null }, clock.now);
+    service.heard({ ...event, status: 'allowed', usedPercent: 12 }, from - MINUTE);
+    expect(window()).toMatchObject({ usedPercent: 40, readAt: from });
+    service.heard({ ...event, status: 'rejected', usedPercent: null }, clock.now);
+    expect(window()).toMatchObject({ usedPercent: 100, severity: 'critical', readAt: clock.now });
+    expect(service.held('routine')).toMatchObject({ about: 'five-hour', until: FIVE_RESET });
   });
 });

@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedSession, Milestone, SessionCard, TodoDialog, TodoItem } from '@shared/types';
+import { marksOf } from './card-mark';
 import {
   type HomeTodo,
   holdsUp,
+  homeMark,
   homeShows,
   lineTitle,
   type NeedsCard,
@@ -11,6 +13,7 @@ import {
   newItems,
   sinceOf,
   stoppedOrDue,
+  todoSecond,
   WALL_CAP,
   WALL_DAYS,
   type WallItem,
@@ -30,6 +33,13 @@ describe('needs you', () => {
     const cards = needsCards({ items: [item('q2'), item('a1')], dialogs: [dialog('s1')] });
     expect(cards.map((c) => c.key)).toEqual(['dialog-s1', 'q2', 'a1']);
     expect(cards.map((c) => c.kind)).toEqual(['dialog', 'item', 'item']);
+  });
+
+  test('a question its session went on without is not among them', () => {
+    const wentOn = { text: 'Took blue', at: NOW };
+    const quiet = { record: { id: 'q9', kind: 'question', state: 'open', wentOn } };
+    const cards = needsCards({ items: [quiet as unknown as TodoItem, item('a1')], dialogs: [] });
+    expect(cards.map((c) => c.key)).toEqual(['a1']);
   });
 
   test('the home pane, not the intro, whenever something needs the owner, whoever runs it', () => {
@@ -96,6 +106,10 @@ describe('what waits, one line each', () => {
     const asking = { questions: [{ question: 'Which branch?' }, { question: 'And when?' }] };
     expect(words([dialog({ kind: 'question', asking })])).toEqual([['Question', 'Which branch?']]);
     expect(words([dialog({ kind: 'other', waitingFor: null })])).toEqual([['Waits for you', null]]);
+    const refused = 'Opus 5.6 refused to answer';
+    expect(words([dialog({ kind: 'other', waitingFor: refused })])).toEqual([
+      ['Waits for you', refused],
+    ]);
   });
 
   test('an item says its kind and its text, since its last change, and opens its card', () => {
@@ -217,7 +231,7 @@ describe('what waits, one line each', () => {
     ]);
     expect(lines[2]).toMatchObject({
       what: 'Missed run',
-      todo: { key: 'automation-missed:r1', title: 'Morning brief' },
+      todo: { key: 'automation-missed:r1', title: 'Morning brief', kind: 'automation' },
     });
     // One item is put off: the board's cards still hold it, To do's list does not.
     const board = [...BOARD, card('s5', { openActions: 1 })];
@@ -226,6 +240,31 @@ describe('what waits, one line each', () => {
     // A held wake-up is said once.
     const held = hosted('w', { wakeUps: [{ id: 'w1', at: NOW, state: 'held', why: null }] });
     expect(stoppedOrDue([held], NOW, new Set(['w1']))).toEqual([]);
+  });
+
+  test('a line has the mark of its session’s card, and none where no session asks', () => {
+    const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+    const marks = marksOf([card('s1', { icon: bug })], []);
+    const todo = {
+      automation: [
+        { key: 'missed:r1', kind: 'missed', title: 'Morning brief', why: 'Asleep', at: NOW },
+        { key: 'held:w', kind: 'wake-held', title: 'Import', why: '', at: NOW, sessionId: 'c7' },
+      ],
+      improvements: [{ runId: 'b1', waiting: 2, global: 0, at: NOW }],
+    } as unknown as HomeTodo;
+    const run = RUN.map((s) => ({ ...s, cwd: '/work/shop' }));
+    const lines = needsLines(CARDS, BOARD, run, todo);
+    const seeds = lines.map((l) => [l.key, homeMark(l, marks)?.seed ?? null]);
+    expect(Object.fromEntries(seeds)).toMatchObject({
+      'dialog-s1': 's1',
+      'screen-t': 't',
+      'automation-missed:r1': null,
+      'automation-held:w': 'c7',
+      'check-s4': 's4',
+      'improvement-b1': null,
+    });
+    const asked = lines.find((l) => l.key === 'dialog-s1');
+    expect(asked && homeMark(asked, marks)?.icon).toEqual(bug);
   });
 
   test('what stopped or came due is not among them: crashed first, then the wake-ups', () => {
@@ -246,7 +285,28 @@ describe('what waits, one line each', () => {
       'Run docker compose up?',
       'Waits for you: input needed',
       'Keep it?',
-      'Waiting for your check: Read only',
+      's3',
+    ]);
+    // A session to check and what is decided on To do are named first; what it is and why it waits
+    // come under it.
+    expect(lines.slice(3).map(todoSecond)).toEqual(['Waiting for your check · Read only']);
+    const todo = {
+      automation: [
+        {
+          kind: 'proposed',
+          id: 'r1',
+          title: 'Weekly check',
+          why: 'On demand, in /srv/shop. A session proposed it.',
+          at: NOW,
+        },
+      ],
+      improvements: [{ batch: { id: 'b1' }, id: 'b1', waiting: 3, global: 0, at: NOW }],
+    } as unknown as HomeTodo;
+    const decided = needsLines([], [], [], todo);
+    expect(decided.map(lineTitle)).toEqual(['Weekly check', 'Improvements: 3 changes to decide']);
+    expect(decided.map(todoSecond)).toEqual([
+      'Proposed routine · On demand, in /srv/shop. A session proposed it.',
+      null,
     ]);
     // What a session stands still for wears the diamond, the rest a ring.
     expect(lines.map(holdsUp)).toEqual([true, true, false, false]);

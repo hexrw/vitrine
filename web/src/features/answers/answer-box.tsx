@@ -36,6 +36,7 @@ import { keyHint } from '@/lib/row-menu';
 import { defaultAnswer, defaultOf, defaultWay } from '@/lib/todo-default';
 import { cn } from '@/lib/utils';
 import { draftOf, keepDraft } from './answer-drafts';
+import { OwnNotes, Standing } from './session-notes';
 import { useAnswerQuestion } from './use-answer-question';
 
 const QuestionRich = lazy(loadQuestionRich);
@@ -64,6 +65,12 @@ export interface AnswerComposerProps {
   draftKey?: string;
   /** What else can be done with the question, in the row of its buttons (To do's detail). */
   more?: ReactNode;
+  /** What it holds when it opens and no draft was kept: the answer being changed. */
+  initial?: { text: string; picked: readonly string[] };
+  /** The answer that stands: the same words again are not sent. */
+  same?: string | null;
+  /** Drawn between the field and the buttons (why an answer is changed). */
+  extra?: ReactNode;
 }
 
 // On a phone an option is a row the width of the card, its words wrapped.
@@ -158,9 +165,14 @@ export function AnswerComposer({
   explain,
   draftKey,
   more,
+  initial,
+  same = null,
+  extra,
 }: AnswerComposerProps) {
-  const [text, setText] = useState(() => draftOf(draftKey)?.text ?? '');
-  const [picked, setPicked] = useState<string[]>(() => [...(draftOf(draftKey)?.picked ?? [])]);
+  const [text, setText] = useState(() => (draftOf(draftKey) ?? initial)?.text ?? '');
+  const [picked, setPicked] = useState<string[]>(() => [
+    ...((draftOf(draftKey) ?? initial)?.picked ?? []),
+  ]);
   useEffect(() => {
     if (draftKey !== undefined) keepDraft(draftKey, { text, picked });
   }, [draftKey, text, picked]);
@@ -171,7 +183,7 @@ export function AnswerComposer({
   // options only: the picks and the field's words make the answer.
   const fills = !multiple && freeText;
   const answer = fills ? text.trim() : composeAnswer(options, picked, freeText ? text : '');
-  const ready = answer !== '' && !pending;
+  const ready = answer !== '' && answer !== same && !pending;
   const primary = plan.buttons.find((b) => b.primary) ?? plan.buttons[0];
   const send = (button: AnswerButton | undefined) => {
     if (!button || !ready) return;
@@ -280,9 +292,10 @@ export function AnswerComposer({
             event.preventDefault();
             send(primary);
           }}
-          className="max-h-60 min-h-9 resize-none bg-background py-1.5"
+          className="max-h-60 min-h-9 resize-none bg-background py-1.5 phone:min-h-11 phone:py-2.5"
         />
       )}
+      {extra}
       <CardActions
         className={cn(
           'flex flex-wrap items-center gap-y-1.5',
@@ -315,7 +328,7 @@ export function AnswerComposer({
             size="sm"
             // Filled once there is an answer to send, so a list of questions holds one filled
             // button at most: the one being answered.
-            variant={button.primary && answer !== '' ? 'default' : 'outline'}
+            variant={button.primary && answer !== '' && answer !== same ? 'default' : 'outline'}
             title={button.hint}
             disabled={!ready}
             onClick={() => send(button)}
@@ -373,7 +386,7 @@ function PlainDetail({ text }: { text: string }) {
   );
 }
 
-const explainChoice = (choice: ChoiceView) => (
+export const explainChoice = (choice: ChoiceView) => (
   <Suspense fallback={choice.detail ? <PlainDetail text={choice.detail} /> : null}>
     <QuestionRich detail={choice.detail} attachments={choice.attachments} />
   </Suspense>
@@ -381,7 +394,8 @@ const explainChoice = (choice: ChoiceView) => (
 
 /**
  * The one card for a question a session recorded, under its title (the caller's): the longer
- * description, its attachments, the wait and the default meanwhile, then the answer box. The
+ * description, its attachments, the wait and the default meanwhile, how it stands when its answer
+ * comes late and what the session noted for itself, then the answer box. The
  * answer closes the question and goes to the session now or with its next prompt; one kept for
  * the next prompt can be undone from the toast. Without a target (not answerable here, or not
  * known yet) it shows the material without the box.
@@ -417,6 +431,8 @@ export function QuestionAnswerBox({
           )}
         </div>
       )}
+      <Standing question={question} target={target} />
+      <OwnNotes question={question} />
       {target && question.state === 'open' && (
         <QuestionAnswer question={question} target={target} view={view} more={more} />
       )}

@@ -1,11 +1,17 @@
 // A held request's card where a page shows what a session waits on (To do, the Activity panel's
 // Waiting group): the card when the server holds the session's PermissionRequest, else what the
-// page showed before (the dialog read from the screen, or a word to open the session).
+// page showed before (the dialog read from the screen, or a word to open the session). The card
+// brings the Markdown renderer and every kind of request, so its code is fetched for the first one.
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useChatRequests } from '@/api/chat';
 import { hostedSessionsQuery } from '@/api/hosted';
-import { RequestCard } from './request-card';
+import { latePart } from '@/components/late-part';
+import { RowLoading } from '@/features/session/insights/parts';
+import { loadRequestCard } from '@/lazy';
+import { CARD } from '@/lib/glossary-chat';
+
+const card = latePart(loadRequestCard);
 
 export function HeldRequest({
   sessionId,
@@ -23,6 +29,8 @@ export function HeldRequest({
   const cwd = useQuery(hostedSessionsQuery).data?.sessions.find(
     (s) => s.claudeSessionId === sessionId,
   )?.cwd;
+  const code = card.usePart(request !== undefined);
   if (!request) return requests.isPending ? null : fallback;
-  return <RequestCard request={request} cwd={cwd} className={className} />;
+  if (!code) return <RowLoading label={CARD.loading} />;
+  return <code.RequestCard request={request} cwd={cwd} className={className} />;
 }

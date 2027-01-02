@@ -1,7 +1,7 @@
 // The search params of the pages the router validates. Kept apart from the pages' own logic,
 // so the first load carries only these few lines.
-import type { SearchKind, UsageGroupBy } from '@shared/types';
-import { addDays } from './days';
+import type { SearchKind, TicketSourceName, UsageGroupBy } from '@shared/types';
+import { addDays } from './iso-day';
 
 /** Where a hit can be found, in the order the search page lists them. */
 export const SEARCH_KINDS: readonly SearchKind[] = [
@@ -75,6 +75,43 @@ export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
   return out;
 }
 
+/** How a project's tickets are laid out: columns, or one list by status. */
+export type TicketView = 'board' | 'list';
+
+/** The address of a project's tickets board (lib/ticket-board.ts). */
+export interface TicketsSearch {
+  source?: TicketSourceName;
+  /** Absent: columns where there is room for them, else the list. */
+  view?: TicketView;
+  /** The filter's words. */
+  q?: string;
+}
+
+export function parseTicketsSearch(raw: Record<string, unknown>): TicketsSearch {
+  const q = typeof raw.q === 'number' ? String(raw.q) : raw.q;
+  return {
+    ...(raw.source === 'github' || raw.source === 'jira' ? { source: raw.source } : {}),
+    ...(raw.view === 'board' || raw.view === 'list' ? { view: raw.view } : {}),
+    ...(typeof q === 'string' && q.trim() ? { q: q.slice(0, 100) } : {}),
+  };
+}
+
+/** The Map's address: where one looks (lib/map/camera.ts), and a session to go to once. */
+export interface MapSearch {
+  /** The middle of the window on the map and the zoom in percent: `480,1200,63`. */
+  at?: string;
+  /** A session's key on the map: `s:<hosted session>`. */
+  to?: string;
+}
+
+export function parseMapSearch(raw: Record<string, unknown>): MapSearch {
+  const { at, to } = raw;
+  return {
+    ...(typeof at === 'string' && /^-?\d{1,7},-?\d{1,7},\d{1,3}(\.\d)?$/.test(at) ? { at } : {}),
+    ...(typeof to === 'string' && /^[sc]:[\w:/-]{1,160}$/.test(to) ? { to } : {}),
+  };
+}
+
 export interface SettingsSearch {
   /** Words for the Settings page's search: a link to one setting (the helper's). */
   q?: string;
@@ -85,6 +122,8 @@ export interface SettingsSearch {
    * Connections row's Add buttons; Composio's Connect an app.
    */
   open?: 'herdr' | 'connection' | 'composio-connect';
+  /** A saved action whose Run is open, by its id: the desktop app's menu leads here for its inputs. */
+  run?: string;
 }
 
 /** The Settings page's address: the search it opens with, a dialog; anything else is dropped. */
@@ -98,6 +137,7 @@ export function parseSettingsSearch(raw: Record<string, unknown>): SettingsSearc
     ...(raw.open === 'herdr' || raw.open === 'connection' || raw.open === 'composio-connect'
       ? { open: raw.open }
       : {}),
+    ...(typeof raw.run === 'string' && /^[\w-]{1,64}$/.test(raw.run) ? { run: raw.run } : {}),
   };
 }
 
@@ -216,6 +256,8 @@ export interface TerminalsSearch {
   ticket?: string;
   title?: string;
   resume?: string;
+  /** The team it starts in, by id. */
+  team?: string;
   /** github: open on a repository to clone from GitHub. */
   from?: 'github';
   /** Show the open session's terminal (or chat): a link from a chat that cannot draw its screen. */
@@ -229,8 +271,8 @@ const text = (value: unknown, valid: RegExp, max: number): string | undefined =>
  * The Sessions page's search: whether to open the new session dialog. `?new` alone counts (the
  * router reads a key without a value as an empty string), as do `?new=1` and `?new=true`. With
  * it, what the dialog opens with: a project id, a folder (an absolute path), a ticket key, a
- * title, a Claude session id to resume, or from=github (a repository to clone first); anything
- * else is dropped. `pane=terminal` (or chat) shows that view of the open session.
+ * title, a Claude session id to resume, a team, or from=github (a repository to clone first);
+ * anything else is dropped. `pane=terminal` (or chat) shows that view of the open session.
  */
 export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSearch {
   const pane: Pick<TerminalsSearch, 'pane'> =
@@ -244,11 +286,13 @@ export function parseTerminalsSearch(raw: Record<string, unknown>): TerminalsSea
   const ticket = text(raw.ticket, /^[A-Za-z][A-Za-z0-9]{0,15}-\d{1,9}$/, 32);
   const title = text(raw.title, /\S/, 500);
   const resume = text(raw.resume, /^[A-Za-z0-9-]{6,80}$/, 80);
+  const team = text(raw.team, /^[A-Za-z0-9_-]+$/, 64);
   if (project) seed.project = project;
   if (folder) seed.folder = folder;
   if (ticket) seed.ticket = ticket;
   if (title) seed.title = title;
   if (resume) seed.resume = resume;
+  if (team) seed.team = team;
   if (raw.from === 'github') seed.from = 'github';
   return seed;
 }

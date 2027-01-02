@@ -68,6 +68,7 @@ import {
   SESSIONS,
   SKILLS_SEED,
   SUGGESTIONS,
+  TICKET_BOARD_SEED,
   TRASHED_ITEM,
   WORK_ITEMS,
 } from './fixture.ts';
@@ -1437,6 +1438,36 @@ export async function seed(
         },
         now - minutesAgo * MINUTE,
       );
+    // The shop's tickets board as it was last read, three hours ago: an issue GitHub does not have
+    // any more (the next reading finds it gone).
+    const shopProject = projectOf(SESSIONS.cart.id);
+    if (!shopProject) throw new Error('the shop is no project');
+    const { number: goneIssue, title: goneTitle } = TICKET_BOARD_SEED.gone;
+    db.insert(t.boardReads)
+      .values({
+        projectId: shopProject,
+        source: 'github',
+        scope: 'github.com/example/shop',
+        readAt: now - 3 * HOUR,
+        triedAt: now - 3 * HOUR,
+        total: 1,
+      })
+      .run();
+    db.insert(t.boardTickets)
+      .values({
+        projectId: shopProject,
+        source: 'github',
+        ref: `github.com/example/shop#${goneIssue}`,
+        key: `#${goneIssue}`,
+        title: goneTitle,
+        url: `${REPO_URL}/issues/${goneIssue}`,
+        kind: 'Issue',
+        state: 'open',
+        stateCategory: 'todo',
+        updatedAt: now - 50 * HOUR,
+        readAt: now - 3 * HOUR,
+      })
+      .run();
     // A reviewer's batch of three proposed changes, filed and judged two days ago, before the
     // others exist, so that it takes only these (docs/improvements.md, "Deciding").
     const judged = [
@@ -1508,6 +1539,6 @@ if (import.meta.main) {
   console.log(`seeded ${root}${seeded.videoMade ? '' : ' (video: the stored clip; no ffmpeg)'}`);
   console.log('serve it with:');
   console.log(
-    `  VITRINE_HOME=${seeded.home} CLAUDE_CONFIG_DIR=${seeded.claude} VITRINE_PORT=4760 bun src/cli/main.ts serve`,
+    `  VITRINE_HOME=${seeded.home} VITRINE_SWITCHER_HOME=${seeded.home} CLAUDE_CONFIG_DIR=${seeded.claude} VITRINE_PORT=4760 bun src/cli/main.ts serve`,
   );
 }

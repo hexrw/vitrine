@@ -388,6 +388,61 @@ describe('when no route there answers', () => {
     expect((await page('POST', at(PROMPT), { headers: { [ONCE_HEADER]: 'x' } })).status).toBe(400);
   });
 
+  test('JSON that breaks off half way: said in words, and no half an answer', async () => {
+    // Not wrapped in a stream here, which can crash Bun as a page hangs up (sentWhileOn, gate.ts).
+    const cut = Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: {
+        data: (to) => {
+          const head = `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n${RELAYED_HEADER}: 1`;
+          to.write(`${head}\r\nContent-Length: 100\r\n\r\n{"ok":`);
+          setTimeout(() => to.terminate(), 50);
+        },
+      },
+    });
+    const id = '55555555-5555-4555-8555-555555555555';
+    saveComputer(db, {
+      computer: { id, name: 'Third', kind: 'server', url: `http://127.0.0.1:${cut.port}` },
+      selfId: computerId(),
+      key: null,
+    });
+    saveLinkKey(id, makeKey());
+    try {
+      expect(await failure(await page('GET', at('/api/sessions/c1', id)))).toEqual([
+        502,
+        'away',
+        null,
+      ]);
+      const [status, why] = await failure(await page('POST', at(PROMPT, id), { body: '{}' }));
+      expect([status, why]).toEqual([502, 'unknown']);
+    } finally {
+      cut.stop(true);
+    }
+  });
+
+  test('JSON still on its way as the link is ended or may do less: nothing of it is sent', async () => {
+    const level = async (to: string) => {
+      const headers = { 'Content-Type': 'application/json' };
+      const body = JSON.stringify({ level: to });
+      expect((await page('POST', `/api/computers/${OTHER}/level`, { headers, body })).status).toBe(
+        200,
+      );
+    };
+    await level('work');
+    says = () => {
+      const slow = new ReadableStream<Uint8Array>({
+        start: (to) => to.enqueue(new TextEncoder().encode('{"ok":')),
+      });
+      return relayed(slow, { 'Content-Type': 'application/json' });
+    };
+    const asked = page('GET', at('/api/sessions/c1'));
+    for (let i = 0; i < 80 && got.length === 0; i++) await Bun.sleep(25);
+    await Bun.sleep(100);
+    await level('look');
+    expect(await failure(await asked)).toEqual([404, 'unlinked', null]);
+  });
+
   test('a computer that is off: nothing arrived, and a write is not even sent', async () => {
     const { port } = other;
     await other.stop(true);

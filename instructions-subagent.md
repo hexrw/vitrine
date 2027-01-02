@@ -1,0 +1,1 @@
+Vitrine: before you say a login, a code, a token, an app or a tool is missing, run `vitrine access "<what you need>"`.<!-- if slot --> A heavy command its hook refuses waits as the refusal says, never another way.<!-- end slot -->

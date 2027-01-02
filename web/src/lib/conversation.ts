@@ -165,6 +165,14 @@ export function windowStart(
 }
 
 /**
+ * Whether the window may hold on to its first row: once something of the transcript is read. What
+ * Claude draws now can reach the page before it, and is always the end: held on to, all that is read
+ * after it would stand above the window, with nothing to scroll that would bring it in.
+ */
+export const holdsStart = (held: HeldConversation | undefined): boolean =>
+  held !== undefined && held.items.length > 0;
+
+/**
  * The window grown at the top: its new first row, and how many of the WINDOW_STEP rows it could
  * not draw because they are not held yet. Those are owed: the older page read now brings them.
  */

@@ -3,8 +3,9 @@
 // fill the row's context menu (right-click, the menu key, Shift+F10, a long press), its visible
 // "more" button and the palette's actions for the page; each runs the function its key or button
 // runs. components/row-menu.tsx draws them.
+
+import { keyLabel } from './key-label';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
-import { keyLabel } from './shortcuts';
 
 /**
  * The groups, in the order a menu shows them; the destructive ones always last: `danger`, then
@@ -42,6 +43,8 @@ export interface MenuEntry<Id extends string = string> {
   checked?: boolean;
   /** A short line under the label, when the label alone would not say what happens. */
   note?: string | null;
+  /** What it does and does not do, on hover and by keyboard; a phone's sheet shows it as the note. */
+  about?: string;
   /**
    * What the action is run with, when one action has several entries (Move to group: which
    * group); handed to the runner with the id.

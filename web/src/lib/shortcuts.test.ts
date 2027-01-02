@@ -13,8 +13,10 @@ describe('the catalogue', () => {
     expect(SHORTCUT_GROUPS.map((g) => g.scope)).toEqual([
       'everywhere',
       'board',
+      'tickets',
       'session',
       'terminals',
+      'map',
       'skills',
       'inbox',
       'todo',

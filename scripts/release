@@ -1,0 +1,24 @@
+#!/bin/sh
+# Makes a release of this commit: the finished program for each platform, packed with all its
+# install needs, and the checksums. It publishes nothing: at the end it prints the command that
+# does. How, and what each part is: docs/releasing.md, "A release".
+#
+# A build, so a heavy command: where the heavy slot is on, it runs only while its shell holds it
+# (vitrine slot acquire, before; vitrine slot release, after). In a Claude Code session the slot's
+# hook sees to it: scripts/release.ts is in .vitrine/heavy-tests.txt.
+#
+#   scripts/release [<version>]    default: the version of package.json, and it must be that one
+#     --only <platform>[,...]      darwin-arm64, darwin-x64, linux-arm64, linux-x64; default: all
+#     --with-sdk                   leaves the Claude Agent SDK inside the program. Without it the
+#                                  install fetches the SDK from the public npm registry
+#     --dry-run                    check everything, say what would be made, build nothing
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+case ${1:-} in
+  -h | --help)
+    awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+    exit 0
+    ;;
+esac
+exec "$ROOT/scripts/pinned-bun" "$ROOT/scripts/release.ts" "$@"

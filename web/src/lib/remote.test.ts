@@ -1,13 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import type { RemoteDevice, RemoteStatusResponse } from '@shared/types';
+import { asksWho, firstScreen } from './first-screen';
 import { REMOTE } from './glossary-remote';
 import {
   addressParts,
-  asksWho,
   codeTries,
   countdown,
   deviceLine,
-  firstScreen,
   needsWarning,
   openedLine,
   setupSteps,

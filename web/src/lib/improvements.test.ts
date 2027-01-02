@@ -10,6 +10,7 @@ import type {
   PromptAuditStatus,
   SuggestionEntry,
 } from '@shared/types';
+import { marksOf } from './card-mark';
 import { setTimePrefs } from './format';
 import { AUDIT, DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import {
@@ -49,6 +50,7 @@ import {
   sessionSuggestions,
   shownSuggestions,
   stateChoices,
+  suggestionOwner,
   targetWords,
   verdictCounts,
   verdictLine,
@@ -755,5 +757,29 @@ describe('the prompt audit', () => {
       'session',
       'audit',
     ]);
+  });
+});
+
+describe('whose a suggestion is, as the mark at its line’s left', () => {
+  const bug = { name: 'lucide:bug', color: 'violet', by: 'agent' } as const;
+  const shop = { id: 'p1', name: 'shop', forge: null, forgeHost: null, repoPath: null };
+  const marks = marksOf(
+    [{ id: 'c1', name: 'Fix the cart', cwd: '/x', ticket: null, icon: bug } as never],
+    [shop],
+  );
+  const names: Names = { sessions: new Map([['c2', 'Import images']]), projects: new Map() };
+
+  test('the session that filed it, or the first a change came from', () => {
+    expect(suggestionOwner({ sessionId: 'c1' }, names, marks)?.icon).toEqual(bug);
+    expect(suggestionOwner({ sessionId: 'c1' }, names, marks, 'c2')).toEqual({
+      icon: null,
+      label: 'Import images',
+      seed: 'c2',
+    });
+  });
+
+  test('else its project; else nobody’s', () => {
+    expect(suggestionOwner({ sessionId: null, projectId: 'p1' }, names, marks)?.seed).toBe('shop');
+    expect(suggestionOwner({ sessionId: null }, names, marks)).toBeNull();
   });
 });

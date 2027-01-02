@@ -10,8 +10,9 @@ import type {
   InboxToast,
   Item,
 } from '@shared/types';
+import type { Marks } from './card-mark';
 import { dayTitle, isoDay } from './days';
-
+import type { MarkOf } from './icons';
 import type { InboxSearch } from './route-search';
 
 export { type InboxSearch, parseInboxSearch } from './route-search';
@@ -169,18 +170,35 @@ export function noticeMark(n: Pick<InboxNotification, 'kind' | 'severity'>): Not
 /**
  * What a notice's second line says: the session it is about, or its kind where the title names
  * that session already (or it is about none). Finished work, whose title is the session's, says
- * what the session said last.
+ * what the session said last; `open`, with its text right under it, its kind.
  */
 export function noticeSecond(
   n: Pick<InboxNotification, 'kind' | 'title' | 'body' | 'about'>,
   kind: string,
+  open = false,
 ): string {
   if (n.kind === 'work-finished') {
+    if (open) return kind;
     const { said, made } = finishedParts(n.body);
     return said ?? made ?? kind;
   }
   const { about } = n;
   return about?.type === 'session' && !n.title.includes(about.label) ? about.label : kind;
+}
+
+/**
+ * Whose a notice is, as the mark at its left: the session's it is about or came through, the one on
+ * that session's card in the Sessions list, else its project's. Null for Vitrine's own.
+ */
+export function noticeOwner(
+  n: Pick<InboxNotification, 'title' | 'about' | 'sessionId' | 'fromSession'>,
+  marks: Marks,
+): MarkOf | null {
+  const { about, fromSession, sessionId } = n;
+  const id = sessionId ?? fromSession?.id;
+  if (!id) return about?.type === 'project' ? marks.project(about.id) : null;
+  const named = about?.type === 'session' && about.id === id ? about : fromSession;
+  return marks.session(id, named?.id === id ? named.label : n.title);
 }
 
 /** What a session published or opened, as the server counts it: "3 pictures, 1 video, PR #12". */

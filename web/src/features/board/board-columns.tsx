@@ -1,8 +1,9 @@
 // The columns layout, loaded when it is chosen: the board's default is the sections stacked
 // top to bottom (board-flow.tsx).
 import type { Density, SessionStatus } from '@shared/types';
-import { ChevronDown, Pin } from 'lucide-react';
+import { Pin } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useRef } from 'react';
+import { COLUMN_HEADING, ColumnRail, columnsGrid, FoldColumn } from '@/components/column-parts';
 import { StatusDot } from '@/components/status-dot';
 import { useRootScale } from '@/hooks/use-root-scale';
 import { useWidth } from '@/hooks/use-scroll-margin';
@@ -55,7 +56,7 @@ export function BoardColumns({
     <div ref={ref}>
       {pinned.length > 0 && (
         <section aria-labelledby="column-pinned" data-lane="pinned" className="mb-7">
-          <h2 id="column-pinned" className="mb-3 flex h-7 items-center gap-2 font-semibold text-sm">
+          <h2 id="column-pinned" className={COLUMN_HEADING}>
             <Pin aria-hidden="true" className="size-3.5 text-muted-foreground" />
             Pinned
             <span className="font-normal text-muted-foreground">{countLabel(pinned)}</span>
@@ -64,10 +65,7 @@ export function BoardColumns({
         </section>
       )}
       <div
-        className={cn(
-          'grid items-start gap-x-5 gap-y-4',
-          side && '[grid-template-columns:var(--columns)]',
-        )}
+        className={columnsGrid(side)}
         style={{ '--columns': columnTemplate(modes) } as CSSProperties}
       >
         {STATUSES.map((status) => {
@@ -78,45 +76,17 @@ export function BoardColumns({
           // A column with nothing in it is left out.
           if (mode === 'empty') return null;
           if (mode === 'rail') {
-            const label = `${STATUS_LABEL[status]}, ${countLabel(list)}`;
-            const rail = (
-              <button
-                type="button"
-                aria-expanded={false}
-                aria-label={`Show ${label}`}
-                title={`Show ${label}`}
-                data-section-head={status}
-                onClick={() => setOpen(status, true)}
-                className={cn(
-                  'flex w-full items-center gap-2 rounded-md bg-fill px-3 py-2.5 text-left font-semibold text-sm outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-ring',
-                  side && 'min-h-48 flex-col px-0 py-3',
-                )}
-              >
-                <StatusDot status={status} />
-                <span className={cn('fact font-normal', side && 'order-first')}>
-                  {sessionCount(list)}
-                </span>
-                <span className={cn(side && '[writing-mode:vertical-rl]')}>
-                  {STATUS_LABEL[status]}
-                </span>
-                <ChevronDown
-                  aria-hidden="true"
-                  className={cn(
-                    'size-4 text-muted-foreground',
-                    side ? 'mt-auto rotate-90' : 'ml-auto -rotate-90',
-                  )}
-                />
-              </button>
-            );
             return (
-              <section
+              <ColumnRail
                 key={status}
-                aria-label={STATUS_LABEL[status]}
-                data-rail={status}
-                className={cn('min-w-0', side && 'sticky top-[calc(var(--bar-h)+0.5rem)]')}
-              >
-                {rail}
-              </section>
+                id={status}
+                name={STATUS_LABEL[status]}
+                count={sessionCount(list)}
+                label={`Show ${STATUS_LABEL[status]}, ${countLabel(list)}`}
+                mark={<StatusDot status={status} />}
+                side={side}
+                onOpen={() => setOpen(status, true)}
+              />
             );
           }
           return (
@@ -126,24 +96,21 @@ export function BoardColumns({
               data-lane={status}
               className="min-w-0"
             >
-              <h2 id={headingId} className="mb-3 flex h-7 items-center gap-2 font-semibold text-sm">
+              <h2
+                id={headingId}
+                className={cn(COLUMN_HEADING, status === 'waiting' && 'text-waiting-ink')}
+              >
                 <StatusDot status={status} />
                 {STATUS_LABEL[status]}
                 <span className="font-normal text-muted-foreground">{countLabel(list)}</span>
                 {quiet && (
-                  <button
-                    type="button"
-                    aria-label={`Fold ${STATUS_LABEL[status]} to a rail`}
+                  <FoldColumn
+                    id={status}
+                    label={`Fold ${STATUS_LABEL[status]} to a rail`}
                     title="Fold to a rail"
-                    data-section-head={status}
-                    onClick={() => setOpen(status, false)}
-                    className="ml-auto grid size-7 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <ChevronDown
-                      aria-hidden="true"
-                      className={cn('size-4', side ? '-rotate-90' : 'rotate-180')}
-                    />
-                  </button>
+                    side={side}
+                    onFold={() => setOpen(status, false)}
+                  />
                 )}
               </h2>
               {grid(status, list)}

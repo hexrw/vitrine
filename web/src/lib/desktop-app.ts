@@ -20,10 +20,10 @@ interface DesktopBridge {
   openSessionFolder: (session: string, place: OpenPlace) => Promise<unknown>;
   /** Opens a file of a session's folder, or shows it there: its path from that folder. */
   showSessionFile: (session: string, file: string, place: FilePlace) => Promise<unknown>;
-  /** What was dropped on the window last, once. */
+  /** The files of the drop that just happened, with their paths, once. */
   droppedFiles: () => Promise<unknown>;
-  /** The content of the nth file of that drop. */
-  readDropped: (drop: number, n: number) => Promise<unknown>;
+  /** The picture (PNG) of the window the person picks in the system's own picker; empty for none. */
+  captureWindow: () => Promise<unknown>;
 }
 
 /** Where a session's folder can be opened, and where a file of it. */
@@ -32,6 +32,9 @@ export type FilePlace = Exclude<OpenPlace, 'terminal'>;
 
 const bridgeOf = (page: object): Partial<DesktopBridge> | undefined =>
   (page as { __VITRINE_DESKTOP_BRIDGE__?: Partial<DesktopBridge> }).__VITRINE_DESKTOP_BRIDGE__;
+
+/** Whether this page is in the desktop app's main window. */
+export const inApp = (page: object): boolean => bridgeOf(page) !== undefined;
 
 /** The folder's part of the bridge in this page (its `window`); null outside the app and in an app older than it. */
 export function desktopBridge(page: object): Pick<DesktopBridge, 'chooseFolder'> | null {
@@ -140,15 +143,32 @@ export const openFile = (
   refused: string,
 ) => outcome(bridgeOf(page)?.showSessionFile?.(session, file, place), refused);
 
+/** Whether this page can have a window's picture taken: not in a browser or an older app. */
+export const canCapture = (page: object): boolean =>
+  typeof bridgeOf(page)?.captureWindow === 'function';
+
 /**
- * Said by the app on the page's window, as a CustomEvent whose detail is a place on the page: files
- * are dragged there now (null: no more), and something was dropped there.
+ * The picture of the window the person picks, null when they pick none; throws the app's sentence
+ * when it cannot be had. Asked at a press alone.
  */
-export const DRAGGING = 'vitrine-dragging';
-export const DROPPED = 'vitrine-dropped';
+export async function captureWindow(page: object, now = new Date()): Promise<File | null> {
+  let said: unknown;
+  try {
+    said = await bridgeOf(page)?.captureWindow?.();
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : 'The app did not say why.');
+  }
+  // Bytes, or a list of them where the web view hands no bytes over.
+  const bytes = said instanceof ArrayBuffer ? said : Array.isArray(said) ? said : [];
+  const picture = new Uint8Array(bytes);
+  if (picture.length === 0) return null;
+  const at = [now.getHours(), now.getMinutes(), now.getSeconds()];
+  const name = `window-${at.map((n) => String(n).padStart(2, '0')).join('')}.png`;
+  return new File([picture], name, { type: 'image/png' });
+}
 
 export interface DroppedFile {
-  /** Its number in the drop, by which its content is asked for. */
+  /** Its place among the files the page was handed. */
   n: number;
   name: string;
   /** Its whole path on this computer. */
@@ -157,56 +177,40 @@ export interface DroppedFile {
   folder: boolean;
 }
 
-export interface Dropped {
-  drop: number;
-  files: DroppedFile[];
-}
-
-/** Whether the app takes the drops on this page: then the browser's own never come. */
-export const takesDrops = (page: object): boolean =>
-  typeof bridgeOf(page)?.droppedFiles === 'function' &&
-  typeof bridgeOf(page)?.readDropped === 'function';
-
-/** The place in one of the two events; null for none. */
-export function placeIn(event: Event): { x: number; y: number } | null {
-  const at = (event as CustomEvent<{ x?: unknown; y?: unknown } | null>).detail;
-  return typeof at?.x === 'number' && typeof at.y === 'number' ? { x: at.x, y: at.y } : null;
-}
+/** Whether the app notes the paths of what is dropped on this page. */
+export const knowsDrops = (page: object): boolean =>
+  typeof bridgeOf(page)?.droppedFiles === 'function';
 
 const isDropped = (f: Partial<DroppedFile> | null): f is DroppedFile =>
-  typeof f?.n === 'number' &&
-  typeof f.name === 'string' &&
+  typeof f?.name === 'string' &&
   typeof f.path === 'string' &&
   f.path.startsWith('/') &&
   typeof f.size === 'number';
 
-/** What was dropped last; null when nothing was, or it has been asked for. */
-export async function droppedFiles(page: object): Promise<Dropped | null> {
-  if (!takesDrops(page)) return null;
-  try {
-    const said = (await bridgeOf(page)?.droppedFiles?.()) as Partial<Dropped> | null;
-    if (typeof said?.drop !== 'number' || !Array.isArray(said.files)) return null;
-    const files = said.files.filter(isDropped).map((f) => ({ ...f, folder: f.folder === true }));
-    return files.length > 0 ? { drop: said.drop, files } : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A dropped file's content; throws the app's sentence when it cannot be had. */
-export async function readDropped(
+/**
+ * The files of the page's own `drop` that the app saw go by, with their paths. The app is asked once
+ * for each drop and names those of the last one, so each is matched with a file the page was handed
+ * by its name and its size; a folder's size is the web view's own idea. One without a match is left
+ * out: the page then has its content, as in a browser.
+ */
+export async function droppedFiles(
   page: object,
-  drop: number,
-  n: number,
-): Promise<Uint8Array<ArrayBuffer>> {
+  given: readonly Pick<File, 'name' | 'size'>[],
+): Promise<DroppedFile[]> {
+  if (!knowsDrops(page)) return [];
   let said: unknown;
   try {
-    said = await bridgeOf(page)?.readDropped?.(drop, n);
-  } catch (error) {
-    throw new Error(typeof error === 'string' ? error : 'The file cannot be read');
+    said = await bridgeOf(page)?.droppedFiles?.();
+  } catch {
+    return [];
   }
-  // Bytes, or a list of them where the web view hands no bytes over.
-  if (said instanceof ArrayBuffer) return new Uint8Array(said);
-  if (Array.isArray(said)) return Uint8Array.from(said as number[]);
-  throw new Error('The file cannot be read');
+  const told = Array.isArray(said) ? said.filter(isDropped) : [];
+  return given.flatMap(({ name, size }, n) => {
+    // A Mac's web view may spell a name's accents in another way than the disk does.
+    const at = told.findIndex(
+      (f) => f.name.normalize() === name.normalize() && (f.folder || f.size === size),
+    );
+    const [found] = at < 0 ? [] : told.splice(at, 1);
+    return found ? [{ ...found, n, folder: found.folder === true }] : [];
+  });
 }

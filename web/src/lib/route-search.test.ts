@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { parseSearchWith } from '@tanstack/react-router';
 import {
   parseImprovementsSearch,
+  parseMapSearch,
   parseRoutinesSearch,
   parseSettingsSearch,
   parseTerminalsSearch,
@@ -66,6 +67,16 @@ describe('the Sessions page search', () => {
     expect(parseTerminalsSearch(read('?project=p-1&ticket=PRJ-1'))).toEqual({});
   });
 
+  test('?new&team= opens it on a team; what is no id is dropped', () => {
+    expect(parseTerminalsSearch(read('?new&team=t-1&project=p-1'))).toEqual({
+      new: true,
+      team: 't-1',
+      project: 'p-1',
+    });
+    expect(parseTerminalsSearch(read('?new&team=a%20b'))).toEqual({ new: true });
+    expect(parseTerminalsSearch(read('?team=t-1'))).toEqual({});
+  });
+
   test('?new&from=github opens it on a repository to clone; another source is dropped', () => {
     expect(parseTerminalsSearch(read('?new&from=github'))).toEqual({ new: true, from: 'github' });
     expect(parseTerminalsSearch(read('?new&from=gitlab'))).toEqual({ new: true });
@@ -113,6 +124,14 @@ describe('the Settings page’s address', () => {
       expect(parseSettingsSearch({ group })).toEqual({});
   });
 
+  test('the saved action whose Run is open; nothing that is no id', () => {
+    expect(parseSettingsSearch({ group: 'desktop', run: 'a1-B_2' })).toEqual({
+      group: 'desktop',
+      run: 'a1-B_2',
+    });
+    for (const run of ['', 'a b', '../x', 3]) expect(parseSettingsSearch({ run })).toEqual({});
+  });
+
   test('the dialog it opens with: the herdr import (the palette’s entry), nothing else', () => {
     expect(parseSettingsSearch({ q: 'herdr', open: 'herdr' })).toEqual({
       q: 'herdr',
@@ -135,5 +154,19 @@ describe('the Improvements page’s address', () => {
     });
     expect(parseImprovementsSearch({ ask: 'delete' })).toEqual({});
     expect(parseImprovementsSearch({ view: 'new', batch: 'ir-xyz', other: 1 })).toEqual({});
+  });
+});
+
+describe('the Map’s address', () => {
+  test('keeps where one looks and who to go to, and drops what is neither', () => {
+    expect(parseMapSearch({ at: '1400,-900,63', to: 's:0a1b-2c' })).toEqual({
+      at: '1400,-900,63',
+      to: 's:0a1b-2c',
+    });
+    expect(parseMapSearch({ to: 'c:mac-1/0a1b' })).toEqual({ to: 'c:mac-1/0a1b' });
+    for (const at of ['', '1,2', '1,2,x', '99999999,0,50', 3]) {
+      expect(parseMapSearch({ at })).toEqual({});
+    }
+    for (const to of ['', 'x:1', 's:', 's:<b>', null]) expect(parseMapSearch({ to })).toEqual({});
   });
 });

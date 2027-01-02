@@ -48,6 +48,7 @@ import { LivePath, type PathLine, pathLine, type Rewound } from './live-path.ts'
 import { claudeDir } from './paths.ts';
 import { clip, redact } from './redact.ts';
 import {
+  isFiller,
   lineOf,
   questionsOf,
   type TranscriptRecord,
@@ -628,6 +629,8 @@ class Builder {
   readonly orphans: string[] = [];
   mode: string | null = null;
   model: string | null = null;
+  /** What wrote the reply being read: a model, or Claude Code itself (`<synthetic>`). */
+  #writer: string | null = null;
   bytes = 0;
 
   constructor(
@@ -748,6 +751,7 @@ class Builder {
           }
           break;
         case 'assistant':
+          this.#writer = r.model;
           if (r.model && r.model !== '<synthetic>') {
             if (this.model && this.model !== r.model) {
               this.note('model', r.model, `model:${offset}`, base(sub));
@@ -756,6 +760,7 @@ class Builder {
           }
           break;
         case 'text': {
+          if (isFiller(this.#writer, r.text)) break;
           const cut = r.text.length > TEXT_CHARS;
           this.put({
             kind: 'text',
@@ -1192,6 +1197,62 @@ function open(path: string, agent: boolean): Reading | null {
   } finally {
     closeSync(fd);
   }
+}
+
+/** How much of a transcript's end a glance at it reads (tailOf). */
+export interface Glance {
+  /** So many items are enough... */
+  items: number;
+  /** ...looked for in this many bytes first, then in twice as many... */
+  least: number;
+  /** ...up to this many; further only while nothing at all was found. */
+  most: number;
+  /** An item worth one of the places; all of them when left out. */
+  counts?: (item: ChatItem) => boolean;
+}
+
+/**
+ * A transcript's newest items, read from its end and not kept: for a look at many sessions at once
+ * (src/core/map/preview.ts), whose readings would push those of the open chats out. Null when the
+ * file cannot be opened. What was rewound is left out.
+ */
+export function tailOf(path: string, { items, least, most, counts }: Glance): ChatItem[] | null {
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch {
+    return null;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    for (let reach = least; ; reach *= 2) {
+      const start = Math.max(0, size - reach);
+      const found = itemsSince(fd, path, start, size).filter((i) => counts?.(i) ?? true);
+      const enough = found.length >= items || (reach >= most && found.length > 0);
+      if (enough || start === 0 || reach >= BUDGET) return found.slice(-items);
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The items whose lines start after `start`, in their order. */
+function itemsSince(fd: number, path: string, start: number, size: number): ChatItem[] {
+  const live = new LivePath(start);
+  const builder = new Builder(false, false, live, basename(path, '.jsonl'));
+  // The line `start` falls into began before it.
+  scanLines(fd, { offset: start, skipping: start > 0 }, size, (line, offset, giant) =>
+    builder.line(line, offset, giant),
+  );
+  live.turn();
+  for (const range of live.ranges) builder.rewound(range);
+  // Gone back to before these bytes, what lies between is not the conversation any more.
+  const { doubt } = live;
+  const since = doubt && lineBefore(fd, doubt.parent, start) !== null ? doubt.before : 0;
+  return [...builder.items.values()]
+    .filter((held) => held.item.pos >= since)
+    .sort(byPlace)
+    .map((held) => held.item);
 }
 
 /** Reads what was written since the last read. False when the file was replaced. */

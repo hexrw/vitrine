@@ -2,12 +2,14 @@
 // send or withdraw one that waits, and a session's answers not delivered yet. The routes are the
 // terminal bridge's, so they carry the terminal token (hostedApi).
 import type {
+  AnswerChangeInput,
   AnswerResponse,
   AnswersResponse,
   AnswerVia,
   DialogAnswerInput,
   DialogAnswerResponse,
   DialogResponse,
+  GivenAnswersResponse,
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { jsonBody } from './client';
@@ -49,6 +51,29 @@ export function useGiveAnswer() {
   return useMutation({
     mutationFn: (input: { question: string; text: string; via: AnswerVia }) =>
       hostedApi<AnswerResponse>('/answers', { method: 'POST', body: jsonBody(input) }),
+    onSettled: refresh,
+  });
+}
+
+/** What the owner answered a session, newest first; refreshed with the session. */
+export const givenQuery = (session: string) =>
+  queryOptions({
+    queryKey: ['session', session, ...ANSWERS_KEY, 'given'],
+    queryFn: ({ signal }) =>
+      hostedApi<GivenAnswersResponse>(`/answers/given?session=${encodeURIComponent(session)}`, {
+        signal,
+      }),
+  });
+
+/** Changes an answer the session has heard, and tells it (GivenAnswer.id; one `id` per press). */
+export function useChangeAnswer() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ question, ...input }: AnswerChangeInput & { question: string }) =>
+      hostedApi<AnswerResponse>(`${path(question)}/change`, {
+        method: 'POST',
+        body: jsonBody(input),
+      }),
     onSettled: refresh,
   });
 }

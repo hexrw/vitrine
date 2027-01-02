@@ -34,6 +34,7 @@ import { OutLink } from '@/components/out-link';
 import { type Shape, StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { ChangeAsked, ChangeRecorded } from '@/features/answers/change-answer';
 import { OwnerBubble } from '@/features/conversation/owner-bubble';
 import { EndNote, ReplyBlock } from '@/features/conversation/reply-block';
 import { StepLine } from '@/features/conversation/step-line';
@@ -44,6 +45,7 @@ import { carryOnPrompt } from '@/lib/after-sleep';
 import { attachmentsIn } from '@/lib/attachments';
 import { type CallFold, foldFiles, foldTook, foldWords } from '@/lib/call-fold';
 import { callFact, callTook, startsOpen, tailOf } from '@/lib/call-line';
+import { askedRecords } from '@/lib/change-answer';
 import { languageOfCall, prettyJson, readParts } from '@/lib/code';
 import type { SentPrompt } from '@/lib/conversation';
 import { diffLines, foldDiff } from '@/lib/diff-lines';
@@ -200,7 +202,9 @@ export function PromptBubble({
         ) : wakeUp ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <AlarmClock aria-hidden="true" className="size-3.5" />
-            {CHAT.wakeUp(here(wakeUp.asked), here(wakeUp.due))}
+            {wakeUp.limit
+              ? CHAT.limitCarryOn(here(wakeUp.asked))
+              : CHAT.wakeUp(here(wakeUp.asked), here(wakeUp.due))}
           </p>
         ) : carryOn ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
@@ -593,16 +597,27 @@ function Todos({ todos }: { todos: NonNullable<ChatCallItem['todos']> }) {
   );
 }
 
-function Questions({ questions }: { questions: NonNullable<ChatCallItem['questions']> }) {
+/** The question tool's name as Claude Code calls it (src/cli/mcp.ts). */
+const ASK_OWNER = 'mcp__vitrine__ask_owner';
+
+function Questions({
+  questions,
+  change,
+}: {
+  questions: NonNullable<ChatCallItem['questions']>;
+  /** Change answer, under the answer of the question at this place. */
+  change?: (n: number) => ReactNode;
+}) {
   return (
     <dl className="grid gap-2.5">
-      {questions.map((q) => (
+      {questions.map((q, n) => (
         <div key={q.question} className="grid gap-0.5">
           <dt className="font-semibold">{q.question}</dt>
           <dd className={cn(q.answer ? 'text-foreground' : 'text-muted-foreground')}>
             {q.answer ?? CHAT.call.notAnswered}
             {q.notes && <span className="text-muted-foreground"> · {q.notes}</span>}
           </dd>
+          {q.answer && change && <dd>{change(n)}</dd>}
         </div>
       ))}
     </dl>
@@ -747,7 +762,15 @@ function CallDetails({
       }
       break;
     case 'question':
-      if (item.questions) parts.push(<Questions key="q" questions={item.questions} />);
+      if (item.questions) {
+        parts.push(
+          <Questions
+            key="q"
+            questions={item.questions}
+            change={(n) => <ChangeAsked sessionId={sessionId} call={item.id} n={n} />}
+          />,
+        );
+      }
       break;
     case 'other':
       if (item.body) {
@@ -763,6 +786,11 @@ function CallDetails({
         );
       }
       parts.push(out);
+      if (item.name === ASK_OWNER) {
+        parts.push(
+          <ChangeRecorded key="answers" sessionId={sessionId} ids={askedRecords(item.output)} />,
+        );
+      }
       break;
     default:
       parts.push(out);

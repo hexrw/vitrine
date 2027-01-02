@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Play } from 'lucide-react';
 import { useId, useState } from 'react';
 import { ApiError, api, jsonBody } from '@/api/client';
+import { GROUP_HEADING } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Spinner } from '@/components/ui/spinner';
@@ -76,7 +77,7 @@ export function SqlPanel() {
   return (
     <div className="grid gap-4">
       <div className="grid gap-2">
-        <label htmlFor={id} className="font-semibold text-sm">
+        <label htmlFor={id} className={GROUP_HEADING}>
           Statement
         </label>
         <Textarea
@@ -109,7 +110,7 @@ export function SqlPanel() {
       </div>
 
       <section aria-labelledby={`${id}-examples`} className="grid gap-2">
-        <h2 id={`${id}-examples`} className="text-muted-foreground text-xs">
+        <h2 id={`${id}-examples`} className={GROUP_HEADING}>
           Examples
         </h2>
         <div className="flex flex-wrap gap-1.5">
@@ -135,7 +136,7 @@ export function SqlPanel() {
           Result
         </h2>
         {error ? (
-          <div role="alert" className="border-y py-2 text-sm">
+          <div role="alert" className="card px-3 py-2 text-sm">
             <p className="font-semibold text-destructive">
               {error instanceof ApiError && error.status === 504
                 ? 'The query ran past its time limit and was stopped'

@@ -20,9 +20,16 @@ import type {
   SDKToolProgressMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { limitInfoOf, windowName } from '../core/agent/limits.ts';
-import { type AutoAcceptPolicy, type AutoVerdict, autoVerdict } from '../core/auto-accept.ts';
+import {
+  type AutoAcceptPolicy,
+  type AutoVerdict,
+  autoVerdict,
+  ruleOf,
+} from '../core/auto-accept.ts';
+import { SDK_WAITS } from '../core/hosted.ts';
+import { type LimitStop, streamStop } from '../core/limit-stop.ts';
 import { clip, redact } from '../core/redact.ts';
-import { toolAction } from '../core/transcript.ts';
+import { isFiller, toolAction } from '../core/transcript.ts';
 import {
   ELICIT_ANSWER_MS,
   ELICIT_CONTENT_CHARS,
@@ -31,6 +38,8 @@ import {
   elicitUrl,
   NO_EXPIRY,
 } from '../shared/elicitation.ts';
+import { modelName } from '../shared/model-name.ts';
+import { refusalOf, refusedWords } from '../shared/refusal.ts';
 import type {
   AutoAcceptRule,
   ChatAnswer,
@@ -104,6 +113,8 @@ export const CLOSED = {
   restart: 'Cut off by a restart',
   /** An MCP server's question only: the session daemon declined it. */
   timeout: `Nobody answered within ${ELICIT_ANSWER_MS / 1000} seconds: declined`,
+  /** The choice after a refusal only: the session daemon closed it. */
+  undecided: 'Nobody chose in time: the turn ended with the refusal',
 } as const;
 /** The chat's line for an MCP server's question nobody answered in time. */
 export const inputDeclined = (server: string): string =>
@@ -151,6 +162,17 @@ export interface SdkLive {
   readonly made: number;
   /** A message of this turn said why it failed: its result says it no second time. */
   readonly failed: boolean;
+  /** When Claude Code was last refused for want of a login; null once it answered since. */
+  readonly login: number | null;
+  /** The plan limit last said to refuse; null once it is said to let through again. */
+  readonly spent: SDKRateLimitInfo | null;
+  /** The turn's last message when it says that a limit refused the request: its uuid. */
+  readonly refused: string | null;
+  /**
+   * The plan limit that stopped it (src/core/limit-stop.ts); null when its last turn went on or
+   * ended another way, undefined while no turn was heard.
+   */
+  readonly stop: LimitStop | null | undefined;
   readonly mode: string | null;
   readonly model: string | null;
   readonly commands: readonly string[];
@@ -184,6 +206,10 @@ export const sdkLive = (sessionId: string): SdkLive => ({
   lines: [],
   made: 0,
   failed: false,
+  login: null,
+  spent: null,
+  refused: null,
+  stop: undefined,
   mode: null,
   model: null,
   commands: [],
@@ -217,6 +243,7 @@ export function sdkLiveState(state: SdkLive, now: number): ChatLiveState {
       model: state.model,
       commands: [...state.commands],
       pending: state.held.length,
+      ...(state.login === null ? {} : { login: { at: state.login } }),
       ...(state.queued ? { queuedCount: state.queued.count } : {}),
       ...(state.queued?.messages ? { queued: [...state.queued.messages] } : {}),
     },
@@ -280,13 +307,14 @@ function system(
           (c): c is string => typeof c === 'string' && !inTerminal.has(c) && !NOT_OFFERED.has(c),
         )
         .slice(0, COMMANDS);
+      const going = onward(state);
       const same =
         state.sessionId === sessionId &&
         state.mode === mode &&
         state.model === model &&
         state.commands.length === commands.length &&
         state.commands.every((c, i) => c === commands[i]);
-      return same ? state : { ...state, sessionId, mode, model, commands };
+      return same ? going : { ...going, sessionId, mode, model, commands };
     }
     case 'status': {
       const next = {
@@ -326,6 +354,15 @@ function system(
       const text = words(message.content.trim(), COMMAND_CHARS);
       if (!text) return state;
       return withLine(state, { level: 'info', about: 'command', code: null, text }, now);
+    }
+    // Another model answers in the place of the one that refused: what that one began is taken back.
+    case 'model_refusal_fallback': {
+      const text = words(message.content.trim()) || 'Another model answers: the first one refused';
+      return withLine(
+        message.scope === 'local' ? state : unfinishedGone(state),
+        { level: 'info', about: 'message', code: 'refusal', text },
+        now,
+      );
     }
     case 'api_retry': {
       const seconds = Math.max(1, Math.round(message.retry_delay_ms / 1000));
@@ -492,7 +529,9 @@ function finished(state: SdkLive, message: SDKAssistantMessage, now: number): Sd
   if (!parent) {
     const replaced: readonly string[] = message.supersedes ?? [];
     next = {
-      ...state,
+      ...onward(state),
+      refused: message.error === 'rate_limit' ? message.uuid : null,
+      login: message.error === 'authentication_failed' ? now : null,
       turn: true,
       thinking: null,
       messages: state.messages.filter((m) => !m.uuid || !replaced.includes(m.uuid)),
@@ -503,7 +542,8 @@ function finished(state: SdkLive, message: SDKAssistantMessage, now: number): Sd
     const type = str(block?.type);
     if (!block || !type) continue;
     if (type === 'text' && !parent) {
-      next = wholeText(next, message, str(block.text) ?? '', i, now);
+      const words = str(block.text) ?? '';
+      if (!isFiller(message.message.model, words)) next = wholeText(next, message, words, i, now);
     } else if (type === 'tool_use' || type === 'server_tool_use' || type === 'mcp_tool_use') {
       next = wholeCall(next, block, parent, now);
     }
@@ -619,6 +659,10 @@ const RESULTS: Record<Exclude<SDKResultMessage['subtype'], 'success'>, string> =
   error_max_structured_output_retries: 'Stopped: it gave no answer in the form asked for',
 };
 
+/** A turn goes on: what stopped the one before is over. */
+const onward = (state: SdkLive): SdkLive =>
+  state.stop === null && state.refused === null ? state : { ...state, stop: null, refused: null };
+
 /** No turn runs: nothing is written, thought or waited for, and a call with no end never got one. */
 const settled = (state: SdkLive): SdkLive => ({
   ...state,
@@ -646,6 +690,7 @@ function turnOver(state: SdkLive, message: SDKResultMessage, now: number): SdkLi
     // Messages wait: the next turn follows with nothing more sent, and nothing says it started.
     turn: (message.queued_turn_count ?? 0) > 0,
     failed: false,
+    stop: state.refused ? streamStop(state.spent, state.refused, now) : null,
   };
   const reason = message.terminal_reason;
   if (reason === 'aborted_streaming' || reason === 'aborted_tools') {
@@ -674,9 +719,13 @@ function turnOver(state: SdkLive, message: SDKResultMessage, now: number): SdkLi
   );
 }
 
-function limit(state: SdkLive, said: SDKRateLimitInfo, now: number): SdkLive {
+function limit(before: SdkLive, said: SDKRateLimitInfo, now: number): SdkLive {
   const info = limitInfoOf(said);
-  if (!info || info.status === 'allowed') return state;
+  if (!info) return before;
+  const again = (before.spent?.rateLimitType ?? null) === info.rateLimitType;
+  const spent = info.status === 'rejected' ? said : again ? null : before.spent;
+  const state = spent === before.spent ? before : { ...before, spent };
+  if (info.status === 'allowed') return state;
   const name = info.rateLimitType ? `, ${windowName(info.rateLimitType).label}` : '';
   const used = info.usedPercent === null ? 'nearly used' : `${Math.round(info.usedPercent)}% used`;
   const line = {
@@ -772,6 +821,8 @@ export interface SdkAuto {
   /** The session's folder. */
   cwd: string | null;
   home?: string;
+  /** The owner allowed this very call after it was declined (src/core/refusals.ts): it runs at once. */
+  granted?: (tool: string, input: Record<string, unknown>) => boolean;
 }
 
 /** An answer to give back to the SDK, beside the next state. Null: no such request (any more). */
@@ -791,6 +842,8 @@ export function sdkVerdict(
   auto: SdkAuto,
 ): AutoVerdict {
   const { tool, input } = request;
+  // A rule that asks for a person had one.
+  if (auto.granted?.(tool, input)) return { accept: true, rule: ruleOf(tool), waitMs: 0 };
   const verdict = autoVerdict({ tool, input, cwd: auto.cwd }, auto.policy, auto.session, auto.home);
   if (!verdict.accept) return verdict;
   if (request.matchedAskRule) {
@@ -908,7 +961,50 @@ export function holdSdkElicitation(
   return step(state, { ...state, held }, now);
 }
 
-/** An MCP server's question has this time from now on. */
+/**
+ * Holds Claude Code's own question after a model refused to answer (kind `refusal`) as a card. Only
+ * a person answers it. Its time is as an MCP server's question's: the daemon closes it at `until`
+ * unless it holds it for the card.
+ */
+export function holdSdkRefusal(
+  state: SdkLive,
+  asked: SdkHeld,
+  now: number,
+  until = asked.arrivedAt + ELICIT_ANSWER_MS,
+): SdkStep {
+  if (state.held.some((h) => h.request.id === asked.requestId)) {
+    return timeSdkElicitation(state, asked.requestId, until, now);
+  }
+  const refusal = refusalOf(asked.input);
+  const said = (text: string | null) => (text ? redact(text) : null);
+  const request: ChatRequest = {
+    id: asked.requestId,
+    sessionId: state.sessionId,
+    kind: 'refusal',
+    tool: refusal.model ?? 'Claude',
+    target: null,
+    detail: null,
+    suggestions: [],
+    questions: null,
+    plan: null,
+    mode: state.mode,
+    at: asked.arrivedAt,
+    until,
+    source: 'sdk',
+    arrivedAt: asked.arrivedAt,
+    refusal: { ...refusal, guidance: said(refusal.guidance), notice: said(refusal.notice) },
+  };
+  const held = [...state.held, { request, input: asked.input, suggestions: [] }].sort(
+    (a, b) => a.request.at - b.request.at,
+  );
+  return step(state, { ...state, held }, now);
+}
+
+/** What a session waits for while `held` is its oldest request, as Claude's live file would say it. */
+export const sdkWaitsFor = (held: Pick<ChatRequest, 'kind' | 'tool'>): string =>
+  held.kind === 'refusal' ? refusedWords(modelName(held.tool)) : SDK_WAITS;
+
+/** An MCP server's question, or one after a refusal, has this time from now on. */
 export function timeSdkElicitation(
   state: SdkLive,
   requestId: string,
@@ -916,12 +1012,16 @@ export function timeSdkElicitation(
   now: number,
 ): SdkStep {
   const known = state.held.find((h) => h.request.id === requestId)?.request;
-  if (known?.kind !== 'elicitation' || known.until === until) return { state, events: [] };
+  if (!known || !isTimed(known.kind) || known.until === until) return { state, events: [] };
   const held = state.held.map((h) =>
     h.request === known ? { ...h, request: { ...known, until } } : h,
   );
   return step(state, { ...state, held }, now);
 }
+
+/** The kinds the daemon closes by itself when no server says that it shows them. */
+const isTimed = (kind: ChatRequest['kind']): boolean =>
+  kind === 'elicitation' || kind === 'refusal';
 
 /** The state without a held request, which ended so. */
 function over(
@@ -1013,6 +1113,38 @@ export function answerSdkElicitation(
   return { ...over(state, held, { how: 'answered', answer }, now), result };
 }
 
+/** The dialog's own answer, as the SDK takes it. */
+export type SdkDialogResult = Extract<
+  SdkAnswerResult,
+  { behavior: 'completed' } | { behavior: 'cancelled' }
+>;
+
+const REFUSAL_RESULT: Record<Extract<ChatAnswer, { kind: 'refusal' }>['choice'], SdkDialogResult> =
+  {
+    fallback: { behavior: 'completed', result: 'retry_fallback' },
+    edit: { behavior: 'completed', result: 'edit_prompt' },
+    leave: { behavior: 'cancelled' },
+  };
+
+/** The owner's choice after a model refused. ChatAnswerError for an answer of another kind. */
+export function answerSdkRefusal(
+  state: SdkLive,
+  requestId: string,
+  given: ChatAnswer,
+  now: number,
+): SdkStep & { result: SdkDialogResult | null } {
+  const held = state.held.find((h) => h.request.id === requestId);
+  if (!held) return { state, events: [], result: null };
+  // An older page draws it as a permission: its Deny leaves it.
+  const choice = given.kind === 'deny' ? 'leave' : given.kind === 'refusal' ? given.choice : null;
+  const result = choice && Object.hasOwn(REFUSAL_RESULT, choice) ? REFUSAL_RESULT[choice] : null;
+  if (!choice || !result) {
+    throw new ChatAnswerError('this request takes one of its own choices: reload the page');
+  }
+  const answer: ChatAnswer = { kind: 'refusal', choice };
+  return { ...over(state, held, { how: 'answered', answer }, now), result };
+}
+
 /** The wait is over and nobody answered: accepted once, by the setting's rule. */
 export function acceptSdkRequest(
   state: SdkLive,
@@ -1056,7 +1188,12 @@ export function closeSdkRequest(
   const held = state.held.find((h) => h.request.id === requestId);
   if (!held) return { state, events: [] };
   const { kind, tool, until } = held.request;
-  if (why === 'elsewhere' && kind === 'elicitation' && now >= until - ELICIT_SLACK_MS) {
+  const late = why === 'elsewhere' && now >= until - ELICIT_SLACK_MS;
+  // The turn's own error, which follows, is in the chat already.
+  if (late && kind === 'refusal') {
+    return over(state, held, { how: 'expired', answer: null, why: CLOSED.undecided }, now);
+  }
+  if (late && kind === 'elicitation') {
     const line = {
       level: 'info',
       about: 'message',

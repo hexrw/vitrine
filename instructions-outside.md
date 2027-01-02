@@ -1,0 +1,1 @@
+Vitrine, the owner's local board of Claude Code sessions, has a page for this one. Before you say a login, a code, a token, an app or a tool is missing, run `vitrine access "<what you need>"`. To show your work, or when they say "Vitrine" or "show me": the `vitrine` skill. The rest: `vitrine --help`.

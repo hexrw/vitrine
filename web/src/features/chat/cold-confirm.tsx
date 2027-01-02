@@ -18,8 +18,9 @@ import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { usePageActions } from '@/features/palette/page-actions';
 import { useNow } from '@/hooks/use-now';
-import { coldWords, sendReadsContext } from '@/lib/context';
+import { coldWords } from '@/lib/context';
 import { COLD } from '@/lib/glossary-context';
+import { sendReadsContext } from '@/lib/sends-context';
 
 /** The owner's settings for asking (Settings, Sessions). */
 export function useColdRule(): ColdRule {
@@ -135,7 +136,7 @@ export function useColdConfirm(
       <fieldset
         aria-label={COLD.confirmName}
         data-cold-confirm=""
-        className="absolute inset-x-0 bottom-full z-10 mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-input bg-popover py-1.5 pr-3 text-sm shadow-(--lift-shadow)"
+        className="absolute inset-x-0 bottom-full z-10 mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-input bg-popover py-1.5 pr-3 text-sm shadow-(--lift-shadow)"
       >
         <span className="grid w-(--chat-gutter) shrink-0 place-items-center">
           <StateShape shape="waiting" />

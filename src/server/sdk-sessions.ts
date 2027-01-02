@@ -12,9 +12,12 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { type LimitInfo, limitInfoOf } from '../core/agent/limits.ts';
 import { type Db, storeVersion } from '../core/db.ts';
-import { runningSdk, SDK_WAITS } from '../core/hosted.ts';
+import { runningSdk } from '../core/hosted.ts';
+import type { LimitStop } from '../core/limit-stop.ts';
 import { homeDir } from '../core/paths.ts';
+import { markSdkSessions } from '../core/sdk-mark.ts';
 import { followLive } from '../core/sessions.ts';
 import { timed } from '../core/timed.ts';
 import { call, DaemonConnection, DaemonError, hello } from '../daemon/client.ts';
@@ -26,6 +29,7 @@ import {
   type ServerMessage,
 } from '../daemon/protocol.ts';
 import { ELICIT_ANSWER_MS, NO_EXPIRY } from '../shared/elicitation.ts';
+import { REFUSAL_DIALOG } from '../shared/refusal.ts';
 import { RESTART_FIRST } from '../shared/start-options.ts';
 import type {
   AutoAcceptRule,
@@ -38,13 +42,21 @@ import type {
   SdkRelayed,
   SdkState,
 } from '../shared/types.ts';
-import { ChatAnswerError, type ChatLive, ENDED_MS, type SdkSource } from './chat-live.ts';
+import {
+  ChatAnswerError,
+  type ChatLive,
+  ENDED_MS,
+  type HeldCall,
+  type SdkSource,
+} from './chat-live.ts';
 import {
   acceptSdkRequest,
   answerSdkElicitation,
+  answerSdkRefusal,
   answerSdkRequest,
   closeSdkRequest,
   holdSdkElicitation,
+  holdSdkRefusal,
   holdSdkRequest,
   keepSdkRequest,
   readSdkMessage,
@@ -56,6 +68,7 @@ import {
   sdkLive,
   sdkLiveState,
   sdkRequestOf,
+  sdkWaitsFor,
   settleSdk,
   timeSdkElicitation,
 } from './sdk-live.ts';
@@ -100,6 +113,8 @@ export interface SdkSessionsOptions {
   auto?: (session: { id: string; cwd: string }) => SdkAuto | null;
   /** A request was accepted by itself: keep it, say so (as a hook's input, and the rule). */
   onAuto?: (input: Record<string, unknown>, rule: AutoAcceptRule) => void;
+  /** What a session's stream said of a plan limit, and when it said so. */
+  onLimit?: (limit: LimitInfo, at: number) => void;
   /** Where the requests kept for a person are remembered between runs of the server. */
   keptFile?: string;
   now?: () => number;
@@ -196,6 +211,12 @@ export class SdkSessions {
 
   /** One subscription per record that runs through the SDK, as the daemon wrote them; no more. */
   follow(): void {
+    // Before the version is read: its own write is no reason to look again.
+    try {
+      markSdkSessions(this.#context.db, this.#context.now());
+    } catch (error) {
+      console.error('vitrine: the sessions through the Agent SDK could not be marked:', error);
+    }
     try {
       // Read before the records: a write in between has them read again.
       const read = { version: storeVersion(this.#context.db), at: performance.now() };
@@ -213,6 +234,14 @@ export class SdkSessions {
     } catch (error) {
       console.error('vitrine: the sessions through the Agent SDK could not be read:', error);
     }
+  }
+
+  /**
+   * The plan limit that stopped this session, from its stream; null when its last turn says
+   * otherwise, undefined when nothing was heard of one (asleep, in a terminal, not followed yet).
+   */
+  limitStop(id: string): LimitStop | null | undefined {
+    return this.#followed.get(id)?.limitStop;
   }
 
   /** The server stops: the daemon keeps the sessions and what they ask. */
@@ -274,6 +303,10 @@ class Subscription implements SdkSource {
     this.#status = { word: 'idle', at: context.now() };
     this.#place();
     void this.#connect();
+  }
+
+  get limitStop(): LimitStop | null | undefined {
+    return this.over ? undefined : this.#live.stop;
   }
 
   // -------------------------------------------------------- the connection
@@ -434,7 +467,11 @@ class Subscription implements SdkSource {
   #read({ seq, at, message }: SdkRelayed): void {
     if (seq <= this.#seq) return;
     this.#seq = seq;
-    this.#take(readSdkMessage(this.#live, message as SDKMessage, at));
+    const heard = message as SDKMessage;
+    this.#take(readSdkMessage(this.#live, heard, at));
+    if (heard.type !== 'rate_limit_event') return;
+    const limit = limitInfoOf(heard.rate_limit_info);
+    if (limit) this.#guard('a plan limit', () => this.#c.onLimit?.(limit, at));
   }
 
   #state(said: SdkState): void {
@@ -449,6 +486,15 @@ class Subscription implements SdkSource {
     if (held.kind === 'elicitation') {
       const until = this.#canHold ? NO_EXPIRY : undefined;
       this.#take(holdSdkElicitation(this.#live, held, this.#c.now(), until));
+      this.#claim(held);
+      return;
+    }
+    // Claude Code's own dialogs: the daemon asks for the one this build draws, a newer one may hold
+    // another. That one is left alone, and closed by the daemon in its time.
+    if (held.kind === 'dialog') {
+      if (held.tool !== REFUSAL_DIALOG) return;
+      const until = this.#canHold ? NO_EXPIRY : undefined;
+      this.#take(holdSdkRefusal(this.#live, held, this.#c.now(), until));
       this.#claim(held);
       return;
     }
@@ -576,7 +622,7 @@ class Subscription implements SdkSource {
         pid: this.#pid,
         cwd: this.#cwd,
         status: word,
-        waitingFor: oldest ? SDK_WAITS : null,
+        waitingFor: oldest ? sdkWaitsFor(oldest) : null,
         statusAt: this.#status.at,
       });
     }
@@ -647,8 +693,11 @@ class Subscription implements SdkSource {
 
   async answer(requestId: string, given: ChatAnswer): Promise<ChatAnswerResponse> {
     const asked = this.requests().find((r) => r.id === requestId);
-    const answered = asked?.kind === 'elicitation' ? answerSdkElicitation : answerSdkRequest;
-    const apply: Apply = (state, now) => answered(state, requestId, given, now);
+    const apply: Apply = (state, now) => {
+      if (asked?.kind === 'elicitation') return answerSdkElicitation(state, requestId, given, now);
+      if (asked?.kind === 'refusal') return answerSdkRefusal(state, requestId, given, now);
+      return answerSdkRequest(state, requestId, given, now);
+    };
     const { result } = apply(this.#live, this.#c.now());
     if (!result) return this.#gone(requestId);
     if (this.#answering.has(requestId)) {
@@ -675,6 +724,14 @@ class Subscription implements SdkSource {
     this.#c.kept.add(requestId);
     this.#take(keepSdkRequest(this.#live, requestId, this.#c.now()));
     return true;
+  }
+
+  callOf(requestId: string): HeldCall | null {
+    const held = this.#live.held.find((h) => h.request.id === requestId);
+    if (!held || held.request.kind === 'elicitation' || held.request.kind === 'refusal') {
+      return null;
+    }
+    return { tool: held.request.tool, input: held.input, cwd: this.#cwd };
   }
 
   /** A countdown for each held request the setting accepts, from when it reached the daemon. */

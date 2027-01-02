@@ -4,7 +4,7 @@
 // menu, on the owner's prompts of a session Vitrine runs. features/branch/ draws them.
 import { type ColdRule, coldSend, DEFAULT_COLD_RULE } from '@shared/cold-send';
 import { rewindBlock } from '@shared/rewind-now';
-import type { ChatItem, HostedSession } from '@shared/types';
+import type { ChatItem, HostedSession, SdkFilesPreview } from '@shared/types';
 import { coldWords } from './context';
 import { ROW_MENU } from './glossary-menus';
 import { BRANCH, REWIND } from './glossary-terminal';
@@ -54,16 +54,38 @@ export function rewindRefusal(session: RewindOf): string | null {
   return block ? REWIND.blocked[block] : null;
 }
 
-/** Why Claude Code's own menu cannot open now: it needs a terminal that runs, and is free. */
-export function restoreRefusal(session: RewindOf): string | null {
-  if (session.backing === 'chat') return REWIND.noTerminal;
-  return session.state === 'running' ? rewindRefusal(session) : REWIND.asleep;
+/**
+ * Why files cannot be put back now. In a terminal it is Claude Code's own menu, which needs one that
+ * runs and is free. Without a terminal the running session is asked, which a session daemon from
+ * before `restoresFiles` cannot do.
+ */
+export function restoreRefusal(session: RewindOf, restoresFiles = false): string | null {
+  if (session.state !== 'running') return REWIND.asleep;
+  if (session.backing === 'chat' && !restoresFiles) return REWIND.olderDaemon;
+  return rewindRefusal(session);
+}
+
+/** How the files a restore changes are counted: "3 files: 12 lines come back, 4 go". */
+export function restoreCount(
+  files: Pick<Extract<SdkFilesPreview, { can: true }>, 'count' | 'insertions' | 'deletions'>,
+): string {
+  const { count, insertions, deletions } = files;
+  return REWIND.files.counted(count, insertions, deletions);
 }
 
 /** The menu of one message in the chat. */
 export function messageMenu(
   item: ChatItem,
-  { daemon, hosted = null }: { daemon: boolean; hosted?: RewindOf | null },
+  {
+    daemon,
+    hosted = null,
+    restoresFiles = false,
+  }: {
+    daemon: boolean;
+    hosted?: RewindOf | null;
+    /** The session daemon can put files back in a session without a terminal. */
+    restoresFiles?: boolean;
+  },
 ): MenuEntry<MessageAction>[] {
   // Its own prompts only, in a session Vitrine runs: there is one to go on in the copy.
   const own = item.kind === 'prompt' && !item.sentBy ? hosted : null;
@@ -86,12 +108,13 @@ export function messageMenu(
           disabled: daemon ? rewindRefusal(own) : ROW_MENU.noDaemon,
         }
       : null,
-    own
+    // Claude Code's own menu lists the prompts itself; asked for one prompt's files, it needs its id.
+    own && (point || own.backing !== 'chat')
       ? {
           id: 'restoreFiles',
           label: REWIND.restore,
           group: 'organise',
-          disabled: daemon ? restoreRefusal(own) : ROW_MENU.noDaemon,
+          disabled: daemon ? restoreRefusal(own, restoresFiles) : ROW_MENU.noDaemon,
         }
       : null,
     said ? { id: 'copyText', label: ROW_MENU.copyText, group: 'copy' } : null,

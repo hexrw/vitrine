@@ -3,10 +3,14 @@
 // changed them for the owner's `todoExpiryDays`, and purged once closed for the trash's
 // retention. The hooks read what changed for a session from here too.
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { pausedItself } from '../shared/routine-check.ts';
 import { clockText } from '../shared/time-format.ts';
 import type {
   ActionRecord,
+  AnswerFixed,
+  AnswerGone,
   HostedState,
+  LongCharterPart,
   QuestionRecord,
   RecordAuthor,
   SessionStatus,
@@ -23,9 +27,12 @@ import { carryOnPayload, getCarryOn, heldCarryOns } from './after-sleep-store.ts
 import { goneSessions, isHeld, undeliveredAnswers, waitingCounts } from './answers.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { refOf } from './card.ts';
+import { answerFixed } from './changed-answers.ts';
 import { atomic, type Db } from './db.ts';
 import { givenTitles } from './given-titles.ts';
 import { getHosted } from './hosted.ts';
+import { memoryName, openProposals } from './long/memory.ts';
+import { shareProposals } from './long/share.ts';
 import { notShown } from './moves.ts';
 import {
   createRecord,
@@ -35,6 +42,7 @@ import {
   updateRecord,
   versionCounts,
   type WriteOptions,
+  wentOnAt,
 } from './records.ts';
 import { clip } from './redact.ts';
 import { createReminder, dueReminders, timePrefs } from './reminders.ts';
@@ -242,9 +250,30 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
     now,
   ).map((item) => ({ ...item, session: { ...item.session, gone: gone.get(item.session.id) } }));
   const all = todoItems(db, records, times, now);
+  // An open question whose session's folder is gone: its answer reaches nobody, which its card says.
+  const lost =
+    view === 'open'
+      ? goneSessions(
+          db,
+          records.filter((r) => r.kind === 'question').map((r) => r.sessionId),
+        )
+      : new Map<string, AnswerGone>();
+  for (const { session, record } of all) {
+    if (record.kind === 'question' && lost.get(session.id) === 'folder') session.gone = 'folder';
+  }
+  // An answered question says whether its answer can still be changed.
+  const fixedOf = new Map<string, AnswerFixed | null>();
+  const listed =
+    view === 'open'
+      ? all.filter((i) => i.laterUntil == null)
+      : all.map((i) =>
+          i.record.kind === 'question' && i.record.state === 'answered'
+            ? { ...i, fixed: answerFixed(db, i.record, fixedOf) }
+            : i,
+        );
   return {
     view,
-    items: all.filter((i) => i.laterUntil == null),
+    items: listed,
     ...(view === 'open'
       ? {
           later: all
@@ -286,12 +315,12 @@ function routineWaiting(
       ...of,
       key: `proposed:${r.id}`,
       kind: 'proposed',
-      why: `${by} proposed it. ${whenWords(r, prefs, now)}, in ${r.cwd}.`,
+      why: `${whenWords(r, prefs, now)}, in ${r.cwd}. ${by} proposed it.`,
       at: r.createdAt,
       ...(r.createdBy === 'session' && r.createdByRef ? { sessionId: r.createdByRef } : {}),
     };
   }
-  if (r.state === 'paused' && r.pausedWhy === 'failures') {
+  if (r.state === 'paused' && pausedItself(r.pausedWhy)) {
     const last = runsOf(db, r.id, 10).find((x) => x.outcome === 'failed' || x.outcome === 'limit');
     return {
       ...of,
@@ -320,9 +349,64 @@ function routineWaiting(
   };
 }
 
+/** What a proposed text of a charter is, before it (src/core/long/memory.ts). */
+const PROPOSED: Readonly<Record<LongCharterPart, string>> = {
+  words: 'Your words, for its charter',
+  purpose: 'What it is for',
+  bounds: 'Its bounds',
+  idle: 'When nothing is left',
+};
+
+/** The changes long-living sessions proposed for their charters. */
+function charterWaiting(db: Db): TodoAutomation[] {
+  const elsewhere = notShown(db);
+  return openProposals(db).flatMap(({ memory, text }): TodoAutomation[] => {
+    const { sessionId, hostedId } = memory;
+    if (!sessionId || elsewhere.has(sessionId)) return [];
+    const title =
+      (hostedId ? getHosted(db, hostedId)?.title : null) ?? getSession(db, sessionId)?.name;
+    return [
+      {
+        key: `charter:${text.id}`,
+        kind: 'charter',
+        title: title ?? 'A session',
+        why: `${PROPOSED[text.part]}: “${clip(text.text, NOTE_SHOWN)}”`,
+        at: text.at,
+        textId: text.id,
+        sessionId,
+        ...(hostedId ? { hostedId } : {}),
+      },
+    ];
+  });
+}
+
+/** The lessons that could be shared with the other sessions of their project. */
+function lessonsWaiting(db: Db): TodoAutomation[] {
+  const elsewhere = notShown(db);
+  return shareProposals(db).flatMap(({ memory, row, why }): TodoAutomation[] => {
+    const { sessionId, hostedId, routineId } = memory;
+    const memoryOf = routineId ?? sessionId;
+    if (!memoryOf || (sessionId && elsewhere.has(sessionId))) return [];
+    return [
+      {
+        key: `lesson:${row.id}`,
+        kind: 'lesson',
+        title: memoryName(db, memory.id) ?? 'A session',
+        why: `“${clip(row.rule, NOTE_SHOWN)}”${why ? ` ${why}` : ''}`,
+        at: row.updatedAt,
+        lessonId: row.id,
+        memoryOf,
+        ...(routineId ? { routineId } : {}),
+        ...(sessionId ? { sessionId } : {}),
+        ...(hostedId ? { hostedId } : {}),
+      },
+    ];
+  });
+}
+
 /**
  * What Vitrine does by itself and that waits for the owner, newest first: routines
- * (routineWaiting), wake-ups held and carry-ons held. Read from what is stored; each leaves once it
+ * (routineWaiting), wake-ups held, carry-ons held, proposals for a charter and lessons to share. Read from what is stored; each leaves once it
  * is acted on, here, on its own page or from the command.
  */
 export function automationWaiting(db: Db, now = Date.now()): TodoAutomation[] {
@@ -360,13 +444,15 @@ export function automationWaiting(db: Db, now = Date.now()): TodoAutomation[] {
         why: heldWords(e.why, facts, (ms) => clockText(ms, prefs)),
       };
     }),
+    ...charterWaiting(db),
+    ...lessonsWaiting(db),
   ].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
 }
 
 /**
  * The owner's Leave it, by the entry's key: a missed run becomes skipped, a held carry-on is
  * cancelled. False when nothing of that key waits, and for a kind whose own acts end it (Decline,
- * Resume, a wake-up's Cancel).
+ * Resume, a wake-up's Cancel, a proposal's Drop).
  */
 export function leaveAutomation(db: Db, key: string, now = Date.now()): boolean {
   const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
@@ -389,14 +475,34 @@ export function leaveAutomation(db: Db, key: string, now = Date.now()): boolean 
 export function todoCounts(db: Db, now = Date.now()): TodoCounts {
   // Those of a session that has moved to another computer are not among the open ones either.
   const elsewhere = notShown(db);
+  // Taken from the open ones that hold a session up, so one it went on without is not among them.
+  const quiet = wentOnIds(db);
   return {
     reminders: dueReminders(db).length,
     automation: automationWaiting(db, now).length,
     improvements: todoImprovements(db).length,
-    later: [...putOffs(db).values()].filter(
-      (off) => off.until !== null && !elsewhere.has(off.sessionId),
+    later: [...putOffs(db)].filter(
+      ([id, off]) => off.until !== null && !elsewhere.has(off.sessionId) && !quiet.has(id),
     ).length,
   };
+}
+
+/** The open questions their sessions went on without. */
+function wentOnIds(db: Db): Set<string> {
+  return new Set(
+    db
+      .select({ id: t.workRecords.id })
+      .from(t.workRecords)
+      .where(
+        and(
+          eq(t.workRecords.kind, 'question'),
+          isNull(t.workRecords.closedAt),
+          isNotNull(wentOnAt),
+        ),
+      )
+      .all()
+      .map((r) => r.id),
+  );
 }
 
 /** Records as To do items, with their sessions; records of sessions the board lacks are left out. */

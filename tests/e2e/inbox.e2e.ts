@@ -5,10 +5,16 @@
 // strip on its page, and an info never toasts; 390 px. It leaves the Inbox empty and every
 // setting at its default.
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
-import type { HostedSession, InboxResponse, InboxSend } from '../../src/shared/types.ts';
+import type {
+  HostedSession,
+  HostedSessionsResponse,
+  InboxResponse,
+  InboxSend,
+} from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { keysReady } from './keys.ts';
 import { resetState } from './reset.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -84,14 +90,13 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   await expect(row(page, 'Deployed the shop to staging')).toContainText('×2');
   await expect(row(page, 'CI is red on main')).toContainText(SESSIONS.cart.name);
 
-  // The first line under the bar, two lines of words in 46 px, the list 440 px wide; the newest is
+  // The first line under the bar, two lines of words in 56 px, the list 440 px wide; the newest is
   // current on arrival, its text beside the list, and stays unread until the person comes to it.
   const first = await page.locator('[data-inbox-row]').first().boundingBox();
   expect(first?.y ?? 999).toBeLessThanOrEqual(80);
-  expect(Math.round(first?.height ?? 0)).toBe(46);
+  expect(Math.round(first?.height ?? 0)).toBe(56);
   const list = await page
-    .locator('[data-list-detail="beside"] [data-slot="resizable-panel"]')
-    .first()
+    .locator('[data-list-detail="beside"] [data-slot="list-panel"]')
     .boundingBox();
   expect(Math.round(list?.width ?? 0)).toBe(440);
   await expect(detail(page)).toContainText('A note about the search');
@@ -111,6 +116,7 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   await expect(
     detail(page).getByRole('link', { name: `SHOP-42 ${SESSIONS.cart.name}` }),
   ).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: 'Open the session' })).toBeVisible();
   await expect(badge(page)).toHaveText('Unread in Inbox: 3');
 
   // Dismissed, it leaves; Undo in the toast brings it back as it was, then it goes again.
@@ -130,7 +136,9 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   await expect(badge(page)).toHaveText('Unread in Inbox: 2');
 
   // A kind muted: a note sent now is not kept.
-  await page.getByRole('button', { name: 'A note about the search: more' }).click();
+  await row(page, 'A note about the search')
+    .getByRole('button', { name: /: more$/ })
+    .click();
   await page.getByRole('menuitem', { name: 'Mute “Note”' }).click();
   await expect(page.getByText('Muted “Note”')).toBeVisible();
   const muted = await send(request, { title: 'Not kept', session: SESSIONS.search.id });
@@ -327,8 +335,52 @@ test('several folded into one: opened, each it names is a link to its own page',
   await expect(named.getByRole('listitem')).toHaveCount(2);
   await expect(named.getByRole('link')).toHaveCount(1);
   await expect(detail(page)).toContainText('and 8 more');
+  // One that came several times says when it last did.
+  await expect(detail(page)).toContainText(/Last .*, first .*, 10 times/);
   await named.getByRole('link', { name: 'Held: the cart' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}$`));
+});
+
+test('in a narrow pane an open notice stands under its line and says nothing the line says', async ({
+  page,
+  request,
+}) => {
+  await empty(request);
+  // Longer than the line is wide, and as long as a notice's title may be.
+  const title =
+    'The checkout tests have failed on every branch since the coupon was changed, the release branch and the docs among them';
+  await send(request, {
+    title,
+    kind: 'problem',
+    body: 'What is left:\n- the coupon\n- the total',
+    session: SESSIONS.checkout.id,
+  });
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto('/inbox');
+  const line = row(page, title);
+  await expect(page.locator('[data-list-detail="under"]')).toBeVisible();
+  await expect(detail(page)).toHaveCount(0);
+  await line.locator('[data-inbox-row]').click();
+  const open = line.locator('[data-inbox-detail]');
+  await expect(open).toBeVisible();
+  // The line's title is whole now, so the detail's is for a screen reader alone.
+  const words = line.locator('[data-line-words]');
+  expect((await words.boundingBox())?.height ?? 0).toBeGreaterThan(30);
+  expect((await open.getByRole('heading', { name: title }).boundingBox())?.width ?? 0).toBe(1);
+  // Whose it is stands on the line: the detail has the button, and no second link.
+  await expect(line.locator('[data-inbox-second]')).toContainText(SESSIONS.checkout.name);
+  await expect(open.getByRole('link')).toHaveCount(0);
+  await expect(open.getByRole('button', { name: 'Open the session' })).toBeVisible();
+  // Its points are a list; it came once, so its time stands alone.
+  await expect(open.getByRole('listitem')).toHaveText(['the coupon', 'the total']);
+  await expect(open).not.toContainText('Last');
+  // Dismiss is the detail's while it is open, and the line's again once it is closed.
+  const quick = line.getByRole('button', { name: `Dismiss: ${title}` });
+  await expect(quick).toHaveCount(0);
+  await line.locator('[data-inbox-row]').click();
+  await expect(open).toHaveCount(0);
+  await expect(quick).toHaveCount(1);
+  await empty(request);
 });
 
 test('a day’s quiet notices are one line with a count, the last; opened, every notice in it', async ({
@@ -571,8 +623,6 @@ test('finished work reads without opening the session: its last words in full, w
     }),
   );
   await page.route(/\/api\/hosted-sessions$/, async (route) => {
-    const answer = await route.fetch();
-    const list = await answer.json();
     const one: HostedSession = {
       id: 'h-cart',
       title: 'Fix the cart',
@@ -597,10 +647,10 @@ test('finished work reads without opening the session: its last words in full, w
       viewers: 0,
       project: null,
     };
-    await route.fulfill({
-      response: answer,
-      json: { ...list, sessions: [one, ...(list.sessions ?? [])] },
-    });
+    await changeAnswer<HostedSessionsResponse>(route, (list) => ({
+      ...list,
+      sessions: [one, ...list.sessions],
+    }));
   });
   await page.route('**/api/hosted-sessions/h-cart/replies', (route) =>
     route.fulfill({
@@ -751,7 +801,12 @@ test('by session: a heading each, dismissed together with Undo; a muted session�
   await page.goto(`/inbox?session=${cart}`);
   await expect(page.locator('li[data-notification]')).toHaveCount(2);
   await expect(page.locator('[data-inbox-only]')).toContainText(SESSIONS.cart.name);
-  await detail(page).getByRole('button', { name: 'Mute this session' }).click();
+  // The mutes are in the menu, the detail's as the line's.
+  await expect(detail(page).getByRole('button', { name: /^(Mute|Keep)/ })).toHaveCount(0);
+  await detail(page)
+    .getByRole('button', { name: /: more$/ })
+    .click();
+  await page.getByRole('menuitem', { name: 'Mute this session' }).click();
   await expect(page.getByText('Muted this session')).toBeVisible();
   const before = await badge(page).textContent();
   await send(request, { title: 'Cart, step three', key: 'three', session: cart });

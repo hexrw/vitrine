@@ -41,7 +41,7 @@ pub struct Request {
     pub whole: Option<String>,
 }
 
-/// What the owner wants of the app's notifications (Settings, Desktop app).
+/// What the owner wants of the app's notifications (Settings, Notifications).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Notify {
@@ -50,6 +50,44 @@ pub struct Notify {
     pub answers: bool,
     /// One names the session alone.
     pub hide: bool,
+}
+
+/// A notification as the server made it (`SystemNotice` in src/shared/types.ts).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Made {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub body: String,
+    /// The path of the session's picture on the server.
+    pub picture: Option<String>,
+    /// Those of one group stack.
+    pub group: String,
+    /// A newer one with the same word takes the older one's place.
+    pub replaces: String,
+    /// It waits for an answer, and is over with it.
+    pub urgent: bool,
+    pub sound: bool,
+    /// The page a click opens.
+    pub to: String,
+    pub actions: Vec<Action>,
+}
+
+/// A button the server put on one.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+}
+
+/// The notifications the server made for this app, and which still wait for an answer
+/// (`DesktopNotices`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Making {
+    pub show: Vec<Made>,
+    /// None while the server does not know yet.
+    pub open: Option<Vec<String>>,
 }
 
 /// The sessions at work: all of them counted, the latest active named.
@@ -72,6 +110,8 @@ pub struct Waiting {
     pub resting: Vec<String>,
     /// None from a server older than the app's notifications.
     pub notify: Option<Notify>,
+    /// None from a server that makes none: the app then works out its own (notices.rs).
+    pub notices: Option<Making>,
     /// The shortcut the owner set for the panel; None for the app's own, and from an older server.
     #[serde(rename = "panelShortcut")]
     pub shortcut: Option<String>,
@@ -85,6 +125,20 @@ pub struct Waiting {
     /// How many allowed requests of sessions wait to be done here (system/work.rs).
     #[serde(default)]
     pub work: usize,
+    /// Another word once the person's saved actions are others (system/menu.rs); None for none.
+    #[serde(default)]
+    pub saved: Option<String>,
+}
+
+/// One of the person's saved actions (`DesktopAction` in src/shared/types.ts).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Saved {
+    pub id: String,
+    pub name: String,
+    /// It has inputs, which a page asks for.
+    pub asks: bool,
+    /// Why its last run failed; None when it did not.
+    pub failed: Option<String>,
 }
 
 /// What the last look at the server gave.
@@ -141,13 +195,16 @@ pub fn count(seen: &Seen) -> Option<usize> {
     }
 }
 
-/// What a click on a row does. Everything here shows something or quits the app; nothing answers.
+/// What a click on a row does. All but one of these show something or quit the app; nothing answers
+/// a session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     /// Opens this page of the server in the main window.
     Page(String),
     Panel,
     Capture,
+    /// Runs the person's saved action of this id.
+    Run(String),
     Open,
     Quit,
 }
@@ -160,6 +217,7 @@ impl Act {
             Act::Page(path) => format!("tray:{path}"),
             Act::Panel => "tray:panel".into(),
             Act::Capture => "tray:capture".into(),
+            Act::Run(id) => format!("tray:run:{id}"),
             Act::Open => "tray:open".into(),
             Act::Quit => "tray:quit".into(),
         }
@@ -173,7 +231,10 @@ impl Act {
             "open" => Some(Act::Open),
             "quit" => Some(Act::Quit),
             path if path.starts_with('/') => Some(Act::Page(path.into())),
-            _ => None,
+            other => {
+                let id = other.strip_prefix("run:").filter(|id| is_id(id))?;
+                Some(Act::Run(id.into()))
+            }
         }
     }
 }
@@ -194,6 +255,8 @@ pub enum Row {
 /// The most sessions that ask, and that work, by name; the menu says how many more there are.
 const ASKING: usize = 10;
 const WORKING: usize = 5;
+/// The most saved actions; the server names no more.
+const SAVED: usize = 5;
 /// The most of a title and of a project's name, in characters: a menu is as wide as its widest row.
 const TITLE: usize = 48;
 const PROJECT: usize = 24;
@@ -202,8 +265,9 @@ const PROJECT: usize = 24;
 const TAKEN: &str = "The shortcut is taken by another program";
 const NEVER: &str = "Wayland gives programs no shortcut";
 
-/// The menu's rows. `panel`, `capture`: how the shortcut of each is with this app.
-pub fn rows(seen: &Seen, panel: &Keys, capture: &Keys) -> Vec<Row> {
+/// The menu's rows. `panel`, `capture`: how the shortcut of each is with this app. `saved`: the
+/// person's saved actions.
+pub fn rows(seen: &Seen, panel: &Keys, capture: &Keys, saved: &[Saved]) -> Vec<Row> {
     let mut rows = match seen {
         Seen::Down => vec![said("Vitrine is not running")],
         Seen::Older => vec![said("Update Vitrine to see here what waits on you")],
@@ -215,6 +279,13 @@ pub fn rows(seen: &Seen, panel: &Keys, capture: &Keys) -> Vec<Row> {
     rows.extend(small("Needs you panel", act, panel));
     if captures(seen) {
         rows.extend(small("Quick capture", Some(Act::Capture), capture));
+    }
+    // The server hands out what is run, so there is none without it.
+    if matches!(seen, Seen::Now(_)) && !saved.is_empty() {
+        rows.push(Row::Split);
+        rows.push(said("Actions"));
+        rows.extend(saved.iter().take(SAVED).flat_map(runs));
+        rows.push(Row::Split);
     }
     rows.push(does("Open Vitrine".into(), Act::Open));
     rows.push(does("Quit Vitrine".into(), Act::Quit));
@@ -258,6 +329,27 @@ fn status(now: &Waiting) -> Vec<Row> {
     rows.push(said(&format!("Working: {}", now.working.total)));
     let working = now.working.sessions.iter().take(WORKING);
     rows.extend(working.map(|session| leads_to(session, None)));
+    rows
+}
+
+/// A saved action's row, and under it why its last run failed. One with inputs opens the page that
+/// asks for them, which the dots say.
+fn runs(action: &Saved) -> Vec<Row> {
+    let name = cut(&action.name, TITLE);
+    let (text, act) = if action.asks {
+        let page = format!("/settings?group=desktop&run={}", action.id);
+        (format!("{name}…"), Act::Page(page))
+    } else {
+        (name, Act::Run(action.id.clone()))
+    };
+    let mut rows = vec![Row::Line {
+        text,
+        act: is_id(&action.id).then_some(act),
+        keys: None,
+    }];
+    if let Some(why) = &action.failed {
+        rows.push(said(&format!("Failed: {}", cut(why, TITLE))));
+    }
     rows
 }
 
@@ -381,6 +473,10 @@ mod tests {
 
     fn ours() -> Keys {
         Keys::Ours("Ctrl+Option+K".into())
+    }
+
+    fn rows(seen: &Seen, panel: &Keys, capture: &Keys) -> Vec<Row> {
+        super::rows(seen, panel, capture, &[])
     }
 
     /// The rows as text and act; "-" for a separator.
@@ -593,6 +689,48 @@ mod tests {
     }
 
     #[test]
+    fn the_saved_actions_run_at_a_click_or_ask_on_a_page_first() {
+        let action = |id: &str, name: &str, asks, failed: Option<&str>| Saved {
+            id: id.into(),
+            name: name.into(),
+            asks,
+            failed: failed.map(String::from),
+        };
+        let mut saved = vec![
+            action("a1", "Say the address", false, Some("Safari is not open.")),
+            action("a2", "Show a folder", true, None),
+            action("../x", "Odd", false, None),
+        ];
+        let quiet = now(0, vec![], vec![]);
+        let shown = |seen: &Seen, saved: &[Saved]| {
+            read(&super::rows(seen, &Keys::Unasked, &Keys::Unasked, saved))
+        };
+        let menu = shown(&quiet, &saved);
+        let from = menu.iter().position(|row| row.0 == "Actions").unwrap();
+        let wanted = [
+            line("Actions", None),
+            line("Say the address", Some("tray:run:a1")),
+            line("Failed: Safari is not open.", None),
+            line(
+                "Show a folder…",
+                Some("tray:/settings?group=desktop&run=a2"),
+            ),
+            line("Odd", None),
+            line("-", None),
+            line("Open Vitrine", Some("tray:open")),
+        ];
+        assert_eq!(menu[from..from + wanted.len()], wanted);
+        assert_eq!(menu[from - 1], line("-", None));
+        // Nothing runs without the server, nor from one that does not list them.
+        for seen in [Seen::Down, Seen::Older] {
+            assert!(shown(&seen, &saved).iter().all(|row| row.0 != "Actions"));
+        }
+        saved.extend((0..9).map(|n| action(&format!("b{n}"), "More", false, None)));
+        let menu = shown(&quiet, &saved);
+        assert_eq!(menu.iter().filter(|row| row.0 == "More").count(), 2);
+    }
+
+    #[test]
     fn what_the_notifications_need_is_read_beside_it() {
         let said = r#"{"count":1,
             "asking":[{"id":"a","hostedId":"h","project":null,"title":"Bake","kind":"permission",
@@ -637,12 +775,21 @@ mod tests {
         for act in [
             Act::Page("/sessions/abc".into()),
             Act::Panel,
+            Act::Run("abc".into()),
             Act::Open,
             Act::Quit,
         ] {
             assert_eq!(Act::of(&act.id()), Some(act));
         }
-        for id in ["reload", "back", "tray:", "tray:allow", "panel"] {
+        for id in [
+            "reload",
+            "back",
+            "tray:",
+            "tray:allow",
+            "panel",
+            "tray:run:",
+            "tray:run:../x",
+        ] {
             assert_eq!(Act::of(id), None, "{id}");
         }
     }

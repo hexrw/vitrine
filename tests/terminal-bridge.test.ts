@@ -296,6 +296,10 @@ describe('starting from the board', () => {
       const res = await create({ cwd, ...body });
       expect(res.status).toBe(201);
       const { session } = (await res.json()) as HostedSessionResponse;
+      // Named, it is the session's ticket from its first moment, whatever it starts with.
+      const { sessions } = (await (await api('')).json()) as HostedSessionsResponse;
+      const named = body.ticket === undefined ? [] : ['TKS-41'];
+      expect(sessions.find((s) => s.id === session.id)?.tickets).toEqual(named);
       const file = join(cwd, 'claude.args');
       // The shell makes the file before anything is written to it.
       const args = await until(() => {

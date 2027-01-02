@@ -12,6 +12,7 @@ import { DaysField } from '@/components/days-field';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { KindIcon } from '@/components/kind-icon';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { GROUP, GROUP_HEADING, GROUP_NOTE } from '@/components/page-group';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,15 +31,17 @@ import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { onlyOnMac } from '@/features/remote/caller';
 import { OnMac } from '@/features/remote/on-mac';
+import { WorktreeGroup } from '@/features/worktrees/worktree-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago, bytes } from '@/lib/format';
 import { REMOVE_FOR_GOOD } from '@/lib/glossary';
+import { LOAD } from '@/lib/glossary-load';
 import { groupOf, isItemKind, KIND_LABEL } from '@/lib/kinds';
 import { RESTORE_COMMAND, share, topGroups } from '@/lib/storage';
 import { cn } from '@/lib/utils';
+import { MachineLoadView } from './machine-load';
 
-const HEADING = 'type-section';
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
@@ -53,7 +56,7 @@ function groupName(group: StorageGroup, by: 'kind' | 'project' | 'session'): Rea
       <Link
         to="/p/$id"
         params={{ id: group.key }}
-        className="text-foreground no-underline hover:underline"
+        className="text-foreground no-underline hover:underline phone:inline-block phone:max-w-full phone:truncate phone:py-3 phone:align-top"
       >
         {group.label ?? group.key}
       </Link>
@@ -63,7 +66,7 @@ function groupName(group: StorageGroup, by: 'kind' | 'project' | 'session'): Rea
     <Link
       to="/s/$id"
       params={{ id: group.key }}
-      className="text-foreground no-underline hover:underline"
+      className="text-foreground no-underline hover:underline phone:inline-block phone:max-w-full phone:truncate phone:py-3 phone:align-top"
     >
       {group.label ?? <span className="text-muted-foreground">Unnamed session</span>}
     </Link>
@@ -81,13 +84,14 @@ function BarList({
   whole: number;
 }) {
   const max = Math.max(...groups.map((g) => g.bytes), 1);
-  if (groups.length === 0) return <p className="text-muted-foreground text-sm">Nothing stored.</p>;
+  if (groups.length === 0)
+    return <p className="card px-3 py-2.5 text-muted-foreground text-sm">Nothing stored.</p>;
   return (
-    <ol className="min-w-0 border-t">
+    <ol className={cn(GROUP, 'min-w-0')}>
       {groups.map((g) => (
         <li
           key={g.key}
-          className="grid min-h-(--row-h) min-w-0 grid-cols-[minmax(0,1fr)_4rem_4.5rem_2.25rem] items-center gap-x-3 text-sm"
+          className="grid min-h-(--row-h) min-w-0 grid-cols-[minmax(0,1fr)_4rem_4.5rem_2.25rem] items-center gap-x-3 px-2 text-sm"
         >
           <span className="min-w-0 truncate">
             {groupName(g, by)}
@@ -95,7 +99,7 @@ function BarList({
           </span>
           <span aria-hidden="true">
             <span
-              className="block h-[2px] bg-mark-quiet"
+              className="block h-1 rounded-full bg-mark-quiet"
               style={{ width: `${Math.max(1.5, (g.bytes / max) * 100)}%` }}
             />
           </span>
@@ -108,16 +112,17 @@ function BarList({
 }
 
 function Largest({ items, now }: { items: readonly StorageItem[]; now: number }) {
-  if (items.length === 0) return <p className="py-1 text-muted-foreground">Nothing stored yet.</p>;
+  if (items.length === 0)
+    return <p className="card px-3 py-2.5 text-muted-foreground">Nothing stored yet.</p>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[40rem] table-fixed text-sm">
+    <div className="card overflow-x-auto">
+      <table className="page-table w-full min-w-[36rem] table-fixed text-sm">
         <caption className="sr-only">The largest items, largest first</caption>
         <colgroup>
-          <col className="w-[46%]" />
-          <col className="w-[32%]" />
-          <col className="w-[11%]" />
-          <col className="w-[11%]" />
+          <col className="w-[42%]" />
+          <col className="w-[31%]" />
+          <col className="w-[13%]" />
+          <col className="w-[14%]" />
         </colgroup>
         <thead>
           <tr className="h-7 border-b text-muted-foreground text-xs">
@@ -147,7 +152,7 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
                   {item.trashed ? (
                     <Link
                       to="/trash"
-                      className="min-w-0 truncate text-foreground no-underline hover:underline"
+                      className="min-w-0 truncate text-foreground no-underline hover:underline phone:py-3"
                     >
                       {item.title ?? KIND_LABEL[item.kind]}
                     </Link>
@@ -156,7 +161,7 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
                       to="/s/$id"
                       params={{ id: item.sessionId }}
                       hash={`item-${item.itemId}`}
-                      className="min-w-0 truncate text-foreground no-underline hover:underline"
+                      className="min-w-0 truncate text-foreground no-underline hover:underline phone:py-3"
                     >
                       {item.title ?? KIND_LABEL[item.kind]}
                     </Link>
@@ -198,8 +203,8 @@ function Retention({ settings }: { settings: AppSettings }) {
     });
   const videoDays = settings.videoRetentionDays ?? null;
   return (
-    <div className="border-t pt-1">
-      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1">
+    <div className="card divide-y">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 px-3 py-2">
         <div className="min-w-0 flex-[1_1_18rem]">
           <Label htmlFor={trashId} className="font-normal text-sm">
             Keep trashed items for
@@ -216,7 +221,7 @@ function Retention({ settings }: { settings: AppSettings }) {
           }
         />
       </div>
-      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 px-3 py-2">
         <div className="min-w-0 flex-[1_1_18rem]">
           <Label htmlFor={`${videoId}-on`} className="font-normal text-sm">
             Move old videos to the trash
@@ -322,7 +327,7 @@ export function StoragePage() {
   const settings = useQuery(settingsQuery).data?.settings;
 
   return (
-    <PageFrame crumb="Storage and backup" underBoard={false}>
+    <PageFrame crumb="Storage and backup" underBoard={false} ground="grouped">
       <PageTitle>Storage and backup</PageTitle>
       {error ? (
         <EmptyState icon={HardDrive} title="The storage could not be measured">
@@ -330,12 +335,18 @@ export function StoragePage() {
         </EmptyState>
       ) : !data ? (
         <div role="status" aria-label="Measuring the storage" className="grid gap-4">
-          <Skeleton className="h-10 w-full max-w-3xl" />
-          <Skeleton className="h-64 w-full" />
+          <Skeleton className="h-10 w-full max-w-3xl rounded-xl" />
+          <Skeleton className="h-64 w-full rounded-xl" />
         </div>
       ) : (
         <StorageBody data={data} settings={settings} now={now} />
       )}
+      <section aria-labelledby="machine-load" className="mt-5">
+        <h2 id="machine-load" className={GROUP_HEADING}>
+          {LOAD.title}
+        </h2>
+        <MachineLoadView />
+      </section>
     </PageFrame>
   );
 }
@@ -355,7 +366,7 @@ function StorageBody({
   return (
     <>
       {/* The page's one large figure is all of it; what it is made of follows on the line. */}
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-3">
         <p className="font-semibold text-lg tabular-nums">{bytes(total)}</p>
         <dl className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           {[
@@ -376,7 +387,7 @@ function StorageBody({
       </div>
       {(data.archivedSessions ?? 0) > 0 && (
         // Where removing for good is found: the archived sessions, listed on the board.
-        <p className="mt-1 text-muted-foreground text-sm" data-archived-sessions="">
+        <p className="mt-1 px-3 text-muted-foreground text-sm" data-archived-sessions="">
           {REMOVE_FOR_GOOD.storage(data.archivedSessions ?? 0)}{' '}
           <Link to="/everything" search={{ hidden: true }}>
             {REMOVE_FOR_GOOD.storageLink}
@@ -384,45 +395,51 @@ function StorageBody({
         </p>
       )}
 
-      <div className="mt-6 grid grid-cols-1 items-start gap-x-8 gap-y-6 lg:grid-cols-3">
-        <section aria-labelledby="storage-kind" className="min-w-0">
-          <h2 id="storage-kind" className={cn(HEADING, 'mb-1')}>
-            By kind
-          </h2>
-          <BarList groups={data.byKind.filter((g) => g.bytes > 0)} by="kind" whole={stored} />
-        </section>
-        <section aria-labelledby="storage-project" className="min-w-0">
-          <h2 id="storage-project" className={cn(HEADING, 'mb-1')}>
-            By project
-          </h2>
-          <BarList groups={topGroups(data.byProject, 6)} by="project" whole={stored} />
-        </section>
-        <section aria-labelledby="storage-session" className="min-w-0">
-          <h2 id="storage-session" className={cn(HEADING, 'mb-1')}>
-            By session
-          </h2>
-          <BarList groups={data.bySession.slice(0, 8)} by="session" whole={stored} />
-          {data.bySession.length > 8 && (
-            <p className="mt-1 text-muted-foreground text-xs">
-              The 8 largest of {data.bySession.length} sessions with files.
-            </p>
-          )}
-        </section>
+      {/* By the page's own width, not the window's: the sessions list may stand beside it. */}
+      <div className="@container mt-4">
+        <div className="grid grid-cols-1 items-start gap-x-5 gap-y-5 @2xl:grid-cols-2 @5xl:grid-cols-3">
+          <section aria-labelledby="storage-kind" className="min-w-0">
+            <h2 id="storage-kind" className={GROUP_HEADING}>
+              By kind
+            </h2>
+            <BarList groups={data.byKind.filter((g) => g.bytes > 0)} by="kind" whole={stored} />
+          </section>
+          <section aria-labelledby="storage-project" className="min-w-0">
+            <h2 id="storage-project" className={GROUP_HEADING}>
+              By project
+            </h2>
+            <BarList groups={topGroups(data.byProject, 6)} by="project" whole={stored} />
+          </section>
+          <section aria-labelledby="storage-session" className="min-w-0">
+            <h2 id="storage-session" className={GROUP_HEADING}>
+              By session
+            </h2>
+            <BarList groups={data.bySession.slice(0, 8)} by="session" whole={stored} />
+            {data.bySession.length > 8 && (
+              <p className={cn(GROUP_NOTE, 'mt-1.5')}>
+                The 8 largest of {data.bySession.length} sessions with files.
+              </p>
+            )}
+          </section>
+        </div>
       </div>
 
-      <section aria-labelledby="storage-largest" className="mt-8">
-        <h2 id="storage-largest" className={cn(HEADING, 'mb-1')}>
+      <section aria-labelledby="storage-largest" className="mt-5">
+        <h2 id="storage-largest" className={GROUP_HEADING}>
           Largest items
         </h2>
         <Largest items={data.largest} now={now} />
       </section>
 
-      <div className="mt-8 grid grid-cols-1 items-start gap-x-6 gap-y-8 xl:grid-cols-2">
+      {/* Not in Vitrine's own folder, but where a person looks for what takes space. */}
+      <WorktreeGroup sizes now={now} className="mt-5" />
+
+      <div className="mt-5 grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <section aria-labelledby="storage-cleanup">
-          <h2 id="storage-cleanup" className={cn(HEADING, 'mb-1')}>
+          <h2 id="storage-cleanup" className={GROUP_HEADING}>
             Cleanup
           </h2>
-          <div className="grid grid-cols-1 gap-3 border-t pt-2 text-sm">
+          <div className="card grid grid-cols-1 gap-3 p-3 text-sm">
             <p>
               Emptying the trash now frees{' '}
               <strong className="font-semibold">{bytes(data.cleanup.trashBytes)}</strong> (
@@ -462,10 +479,10 @@ function StorageBody({
         </section>
 
         <section aria-labelledby="storage-backup">
-          <h2 id="storage-backup" className={cn(HEADING, 'mb-1')}>
+          <h2 id="storage-backup" className={GROUP_HEADING}>
             Backup
           </h2>
-          <div className="grid grid-cols-1 gap-3 border-t pt-2 text-sm">
+          <div className="card grid grid-cols-1 gap-3 p-3 text-sm">
             <p>
               One archive of the database and every stored file, about {bytes(total)}. It is safe to
               download while the server runs.
@@ -486,7 +503,7 @@ function StorageBody({
                 backup in Downloads; <Phrase>--force</Phrase> replaces a store in use and keeps it
                 aside.
               </p>
-              <div className="flex items-center gap-2 rounded-md bg-(--code-bg) py-1 pr-1 pl-3">
+              <div className="flex items-center gap-2 rounded-lg bg-(--code-bg) py-1 pr-1 pl-3">
                 <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs">
                   {RESTORE_COMMAND}
                 </code>
@@ -497,11 +514,11 @@ function StorageBody({
         </section>
       </div>
 
-      <section aria-labelledby="storage-retention" className="mt-8 max-w-3xl">
-        <h2 id="storage-retention" className={cn(HEADING, 'mb-1')}>
+      <section aria-labelledby="storage-retention" className="mt-5 max-w-3xl">
+        <h2 id="storage-retention" className={GROUP_HEADING}>
           Retention
         </h2>
-        {settings ? <Retention settings={settings} /> : <Skeleton className="h-24" />}
+        {settings ? <Retention settings={settings} /> : <Skeleton className="h-24 rounded-xl" />}
       </section>
     </>
   );

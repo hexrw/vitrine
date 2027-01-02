@@ -287,6 +287,7 @@ describe('what a tick does', () => {
     ['the day’s scheduled spend reached: held', { daySpent: 25 }, { do: 'hold', why: 'day-spend' }],
     ['three woken sessions work: waits', { runningNow: 3 }, { do: 'wait', why: 'at-once' }],
     ['six went out in ten minutes: waits', { startedLast10: 6 }, { do: 'wait', why: 'starts' }],
+    ['this machine under load: waits', { gate: 'load' }, { do: 'wait', why: 'load' }],
   ];
 
   for (const [name, over, want] of table) {

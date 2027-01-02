@@ -8,6 +8,7 @@ import type {
   HostedBranchRequest,
   HostedBranchResponse,
   HostedFoldersResponse,
+  HostedFreshResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
   HostedRepliesResponse,
@@ -21,57 +22,29 @@ import type {
   HostedStartResponse,
   HostedTicketSearchResponse,
   HostedTicketsResponse,
-  HostedTokenResponse,
   HostedWorktreeCreate,
   HostedWorktreeResponse,
+  SdkFilesPreview,
+  SdkFilesRestored,
+  SdkFilesRestoreInput,
   SessionAskResponse,
   SessionAsksResponse,
+  SessionContextParts,
   StartOptionsResponse,
   TicketSourceName,
 } from '@shared/types';
-import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { laterView } from '@/lib/later-view';
-import { ApiError, api, type Fetch, jsonBody } from './client';
+import { ApiError, jsonBody } from './client';
+import { hostedApi } from './hosted-api';
 
-let token: Promise<string> | null = null;
-
-/** The terminal token: asked once per page; `fresh` asks again (after the server refused it). */
-export function terminalToken(fresh = false): Promise<string> {
-  if (fresh || !token) {
-    const asked = api<HostedTokenResponse>('/api/hosted-sessions/token').then((r) => r.token);
-    token = asked;
-    asked.catch(() => {
-      if (token === asked) token = null;
-    });
-  }
-  return token;
-}
-
-const wrongToken = (error: unknown) =>
-  error instanceof ApiError && error.status === 403 && /terminal token/.test(error.message);
-
-/** A call to /api/hosted-sessions<path> with the token; a token the server no longer takes is asked for again once. */
-export function hostedApi<T>(path: string, init: RequestInit = {}, send?: Fetch): Promise<T> {
-  return bridgeApi<T>(`/api/hosted-sessions${path}`, init, send);
-}
-
-/**
- * A call to an endpoint behind the terminal bridge's checks (hosted sessions, the helper, Jira
- * connections) with the token; a token the server no longer takes is asked for again once.
- */
-export async function bridgeApi<T>(url: string, init: RequestInit = {}, send?: Fetch): Promise<T> {
-  const call = async (fresh: boolean) => {
-    const headers = new Headers(init.headers);
-    headers.set('X-Vitrine-Token', await terminalToken(fresh));
-    return api<T>(url, { ...init, headers }, send);
-  };
-  try {
-    return await call(false);
-  } catch (error) {
-    if (wrongToken(error)) return call(true);
-    throw error;
-  }
-}
+export { bridgeApi, hostedApi, terminalToken } from './hosted-api';
 
 export const HOSTED_KEY = ['hosted-sessions'] as const;
 
@@ -298,6 +271,34 @@ export function useBranchHosted() {
   });
 }
 
+/** Starts a new session that reads this one's newest handoff (docs/compaction.md, "Start fresh"). */
+export function useStartFresh() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ref: string) =>
+      hostedApi<HostedFreshResponse>(`/${encodeURIComponent(ref)}/fresh`, post({})),
+    onSuccess: (made) => patchList(client, made.session),
+    onSettled: (made) => {
+      void client.invalidateQueries({ queryKey: HOSTED_KEY });
+      // The page of the one before names it now.
+      if (made) void client.invalidateQueries({ queryKey: ['session', made.from] });
+    },
+  });
+}
+
+/**
+ * What fills a session's context, as Claude Code counts it; for a session that cannot be asked, why.
+ * Asked again as its turn starts or ends (`status`): asking costs nothing.
+ */
+export const contextPartsQuery = (session: Pick<HostedSession, 'id' | 'state' | 'status'>) =>
+  queryOptions({
+    queryKey: ['hosted-context', session.id, session.state, session.status],
+    queryFn: ({ signal }) =>
+      hostedApi<SessionContextParts>(`/${encodeURIComponent(session.id)}/context`, { signal }),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  });
+
 const asksKey = (ref: string) => ['session-asks', ref];
 
 /** What a session was asked (Ask), the newest first; read each second while one is answered. */
@@ -345,6 +346,28 @@ export function useRestoreFiles() {
   return useMutation({
     mutationFn: (id: string) =>
       hostedApi<HostedSessionResponse>(`/${encodeURIComponent(id)}/restore-files`, post({})),
+  });
+}
+
+/** What Restore files would change in a session without a terminal: asked anew each time. */
+export const restorePreviewQuery = (id: string, at: string) =>
+  queryOptions({
+    queryKey: ['hosted-restore', id, at],
+    queryFn: ({ signal }) =>
+      hostedApi<SdkFilesPreview>(
+        `/${encodeURIComponent(id)}/sdk/files?at=${encodeURIComponent(at)}`,
+        { signal },
+      ),
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
+
+/** Puts back the files that were shown; refused when they are not those any more. */
+export function useRestoreShown(id: string) {
+  return useMutation({
+    mutationFn: (input: SdkFilesRestoreInput) =>
+      hostedApi<SdkFilesRestored>(`/${encodeURIComponent(id)}/sdk/files`, post(input)),
   });
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SearchHit } from '@shared/types';
-import { groupHits, highlightParts, hitTarget, parseFindSearch } from './hits';
+import { groupHits, highlightParts, hitKind, hitTarget, parseFindSearch } from './hits';
 
 function hit(fields: Partial<SearchHit>): SearchHit {
   return {
@@ -59,6 +59,17 @@ describe('groupHits', () => {
       ['item', 1],
     ]);
     expect(groups[0]?.title).toBe('Reports');
+  });
+});
+
+describe('hitKind', () => {
+  test('says what one hit is; a work record by its own kind, never by a stored word', () => {
+    expect(hitKind(hit({ kind: 'report' }))).toBe('Report');
+    expect(hitKind(hit({ kind: 'workItem' }))).toBe('Ticket');
+    expect(hitKind(hit({ kind: 'record', recordKind: 'verification' }))).toBe('Check');
+    expect(hitKind(hit({ kind: 'record', recordKind: 'untracked' }))).toBe('Change outside git');
+    // An older server does not say which.
+    expect(hitKind(hit({ kind: 'record' }))).toBe('Work record');
   });
 });
 

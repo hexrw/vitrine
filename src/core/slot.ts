@@ -10,6 +10,7 @@
 // free and both take it. A file that is not a database is moved aside and started afresh.
 // Version 1 of the file had one hold (`hold`, `runs`); version 2 keeps every hold (`holds`,
 // `hold_runs`) and shows slot 1 under the old names, so an older build still reads and writes it.
+// Version 3 notes when each waiter last asked.
 //
 // What a hold's heavy commands started is recorded, never guessed from a name: when the hook
 // lets a heavy command through it records the command, and the next pass of the reaper (or a
@@ -34,8 +35,11 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { SlotCount } from '../shared/types.ts';
+import { strainAdvice } from '../shared/load-words.ts';
+import type { MachineLoad, SlotCount } from '../shared/types.ts';
+import { lastLoad } from './load-file.ts';
 import { claudeDir, homeDir } from './paths.ts';
+import { rest } from './rest.ts';
 import { runCommand } from './run.ts';
 import {
   type Heavy,
@@ -46,6 +50,7 @@ import {
   slotDir,
 } from './slot-config.ts';
 import { type MachineFacts, machine, slotCount } from './slot-count.ts';
+import { mayStartByItself, type StartHold } from './start-gate.ts';
 
 /** History kept for the page: the last day. */
 export const HISTORY_MS = 24 * 3600_000;
@@ -59,6 +64,13 @@ const SETTLE_MS = 10 * 60_000;
 const CPU_ACTIVE = 0.01;
 /** `keep forever`: this far ahead. */
 const FOREVER_MS = 100 * 365 * 86_400_000;
+/**
+ * A waiter that did not ask for this long, of the time somebody looked at the queue, is dropped:
+ * it asks every 2 s, so it lives and no longer does, and would keep the slot from those behind it.
+ */
+export const SILENT_MS = 30_000;
+/** The most one look at the queue adds to that time, however long ago the last one was. */
+const LOOK_MS = 10_000;
 /** How long a stopped group gets after SIGTERM before SIGKILL. */
 const STOP_GRACE_MS = 3000;
 
@@ -158,6 +170,10 @@ export interface SlotDeps {
   sleep(ms: number): Promise<void>;
   /** What the machine has, for the automatic count; without it, `auto` gives one slot. */
   machine?(): Promise<MachineFacts | null>;
+  /** Why no session may be given a slot it does not hold (src/core/start-gate.ts); null: it may. */
+  gate?(): StartHold | null;
+  /** This machine's load as last read, for the advice a session gets; null: not known. */
+  load?(): MachineLoad | null;
 }
 
 /** Now, or the fixed time a test gives in $VITRINE_SLOT_NOW (ms). */
@@ -179,7 +195,12 @@ export const systemDeps = (): SlotDeps => ({
   },
   sleep: (ms) => Bun.sleep(ms),
   machine,
+  gate: () => mayStartByItself('slot'),
+  load: () => lastLoad(),
 });
+
+/** The same for a command, which waits for nothing else while what it stopped ends (rest.ts). */
+export const commandDeps = (): SlotDeps => ({ ...systemDeps(), sleep: rest });
 
 // ------------------------------------------------------------------- sessions
 
@@ -269,12 +290,15 @@ export interface Hold extends Who {
 export interface Waiter extends Who {
   id: number;
   since: number;
+  /** When it last asked, in watched time (`Slot.#watched`); null: an older build's, which never says. */
+  seen: number | null;
 }
 
 export type SlotEventKind =
   | 'granted'
   | 'refused'
   | 'waiting'
+  | 'dropped'
   | 'released'
   | 'reaped'
   | 'kept'
@@ -393,6 +417,12 @@ CREATE TRIGGER runs_delete INSTEAD OF DELETE ON runs BEGIN
 END;
 `;
 
+/**
+ * Version 3: when each waiter last asked. A waiter an older build adds has none, and that build
+ * never queues again one that was dropped, so such a waiter goes only with its process.
+ */
+const UPGRADE_3 = 'ALTER TABLE waiters ADD COLUMN seen INTEGER;';
+
 /** A line in <data>/hooks/errors.log, where the hooks' failures go. */
 export function logSlotError(what: string, error: unknown): void {
   try {
@@ -413,7 +443,7 @@ const corrupt = (error: unknown) =>
     `${error.message} ${(error as { code?: string }).code ?? ''}`,
   );
 
-export const VERSION = 2;
+export const VERSION = 3;
 const version = (db: Database) =>
   Number((db.query('PRAGMA user_version').get() as Row | null)?.user_version ?? 0);
 
@@ -448,6 +478,7 @@ function init(path: string): Database {
         if (was >= VERSION) return;
         if (was < 1) db.exec(SCHEMA);
         if (was < 2) db.exec(UPGRADE_2);
+        if (was < 3) db.exec(UPGRADE_3);
         db.exec(`PRAGMA user_version = ${VERSION}`);
       }).immediate();
     }
@@ -534,6 +565,7 @@ const toWaiter = (r: Row): Waiter => ({
   cwd: text(r.cwd),
   pid: num(r.pid),
   since: Number(r.since),
+  seen: num(r.seen),
 });
 
 const toEvent = (r: Row): SlotEvent => ({
@@ -713,6 +745,13 @@ export type Request =
 
 export type Take = 'held' | 'granted' | 'waiting';
 
+/** Why a free slot is given to nobody: this machine is under load. */
+export const gateState = (hold: StartHold, count: number): string =>
+  `${count <= 1 ? 'the slot is' : 'they are'} given to nobody new for now: ${hold.words}`;
+
+/** A person's own shell (`vitrine slot acquire` typed in a terminal): nothing holds it back. */
+const byHand = (who: Who) => who.session.startsWith('manual-');
+
 export interface Released {
   /** False when no hold was released: none, or not this session's and not forced. */
   released: boolean;
@@ -730,17 +769,54 @@ export interface Released {
 export type Which = { session: string; orOnly?: boolean } | { all: true } | null;
 
 /**
- * Whether a shell Claude Code started for a heavy command is that command: its command line
- * holds the command as Claude Code passes it (`eval '<command>'`, single quotes escaped) or as
- * it is.
+ * A text as macOS's ps prints it under LC_ALL=C: a line's end is `\012`, a tab `\011`, a byte
+ * past ASCII `M-b` or `M-^@` (vis(3)). Printable ASCII stands as it is.
+ */
+function asPsPrints(text: string): string {
+  if (/^[\x20-\x7e]*$/.test(text)) return text;
+  let out = '';
+  for (const byte of Buffer.from(text)) {
+    const low = byte & 0x7f;
+    if (byte >= 0x20 && byte < 0x7f) out += String.fromCharCode(byte);
+    else if (byte === 9 || byte === 10 || low === 0x20) {
+      out += `\\${byte.toString(8).padStart(3, '0')}`;
+    } else {
+      if (byte > 0x7f) out += 'M';
+      if (low === 0x7f) out += '^?';
+      else if (low < 0x20) out += `^${String.fromCharCode(low + 0x40)}`;
+      else out += `-${String.fromCharCode(low)}`;
+    }
+  }
+  return out;
+}
+
+/** Whether `line` holds `text` as Linux's ps prints it: any one character for each such byte. */
+function holdsMasked(line: string, text: string): boolean {
+  const bytes = Buffer.from(text).toString('latin1');
+  const parts = [...bytes.matchAll(/[\x20-\x7e]+/g)];
+  const [first] = parts;
+  if (!first || parts.length === 1) return false;
+  for (let at = line.indexOf(first[0]); at >= 0; at = line.indexOf(first[0], at + 1)) {
+    if (parts.every((part) => line.startsWith(part[0], at + part.index - first.index))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a shell Claude Code started for a heavy command is that command: its command line, as ps
+ * prints it, holds the command as Claude Code passes it (`eval '<command>'`, single quotes escaped)
+ * or ends with it as it is. A command of several lines or with a letter past ASCII is printed in
+ * other characters than it was written in.
  */
 export function holdsCommand(commandLine: string, command: string): boolean {
-  if (!command) return false;
-  const quoted = `'${command.replaceAll("'", `'"'"'`)}'`;
-  const quoted2 = `'${command.replaceAll("'", `'\\''`)}'`;
-  return (
-    commandLine.includes(quoted) || commandLine.includes(quoted2) || commandLine.includes(command)
-  );
+  const text = command.trim();
+  if (!text) return false;
+  const line = commandLine.trimEnd();
+  if (line.endsWith(` ${asPsPrints(text)}`)) return true;
+  return [`'"'"'`, `'\\''`].some((quote) => {
+    const quoted = `'${text.replaceAll("'", quote)}'`;
+    return line.includes(asPsPrints(quoted)) || holdsMasked(line, quoted);
+  });
 }
 
 /**
@@ -857,18 +933,51 @@ export class Slot {
     return (rows as Row[]).map(toRun);
   }
 
-  /** The waiters whose process still runs, in order; the others are dropped. */
-  #queue(): Waiter[] {
+  /**
+   * The time in which somebody looked at the queue, in ms: what a waiter's silence is measured in.
+   * It runs while waiters ask and passes run, and stands still while nobody does. So a computer
+   * that slept for hours drops nobody as it wakes: who still asks is heard again within seconds,
+   * in the old order. Inside a transaction.
+   */
+  #watched(): number {
+    const now = this.deps.now();
+    const row = this.db.query("SELECT value FROM meta WHERE key = 'watched'").get() as Row | null;
+    const [at = now, total = 0] = String(row?.value ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map(Number);
+    const watched = total + Math.min(Math.max(now - at, 0), LOOK_MS);
+    this.db
+      .query("INSERT OR REPLACE INTO meta (key, value) VALUES ('watched', ?)")
+      .run(`${now} ${watched}`);
+    return watched;
+  }
+
+  /**
+   * The waiters, in order. Those whose process ended are dropped, and those that live and stopped
+   * asking; `asking` is the ticket of the one that asks now. Inside a transaction.
+   */
+  #queue(asking?: number): Waiter[] {
     const all = (this.db.query('SELECT * FROM waiters ORDER BY id').all() as Row[]).map(toWaiter);
+    if (all.length === 0) return [];
+    const watched = this.#watched();
     const live: Waiter[] = [];
     for (const w of all) {
-      if (this.deps.alive(w.pid)) live.push(w);
-      else this.db.query('DELETE FROM waiters WHERE id = ?').run(w.id);
+      const alive = this.deps.alive(w.pid);
+      const silent = w.id !== asking && w.seen !== null && watched - w.seen > SILENT_MS;
+      if (alive && !silent) {
+        live.push(w);
+        continue;
+      }
+      this.db.query('DELETE FROM waiters WHERE id = ?').run(w.id);
+      if (alive) this.#event('dropped', w, 'stopped asking');
     }
+    if (asking !== undefined)
+      this.db.query('UPDATE waiters SET seen = ? WHERE id = ?').run(watched, asking);
     return live;
   }
 
-  /** The state as it is; dead waiters are dropped on the way. */
+  /** The state as it is; waiters that are gone or silent are dropped on the way. */
   state(): SlotState {
     return this.#tx(() => {
       const holds = this.#holds();
@@ -916,6 +1025,17 @@ export class Slot {
       if (!ahead.some((a) => a.session === w.session)) ahead.push(w);
     }
     return { ahead, queued: Number.isFinite(first) };
+  }
+
+  /** Why this machine gives `me` no slot now, whether or not one is free; null when it may. */
+  #gate(me: Who): StartHold | null {
+    return byHand(me) ? null : (this.deps.gate?.() ?? null);
+  }
+
+  /** The machine's state for a session that asks, with what to do about it; '' while it is fine. */
+  #strain(): string {
+    const advice = strainAdvice(this.deps.load?.() ?? null);
+    return advice && ` ${advice}`;
   }
 
   // -------------------------------------------------------------- writing
@@ -1015,6 +1135,8 @@ export class Slot {
     const config = this.config();
     const limits = config.limits;
     const count = this.count(config).value;
+    const gate = this.#gate(me);
+    const strain = this.#strain();
     return this.#tx((): Request => {
       for (const hold of this.#holds()) {
         if (hold.session === me.session) continue;
@@ -1030,22 +1152,25 @@ export class Slot {
       if (mine) {
         this.#record(mine.slot, heavy, command);
         this.db
-          .query('UPDATE holds SET last_active = ?, pid = COALESCE(pid, ?) WHERE slot = ?')
+          .query('UPDATE holds SET last_active = ?, pid = COALESCE(?, pid) WHERE slot = ?')
           .run(this.deps.now(), me.pid, mine.slot);
         return { outcome: 'held' };
       }
       const queue = this.#queue();
       const { ahead, queued } = this.#place(queue, me.session, holds);
       const free = count - holds.length;
-      if (free > ahead.length) {
-        const note = this.#takeNotice(me.session);
+      if (free > ahead.length && !gate) {
+        const note = this.#takeNotice(me.session) + strain;
         const slot = this.#grant(me, heavy, command);
         this.#record(slot, heavy, command);
         return { outcome: 'granted', text: grantText(heavy.phrase, limits, note, count) };
       }
-      const note = this.#takeNotice(me.session);
+      const note = this.#takeNotice(me.session) + strain;
       this.#event('refused', me, heavy.phrase);
-      const says = refusalState(holds, this.#runs(), count, this.deps.now());
+      const says =
+        gate && free > ahead.length
+          ? gateState(gate, count)
+          : refusalState(holds, this.#runs(), count, this.deps.now());
       return {
         outcome: 'refused',
         text: refusalText(heavy.phrase, says, { ahead: ahead.length, queued }, note, count),
@@ -1055,15 +1180,23 @@ export class Slot {
 
   /** Joins the queue; the ticket says where. */
   enqueue(me: Who, pid: number): number {
-    return this.#tx(() => {
-      const row = this.db
-        .query(
-          'INSERT INTO waiters (session, label, cwd, pid, since) VALUES (?, ?, ?, ?, ?) RETURNING id',
-        )
-        .get(me.session, me.label, me.cwd, pid, this.deps.now()) as Row;
-      this.#event('waiting', me, null);
-      return Number(row.id);
-    });
+    return this.#tx(() => this.#join(me, pid));
+  }
+
+  #join(me: Who, pid: number): number {
+    const row = this.db
+      .query(
+        'INSERT INTO waiters (session, label, cwd, pid, since, seen) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
+      )
+      .get(me.session, me.label, me.cwd, pid, this.deps.now(), this.#watched()) as Row;
+    this.#event('waiting', me, null);
+    return Number(row.id);
+  }
+
+  /** Whether a waiter that asks was dropped and still has a session to wait for. */
+  #dropped(ticket: number, me: Who): boolean {
+    const row = this.db.query('SELECT id FROM waiters WHERE id = ?').get(ticket);
+    return !row && (me.pid === null || this.deps.alive(me.pid));
   }
 
   dequeue(ticket: number): void {
@@ -1072,33 +1205,51 @@ export class Slot {
 
   /**
    * One try of a waiter: its session holds a slot already, it gets one now (a slot is free and
-   * fewer sessions wait ahead of it than there are free slots), or it waits.
+   * fewer sessions wait ahead of it than there are free slots), or it waits. The try is also what
+   * keeps it in the queue. One that was dropped for its silence queues again, at the end, under
+   * the ticket returned; `pid` is its own process.
    */
-  take(ticket: number, me: Who): { take: Take; text: string } {
+  take(
+    ticket: number,
+    me: Who,
+    pid: number | null = null,
+  ): { take: Take; text: string; ticket: number; gate?: StartHold } {
     const config = this.config();
     const limits = config.limits;
     const count = this.count(config).value;
+    const gate = this.#gate(me);
+    const strain = this.#strain();
     return this.#tx(() => {
       const holds = this.#holds();
       if (holds.some((h) => h.session === me.session)) {
         this.db.query('DELETE FROM waiters WHERE id = ?').run(ticket);
-        return { take: 'held' as const, text: `already held by this session. ${holdHint(limits)}` };
+        return {
+          take: 'held' as const,
+          text: `already held by this session. ${holdHint(limits)}`,
+          ticket,
+        };
       }
-      const queue = this.#queue();
+      const mine = pid !== null && this.#dropped(ticket, me) ? this.#join(me, pid) : ticket;
+      const queue = this.#queue(mine);
       const { ahead, queued } = this.#place(queue, me.session, holds);
-      if (queued && count - holds.length > ahead.length) {
-        const note = this.#takeNotice(me.session);
+      const turn = queued && count - holds.length > ahead.length;
+      if (turn && gate) {
+        return { take: 'waiting' as const, text: `waiting; ${gate.words}`, ticket: mine, gate };
+      }
+      if (turn) {
+        const note = this.#takeNotice(me.session) + strain;
         const slot = this.#grant(me, { kind: null, phrase: 'what this session runs next' }, '');
         const which = count <= 1 ? '' : ` slot ${slot} of ${count}`;
         return {
           take: 'granted' as const,
           text: `acquired${which} for ${me.label}.${note} ${holdHint(limits)}`,
+          ticket: mine,
         };
       }
       const where = describeSlots(holds, this.#runs(), count, this.deps.now());
       const line =
         ahead.length > 0 ? `; ahead in the queue: ${ahead.map((w) => w.label).join(', ')}` : '';
-      return { take: 'waiting' as const, text: `waiting; ${where}${line}` };
+      return { take: 'waiting' as const, text: `waiting; ${where}${line}`, ticket: mine };
     });
   }
 
@@ -1228,9 +1379,11 @@ export class Slot {
           continue;
         let activity: Activity | null = null;
         if (procs) {
-          const live = this.#adopt(hold, procs, taken);
+          const { live, ended } = this.#adopt(hold, procs, taken);
           const servers = live.filter((r) => r.kind === 'server');
-          let busy = live.some((r) => r.kind !== 'server');
+          // One that ended since the last pass ran until some moment before this one: the hold's
+          // minutes with nothing running count from now.
+          let busy = ended || live.some((r) => r.kind !== 'server');
           if (servers.length > 0) {
             const pids = new Set(servers.flatMap((r) => r.members.map((m) => m.pid)));
             const cpu = procs.filter((p) => pids.has(p.pid)).reduce((n, p) => n + p.cpu, 0);
@@ -1274,30 +1427,37 @@ export class Slot {
 
   /**
    * Finds and refreshes the groups of a hold's heavy commands from a process list, and drops the
-   * runs that are over; returns the runs with live processes. `taken`: the groups already
-   * recorded for any hold, which no other run adopts. Inside a transaction.
+   * runs that are over; returns the runs with live processes, and whether one other than a server
+   * ended since the last pass. `taken`: the groups already recorded for any hold, which no other
+   * run adopts. Inside a transaction.
+   *
+   * While the session's claude process is not known, whose a shell with the command is cannot be
+   * told from its parent: it keeps the hold, and is not recorded, so nothing of it is stopped.
    */
-  #adopt(hold: Hold, procs: readonly Proc[], taken: Set<number>): Run[] {
+  #adopt(hold: Hold, procs: readonly Proc[], taken: Set<number>): { live: Run[]; ended: boolean } {
     const now = this.deps.now();
     const runs = this.#runs(hold.slot);
     const byGroup = new Map<number, Proc[]>();
     for (const p of procs) byGroup.set(p.pgid, [...(byGroup.get(p.pgid) ?? []), p]);
     const live: Run[] = [];
+    let ended = false;
     for (const run of runs) {
       if (run.pgid === null) {
-        const leader =
-          hold.pid === null
-            ? undefined
-            : procs
-                .filter(
-                  (p) =>
-                    p.ppid === hold.pid &&
-                    p.pgid === p.pid &&
-                    !taken.has(p.pid) &&
-                    p.start >= Math.floor(run.at / 1000) * 1000 - 1000 &&
-                    holdsCommand(p.command, run.command),
-                )
-                .sort((a, b) => a.start - b.start)[0];
+        const leader = procs
+          .filter(
+            (p) =>
+              (hold.pid === null || p.ppid === hold.pid) &&
+              p.pgid === p.pid &&
+              !taken.has(p.pid) &&
+              p.start >= Math.floor(run.at / 1000) * 1000 - 1000 &&
+              holdsCommand(p.command, run.command),
+          )
+          .sort((a, b) => a.start - b.start)[0];
+        if (leader && hold.pid === null) {
+          const members = byGroup.get(leader.pid) ?? [];
+          live.push({ ...run, members: members.map((p) => ({ pid: p.pid, start: p.start })) });
+          continue;
+        }
         if (leader) {
           taken.add(leader.pid);
           run.pgid = leader.pid;
@@ -1310,7 +1470,10 @@ export class Slot {
       } else {
         const group = byGroup.get(run.pgid) ?? [];
         run.members = proven(run, group) ? group.map((p) => ({ pid: p.pid, start: p.start })) : [];
-        if (run.members.length === 0) run.settled = true;
+        if (run.members.length === 0) {
+          run.settled = true;
+          ended ||= run.kind !== 'server';
+        }
       }
       if (run.settled) {
         this.db.query('DELETE FROM hold_runs WHERE id = ?').run(run.id);
@@ -1321,7 +1484,7 @@ export class Slot {
         .run(run.pgid, run.leaderStart, JSON.stringify(run.members), run.id);
       if (run.members.length > 0) live.push(run);
     }
-    return live;
+    return { live, ended };
   }
 
   /**

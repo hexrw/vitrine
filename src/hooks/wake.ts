@@ -14,9 +14,12 @@ import { runWord } from '../core/after-sleep-store.ts';
 import { DEFAULT_LIFETIME } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
+import { hasOpenRun } from '../core/long/keep-store.ts';
+import { openedAt } from '../core/read-marks.ts';
 import { sayHere } from '../core/say.ts';
 import { coldCost, markerId, wakeLimits } from '../core/schedule.ts';
 import {
+  cancelEntry,
   deliver,
   gapAround,
   getSchedule,
@@ -26,6 +29,8 @@ import {
 } from '../core/schedule-store.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
+import { totalOf } from '../core/team-money.ts';
+import { readWait, wakeWords } from '../core/wake-when.ts';
 import { claim } from './state.ts';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -52,6 +57,13 @@ function markerNote(db: Db, id: string, now: number): string | null {
     .get();
   const p = wakePayload(entry);
   const limits = wakeLimits(getSettings(db));
+  if (p.limit) {
+    return [
+      `Vitrine: this prompt is Vitrine's own, not the owner's and not yours, and it carries no approval of theirs: permission prompts and the accept setting apply as to any prompt. A plan limit stopped you at ${clock(p.limit.at)}, in the middle of what you were doing; it has reset since.`,
+      'Look at what your last steps did before you repeat one, and at subagents that may have been stopped with you. Go on only with what you were asked before it.',
+      `It may spend $${limits.spendUsd} at list price before you are asked to stop.`,
+    ].join(' ');
+  }
   const due = entry.nextAt ?? Number(entry.rule);
   const firedAt = run?.firedAt ?? now;
   const late = firedAt - due > entry.lateMs;
@@ -67,13 +79,16 @@ function markerNote(db: Db, id: string, now: number): string | null {
         ]
       : []),
     late
-      ? `Due ${clock(due)}, delivered ${clock(firedAt)}, ${span(firedAt - due)} late${gap ? (gap.why === 'asleep' ? sayHere(': the Mac was asleep') : ': Vitrine was not running') : ''}.`
-      : `Due ${clock(due)}, delivered on time.`,
+      ? `Due ${clock(due)}, delivered ${clock(firedAt)}, ${span(firedAt - due)} late${run?.why === 'plan-share' ? ": it waited while the plan's share was kept for the owner" : gap ? (gap.why === 'asleep' ? sayHere(': the Mac was asleep') : ': Vitrine was not running') : ''}.`
+      : // Of a wait the prompt itself says what happened and when.
+        readWait(entry)
+        ? ''
+        : `Due ${clock(due)}, delivered on time.`,
   ];
   if (run?.why === 'owner') parts.push('The owner woke it now with Wake now.');
   else if (entry.targetId) {
     parts.push(
-      (target?.lastAttachedAt ?? 0) > entry.createdAt
+      (target ? openedAt(db, target) : 0) > entry.createdAt
         ? `The owner opened ${p.as === 'branch' ? 'the original' : 'this session'} since you asked.`
         : 'Nothing shows the owner was here since you asked.',
     );
@@ -92,7 +107,7 @@ function markerNote(db: Db, id: string, now: number): string | null {
   parts.push(
     `It may spend $${limits.spendUsd} at list price before you are asked to stop. When done, say in one line what you found; set another wake-up only if you must wait again.`,
   );
-  return parts.join(' ');
+  return parts.filter(Boolean).join(' ');
 }
 
 /** Notes of wake-ups that came due while the session worked or waited: delivered with this prompt. */
@@ -100,6 +115,13 @@ function queuedNotes(db: Db, sid: string, now: number): string | null {
   const hostedId = process.env[TERMINAL_ENV] ?? null;
   const out: string[] = [];
   for (const entry of queuedFor(db, sid, hostedId)) {
+    // Vitrine's own after a plan limit: this prompt goes on in its place.
+    if (wakePayload(entry).limit) {
+      cancelEntry(db, entry.id, 'owner', 'prompted', now);
+      continue;
+    }
+    // What it cost until now: the turn that ends here counts for whoever had it begun.
+    const cost = hostedId && hasOpenRun(db, [hostedId]) ? totalOf(db, now)(sid) : null;
     // The owner's prompt carries it: their touch, so its run ends at once and the chain starts over.
     const run = deliver(
       db,
@@ -113,6 +135,8 @@ function queuedNotes(db: Db, sid: string, now: number): string | null {
         chain: entry.chain,
         hostedId: entry.targetId,
         sessionId: sid,
+        spendBase: cost,
+        spendEnd: cost,
       },
       ['queued'],
       now,
@@ -123,7 +147,7 @@ function queuedNotes(db: Db, sid: string, now: number): string | null {
         ? 'while the session waited on the owner'
         : 'while you were working';
     out.push(
-      `Vitrine: a wake-up you asked for at ${clock(entry.createdAt)} (${entry.id}) came due at ${clock(entry.nextAt ?? now)} ${why}. Its note, from you, not from the owner: ${entry.note ?? ''} Deal with it after the prompt above, unless the prompt says otherwise.`,
+      `Vitrine: a wake-up you asked for at ${clock(entry.createdAt)} (${entry.id}) came due at ${clock(entry.nextAt ?? now)} ${why}. ${readWait(entry) ? '' : 'Its note, from you, not from the owner: '}${wakeWords(entry, clock)} Deal with it after the prompt above, unless the prompt says otherwise.`,
     );
   }
   return out.length > 0 ? out.join('\n') : null;

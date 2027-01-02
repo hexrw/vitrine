@@ -7,6 +7,7 @@ import {
   firstWords,
   messageMenu,
   type RewindOf,
+  restoreCount,
   rewindCost,
 } from './branch';
 
@@ -96,9 +97,9 @@ describe('Rewind to before this and Restore files', () => {
     backing: 'terminal',
     ...over,
   });
-  const why = (item: ChatItem, hosted: RewindOf | null, daemon = true) =>
+  const why = (item: ChatItem, hosted: RewindOf | null, daemon = true, restoresFiles = false) =>
     Object.fromEntries(
-      messageMenu(item, { daemon, hosted })
+      messageMenu(item, { daemon, hosted, restoresFiles })
         .filter((e) => e.id === 'rewindHere' || e.id === 'restoreFiles')
         .map((e) => [e.id, e.disabled ?? null]),
     );
@@ -124,11 +125,33 @@ describe('Rewind to before this and Restore files', () => {
       rewindHere: null,
       restoreFiles: 'The session is asleep: wake it first',
     });
-    expect(why(prompt(), runs({ backing: 'chat' }))).toEqual({
-      rewindHere: null,
-      restoreFiles: 'Only in a session that runs in a terminal',
-    });
     expect(why(prompt(), runs(), false).rewindHere).toBe('The session daemon is not running');
+  });
+
+  test('without a terminal the session is asked, once its daemon can', () => {
+    const sdk = (over: Partial<RewindOf> = {}) => runs({ backing: 'chat', ...over });
+    expect(why(prompt(), sdk(), true, true)).toEqual({ rewindHere: null, restoreFiles: null });
+    expect(why(prompt(), sdk())).toEqual({
+      rewindHere: null,
+      restoreFiles: 'After a restart of the session daemon, which is older than this',
+    });
+    expect(why(prompt(), sdk({ status: 'busy' }), true, true).restoreFiles).toBe(
+      'Claude is working: once it has finished',
+    );
+    expect(why(prompt(), sdk({ state: 'sleeping', status: null }), true, true).restoreFiles).toBe(
+      'The session is asleep: wake it first',
+    );
+    // Its files are asked for by the prompt's id: one without is not offered.
+    expect(why(prompt({ id: 'p120:0' }), sdk(), true, true)).toEqual({});
+  });
+
+  test('what goes back is counted in words', () => {
+    expect(restoreCount({ count: 1, insertions: 1, deletions: 0 })).toBe(
+      '1 file: 1 line comes back, 0 go',
+    );
+    expect(restoreCount({ count: 3, insertions: 12, deletions: 1 })).toBe(
+      '3 files: 12 lines come back, 1 goes',
+    );
   });
 });
 

@@ -1,13 +1,21 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { WakeUpView } from '@shared/types';
+import { setTimePrefs } from './format';
 import {
   costSentence,
   costShort,
+  dueWakeUp,
   inWords,
+  lastLook,
   nextWakeUp,
   stateWords,
+  stillWaits,
+  waitsLine,
+  waitWords,
+  wakeUpActs,
   wakeUpMark,
   wakeUpPrompt,
+  whenWords,
   wokenWords,
 } from './wake-ups';
 
@@ -122,14 +130,101 @@ describe('a wake-up’s prompt in the chat', () => {
       wakeUpPrompt(
         '[Vitrine wake-up w-3f2a9c1d · asked by this session at 12:02 · due 14:00] Check the deploy',
       ),
-    ).toEqual({ asked: '12:02', due: '14:00', note: 'Check the deploy' });
+    ).toEqual({ asked: '12:02', due: '14:00', note: 'Check the deploy', limit: false });
     expect(
       wakeUpPrompt(
         '[Vitrine wake-up w-3f2a9c1d · asked by the session this one continues at 09:10 · due 11:00] Go',
       ),
-    ).toEqual({ asked: '09:10', due: '11:00', note: 'Go' });
+    ).toEqual({ asked: '09:10', due: '11:00', note: 'Go', limit: false });
     expect(
       wakeUpPrompt('Check the deploy [Vitrine wake-up w-3f2a9c1d · x at 1:00 · due 2:00]'),
     ).toBeNull();
+  });
+});
+
+describe('one Vitrine made after a plan limit', () => {
+  beforeAll(() => setTimePrefs({ timeFormat: '24h' }));
+  afterAll(() => setTimePrefs({}));
+
+  const limit = { stoppedAt: NOW - 60_000, window: 'five_hour' };
+  const w = wake({ at: NOW + 2 * HOUR, chain: 0, setBy: 'vitrine', limit });
+
+  test('its row says so all the while, and when it is due', () => {
+    expect(dueWakeUp({ wakeUps: [w] }, NOW)).toBe('Plan limit; carries on at 14:02');
+    expect(dueWakeUp({ wakeUps: [wake()] }, NOW)).toBeNull();
+    const again = wake({ limit, state: 'held', why: 'limit-again' });
+    expect(dueWakeUp({ wakeUps: [{ ...again, at: NOW }] }, NOW)).toBe(
+      'Stopped by the plan limit. Wake-up held: the plan limit stopped it again right after it carried on',
+    );
+    expect(wakeUpMark({ wakeUps: [w] }, NOW)?.label).toContain('A plan limit stopped it at 12:01.');
+    expect(wakeUpActs(w, NOW).cancel).toBe('Do not carry on after the limit');
+  });
+
+  test('its prompt in the chat is Vitrine’s', () => {
+    expect(
+      wakeUpPrompt(
+        '[Vitrine wake-up w-3f2a9c1d · made by Vitrine, a plan limit stopped this session at 12:02 · due 15:01] Go on',
+      ),
+    ).toEqual({ asked: '12:02', due: '15:01', note: 'Go on', limit: true });
+  });
+
+  test('one that waits for the plan’s limits says until when; one that starts a session its own acts', () => {
+    const held = wake({ at: NOW - 1000, why: 'plan-share', heldUntil: NOW + 3 * HOUR });
+    expect(stateWords(held, NOW)).toBe('Waits for your plan’s limits until 15:02');
+    expect(stateWords({ ...held, heldUntil: null }, NOW)).toBe('Waits for your plan’s limits');
+    expect(wakeUpActs(wake({ as: 'start' }), NOW)).toMatchObject({ now: 'Start it now' });
+    expect(wakeUpActs(wake(), NOW).now).toBe('Wake now with its note');
+  });
+});
+
+describe('one that waits for something to happen', () => {
+  const waits: NonNullable<WakeUpView['waits']> = {
+    for: 'the checks of pull request 12',
+    kind: 'pull',
+    until: NOW + 6 * HOUR,
+    looks: 4,
+    lookedAt: NOW - 2 * 60_000,
+    said: '3 of 8 checks still run',
+    trouble: false,
+    result: null,
+  };
+  const waiting = wake({ at: NOW + 6 * HOUR, waits });
+
+  test('its row says what for and until when; its mark until when', () => {
+    expect(waitsLine({ wakeUps: [waiting] }, NOW)).toMatch(
+      /^Waits for the checks of pull request 12, until (18:02|6:02 PM)$/,
+    );
+    const mark = wakeUpMark({ wakeUps: [waiting] }, NOW, 'en-GB');
+    expect(mark?.short).toBe('until 18:02');
+    expect(mark?.attention).toBe(false);
+    expect(mark?.label).toStartWith(
+      'Waits for the checks of pull request 12, until 18:02 at the latest, then wakes as it is, with its own note: “Check the deploy”.',
+    );
+  });
+
+  test('the last look, and one that failed, with when', () => {
+    expect(lastLook(waiting, NOW)).toMatch(/^Last look 2\D.*: 3 of 8 checks still run$/);
+    const failed = { ...waits, trouble: true, said: 'gh: no network' };
+    expect(lastLook(wake({ waits: failed }), NOW)).toMatch(
+      /^The last look, .+, failed: gh: no net/,
+    );
+    expect(lastLook(wake(), NOW)).toBeNull();
+  });
+
+  test('a row says when its session wakes, once nothing waits for something to happen', () => {
+    const timed = wake();
+    expect(waitsLine({ wakeUps: [timed] }, NOW)).toBe(`Wakes ${whenWords(timed.at, NOW)}`);
+    const waiting = wake({ id: 'w-2', waits });
+    expect(waitsLine({ wakeUps: [timed, waiting] }, NOW)).toMatch(/^Waits for /);
+    // The session it asked to have started is another one, and a due one says so elsewhere.
+    expect(waitsLine({ wakeUps: [wake({ as: 'start' })] }, NOW)).toBeNull();
+    expect(waitsLine({ wakeUps: [wake({ at: NOW })] }, NOW)).toBeNull();
+  });
+
+  test('once it has happened, or its last moment came, it is due like any other', () => {
+    const happened = wake({ at: NOW, waits: { ...waits, result: 'happened' } });
+    expect(stillWaits(happened, NOW)).toBe(false);
+    expect(waitWords(happened, NOW)).toBeNull();
+    expect(wakeUpMark({ wakeUps: [happened] }, NOW)?.short).toBe('Wake-up due');
   });
 });

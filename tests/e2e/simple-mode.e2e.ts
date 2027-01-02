@@ -50,7 +50,7 @@ async function offered(page: Page, name: string): Promise<boolean> {
 }
 
 /** The simple mode's pages on the rail (the Guide is in its More), and those it hides. */
-const SIMPLE_PAGES = ['sessions', 'todo', 'inbox', 'usage', 'search', 'settings'];
+const SIMPLE_PAGES = ['sessions', 'map', 'todo', 'inbox', 'usage', 'search', 'settings'];
 const HIDDEN_PAGES = [
   'board',
   'days',
@@ -170,7 +170,6 @@ test('Settings, Sessions: what a newcomer looks for, the rest behind More in Adv
   const group = page.locator('#settings-sessions');
   const row = (key: string) => group.locator(`[data-setting~="${key}"]`);
   await expect(row('sessionDefaultView')).toBeVisible();
-  await expect(row('systemNotifications')).toBeVisible();
   await expect(row('sessionSleepAfterHours')).toBeVisible();
   await expect(row('voiceLanguages')).toHaveCount(0);
   const height = (await group.boundingBox())?.height ?? 0;

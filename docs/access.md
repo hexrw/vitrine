@@ -1,5 +1,9 @@
 # Access: does Vitrine have it?
 
+Before a session says that a login, a code, a token or a tool is missing, it looks in Vitrine. How to, step by step, and what to do when it does not work: [What a session can find with vitrine access](../guide/vault/vitrine-access.md).
+
+## How it works
+
 Before a session stops, waits, asks the owner or reports that it is blocked because a login, a password, a 2FA or e-mail code, a token, an account, an app or a tool is missing, it runs `vitrine access "<what I need>"` and uses what it finds. It says something is missing only once that command says Vitrine does not have it, and says in its question that it looked. Here: what the command searches, what it prints, what it never prints, the states it reports, the record, and where agents are told.
 
 Files: the command `src/cli/access.ts`, its route `src/server/access-routes.ts`, matching, ranking and the rule's wording `src/core/access.ts`, the types `AccessHit` and `AccessResponse` in `src/shared/types.ts`.
@@ -88,7 +92,7 @@ The rule is not left to the agent alone. When a session asks the owner (`vitrine
 
 | Where | How |
 |---|---|
-| `instructions.md` (the block installed into every Claude Code session) | The first rule, in bold: run `vitrine access` before saying something is missing, say you looked, and pass the rule on in every brief for a subagent; the vault's own line is folded into it. The short form (`instructions-short.md`) opens with the same rule, whatever is on |
+| `instructions.md` and the three shorter texts (what every Claude Code session is told when it starts: [architecture.md](architecture.md#what-a-session-is-told)) | The first rule, in bold: run `vitrine access` before saying something is missing, and say you looked; the vault's own line is folded into it. The short form opens with the same rule, whatever is on; the pointer for a session started elsewhere and the two sentences for a subagent are mostly this rule, so nobody has to pass it on |
 | The `vitrine-ask` skill | Before asking for a login or a tool, run `vitrine access` |
 | The master agent's and the helper's system prompts | `ACCESS_RULE`, with what to do with it: put it in any prompt written for a session, check a session ran it before saying it lacks something |
 | A routine's session | Its prompt, then `ACCESS_RULE` (`routineSessionPrompt`, `src/core/routines.ts`) |

@@ -12,6 +12,18 @@ import { pullRequestLabel } from './work-status';
 /** Archived: out of the list, the board and the counts until brought back. */
 export const isArchived = (s: Pick<HostedSession, 'archivedAt'>): boolean => s.archivedAt != null;
 
+/**
+ * What Stop and Done reach of several sessions at once (rows chosen on the list, a whole team):
+ * `live` can be archived, and `running` of them stopped.
+ */
+export function endsOf(sessions: readonly HostedSession[]): {
+  live: HostedSession[];
+  running: HostedSession[];
+} {
+  const live = sessions.filter((s) => !isArchived(s));
+  return { live, running: live.filter((s) => s.state === 'running') };
+}
+
 /** The owner's limits, from the settings, for the words that name them. */
 export interface LifecycleLimits {
   sleepAfterHours: number;

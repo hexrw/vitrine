@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { computerId } from '../src/core/computer.ts';
 import { saveComputer } from '../src/core/computers.ts';
 import { type Db, open } from '../src/core/db.ts';
+import type { NoticeFacts } from '../src/core/notices.ts';
 import { letDaemonNotify, setSettings } from '../src/core/settings.ts';
-import type { Notice } from '../src/daemon/notify.ts';
 import { readMine } from '../src/server/link/heard-mine.ts';
 import {
   LinkNotices,
@@ -136,27 +136,31 @@ describe('what is new', () => {
   test('one notification for all of it', () => {
     const computer = { id: OTHER, name: 'Second' };
     const of = (after: LinkMine) => noticeOf(computer, newAsks(said([]), after));
+    const facts = { kind: 'computer', session: null, computer: 'Second', to: '/todo' } as const;
     expect(of(said(['a']))).toEqual({
-      session: `${OTHER}:c-a`,
-      title: 'Session a needs you',
-      body: 'On Second: permission prompt',
+      ...facts,
+      title: 'Session a',
+      text: 'permission prompt',
+      group: `computer:${OTHER}:c-a`,
     });
-    expect(of(said([], ['a'])).body).toBe('On Second: What of a?');
+    expect(of(said([], ['a'])).text).toBe('What of a?');
     expect(of(said(['a', 'b']))).toEqual({
-      session: OTHER,
+      ...facts,
       title: '2 things need you',
-      body: 'On Second: Session a, Session b',
+      text: 'Session a, Session b',
+      group: `computer:${OTHER}`,
     });
     expect(noticeOf(computer, { asks: [], count: 1 })).toEqual({
-      session: OTHER,
+      ...facts,
       title: 'A session on Second needs you',
-      body: 'On Second',
+      text: '',
+      group: `computer:${OTHER}`,
     });
     // A title goes to a program as an argument: never as an option.
     const sly = said(['a']);
     const [dialog] = sly.todo?.dialogs ?? [];
     if (dialog) dialog.session.name = '--urgency=critical';
-    expect(noticeOf(computer, newAsks(said([]), sly)).title).toBe('urgency=critical needs you');
+    expect(noticeOf(computer, newAsks(said([]), sly)).title).toBe('urgency=critical');
   });
 });
 
@@ -167,7 +171,7 @@ describe('told here', () => {
   let here: Presence = { word: 'here', kind: 'own' };
   let there: PresenceWord | null = 'nobody';
   let asked = 0;
-  let sent: Notice[] = [];
+  let sent: Omit<NoticeFacts, 'id' | 'at'>[] = [];
   let notices: LinkNotices;
 
   beforeAll(() => {
@@ -182,13 +186,17 @@ describe('told here', () => {
       db,
       self: { presence: async () => here },
       client: {
+        mayWorkOn: () => false,
+        mine: () => {
+          throw new Error('not asked here');
+        },
         request: async (_, what) => {
           asked++;
           expect(what).toBe('presence');
           return there === null ? null : Response.json({ word: there });
         },
       },
-      notifier: { notify: (notice) => sent.push(notice) > 0 },
+      tell: (facts) => sent.push(facts),
     });
   });
 
@@ -208,8 +216,7 @@ describe('told here', () => {
 
   test('when the person is here; how near they are there is asked only for something new', async () => {
     expect(await heard(said(['a']), said(['a', 'b']))).toEqual([1, 1]);
-    expect(sent[0]).toMatchObject({ title: 'Session b needs you' });
-    expect(sent[0]?.url).toMatch(/^http:\/\/[^/]+\/todo$/);
+    expect(sent[0]).toMatchObject({ kind: 'computer', title: 'Session b', to: '/todo' });
     expect(await heard(said(['a']), said(['a']))).toEqual([0, 0]);
     expect(await heard(null, said(['a']))).toEqual([0, 0]);
   });

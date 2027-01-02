@@ -8,7 +8,7 @@ import type { DesktopProgram } from '@shared/desktop-programs';
 import { NEVER_ACCEPT } from '@shared/never-accept';
 import { LANGUAGE_PATTERN, SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
 import { CAPTURE_SHORTCUT, PANEL_SHORTCUT, shortcutWords } from '@shared/shortcut';
-import { FOLDER_PATTERN, START_OPTION_SETTINGS } from '@shared/start-options';
+import { FOLDER_PATTERN, SDK_ABOUT, START_OPTION_SETTINGS } from '@shared/start-options';
 import type {
   AppSettings,
   ChoiceSettingDefinition,
@@ -18,8 +18,8 @@ import type {
   SidebarItem,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { ChevronLeft, Monitor, Moon, Search, Sun, X } from 'lucide-react';
+import { Link, useRouter } from '@tanstack/react-router';
+import { Monitor, Moon, Search, Sun, X } from 'lucide-react';
 import {
   Fragment,
   type ReactNode,
@@ -34,6 +34,8 @@ import { startOptionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { projectsQuery, settingsQuery } from '@/api/queries';
 import { keepAwakeQuery, machineQuery, useResetSettings } from '@/api/settings';
+import { BarBack } from '@/components/bar-back';
+import { Explain, type Explained } from '@/components/explain';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import {
   AlertDialog,
@@ -53,16 +55,18 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
-import { MutedSessions } from '@/features/inbox/muted-sessions';
+import { LeftWaiting, MutedSessions } from '@/features/inbox/muted-sessions';
 import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice, macOnlyHere, onlyOnMac } from '@/features/remote/caller';
 import { OnMac } from '@/features/remote/on-mac';
 import { useProgramsHere } from '@/features/session/use-open-with';
 import { useShortcuts } from '@/features/shortcuts/registry';
+import { useShellPermission } from '@/features/terminal/notify-store';
 import { onPageScroll, pageAtEnd } from '@/hooks/page-scroll';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
+import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
@@ -80,7 +84,7 @@ import {
   THIS_COMPUTER,
 } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
-import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeLine } from '@/lib/keep-awake';
+import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeExplained, keepAwakeLine } from '@/lib/keep-awake';
 import { machineLine } from '@/lib/machine';
 import { type ModeContext, partShows, settingShows, settingsGroupShows } from '@/lib/modes';
 import { optionsHere } from '@/lib/open-with';
@@ -118,11 +122,22 @@ import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './
 import { DesktopNoticesLine } from './desktop-notices';
 import { focusGroup, GroupIndex, GroupList, jumpToGroup, showMatch } from './group-index';
 import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
-import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
+import { KeepAwakeUntil } from './keep-awake-until';
+import { NeverRunEditor } from './never-run-editor';
+import {
+  BROWSER_NOTIFICATIONS_WORDS,
+  BrowserNotificationsRow,
+  NoticeKindRows,
+  PHONE_NOTIFICATIONS_WORDS,
+  PhoneNotificationsRow,
+  TEST_NOTIFICATION_WORDS,
+  TestNotificationRow,
+} from './notifications-section';
 import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { RemoteSection } from './remote-section';
 import { SAVED_ACTIONS_WORDS, SavedActions } from './saved-actions';
+import { SESSION_DAEMON_WORDS, SessionDaemonRow } from './session-daemon-row';
 import {
   Group,
   GroupSections,
@@ -167,7 +182,7 @@ function defsShown(
     settingShows(id, d.key, modes) ||
     changed(d) ||
     // Its row holds the other's, which has none of its own.
-    (d.key === 'keepMacAwake' && changed(defOf('keepAwakeOnBattery')));
+    (d.key === 'keepMacAwake' && KEEP_AWAKE_CONDITIONS.some((key) => changed(defOf(key))));
   const all = defsOf(id);
   return { defs: all.filter(stands), more: all.filter((d) => !stands(d)) };
 }
@@ -175,7 +190,8 @@ function defsShown(
 /** What every row needs: the settings, how to change and reset them, and the search. */
 interface Ctx {
   settings: AppSettings;
-  save: (change: Partial<AppSettings>, done: string) => void;
+  /** `done` is said once it is saved; null where the control shows it by itself. */
+  save: (change: Partial<AppSettings>, done: string | null) => void;
   reset: (keys: string[], done: string) => void;
   query: string;
   /** Words of rows that show only on some machines (herdr's import), by group. */
@@ -290,6 +306,7 @@ function Setting({
   ownReset = false,
   placeholder,
   here,
+  explain,
   children,
 }: {
   ctx: Ctx;
@@ -304,6 +321,8 @@ function Setting({
   placeholder?: string;
   /** The programs on this computer, for a setting that chooses one. */
   here?: readonly DesktopProgram[];
+  /** What it does, does not do and costs: over the control and behind an "i" beside it. */
+  explain?: Explained;
   children?: (id: string) => ReactNode;
 }) {
   const id = useId();
@@ -312,7 +331,10 @@ function Setting({
   const change = (next: unknown) =>
     ctx.save(
       { [def.key]: next } as Partial<AppSettings>,
-      SETTINGS.saved(def.label, valueText(def, next, WORDS)),
+      // A switch and a choice show what they are now; a number and a text do not say they were kept.
+      def.type === 'boolean' || def.type === 'choice'
+        ? null
+        : SETTINGS.saved(def.label, valueText(def, next, WORDS)),
     );
   const reset: RowReset | null = isChanged(def, value)
     ? {
@@ -342,6 +364,19 @@ function Setting({
           onChange={change}
           decor={decor}
           here={here}
+        />
+      );
+    } else if (def.type === 'boolean' && def.names) {
+      // Two sides with names of their own: a choice of the two, not a switch.
+      control = (
+        <Segmented
+          label={def.label}
+          value={value === true ? 'on' : 'off'}
+          options={[
+            { value: 'off', label: def.names.off },
+            { value: 'on', label: def.names.on },
+          ]}
+          onChange={(next) => change(next === 'on')}
         />
       );
     } else if (def.type === 'boolean') {
@@ -392,7 +427,15 @@ function Setting({
       );
     }
   }
-  const labelled = def.type === 'number' || def.type === 'text' || def.type === 'boolean';
+  if (explain) {
+    control = (
+      <Explain name={title ?? def.label} says={explain}>
+        {control}
+      </Explain>
+    );
+  }
+  const labelled =
+    def.type === 'number' || def.type === 'text' || (def.type === 'boolean' && !def.names);
   return (
     <Row
       settings={def.key}
@@ -403,25 +446,67 @@ function Setting({
       changed={isChanged(def, value)}
       match={ctx.query !== '' && matches(def, ctx.query)}
       query={ctx.query}
+      // A list with its editor takes the row's width, under its name.
+      wide={def.type === 'list' && !!children && !macOnly}
     >
       {control}
     </Row>
   );
 }
 
+/** Keep this Mac awake's conditions, rows under its own. */
+const KEEP_AWAKE_CONDITIONS = [
+  'keepAwakeOnBattery',
+  'keepAwakeBatteryFloor',
+  'keepAwakeUntil',
+  'keepAwakeLong',
+] as const;
+
 /**
- * Keep this Mac awake's two rows and, under them, what it does now (src/server/awake/, docs/remote.md
- * "While the Mac sleeps"); Remote access's quiet line links here.
+ * Keep this Mac awake with its explanation, what it does now and why under it, and its conditions
+ * (src/server/awake/, docs/remote.md "While the Mac sleeps"); Remote access's quiet line links here.
+ * A condition shows once it counts, or while it is changed or searched for.
  */
 function KeepMacAwakeRows({ ctx }: { ctx: Ctx }) {
   const state = useQuery(keepAwakeQuery).data?.keepAwake;
+  const now = useNow();
+  const choice = settingValue(ctx.settings, defOf('keepMacAwake'));
+  const off = choice === 'off';
+  const onBattery = ctx.settings.keepAwakeOnBattery === true;
+  const withSessions = choice === 'sessions' || choice === 'both';
+  const rests = (key: (typeof KEEP_AWAKE_CONDITIONS)[number], counts: boolean) =>
+    !counts && ctx.query === '' && !isChanged(defOf(key), settingValue(ctx.settings, defOf(key)));
   return (
-    <div id={KEEP_MAC_AWAKE_ANCHOR} className="scroll-mt-32 divide-y">
-      <Setting ctx={ctx} setting="keepMacAwake" />
-      <Setting ctx={ctx} setting="keepAwakeOnBattery" />
-      <p className="px-3 pb-2 text-muted-foreground text-xs" role="status" data-keep-awake-state>
-        {state ? keepAwakeLine(state) : KEEP_MAC_AWAKE.reading}
+    <div id={KEEP_MAC_AWAKE_ANCHOR} className="scroll-mt-32">
+      <Setting ctx={ctx} setting="keepMacAwake" explain={keepAwakeExplained(state, now)} />
+      <p
+        className={cn('px-3 pb-2 text-xs', off ? 'text-muted-foreground' : 'text-foreground')}
+        role="status"
+        data-keep-awake-state
+      >
+        {state ? keepAwakeLine(state, now) : KEEP_MAC_AWAKE.reading}
       </p>
+      <div hidden={rests('keepAwakeOnBattery', !off)}>
+        <Setting ctx={ctx} setting="keepAwakeOnBattery" disabled={off} />
+      </div>
+      <div hidden={rests('keepAwakeBatteryFloor', !off && onBattery)}>
+        <Setting ctx={ctx} setting="keepAwakeBatteryFloor" disabled={off || !onBattery} />
+      </div>
+      <div hidden={rests('keepAwakeUntil', !off)}>
+        <Setting ctx={ctx} setting="keepAwakeUntil">
+          {(id) => (
+            <KeepAwakeUntil
+              id={id}
+              label={defOf('keepAwakeUntil').label}
+              value={ctx.settings.keepAwakeUntil ?? ''}
+              onChange={(next) => ctx.save({ keepAwakeUntil: next }, null)}
+            />
+          )}
+        </Setting>
+      </div>
+      <div hidden={rests('keepAwakeLong', withSessions)}>
+        <Setting ctx={ctx} setting="keepAwakeLong" disabled={!withSessions} />
+      </div>
     </div>
   );
 }
@@ -430,7 +515,7 @@ function KeepMacAwakeRows({ ctx }: { ctx: Ctx }) {
 function ThisComputerRow({ ctx }: { ctx: Ctx }) {
   const { data, isError } = useQuery(machineQuery);
   return (
-    <div className="divide-y">
+    <div>
       <Setting ctx={ctx} setting="thisComputer" />
       <p className="px-3 pb-2 text-muted-foreground text-xs" data-machine-state>
         {data ? machineLine(data.machine) : isError ? THIS_COMPUTER.failed : THIS_COMPUTER.reading}
@@ -545,7 +630,8 @@ const EXTRA: Partial<Record<string, readonly string[]>> = {
   mode: [OWN_MODE_WORDS],
   layout: [`${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`],
   board: [GROUP_BY, `${defOf('hiddenProjects').label} ${SETTINGS.projectsAbout}`],
-  sessions: [BROWSER_NOTIFICATIONS_WORDS],
+  sessions: [SESSION_DAEMON_WORDS],
+  notifications: [BROWSER_NOTIFICATIONS_WORDS, TEST_NOTIFICATION_WORDS],
   composio: [
     `${COMPOSIO.key} ${COMPOSIO.region} ${COMPOSIO_PALETTE.words} ${COMPOSIO_APPS.connectWords}`,
   ],
@@ -662,7 +748,7 @@ function MoreInAdvanced({ id, sections }: { id: SettingGroupId; sections: readon
   return (
     <div
       data-more-settings=""
-      className="flex min-h-11 flex-wrap items-center justify-between gap-x-8 gap-y-2 py-1 pr-1 pl-3"
+      className="grouped-row flex min-h-(--group-row-h) flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-1.5"
     >
       <div className="min-w-0 flex-[1_1_18rem]">
         <p className="text-sm">{SETTINGS.moreInAdvanced}</p>
@@ -719,10 +805,14 @@ export function SettingsPage({
   const searchId = useId();
   const changedId = useId();
 
-  // Every change saves at once and says so; one toast at a time (the newest replaces it).
-  const store = (change: Partial<AppSettings>, done: string) =>
+  // Every change saves at once and says so where its control does not; one toast at a time (the newest replaces it).
+  const store = (change: Partial<AppSettings>, done: string | null) =>
     patch.mutate(change, {
-      onSuccess: () => toast.success(done, { id: 'settings-saved' }),
+      onSuccess: () => {
+        if (done !== null) toast.success(done, { id: 'settings-saved' });
+        // One that says an earlier change was not saved goes with the next that is.
+        else toast.dismiss('settings-saved');
+      },
       onError: (error) =>
         toastFailure(SETTINGS.notSaved, error, {
           id: 'settings-saved',
@@ -731,7 +821,7 @@ export function SettingsPage({
     });
   // Act right away goes through the Master page's own function: on asks first, once a session.
   const rightAway = useRightAwaySwitch();
-  const save = (change: Partial<AppSettings>, done: string) =>
+  const save = (change: Partial<AppSettings>, done: string | null) =>
     change.masterConfirm === undefined
       ? store(change, done)
       : rightAway.turn(change.masterConfirm === 'auto', () => store(change, done));
@@ -750,9 +840,15 @@ export function SettingsPage({
 
   // herdr's import shows only where herdr is on the machine; the search finds it there.
   const herdrInstalled = useHerdrInstalled();
-  const extra = herdrInstalled
-    ? { ...EXTRA, sessions: [...(EXTRA.sessions ?? []), HERDR_WORDS] }
-    : EXTRA;
+  // So is the iPhone app's own row, in the app alone.
+  const inPhoneApp = useShellPermission() !== undefined;
+  const extra = {
+    ...EXTRA,
+    ...(herdrInstalled ? { sessions: [...(EXTRA.sessions ?? []), HERDR_WORDS] } : {}),
+    ...(inPhoneApp
+      ? { notifications: [...(EXTRA.notifications ?? []), PHONE_NOTIFICATIONS_WORDS] }
+      : {}),
+  };
   const herdr = {
     installed: herdrInstalled,
     open: open === 'herdr',
@@ -780,8 +876,16 @@ export function SettingsPage({
   const current = query ? scrolledTo : group;
   // A phone's list of groups and its one group stand alone; else the index is beside or above.
   const indexed = !phone || query !== '';
+  // On a phone, the name of the one group the page shows.
+  const alone = indexed
+    ? null
+    : group === CHANGED_ENTRY
+      ? SETTINGS.changed
+      : (shown.find((g) => g.id === group)?.label ?? null);
   // The group the owner went to or came back from: the focus follows once it has drawn.
   const moved = useRef<{ to: string | null; from: string | null } | null>(null);
+  // It was opened from a phone's list of groups, one step back in the history.
+  const fromList = useRef(false);
   const go = (id: string | null) => {
     if (query && id !== null) {
       choose(id);
@@ -790,8 +894,17 @@ export function SettingsPage({
       focusGroup(id);
     } else {
       moved.current = { to: id, from: group };
+      fromList.current = group === null;
       onGroup(id);
     }
+  };
+  // Back from a phone's group: the step the list took is undone, so the list is where it was left.
+  const router = useRouter();
+  const back = () => {
+    if (!fromList.current) return go(null);
+    fromList.current = false;
+    moved.current = { to: null, from: group };
+    router.history.back();
   };
   useEffect(() => {
     const move = moved.current;
@@ -853,17 +966,23 @@ export function SettingsPage({
   });
 
   return (
-    <PageFrame crumb={SETTINGS_PAGE} underBoard={false}>
+    <PageFrame
+      crumb={SETTINGS_PAGE}
+      underBoard={false}
+      ground="grouped"
+      // A phone's one group is a page of its own under Settings: Back by name, its name in the bar.
+      back={alone && <BarBack name={SETTINGS_PAGE} onBack={back} />}
+    >
       {rightAway.dialog}
-      <PageTitle>{SETTINGS_PAGE}</PageTitle>
+      <PageTitle>{alone ?? SETTINGS_PAGE}</PageTitle>
       {/* The search and the index first in the tab order: beside the settings on a wide screen, above
           them on a narrow one, where their box is none, so the chooser sticks to the page. */}
       <div
-        data-settings=""
+        data-settings={alone && group !== CHANGED_ENTRY ? 'one' : ''}
         className={cn(indexed && 'xl:grid xl:grid-cols-[12.5rem_minmax(0,1fr)] xl:gap-x-10')}
       >
         <div className="max-xl:contents xl:sticky xl:top-[calc(var(--bar-h)+0.75rem)] xl:flex xl:max-h-[calc(100dvh-var(--bar-h)-1.5rem)] xl:flex-col xl:gap-3 xl:self-start">
-          <div className="relative max-xl:max-w-md">
+          <div className="relative max-xl:sm:max-w-72">
             <Label htmlFor={searchId} className="sr-only">
               {SETTINGS.searchLabel}
             </Label>
@@ -888,7 +1007,7 @@ export function SettingsPage({
                   setSearch('');
                 }
               }}
-              className="h-8 pr-9 pl-8"
+              className="h-8 bg-card pr-9 pl-8 dark:bg-card"
             />
             {search && (
               <Button
@@ -930,17 +1049,6 @@ export function SettingsPage({
               {!indexed && group === null && (
                 <GroupList groups={shown} changed={changed} onJump={go} />
               )}
-              {!indexed && group !== null && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => go(null)}
-                  className="-mb-4 -ml-2 w-fit"
-                >
-                  <ChevronLeft aria-hidden="true" />
-                  {SETTINGS.allGroups}
-                </Button>
-              )}
               {!anything && (
                 <p role="status" className="py-6 text-muted-foreground">
                   {SETTINGS.noMatch(query)}
@@ -971,7 +1079,11 @@ export function SettingsPage({
                 </p>
               )}
               {group === CHANGED_ENTRY && !query && (
-                <section id={anchorOf(CHANGED_ENTRY)} aria-labelledby={changedId}>
+                <section
+                  id={anchorOf(CHANGED_ENTRY)}
+                  aria-labelledby={changedId}
+                  className="grouped-head"
+                >
                   <h2
                     id={changedId}
                     tabIndex={-1}
@@ -1087,11 +1199,11 @@ function Groups({
   const mutedDef = defOf('inboxMuted');
   const quietDef = defOf('inboxQuiet');
   const neverDef = defOf('autoAcceptNever');
+  const kindsDef = defOf('notifyKinds');
   const shortcutLabel = defOf('panelShortcut').label;
   const captureLabel = defOf('captureShortcut').label;
   const programs = useProgramsHere();
-  const appNotifies =
-    settings.systemNotifications !== false && settings.desktopNotifications !== false;
+  const notifies = settings.systemNotifications !== false;
   const checkInTimesDef = defOf('masterCheckInTimes');
   const checkInTime = new RegExp(
     checkInTimesDef.type === 'list' && checkInTimesDef.pattern ? checkInTimesDef.pattern : '.',
@@ -1354,6 +1466,9 @@ function Groups({
         ctx={ctx}
         id="sessions"
         rows={{
+          longQuiet: (
+            <Setting ctx={ctx} setting="longQuiet" placeholder={SETTINGS.quietHoursPlaceholder} />
+          ),
           voiceInput: (
             <Setting
               ctx={ctx}
@@ -1395,19 +1510,28 @@ function Groups({
               disabled={settingValue(ctx.settings, defOf('ticketStartsWork')) === false}
             />
           ),
-          systemNotifications: (
+          thisComputer: <ThisComputerRow ctx={ctx} />,
+          // Before its setting: the button, and how the daemon stands.
+          daemonRestartAnyway: (
             <>
-              <Setting ctx={ctx} setting="systemNotifications" />
-              <BrowserNotificationsRow
-                match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
-                query={query}
-              />
+              <SessionDaemonRow query={query} />
+              <Setting ctx={ctx} setting="daemonRestartAnyway" />
             </>
           ),
-          thisComputer: <ThisComputerRow ctx={ctx} />,
-          // Both of its settings and the line on what it does now.
+          // All of its settings and the line on what it does now.
           keepMacAwake: <KeepMacAwakeRows ctx={ctx} />,
           keepAwakeOnBattery: null,
+          keepAwakeBatteryFloor: null,
+          keepAwakeUntil: null,
+          keepAwakeLong: null,
+          // What it gives and what it takes, a line each, whole: it is a choice between two kinds.
+          sdkSessions: (
+            <Setting
+              ctx={ctx}
+              setting="sdkSessions"
+              description={SDK_ABOUT.map((line) => <p key={line}>{line}</p>)}
+            />
+          ),
           // How new sessions run, then sessions brought in from herdr.
           startBacking: (
             <>
@@ -1423,6 +1547,68 @@ function Groups({
             </>
           ),
           ...startRows,
+        }}
+      />
+    ),
+    notifications: (
+      <RegistryGroup
+        ctx={ctx}
+        id="notifications"
+        rows={{
+          systemNotifications: (
+            <>
+              <Setting ctx={ctx} setting="systemNotifications" />
+              <PhoneNotificationsRow
+                match={query !== '' && matchesText(PHONE_NOTIFICATIONS_WORDS, query)}
+                query={query}
+                disabled={!notifies}
+              />
+              <TestNotificationRow
+                match={query !== '' && matchesText(TEST_NOTIFICATION_WORDS, query)}
+                query={query}
+                disabled={!notifies}
+              />
+            </>
+          ),
+          notifyKinds:
+            // A paired device reads them in one line.
+            macOnlyHere('notifyKinds') ? (
+              <Setting ctx={ctx} setting="notifyKinds" />
+            ) : (
+              <NoticeKindRows
+                chosen={settings.notifyKinds ?? []}
+                about={kindsDef.description}
+                disabled={!notifies}
+                match={query !== '' && matches(kindsDef, query)}
+                query={query}
+                onChange={(next) => ctx.save({ notifyKinds: next }, null)}
+              />
+            ),
+          notificationSound: <Setting ctx={ctx} setting="notificationSound" disabled={!notifies} />,
+          desktopNotifications: (
+            <>
+              <div>
+                <Setting ctx={ctx} setting="desktopNotifications" disabled={!notifies} />
+                <DesktopNoticesLine />
+              </div>
+              <BrowserNotificationsRow
+                match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
+                query={query}
+              />
+            </>
+          ),
+          notificationAnswers: (
+            <Setting
+              ctx={ctx}
+              setting="notificationAnswers"
+              disabled={
+                !notifies ||
+                settings.desktopNotifications === false ||
+                settings.notificationsHide === true
+              }
+            />
+          ),
+          notificationsHide: <Setting ctx={ctx} setting="notificationsHide" disabled={!notifies} />,
         }}
       />
     ),
@@ -1569,6 +1755,42 @@ function Groups({
         ctx={ctx}
         id="permissions"
         rows={{
+          // Said where it is chosen, over the list it speaks of.
+          autoAccept: (
+            <>
+              <Setting ctx={ctx} setting="autoAccept" />
+              <p
+                role="note"
+                data-auto-accept-warning=""
+                className="px-3 py-2 text-waiting-ink text-xs"
+              >
+                {SETTINGS.autoAcceptWarning}
+              </p>
+            </>
+          ),
+          declineExcept: (
+            <Setting ctx={ctx} setting="declineExcept">
+              {() => (
+                <LeftWaiting
+                  ids={settings.declineExcept ?? []}
+                  onChange={(next, title) =>
+                    ctx.save({ declineExcept: next }, SETTINGS.wordRemoved(title))
+                  }
+                />
+              )}
+            </Setting>
+          ),
+          neverRun: (
+            <Setting ctx={ctx} setting="neverRun">
+              {(id) => (
+                <NeverRunEditor
+                  id={id}
+                  lines={settings.neverRun ?? []}
+                  onSave={(next) => ctx.save({ neverRun: next }, SETTINGS.neverRun.saved)}
+                />
+              )}
+            </Setting>
+          ),
           autoAcceptNever: (
             <>
               <Row
@@ -1609,11 +1831,7 @@ function Groups({
             </>
           ),
         }}
-      >
-        <p role="note" data-auto-accept-warning="" className="px-3 py-1 text-waiting-ink text-xs">
-          {SETTINGS.autoAcceptWarning}
-        </p>
-      </RegistryGroup>
+      />
     ),
     desktop: (
       <RegistryGroup
@@ -1656,26 +1874,6 @@ function Groups({
                 />
               )}
             </Setting>
-          ),
-          desktopNotifications: (
-            <div className="divide-y">
-              <Setting
-                ctx={ctx}
-                setting="desktopNotifications"
-                disabled={settings.systemNotifications === false}
-              />
-              <DesktopNoticesLine />
-            </div>
-          ),
-          notificationAnswers: (
-            <Setting
-              ctx={ctx}
-              setting="notificationAnswers"
-              disabled={!appNotifies || settings.notificationsHide === true}
-            />
-          ),
-          notificationsHide: (
-            <Setting ctx={ctx} setting="notificationsHide" disabled={!appNotifies} />
           ),
           // In the desktop app, those it found here; in a browser, all it knows.
           editorProgram: <Setting ctx={ctx} setting="editorProgram" here={programs?.editors} />,

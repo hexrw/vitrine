@@ -288,7 +288,7 @@ export function ComposioEntry({
     </>
   );
   return (
-    <div className="grid gap-3 px-3 py-2" id="composio" data-composio={view.kind}>
+    <div className="grouped-row grid gap-3 px-3 py-2" id="composio" data-composio={view.kind}>
       {body}
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>

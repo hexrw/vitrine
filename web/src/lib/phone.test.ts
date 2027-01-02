@@ -72,6 +72,7 @@ describe("More's sheet", () => {
     expect(ids(SIMPLE)).toEqual([
       'search',
       'settings',
+      'map',
       'usage',
       'guide',
       'newSession',

@@ -9,7 +9,7 @@ import {
   modeOf,
   type OwnMode,
   ownChoice,
-} from '@/lib/modes';
+} from '@/lib/modes-shell';
 import { useSaveSetting } from './use-save-setting';
 
 export interface ModeState {

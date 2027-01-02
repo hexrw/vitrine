@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { open } from '../src/core/db.ts';
 import { createHosted, updateHosted } from '../src/core/hosted.ts';
+import { createRecord, getRecord } from '../src/core/records.ts';
 import { getSettings } from '../src/core/settings.ts';
+import { ensureSession } from '../src/core/store.ts';
 import type { FindSession, ProcessSession } from '../src/core/vault/caller.ts';
 import { SDK_FEATURE } from '../src/daemon/protocol.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
@@ -48,6 +50,7 @@ import {
   NO_SESSION_SENDS,
   NO_SESSION_SETS,
   NO_SESSION_SKILLS,
+  NO_SESSION_STARTS_FRESH,
   NO_SESSION_SWITCHES,
   NO_SESSION_TERMINALS,
   SESSION_TABLE,
@@ -72,18 +75,22 @@ const OWNER_DOES: Refused = [
   ['POST', `${HOSTED}/ask/stop`, NO_SESSION_ASKS],
   ['GET', `${HOSTED}/asks`, NO_SESSION_ASKS],
   ['POST', `${HOSTED}/branch`, NO_SESSION_BRANCHES],
+  ['POST', `${HOSTED}/fresh`, NO_SESSION_STARTS_FRESH],
   ['POST', `${HOSTED}/rewind`, NO_SESSION_REWINDS],
   ['POST', `${HOSTED}/restore-files`, NO_SESSION_REWINDS],
+  ['POST', `${HOSTED}/sdk/files`, NO_SESSION_REWINDS],
   ['POST', `${HOSTED}/sdk/control`, NO_SESSION_CONTROLS],
   ['GET', `${HOSTED}/chat/kept-draft`, NO_SESSION_DRAFTS],
   ['PUT', `${HOSTED}/chat/kept-draft`, NO_SESSION_DRAFTS],
   ['POST', '/api/hosted-sessions/chat/requests/:request', NO_SESSION_ANSWERS],
+  ['POST', '/api/hosted-sessions/declined/:id/allow', NO_SESSION_ANSWERS],
   ['POST', '/api/desktop/answer', NO_SESSION_ANSWERS],
   ['POST', '/api/desktop/lease', NO_SESSION_LEASES],
   ['POST', '/api/hosted-sessions/answers', NO_SESSION_ANSWERS],
   ['PATCH', '/api/hosted-sessions/answers/:question', NO_SESSION_ANSWERS],
   ['POST', '/api/hosted-sessions/answers/:question/send', NO_SESSION_ANSWERS],
   ['DELETE', '/api/hosted-sessions/answers/:question', NO_SESSION_ANSWERS],
+  ['POST', '/api/hosted-sessions/answers/:question/change', NO_SESSION_ANSWERS],
   ['POST', '/api/hosted-sessions/dialogs/:session', NO_SESSION_ANSWERS],
   ['PUT', `${HOSTED}/auto-accept`, NO_SESSION_ACCEPTS],
   ['POST', `${HOSTED}/backing`, NO_SESSION_SWITCHES],
@@ -139,6 +146,7 @@ const makeBridge = () =>
     chat,
     ownFeatures: [SDK_FEATURE],
     vaultFindSession: async () => above,
+    awayDecline: { allow: async () => null },
   });
 let bridge = makeBridge();
 
@@ -219,6 +227,8 @@ describe('the table', () => {
       'POST /api/mail/agent/find',
       'POST /api/system/agent/request',
       'POST /api/system/agent/requests/:id/cancel',
+      'POST /api/master-talk/messages',
+      'POST /api/master-talk/messages/:id/take',
       'POST /api/composio/agent/call',
     ]);
     expect(named('secret')).toEqual([
@@ -269,6 +279,7 @@ describe('the table', () => {
       ['GET', TERMINAL_PATH, NO_SESSION_TERMINALS],
       ['GET', '/api/data/tables/:table/rows', NO_SESSION_QUERIES],
       ['GET', '/api/data/tables/:table/row', NO_SESSION_QUERIES],
+      ['GET', '/api/backup', NO_SESSION_QUERIES],
     ] as const) {
       expect([method, path, sessionRefusal(method, path)]).toEqual([method, path, why]);
     }
@@ -772,6 +783,48 @@ describe('a session’s records, signed as the owner here, and deleting a sugges
     // Another connection: the walk's answer is kept by port.
     for (const [method, path, why] of OWNER_RECORDS)
       expect([path, (await ask(method, at(path), {})).error === why]).toEqual([path, false]);
+  });
+});
+
+describe('a check the session reports the owner did', () => {
+  test('a session cannot confirm it for them; the owner does', async () => {
+    const sid = SESSION.sessionId;
+    ensureSession(db, sid);
+    const report = createRecord(
+      db,
+      sid,
+      { kind: 'human', text: 'Saw 35.70 on their phone', category: 'checked', asked: true },
+      'agent',
+    );
+    const path = `/api/records/${report?.id}`;
+    // An app of its own: the owner's connection is remembered by port, and the case before this
+    // one ended as the owner on the same one.
+    const own = createApp({ db, hub, webRoot: join(root, 'web'), findSession: async () => above });
+    const say = async (ownerWord: string) => {
+      const res = await own.request(
+        path,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ownerWord }),
+        },
+        LOOPBACK,
+      );
+      const said = (await res.json()) as { error?: string };
+      return { status: res.status, error: said.error ?? null };
+    };
+    const word = () => {
+      const r = getRecord(db, report?.id ?? '');
+      return r?.kind === 'human' ? (r.ownerWord?.word ?? null) : 'gone';
+    };
+    above = SESSION;
+    for (const ownerWord of ['confirmed', 'disputed']) {
+      expect(await say(ownerWord)).toEqual({ status: 403, error: NO_SESSION_RECORDS });
+    }
+    expect(word()).toBeNull();
+    above = null;
+    expect(await say('confirmed')).toEqual({ status: 200, error: null });
+    expect(word()).toBe('confirmed');
   });
 });
 

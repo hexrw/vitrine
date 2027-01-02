@@ -16,7 +16,7 @@ function Totals({ usage }: { usage: SessionUsageResponse }) {
     </div>
   );
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-7">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
       {figure(duration(usage.workMs), 'working time')}
       {usage.agentMs !== undefined && figure(duration(usage.agentMs), 'including subagents')}
       {figure(String(usage.turns), usage.turns === 1 ? 'turn' : 'turns')}
@@ -111,7 +111,7 @@ export function UsageBody({ sessionId }: { sessionId: string }) {
     <div className="grid gap-5">
       <Totals usage={data} />
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[36rem] max-w-4xl text-sm">
+        <table className="w-full min-w-[34rem] max-w-4xl text-sm">
           <caption className="sr-only">Tokens by model</caption>
           <thead>
             <tr className="text-muted-foreground text-xs">

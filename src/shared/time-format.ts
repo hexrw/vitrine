@@ -135,6 +135,13 @@ export function whenText(ms: number, prefs: TimePrefs, now?: number, locale?: st
   return `${dateText(ms, prefs, { weekday: true, now }, locale)} ${clockText(ms, prefs, locale)}`;
 }
 
+/** An instant near now, after a word such as "due": "at 09:00" today, else "on Thu 17 Dec 09:00". */
+export function momentText(ms: number, now: number, prefs: TimePrefs, locale?: string): string {
+  return new Date(ms).toDateString() === new Date(now).toDateString()
+    ? `at ${clockText(ms, prefs, locale)}`
+    : `on ${whenText(ms, prefs, now, locale)}`;
+}
+
 /** Whether the language writes it: the date format is automatic and a language is known. */
 const byLanguage = (prefs: TimePrefs, locale?: string): locale is string =>
   (prefs.dateFormat ?? 'auto') === 'auto' && locale !== undefined;

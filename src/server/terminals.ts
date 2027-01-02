@@ -22,10 +22,19 @@ import { CloneError } from '../core/clone.ts';
 import { type Db, storeVersion } from '../core/db.ts';
 import { recordDeviceAction, recordDeviceOpening } from '../core/devices.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
-import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../core/hosted.ts';
+import {
+  findHosted,
+  HostedError,
+  hasTerminal,
+  listHosted,
+  toHosted,
+  withSdkStatus,
+} from '../core/hosted.ts';
 import { boardFactsFiles, withBoardFacts } from '../core/hosted-rows.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
+import { setLimitSwitch } from '../core/limit-wake.ts';
+import { checkedPurpose, LongError, makeLong } from '../core/long/memory.ts';
 import type { ImapOptions } from '../core/mail/imap.ts';
 import { forgetReadMark, listReadMarks } from '../core/read-marks.ts';
 import { repliesOf } from '../core/replies.ts';
@@ -33,6 +42,7 @@ import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
 import { searchResumable } from '../core/resume-search.ts';
 import { secret } from '../core/secrets.ts';
+import { capRefusal, runningNow, sessionCaps } from '../core/session-cap.ts';
 import {
   createGroup,
   forgetMember,
@@ -55,8 +65,17 @@ import {
   startInfo,
   startTickets,
 } from '../core/start.ts';
+import {
+  addStarted,
+  forgetTeammate,
+  TeamError,
+  type TeamForNew,
+  teamForNew,
+  teamsShown,
+} from '../core/teams.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
-import { newSessionPrompt } from '../core/ticket-start.ts';
+import { newSessionPrompt, ticketOf } from '../core/ticket-start.ts';
+import { keepStartTicket } from '../core/tickets/start-ticket.ts';
 import { inParts, part, timed } from '../core/timed.ts';
 import type { FindSession } from '../core/vault/caller.ts';
 import { recordUse } from '../core/vault/uses.ts';
@@ -77,12 +96,14 @@ import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
 import {
   MODEL_NAME,
   modelRefusal,
+  SDK_FILES_FEATURE,
   SDK_NO_TERMINAL,
   START_OPTIONS_FEATURE,
   startOptionsRefusal,
 } from '../daemon/protocol.ts';
 import { renameSession } from '../daemon/rename.ts';
 import { watchTrust } from '../daemon/trust.ts';
+import { installGuard } from '../hooks/guard-install.ts';
 import {
   checkStartOptions,
   isDefaultStart,
@@ -96,6 +117,7 @@ import type {
   HostedBaseResponse,
   HostedBranchResponse,
   HostedFoldersResponse,
+  HostedFreshResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
   HostedRepliesResponse,
@@ -123,9 +145,10 @@ import type { AfterSleep } from './after-sleep.ts';
 import { afterSleepRoutes } from './after-sleep-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
 import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
+import { type AwayDecline, awayDeclineRoutes } from './away-decline.ts';
 import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
-import { chatBridgeRoutes } from './chat-routes.ts';
+import { chatBridgeRoutes, locator } from './chat-routes.ts';
 import { claudeHere } from './claude-here.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { COMPOSIO_AGENT_PREFIX, composioAgentRoutes } from './composio-agent-routes.ts';
@@ -135,7 +158,9 @@ import {
   type ConnectionOptions,
   connectionRoutes,
 } from './connection-routes.ts';
+import { DAEMON_PREFIX, type DaemonRestart, daemonRestartRoutes } from './daemon-restart.ts';
 import { internalError } from './errors.ts';
+import { startFresh } from './fresh.ts';
 import {
   boardTokenHeld,
   type Caller,
@@ -156,9 +181,12 @@ import { KeptAnswer } from './kept-answer.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
 import type { FarTerminal } from './link/far-terminal.ts';
 import { AT_PREFIX, atTarget } from './link/paths.ts';
+import { LONG_AT_COMPUTER } from './long-routes.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
+import { MAP_PREVIEWS, MapPreviews, mapPreviewRoutes } from './map-previews.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import { masterTalkRoutes, TALK_PREFIX } from './master/talk-routes.ts';
 import type { MoveIn } from './move/in.ts';
 import type { MoveOut } from './move/out.ts';
 import { isMovePath, moveRoutes } from './move/routes.ts';
@@ -168,9 +196,11 @@ import { type FitOwner, fitSizeAllowed, PhoneFits } from './phone-fit.ts';
 import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
 import type { RemoteAccess } from './remote/switch.ts';
+import { restoreFilesRoutes } from './restore-files.ts';
+import { reviewSendRoute } from './review-routes.ts';
 import { openRestore, rewindSession } from './rewind.ts';
 import { type RegisteredRoute, routesOf } from './route-names.ts';
-import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
+import { ROUTINES_PREFIX, routineRoutes, TRY_CHECK_PATH } from './routine-routes.ts';
 import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
@@ -180,6 +210,8 @@ import type { SelfControl } from './self-control.ts';
 import { selfControlRoutes } from './self-control-routes.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 import { folderRefusal, sdkRefusal, startKind, switchRefusal } from './start-kind.ts';
+import type { TeamPost } from './team-post.ts';
+import { TEAMS_PREFIX, teamRoutes } from './team-routes.ts';
 import { vaultAgentRoutes } from './vault-agent-routes.ts';
 import { VAULT_PREFIX, vaultRoutes } from './vault-routes.ts';
 
@@ -252,10 +284,16 @@ export interface TerminalBridgeOptions {
   pairing?: Pairing;
   /** The scheduler (src/server/scheduler.ts); the wake-up routes are left out when not given. */
   scheduler?: Scheduler;
+  /** Types the messages of teams: told when the owner wrote one (src/server/team-routes.ts). */
+  teamPost?: Pick<TeamPost, 'press'>;
   /** Carrying on after the Mac slept (src/server/after-sleep.ts); its Carry on route is left out when not given. */
   afterSleep?: Pick<AfterSleep, 'carryOn'>;
+  /** Prompts declined while the person was away: the owner's Allow (src/server/away-decline.ts). */
+  awayDecline?: Pick<AwayDecline, 'allow'>;
   /** What sessions asked for themselves: the owner's Cancel (src/server/self-control.ts). */
   selfControl?: Pick<SelfControl, 'cancel'>;
+  /** The session daemon's restart at a quiet moment (src/server/daemon-restart.ts). */
+  daemonRestart?: Pick<DaemonRestart, 'view' | 'refusal'>;
   /** The When box's small-model reader (src/server/routine-when.ts); unavailable when not given. */
   whenReader?: WhenReader;
   /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
@@ -355,10 +393,16 @@ export class StartupWatch {
 function statusOf(error: unknown): 400 | 403 | 404 | 409 | 500 | 503 {
   if (error instanceof DaemonUnavailable) return 503;
   const status =
-    error instanceof DaemonError || error instanceof HostedError || error instanceof CloneError
+    error instanceof DaemonError ||
+    error instanceof HostedError ||
+    error instanceof CloneError ||
+    error instanceof LongError ||
+    error instanceof TeamError
       ? error.status
       : 500;
-  return status === 400 || status === 404 || status === 409 || status === 503 ? status : 500;
+  return status === 400 || status === 403 || status === 404 || status === 409 || status === 503
+    ? status
+    : 500;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -424,6 +468,11 @@ export class TerminalBridge {
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
     if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
     if (path === ACCESS_PREFIX) return true;
+    if (path === MAP_PREVIEWS) return this.#options.chat !== undefined;
+    if (path === TEAMS_PREFIX || path.startsWith(`${TEAMS_PREFIX}/`)) return true;
+    if (path === DAEMON_PREFIX || path.startsWith(`${DAEMON_PREFIX}/`)) {
+      return this.#options.daemonRestart !== undefined;
+    }
     if (
       this.#options.computers !== undefined &&
       (path === COMPUTERS_PREFIX ||
@@ -443,7 +492,9 @@ export class TerminalBridge {
     }
     if (
       this.#options.master !== undefined &&
-      (path === MASTER_PREFIX || path.startsWith(`${MASTER_PREFIX}/`))
+      (path === MASTER_PREFIX ||
+        path.startsWith(`${MASTER_PREFIX}/`) ||
+        path.startsWith(`${TALK_PREFIX}/`))
     ) {
       return true;
     }
@@ -503,8 +554,12 @@ export class TerminalBridge {
     if (refused) return Response.json({ error: refused }, { status: 403, headers: NO_STORE });
     // A clone's stream is quiet while git works out a large repository: its own timeouts stop it.
     if (req.method === 'POST' && url.pathname === CLONES_PATH) server.timeout(req, 0);
+    // A check tried from the routine's form has a deadline of its own.
+    if (url.pathname === TRY_CHECK_PATH) server.timeout(req, 0);
     // The helper's stream is quiet between answers, and an answer's tools may take a while.
     if (url.pathname === HELPER_STREAM || url.pathname === MASTER_STREAM) server.timeout(req, 0);
+    // So are the map's previews, of sessions that all rest.
+    if (url.pathname === MAP_PREVIEWS) server.timeout(req, 0);
     const terminal = /^\/api\/hosted-sessions\/([^/]+)\/terminal$/.exec(url.pathname);
     if (terminal?.[1]) {
       const named = terminal[1];
@@ -682,7 +737,11 @@ export class TerminalBridge {
     app.onError((error, c) => {
       const status = statusOf(error);
       const known =
-        error instanceof DaemonError || error instanceof HostedError || error instanceof CloneError;
+        error instanceof DaemonError ||
+        error instanceof HostedError ||
+        error instanceof CloneError ||
+        error instanceof LongError ||
+        error instanceof TeamError;
       if (status === 500 && !known) return internalError(c, error);
       return c.json({ error: message(error) }, status);
     });
@@ -721,6 +780,10 @@ export class TerminalBridge {
               part('claude looked for', () => (this.#options.claudeHere ?? claudeHere)()),
             )
           : undefined;
+      // Asked only while a session it is about runs: whether its files can be put back.
+      const restoresFiles = given?.some((s) => !hasTerminal(s) && s.state === 'running')
+        ? ((await hello(socket))?.features ?? []).includes(SDK_FILES_FEATURE)
+        : undefined;
       return inParts('hosted-sessions', () =>
         listed.respond(c, {
           key: [
@@ -729,6 +792,7 @@ export class TerminalBridge {
             part('live files looked at', liveSignature),
             list,
             String(claudeFound),
+            String(restoresFiles),
           ].join('\n'),
           files: () => boardFactsFiles(db, sessions()),
           build: () => ({
@@ -736,8 +800,10 @@ export class TerminalBridge {
               sessions: part('rows', () => withBoardFacts(db, sessions())),
               daemon: given !== null,
               groups: listGroups(db),
+              ...teamsShown(db, getSettings(db)),
               readMarks: listReadMarks(db),
               ...(claudeFound === undefined ? {} : { claudeFound }),
+              ...(restoresFiles === undefined ? {} : { restoresFiles }),
             } satisfies HostedSessionsResponse,
           }),
         }),
@@ -773,6 +839,13 @@ export class TerminalBridge {
       }
       const settings = getSettings(db);
       const defaults = startDefaults(settings);
+      const byDefault = settings.longDefault === true;
+      const long = typeof body.long === 'boolean' ? body.long : byDefault;
+      if (long && !byDefault && callerOf(c).kind !== 'local') {
+        return c.json({ error: LONG_AT_COMPUTER }, 403);
+      }
+      // Its charter is refused before anything starts, not after.
+      const purpose = long ? checkedPurpose(text('purpose')) : null;
       // Away from the Mac (a paired device, the board token): the defaults, or a mode that asks more.
       if (asked !== undefined && callerOf(c).kind !== 'local') {
         const refused = remoteStartRefusal(asked, defaults);
@@ -794,6 +867,14 @@ export class TerminalBridge {
         own: this.#options.ownFeatures,
       });
       if (notSdk) return c.json({ error: notSdk }, 409);
+      // The team it starts in, or a new one's name: refused before anything starts.
+      const team: TeamForNew | null = teamForNew(db, body.team, settings);
+      // The owner's own cap, off until they set one: they started it, so nothing else holds it.
+      const caps = sessionCaps(settings);
+      if (caps.all > 0) {
+        const over = capRefusal(caps, runningNow(db, await call('list', {}, opts)), 'owner');
+        if (over) return c.json({ error: over }, 409);
+      }
       // A ticket named and no prompt: the ticket's first prompt is made here (ticket-start.ts),
       // passed as `prompt`, which every daemon's `create` takes.
       const resume = text('resume');
@@ -818,6 +899,17 @@ export class TerminalBridge {
         },
         opts,
       );
+      // The ticket named is the session's own from here on, whatever its name or folder read as.
+      keepStartTicket(db, session.id, ticketOf(db, body.ticket));
+      if (team) addStarted(db, team, session.id, prompt, settings);
+      if (typeof body.limitCarryOn === 'boolean') {
+        setLimitSwitch(db, session.id, body.limitCarryOn);
+      }
+      // Its memory, before Claude is up and asks for it (src/hooks/long.ts).
+      if (long) {
+        makeLong(db, { sessionId: resume, hostedId: session.id }, purpose);
+        installGuard();
+      }
       // As `vitrine session new --trust`: answers the folder trust dialog once it shows, also
       // after a login shell kept Claude waiting. It runs on after the answer; a session that never
       // shows the dialog is left alone.
@@ -971,8 +1063,12 @@ export class TerminalBridge {
       },
       jsonBody,
     );
+    reviewSendRoute(app, db, jsonBody, {
+      socket,
+      notify: (ids) => this.#options.hub?.notify(ids),
+    });
     const chat = this.#options.chat; // the chat view: prompt, Esc, draft, held requests answered
-    if (chat)
+    if (chat) {
       chatBridgeRoutes(
         app,
         db,
@@ -984,7 +1080,24 @@ export class TerminalBridge {
         },
         jsonBody,
       );
+      // What the sessions nearest on the map show, while a page looks (docs/map.md).
+      mapPreviewRoutes(
+        app,
+        new MapPreviews({
+          db,
+          live: chat,
+          read: (id) => call('read', { id }, opts),
+          locate: (session) => locator(db, session)(),
+        }),
+      );
+    }
     sdkControlRoutes(
+      app,
+      db,
+      { socket, notify: (ids) => this.#options.hub?.notify(ids) },
+      jsonBody,
+    );
+    restoreFilesRoutes(
       app,
       db,
       { socket, notify: (ids) => this.#options.hub?.notify(ids) },
@@ -998,7 +1111,13 @@ export class TerminalBridge {
     // The helper: its conversation, answers streamed, its changes undone (src/server/helper/).
     if (this.#options.helper) helperRoutes(app, this.#options.helper, jsonBody);
     // The master agent: its chat, cards pressed, Send as mine (src/server/master/).
-    if (this.#options.master) masterRoutes(app, this.#options.master, jsonBody);
+    if (this.#options.master) {
+      masterRoutes(app, this.#options.master, jsonBody);
+      // `vitrine master tell` and `ask`: what a session writes to it; a command only.
+      masterTalkRoutes(app, this.#options.master.talks, jsonBody, {
+        findSession: this.#options.vaultFindSession,
+      });
+    }
     // The improvements' reviewer: a batch started by the owner (src/server/improve/).
     if (this.#options.improve) improveRoutes(app, this.#options.improve, this.#options.audit);
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
@@ -1053,8 +1172,17 @@ export class TerminalBridge {
     if (this.#options.scheduler) scheduleRoutes(app, db, this.#options.scheduler, facts);
     // A held carry-on after the Mac slept: the owner's Carry on (src/server/after-sleep-routes.ts).
     if (this.#options.afterSleep) afterSleepRoutes(app, this.#options.afterSleep, facts);
+    // What was declined while the owner was away: their Allow.
+    if (this.#options.awayDecline) awayDeclineRoutes(app, this.#options.awayDecline);
     // A session's sleep or archive of its own, still to come: the owner's Cancel.
     if (this.#options.selfControl) selfControlRoutes(app, this.#options.selfControl);
+
+    // The session daemon restarted when nothing works: asked for, called off, and what it waits for.
+    if (this.#options.daemonRestart) {
+      daemonRestartRoutes(app, db, this.#options.daemonRestart, jsonBody, () =>
+        this.#options.hub?.notify(),
+      );
+    }
     // Routines: the page's list, one with its runs, making, Run now, pause and the rest
     // (src/server/routine-routes.ts); behind these checks, as the routes that start sessions.
     if (this.#options.scheduler) {
@@ -1079,8 +1207,20 @@ export class TerminalBridge {
         sessions: withBoardFacts(db, sessions),
         daemon: true,
         groups: listGroups(db),
+        ...teamsShown(db, getSettings(db)),
         readMarks: listReadMarks(db),
       } satisfies HostedSessionsResponse);
+    });
+
+    // Teams: a team's page, making one, who is in it (src/server/team-routes.ts).
+    teamRoutes(app, db, jsonBody, {
+      notify: () => this.#options.hub?.notify(),
+      press: () => void this.#options.teamPost?.press().catch((error) => console.error(error)),
+      interrupt: async (ids) => {
+        const works = (await call('list', {}, opts)).map(withSdkStatus);
+        const now = works.filter((s) => ids.includes(s.id) && s.status === 'busy');
+        await Promise.allSettled(now.map((s) => call('send', { id: s.id, data: '\x1b' }, opts)));
+      },
     });
 
     // Groups inside a project on the Sessions list (src/core/session-groups.ts): made, renamed,
@@ -1234,6 +1374,16 @@ export class TerminalBridge {
       return c.json({ ...done, session: facts(done.session) } satisfies HostedBranchResponse, 201);
     });
 
+    // A new session that reads this one's handoff (fresh.ts; docs/compaction.md, "Start fresh").
+    app.post(`${HOSTED_PREFIX}/:id/fresh`, async (c) => {
+      const remote = callerOf(c).kind !== 'local';
+      const own = this.#options.ownFeatures;
+      const done = await startFresh({ db, socket, remote, own }, c.req.param('id'));
+      // The page and the row of the one it goes on from name it now.
+      this.#options.hub?.notify([done.from]);
+      return c.json({ ...done, session: facts(done.session) } satisfies HostedFreshResponse, 201);
+    });
+
     // A question answered by a copy of the session that is never saved (ask.ts; docs/sessions.md,
     // "Ask"). It may take minutes: the answer is read from the list, never waited for here.
     app.post(`${HOSTED_PREFIX}/:id/ask`, async (c) => {
@@ -1268,6 +1418,7 @@ export class TerminalBridge {
       const claude = listHosted(db).find((r) => r.id === c.req.param('id'))?.claudeSessionId;
       await call('remove', { id: c.req.param('id') }, opts);
       forgetMember(db, c.req.param('id'));
+      forgetTeammate(db, c.req.param('id'));
       forgetReadMark(db, c.req.param('id'));
       forgetDraft(db, c.req.param('id'));
       // Removed for good: its open questions and action items are dropped, with why.

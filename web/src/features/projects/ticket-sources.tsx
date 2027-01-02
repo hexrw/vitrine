@@ -14,6 +14,7 @@ import { ChevronRight, CircleAlert, CircleCheck } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { saveTicketSources, ticketSourcesQuery } from '@/api/tickets';
+import { GROUP_HEADING } from '@/components/page-group';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
@@ -41,7 +42,6 @@ import { ConnectionForm } from '@/features/settings/connection-form';
 import { afterConnect, sourceLine } from '@/lib/connections';
 import { CONNECTIONS, TICKET_SOURCES } from '@/lib/glossary-tickets';
 
-const HEADING = 'mb-1 type-section';
 export const TICKET_SOURCES_ANCHOR = 'ticket-sources';
 
 type Choice = 'auto' | 'on' | 'off';
@@ -131,7 +131,7 @@ function ConnectDialog({
 
 function HowItWorks() {
   return (
-    <Collapsible className="px-1 py-2">
+    <Collapsible className="px-3 py-2">
       <CollapsibleTrigger className="group flex items-center gap-1 text-sm underline-offset-2 hover:underline">
         <ChevronRight
           aria-hidden="true"
@@ -180,13 +180,13 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
 
   return (
     <form
-      className="divide-y border-y"
+      className="card divide-y"
       onSubmit={(event) => {
         event.preventDefault();
         if (changed && !save.isPending) save.mutate();
       }}
     >
-      <div className="grid gap-3 px-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+      <div className="grid gap-3 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
         <div className="min-w-0">
           <p className="font-semibold">{TICKET_SOURCES.github}</p>
           <p className="text-muted-foreground text-sm">{TICKET_SOURCES.githubAbout}</p>
@@ -212,7 +212,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
         </div>
       </div>
 
-      <div className="grid gap-3 px-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+      <div className="grid gap-3 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
         <div className="min-w-0">
           <p className="font-semibold">{TICKET_SOURCES.jira}</p>
           <p className="text-muted-foreground text-sm">{TICKET_SOURCES.jiraAbout}</p>
@@ -226,7 +226,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
           {jira && <StateLine state={jira} settings={data.settings} />}
           {!jiraOff && sites.length > 0 && (
             <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,8rem)_minmax(0,1fr)]">
-              <div className="grid min-w-0 content-start gap-1.5">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-1.5">
                 <Label htmlFor={ids.site} className="text-sm">
                   {TICKET_SOURCES.site}
                 </Label>
@@ -332,7 +332,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
         }}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
         <p className="min-w-0 text-muted-foreground text-sm" aria-live="polite">
           {searched.length > 0
             ? `${TICKET_SOURCES.searches}: ${searched.map((s) => s.label).join(' and ')}.`
@@ -367,11 +367,11 @@ export function TicketSourcesSection({ project }: { project: string }) {
         id={`${TICKET_SOURCES_ANCHOR}-title`}
         ref={heading}
         tabIndex={-1}
-        className={`${HEADING} outline-none`}
+        className={`${GROUP_HEADING} outline-none`}
       >
         {TICKET_SOURCES.title}
       </h2>
-      <p className="mb-3 text-muted-foreground text-sm">{TICKET_SOURCES.about}</p>
+      <p className="mb-3 px-3 text-muted-foreground text-xs">{TICKET_SOURCES.about}</p>
       {error ? (
         <InlineError
           error={error}
@@ -380,7 +380,7 @@ export function TicketSourcesSection({ project }: { project: string }) {
           retrying={isFetching}
         />
       ) : !data ? (
-        <Skeleton className="h-40" />
+        <Skeleton className="h-40 rounded-xl" />
       ) : (
         <Form project={project} data={data} />
       )}

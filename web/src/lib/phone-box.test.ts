@@ -19,20 +19,20 @@ import { kindOffer } from './session-kind';
 
 describe('what is written goes past one line', () => {
   const room = lineRoom(369, true);
-  const m = { text: 'Lay out the cart', height: 42, width: 120, room };
+  const m = { text: 'Lay out the cart', height: 44, width: 120, room };
 
   test('the room beside the buttons, on a phone 393 px wide', () => {
-    expect(room).toBe(207);
-    expect(lineRoom(369, false)).toBe(259);
+    expect(room).toBe(231);
+    expect(lineRoom(369, false)).toBe(267);
   });
 
   test('one line stays beside them; the second puts them under it', () => {
     expect(goesTall(false, m)).toBe(false);
-    expect(goesTall(false, { ...m, height: 66, width: 210 })).toBe(true);
+    expect(goesTall(false, { ...m, height: 68, width: 234 })).toBe(true);
   });
 
   test('under it, one line at the full width is not one beside them: nothing turns to and fro', () => {
-    const wide = { ...m, height: 42, width: 210 };
+    const wide = { ...m, height: 44, width: 234 };
     expect(goesTall(true, wide)).toBe(true);
     expect(goesTall(true, { ...wide, width: room - 4 })).toBe(true);
     expect(goesTall(true, { ...wide, width: room - 9 })).toBe(false);
@@ -174,6 +174,13 @@ describe('plusEntries', () => {
 });
 
 describe('deskPlusEntries', () => {
+  test('a window’s picture stands under Attach, in the desktop app alone', () => {
+    const ids = (capture?: boolean) =>
+      deskPlusEntries(sessionBox('h1'), { empty: false, prepared: 0, capture }).map((e) => e.id);
+    expect(ids(true)).toEqual(['attach', 'window', 'saved', 'setAside']);
+    expect(ids()).toEqual(['attach', 'saved', 'setAside']);
+  });
+
   test('Attach, Saved prompts and Set aside with their keys, and the prepared ones when there are', () => {
     const entries = deskPlusEntries(sessionBox('h1'), { empty: false, prepared: 2 });
     expect(entries.map((e) => e.id)).toEqual(['attach', 'saved', 'setAside', 'prepared']);

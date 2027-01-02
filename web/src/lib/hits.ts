@@ -1,17 +1,12 @@
 // Search results: grouped by where they were found, their matches marked, and where each leads.
 import type { SearchHit, SearchKind } from '@shared/types';
+import { KIND_NAME, KIND_TITLE, RECORD_NAME } from './glossary-search';
 
-/** What a group of hits is called. */
-export const KIND_TITLE: Record<SearchKind, string> = {
-  session: 'Sessions',
-  prompt: 'First prompts',
-  report: 'Reports',
-  workItem: 'Tickets',
-  item: 'Evidence',
-  note: 'Notes',
-  file: 'Text files',
-  record: 'Work records',
-};
+export { KIND_TITLE };
+
+/** What one hit is, in small beside its title: a work record by its own kind. */
+export const hitKind = (hit: Pick<SearchHit, 'kind' | 'recordKind'>): string =>
+  (hit.kind === 'record' && hit.recordKind && RECORD_NAME[hit.recordKind]) || KIND_NAME[hit.kind];
 
 export interface HitPart {
   text: string;

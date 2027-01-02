@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { useMarkViewed } from '@/api/item-mutations';
 import { activityQuery } from '@/api/page-queries';
 import { boardQuery, sessionQuery } from '@/api/queries';
 import { KindLine } from '@/components/kind-mark';
+import { LongMark } from '@/components/long-mark';
 import { PageFrame } from '@/components/page-frame';
 import { StartOptionsLine } from '@/components/start-badge';
 import { StatusDot } from '@/components/status-dot';
@@ -12,16 +13,20 @@ import { ConversationSection } from '@/features/chat/conversation-section';
 import { PageError } from '@/features/errors/error-page';
 import { GoneWays } from '@/features/errors/gone-ways';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
+import { SessionTypeButton } from '@/features/long/session-type';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { isPairedDevice } from '@/features/remote/caller';
 import { looking } from '@/features/terminal/looking';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
+import { OverlapNote } from '@/features/worktrees/overlap-note';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { usePhoneLayout } from '@/hooks/use-phone';
+import { loadLongBlock } from '@/lazy';
 import { CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
 import { ROW_MENU } from '@/lib/glossary-menus';
-import { TERMINAL } from '@/lib/glossary-terminal';
+import { FRESH, TERMINAL } from '@/lib/glossary-terminal';
+import { hostedTitle } from '@/lib/hosted';
 import { displayTitle, titleText } from '@/lib/names';
 import { openEntries } from '@/lib/open-with';
 import { keyHint } from '@/lib/row-menu';
@@ -29,11 +34,14 @@ import { continueEntry } from '@/lib/session-can';
 import { comingWait, isComing } from '@/lib/session-coming';
 import { noTerminal } from '@/lib/session-kind';
 import { todoPaletteEntries } from '@/lib/todo-menu';
+import { cn } from '@/lib/utils';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
+import { openFresh } from '../fresh/fresh-store';
 import { IconPickerHost } from '../icons/picker-host';
 import { onMac } from '../shortcuts/keys-view';
 import { SessionTerminal } from '../terminal/session-terminal';
+import { ContextBlock } from './context-block';
 import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
 import { ScheduledBlock } from './scheduled-block';
@@ -41,11 +49,17 @@ import { copyResumeCommand, PinButton, SessionMenu } from './session-actions';
 import { SessionRows } from './session-rows';
 import { useSessionTodo } from './session-todo';
 import { SessionViews, useHostedRecord, useOpenPane } from './session-views';
+import { StoppedEarlyStrip } from './stopped-early';
 import { useContinueHere, useSessionCan } from './use-continue-here';
 import { useExhibitKeys } from './use-exhibit-keys';
 import { runOpen, useOpenWith } from './use-open-with';
 
+const LongBlock = lazy(() => loadLongBlock().then((m) => ({ default: m.LongBlock })));
+
 const isNotFound = (error: unknown): boolean => error instanceof ApiError && error.notFound;
+
+/** A line over the page, as wide as the column under it (session-rows.tsx). */
+const STRIP = 'mx-auto mb-3 w-full max-w-[51.25rem]';
 
 /**
  * One session's Overview, the first of its three views (Overview, Chat, Terminal): the answer
@@ -111,6 +125,19 @@ export function SessionPage({ id }: { id: string }) {
               disabled: null,
               run: () => setRenaming(true),
             },
+            // A new session from its handoff, as its Context block's button.
+            ...(hosted?.handoffAt
+              ? [
+                  {
+                    id: 'startFresh',
+                    label: FRESH.action,
+                    hint: null,
+                    disabled: null,
+                    run: () =>
+                      openFresh({ ref: hosted.id, title: hostedTitle(hosted), session: hosted }),
+                  },
+                ]
+              : []),
             // The other two views, while Vitrine hosts it: the one T opens names the key.
             ...(hosted
               ? (['chat', 'terminal'] as const).map((view) => ({
@@ -206,6 +233,12 @@ export function SessionPage({ id }: { id: string }) {
         <>
           <StatusDot status={session.status} className="mr-1.5 align-middle" />
           {named}
+          {/* At a desk its type stands at the right, where it is changed; here the menu changes it. */}
+          {phone && data.long?.mode === 'long' && (
+            <span className="ml-1 inline-flex align-middle">
+              <LongMark long />
+            </span>
+          )}
         </>
       }
       session={{
@@ -217,6 +250,12 @@ export function SessionPage({ id }: { id: string }) {
       actions={
         <>
           {/* On a phone the views and Pin are in the one menu (docs/web.md, "On a phone"). */}
+          {!phone && data.long !== undefined && !session.archived && (
+            <SessionTypeButton
+              target={{ ref: session.id, title: named }}
+              long={data.long?.mode === 'long'}
+            />
+          )}
           {!phone && <PinButton session={session} />}
           {/* Right before the menu, as in the Sessions page's bar: it stays put between views. */}
           {!phone && <SessionViews hosted={hosted} />}
@@ -226,13 +265,17 @@ export function SessionPage({ id }: { id: string }) {
             onRename={() => setRenaming(true)}
             carryOn={data.carryOns?.find((c) => c.state === 'held') ?? null}
             liveWhere={data.liveWhere}
+            long={data.long}
           />
         </>
       }
     >
       <IconPickerHost />
-      <NoticeStrip sessionId={session.id} className="mb-3" />
-      <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />
+      <NoticeStrip sessionId={session.id} className={STRIP} />
+      <HeavyNotice sessionId={session.id} heavy={session.heavy} className={STRIP} />
+      {hosted && (
+        <StoppedEarlyStrip session={hosted} className={cn('card card-pad-compact', STRIP)} />
+      )}
       <SessionRows
         sessionId={session.id}
         cwd={session.cwd}
@@ -262,18 +305,27 @@ export function SessionPage({ id }: { id: string }) {
               branches={data.branches}
               rewoundFrom={data.rewoundFrom}
               rewoundTo={data.rewoundTo}
+              continuedIn={data.continuedIn}
+              continuedFrom={data.continuedFrom}
             />
             {/* How Vitrine started it (its start options), under its folder. */}
             {hosted && <KindLine session={hosted} className="mt-3 px-1" />}
             {hosted && <StartOptionsLine options={hosted.startOptions} className="mt-3 px-1" />}
+            <OverlapNote overlaps={data.overlaps} className="mt-3 px-1" />
             {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or
                 Continue in Vitrine. */}
             {!hosted && <SessionTerminal session={session} liveWhere={data.liveWhere} />}
+            {data.long && (
+              <Suspense fallback={null}>
+                <LongBlock sessionId={session.id} />
+              </Suspense>
+            )}
             <ScheduledBlock
               selfControl={data.selfControl}
               wakeUps={data.wakeUps}
               carryOns={data.carryOns}
             />
+            <ContextBlock hosted={hosted} compactions={data.compactions} />
           </>
         }
         conversation={<ConversationSection session={session} liveWhere={data.liveWhere} />}

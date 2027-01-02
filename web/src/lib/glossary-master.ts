@@ -1,6 +1,12 @@
 // The Master page: its words, loaded with the page. Its name, for the sidebar and the palette, is
 // in glossary.ts (MASTER). The settings' own words come from the settings registry.
-import type { MasterCardKind, MasterCardState, MasterMemoryKind, MasterNote } from '@shared/types';
+import type {
+  MasterCardKind,
+  MasterCardState,
+  MasterMemoryKind,
+  MasterNote,
+  MasterTeamAct,
+} from '@shared/types';
 import { CHECK_IN_NOW } from './glossary';
 import { TERMINAL } from './glossary-terminal';
 
@@ -167,6 +173,8 @@ export const CARD_TITLE: Record<MasterCardKind, (title: string) => string> = {
   answer_permission: (title) => `Answer ${title}’s permission prompt`,
   answer_plan: (title) => `Answer ${title}’s plan`,
   remember: () => MEMORY_TEXT.ruleTitle,
+  team: (title) => `Make the team ${title}`,
+  team_act: (title) => `Pause the team ${title}`,
 };
 
 export const CARD = {
@@ -186,6 +194,8 @@ export const CARD = {
     answer_permission: 'Answer',
     answer_plan: 'Answer',
     remember: MEMORY_TEXT.keep,
+    team: 'Make it',
+    team_act: 'Pause it',
   } as Record<MasterCardKind, string>,
   sendTo: (n: number) => `Send to ${n}`,
   sendSeveral: (n: number) => `Send to ${n} sessions`,
@@ -195,6 +205,7 @@ export const CARD = {
   notTicked: 'Not ticked',
   repliesUnder: 'Replies',
   asks: 'Asks',
+  answeredBefore: 'You answered',
   suggests: 'Suggests',
   because: 'Because',
   answerField: 'Answer',
@@ -248,6 +259,8 @@ export const CARD = {
     answer_permission: 'Answered',
     answer_plan: 'Answered',
     remember: 'Kept',
+    team: 'Made the team',
+    team_act: 'Changed the team',
   } as Record<MasterCardKind, string>,
   rightAwayBringBack: 'Brought back',
   rightAwayLetSleep: 'Lets sleep when idle',
@@ -270,6 +283,40 @@ export const CARD = {
   /** What the session runs in, when it was asked for: New session's words. */
   runsIn: TERMINAL.startRunsIn,
   focus: 'Focus',
+  /** What a card does to a whole team: its title, its button, and what the press means. */
+  teamAct: {
+    pause: {
+      title: (name: string) => `Pause the team ${name}`,
+      press: 'Pause it',
+      means: 'Nothing starts by itself in its sessions; what works goes on to its end.',
+    },
+    go_on: {
+      title: (name: string) => `Let the team ${name} go on`,
+      press: 'Go on',
+      means: 'What waited may start again.',
+    },
+    stop: {
+      // The page's word for it: its Stop all puts them to sleep.
+      title: (name: string) => `Interrupt the team ${name}`,
+      press: 'Interrupt all',
+      means: 'Ends the turns that run now. The sessions stay open.',
+    },
+    archive: {
+      title: (name: string) => `Archive the sessions of ${name}`,
+      press: 'Archive all',
+      means: 'Puts each session to sleep and out of the list. Nothing is deleted.',
+    },
+  } satisfies Record<
+    MasterTeamAct,
+    { title: (name: string) => string; press: string; means: string }
+  >,
+  means: 'What it does',
+  /** A team: its goal, who is in it (the lead named so), and the way to its page once made. */
+  goal: 'Goal',
+  members: 'Sessions',
+  lead: (title: string) => `${title} (lead)`,
+  noMembers: 'none yet',
+  openTeam: 'Open the team',
   from: 'Now',
   to: 'New title',
   cold: (tokens: string | null) =>
@@ -288,6 +335,13 @@ export const NOTE = {
   failed: (title: string) => `${title} stopped`,
   heavy: (title: string) => `${title} costs more than usual`,
   cache: (title: string) => `${title}: answers wait, its cache is about to go`,
+  /** What a session wrote to the master itself (vitrine master tell, ask). */
+  told: (title: string) => `${title} wrote to the master`,
+  asked: (title: string) => `${title} asked the master`,
+  /** Under a session's question: the master's answer, or what stands in its place. */
+  answer: 'The master answered',
+  answering: 'The master is answering…',
+  notAnswered: (why: string | null) => `Not answered${why ? `: ${why}` : ''}`,
   /** Under an event's answer card with no suggestion of its own. */
   chooseOnCard: 'Choose on the card: nothing is answered until you do.',
   open: 'Open',
@@ -302,6 +356,8 @@ export const NOTE = {
     failed: 'Stopped',
     heavy: 'Costs more than usual',
     cache: 'Answers wait, its cache is about to go',
+    told: 'Wrote to the master',
+    asked: 'Asked the master',
   } satisfies Record<MasterNote['kind'], string | null>,
   /** On a long one there. */
   showAll: 'Show all',
@@ -320,6 +376,9 @@ export const MASTER_STEP = {
     `Read the card of ${subject ? `“${subject}”` : 'a session'}`,
   session_changes: (subject: string | null, count: number | null) =>
     `Read what ${subject ? `“${subject}”` : 'a session'} changed: ${count ?? 0} ${count === 1 ? 'file' : 'files'}`,
+  list_answers: (subject: string | null, count: number | null) =>
+    `Read what you answered ${subject ? `“${subject}”` : 'a session'}: ${count ?? 0} ${count === 1 ? 'answer' : 'answers'}`,
+  list_teams: (count: number | null) => `Read your teams: ${count ?? 0}`,
   waiting_on_me: (count: number | null) =>
     `Read what waits on you: ${count ?? 0} ${count === 1 ? 'thing' : 'things'}`,
   search_conversation: (subject: string | null, count: number | null) =>
@@ -341,6 +400,8 @@ export const MASTER_STEP = {
       answer_question: 'Answer',
       answer_permission: 'Answer a permission prompt of',
       answer_plan: 'Answer the plan of',
+      team: 'Team',
+      team_act: 'Team',
     };
     return `${verb[kind] ?? kind}: ${subject ? `“${subject}”` : 'a session'}`;
   },
@@ -364,6 +425,9 @@ export const MASTER_ACTIVITY = {
       answer_question: 'Question answered through the master',
       answer_permission: 'Permission answered through the master',
       answer_plan: 'Plan answered through the master',
+      told: 'A message to the master',
+      asked: 'A question to the master',
+      answered: 'The master’s answer, typed in',
     };
     return words[tool] ?? `The master: ${tool}`;
   },
@@ -373,6 +437,7 @@ export const MASTER_ACTIVITY = {
     'right-away': 'the master, acting right away',
     owner: 'Send as mine',
     undo: 'put back',
+    session: 'this session ran vitrine master',
   } as Record<string, string>,
   undone: 'put back since',
 } as const;

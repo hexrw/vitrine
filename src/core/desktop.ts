@@ -29,10 +29,12 @@ import { withBoardFacts } from './hosted-rows.ts';
 import { notShown } from './moves.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
 import { clip } from './redact.ts';
+import { menuMark } from './saved-actions.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 import { waitingRequests, workCount } from './system-requests.ts';
 import { todoCounts } from './todo.ts';
+import { tellings } from './unanswered.ts';
 
 /** The longest line of what a session asks. */
 const LINE = 80;
@@ -119,6 +121,14 @@ export function sessionNames(db: Db, ids: readonly string[]): (id: string) => De
   return (id) => named.get(id) ?? { id, hostedId: null, project: null, title: id };
 }
 
+/**
+ * A held request's name for the app. Told again (unanswered.ts), it has another: the app shows a
+ * notification for a request it has not seen, and takes the older one back, whatever its build.
+ */
+const requestName = (id: string, told: number): string => (told > 1 ? `${id}~${told}` : id);
+/** The request such a name stands for. */
+export const requestOf = (name: string): string => name.replace(/~\d+$/, '');
+
 /** What a session that asks on its own screen says, in the words the pages use for it. */
 const onScreen = (s: HostedSession): DesktopAsking => ({
   id: s.claudeSessionId ?? s.id,
@@ -183,6 +193,8 @@ export function wholeOf(request: ChatRequest, settings: AppSettings): string | n
  */
 export function wholeOfSystem(request: SystemRequest, settings: AppSettings): string | null {
   const { on, answers, hide } = notifyOf(settings);
+  // An action is read whole on a page before it is saved, never here.
+  if (request.action === 'propose') return null;
   const target = systemTarget(request);
   if (!on || !answers || hide || request.state !== 'waiting') return null;
   return target && target.length <= WHOLE && !UNSEEN.test(target) ? target : null;
@@ -190,13 +202,16 @@ export function wholeOfSystem(request: SystemRequest, settings: AppSettings): st
 
 /**
  * `hosted`: the sessions Vitrine runs, as the daemon lists them. `requests`: those held now for an
- * answer, the oldest first.
+ * answer, the oldest first. `app`: the app itself asks; any other caller, every session among them,
+ * hears that a session asks this app for something, and neither for what nor the request. `anew`:
+ * what is told again goes by another name, for an app that works out its notifications by itself.
  */
 export function desktopNow(
   db: Db,
   hosted: readonly HostedSession[],
   requests: readonly ChatRequest[] = [],
-): Required<Omit<DesktopStatusResponse, 'version' | 'daemon'>> {
+  { app = true, anew = true }: { app?: boolean; anew?: boolean } = {},
+): Required<Omit<DesktopStatusResponse, 'version' | 'daemon' | 'notices'>> {
   const settings = getSettings(db);
   const held = new Map<string, DesktopRequest>();
   for (const request of requests) {
@@ -237,6 +252,7 @@ export function desktopNow(
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const named = working.slice(0, WORKING);
   const nameOf = namesOf(db, [...waiting, ...askers, ...named]);
+  const again: ReadonlyMap<string, number> = anew ? tellings(db) : new Map();
   const needs = needsBriefs(
     db,
     waiting.map((r) => ({
@@ -253,12 +269,17 @@ export function desktopNow(
         .map((row): DesktopAsking => {
           const asks = needs.get(row.id);
           const request = held.get(row.id);
+          const told = again.get(`d:${row.id}:${row.statusAt}`) ?? 1;
+          const since = asks?.since ?? row.statusAt;
           return {
             ...nameOf(row),
             kind: asks?.kind ?? 'input',
             text: line(asks?.text ?? row.waitingFor ?? 'Waiting for your input'),
-            since: asks?.since ?? row.statusAt,
-            ...(request ? { request } : {}),
+            // With no request to name anew, a millisecond per telling makes it a new one to the app.
+            since: since === null ? null : since + told - 1,
+            ...(request && app
+              ? { request: { ...request, id: requestName(request.id, told) } }
+              : {}),
           };
         })
         .sort((a, b) => (b.since ?? 0) - (a.since ?? 0)),
@@ -272,9 +293,9 @@ export function desktopNow(
             {
               ...nameOf(row),
               kind: 'permission',
-              text: line(`${act}: ${systemTarget(wanted)}`),
+              text: app ? line(`${act}: ${systemTarget(wanted)}`) : act,
               since: wanted.createdAt,
-              request: { id: wanted.id, kind: 'permission', tool: act, whole },
+              ...(app ? { request: { id: wanted.id, kind: 'permission', tool: act, whole } } : {}),
             },
           ];
         })
@@ -294,5 +315,6 @@ export function desktopNow(
     openAtLogin: settings.openAtLogin === true,
     notify: notifyOf(settings),
     work: workCount(db),
+    saved: menuMark(db),
   };
 }

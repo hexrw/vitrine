@@ -4,13 +4,17 @@
 // shared/types.ts; here they are checked, stored and read back. Common fields
 // are columns; each kind's own fields live in `data` as JSON. Every write that
 // changes a record's text, state or fields also stores it as a new version.
-import { and, asc, desc, eq, inArray, isNull, max } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, max, type SQL, sql } from 'drizzle-orm';
 import {
   ACTION_KINDS,
   type ActionKind,
   type AnswerDelivery,
+  type AnswerFrom,
   type CheckLabel,
+  type EarlierAnswer,
   type HumanActionCategory,
+  type HumanActionRecord,
+  type OwnerWord,
   type QuestionAttachment,
   type QuestionRecord,
   RECORD_KINDS,
@@ -19,12 +23,14 @@ import {
   type RecordKind,
   type RecordVersion,
   type RejectedOption,
+  type SessionNote,
   type SettledBy,
   type UntrackedTarget,
   type VerificationMethod,
   type VerificationRecord,
   type WorkRecord,
 } from '../shared/types.ts';
+import { compactionTimes } from './compactions.ts';
 import { atomic, type Db, newId } from './db.ts';
 import {
   attachedItemIds,
@@ -67,6 +73,8 @@ const STEPS_MAX = 20;
 /** The answers a question offers: at most this many, each this long. */
 const OPTIONS_MAX = 10;
 const OPTION_MAX = 200;
+/** What the owner says of a check the session reported they did. */
+const OWNER_WORDS: readonly OwnerWord[] = ['confirmed', 'disputed'];
 const TARGETS: readonly UntrackedTarget[] = ['server', 'database', 'service', 'file', 'other'];
 const AUTHORS: readonly RecordAuthor[] = ['owner', 'agent', 'classifier', 'system'];
 export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
@@ -111,7 +119,7 @@ const FIELDS: Record<RecordKind, readonly string[]> = {
     'attachments',
     'closedWhy',
   ],
-  human: ['category', 'asked', 'relatesTo'],
+  human: ['category', 'asked', 'relatesTo', 'ownerWord'],
   action: ['actionKind', 'where', 'to', 'draft', 'why', 'key', 'closedWhy'],
 };
 
@@ -337,6 +345,10 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
     }
     d.relatesTo = id;
   }
+  if (body.ownerWord !== undefined) {
+    if (creating) throw new RecordError('ownerWord: said of a record that is there already');
+    d.ownerWord = oneOf(body.ownerWord, OWNER_WORDS, 'ownerWord');
+  }
   if (creating) {
     // Not verified: blocked, so a build that does not know the field never shows it passed.
     if (kind === 'verification' && d.notVerified === true) {
@@ -373,6 +385,37 @@ function checkState(state: string | undefined, by: RecordAuthor): void {
   if (state !== undefined && SYSTEM_STATES.has(state) && by !== 'system') {
     throw new RecordError(`state: ${state} is set by Vitrine itself, when nobody changed it`);
   }
+}
+
+/**
+ * The owner's answer to a check the session reported they did, put into `checked` with its time:
+ * confirmed keeps the record as it is, disputed retracts it. Only the owner gives it, so no
+ * session can confirm its own report, and only on a report. A session that then changes what the
+ * record says has written a new report: the owner's answer was to the words they read.
+ */
+function applyOwnerWord(row: RecordRow, checked: Checked, by: RecordAuthor, now: number): void {
+  const word = checked.data.ownerWord;
+  const data = parseData(row.data);
+  const before = ownerWordOf(data.ownerWord);
+  if (word === undefined) {
+    const rewritten =
+      checked.text !== undefined ||
+      checked.state !== undefined ||
+      Object.keys(checked.data).length > 0;
+    if (before && by !== 'owner' && rewritten) checked.data.ownerWord = null;
+    return;
+  }
+  if (by !== 'owner') {
+    throw new RecordError('ownerWord: only the owner says it, on the session’s page');
+  }
+  if (data.category !== 'checked' || row.createdBy === 'owner' || row.state !== 'done') {
+    throw new RecordError('ownerWord: only of a check the session reported the owner did');
+  }
+  if (Object.keys(checked.data).length > 1 || checked.text !== undefined || checked.state) {
+    throw new RecordError('ownerWord: given alone');
+  }
+  checked.data.ownerWord = before?.word === word ? before : { word, at: now };
+  if (word === 'disputed') checked.state = 'retracted';
 }
 
 /** The criteria a check meets must be criteria of the same session. */
@@ -472,6 +515,50 @@ export function deliveryOf(value: unknown): AnswerDelivery | null {
   return { via, state, at: d.at, failed, ...(wait ? { wait } : {}) };
 }
 
+/** The owner's answer to a reported check as stored; null when absent or unreadable. */
+function ownerWordOf(value: unknown): HumanActionRecord['ownerWord'] {
+  if (!value || typeof value !== 'object') return null;
+  const { word, at } = value as Record<string, unknown>;
+  const known = OWNER_WORDS.find((w) => w === word);
+  return known && typeof at === 'number' ? { word: known, at } : null;
+}
+
+const FROMS: readonly AnswerFrom[] = ['page', 'phone', 'computer', 'master', 'command', 'claude'];
+const fromOf = (value: unknown): AnswerFrom | null => FROMS.find((f) => f === value) ?? null;
+
+/**
+ * The owner's answers before this one and what changed it (src/core/changed-answers.ts), kept in
+ * the question's data by Vitrine's own code; nothing for a question answered once.
+ */
+function changedOf(
+  d: Record<string, unknown>,
+): Pick<QuestionRecord, 'earlier' | 'change' | 'answerFrom'> {
+  const earlier = (Array.isArray(d.earlier) ? d.earlier : []).flatMap((e: unknown) => {
+    if (!e || typeof e !== 'object') return [];
+    const { answer, at, from } = e as Record<string, unknown>;
+    if (typeof at !== 'number') return [];
+    return [{ answer: strOrNull(answer), at, from: fromOf(from) } satisfies EarlierAnswer];
+  });
+  const c = d.change as { at?: unknown; why?: unknown } | null | undefined;
+  const from = fromOf(d.answerFrom);
+  return {
+    ...(earlier.length > 0 ? { earlier } : {}),
+    ...(typeof c?.at === 'number' ? { change: { at: c.at, why: strOrNull(c.why) } } : {}),
+    ...(from ? { answerFrom: from } : {}),
+  };
+}
+
+/** What a session noted about its own question (late-answers.ts); nothing for one without. */
+function notesOf(d: Record<string, unknown>): Pick<QuestionRecord, 'remember' | 'wentOn'> {
+  const note = (value: unknown): SessionNote | null => {
+    const { text, at } = (value ?? {}) as { text?: unknown; at?: unknown };
+    return typeof text === 'string' && typeof at === 'number' ? { text, at } : null;
+  };
+  const remember = note(d.remember);
+  const wentOn = note(d.wentOn);
+  return { ...(remember ? { remember } : {}), ...(wentOn ? { wentOn } : {}) };
+}
+
 /** How a closed question or action item was settled (SettledBy), and why it was dropped. */
 function settledOf(
   base: { closedAt: number | null; closedBy: RecordAuthor | null },
@@ -479,6 +566,8 @@ function settledOf(
 ): { settledBy: SettledBy | null; closedWhy: string | null } {
   const closedWhy = base.closedAt === null ? null : strOrNull(d.closedWhy);
   if (base.closedAt === null) return { settledBy: null, closedWhy };
+  // A changed answer is the owner's, given in Vitrine, whoever closed the question before.
+  if (d.change) return { settledBy: 'owner', closedWhy };
   const via = d.closedVia;
   if (via === 'archived' || via === 'chat') return { settledBy: via, closedWhy };
   const by = base.closedBy;
@@ -577,6 +666,8 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         freeText: d.freeText !== false,
         attachments: attachmentsOf(d.attachments),
         waitingUntil: null,
+        ...changedOf(d),
+        ...notesOf(d),
         ...settledOf(base, d),
       };
     case 'human':
@@ -587,6 +678,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         category: HUMAN_CATEGORIES.find((c) => c === d.category) ?? 'other',
         asked: d.asked === true,
         relatesTo: strOrNull(d.relatesTo),
+        ownerWord: ownerWordOf(d.ownerWord),
       };
     case 'action':
       return {
@@ -679,7 +771,8 @@ export function recordsOfKinds(
 
 /**
  * Questions as the pages read them: each item attachment with its item as it is now (null once
- * deleted or trashed), and until when a call waits for the answer (question_waits).
+ * deleted or trashed), until when a call waits for the answer (question_waits), and how often the
+ * session was compacted since it asked.
  */
 function withAttached(db: Db, records: WorkRecord[]): WorkRecord[] {
   const questions = records.filter((r): r is QuestionRecord => r.kind === 'question');
@@ -711,7 +804,13 @@ function withAttached(db: Db, records: WorkRecord[]): WorkRecord[] {
           .map((w) => [w.id, w.until] as const),
   );
   const now = Date.now();
+  const compacted = compactionTimes(
+    db,
+    questions.map((q) => q.sessionId),
+  );
   for (const q of questions) {
+    const since = compacted.get(q.sessionId)?.filter((at) => at > q.createdAt).length ?? 0;
+    if (since > 0) q.compactions = since;
     fill(q.attachments ?? [], q.sessionId);
     for (const c of q.choices ?? []) fill(c.attachments, q.sessionId);
     const until = waits.get(q.id);
@@ -746,6 +845,16 @@ export function checkAttachedItems(db: Db, sessionId: string, data: Record<strin
     }
     if (item.trashedAt !== null) throw new RecordError(`attachments: item #${id} is in the trash`);
   }
+}
+
+/** A record's data as it is stored, with what only Vitrine's own code writes there. */
+export function recordData(db: Db, id: string): Record<string, unknown> {
+  const row = db
+    .select({ data: t.workRecords.data })
+    .from(t.workRecords)
+    .where(eq(t.workRecords.id, id))
+    .get();
+  return parseData(row?.data ?? null);
 }
 
 export function getRecord(db: Db, id: string): WorkRecord | null {
@@ -789,7 +898,8 @@ export interface WriteOptions {
   now?: number;
   /**
    * Fields of the record's data that no input sets, written as they are (an answer's
-   * delivery, set by Vitrine's own code); a null value clears one.
+   * delivery, set by Vitrine's own code; a session's notes on its own question, checked by
+   * late-answers.ts); a null value clears one.
    */
   internal?: Record<string, unknown>;
 }
@@ -843,6 +953,7 @@ export function createRecord(
     checkAttachedItems(db, sessionId, checked.data);
     const now = options.now ?? Date.now();
     const state = checked.state ?? statesOf(kind)[0] ?? 'open';
+    const data = { ...checked.data, ...options.internal };
     const last = db
       .select({ n: max(t.workRecords.position) })
       .from(t.workRecords)
@@ -856,7 +967,7 @@ export function createRecord(
         kind,
         state,
         text: checked.text ?? '',
-        data: Object.keys(checked.data).length > 0 ? JSON.stringify(checked.data) : null,
+        data: Object.keys(data).length > 0 ? JSON.stringify(data) : null,
         position: (last?.n ?? 0) + 1,
         createdBy: by,
         updatedBy: by,
@@ -896,6 +1007,7 @@ export function updateRecord(
     checkMeets(db, row.sessionId, checked.data.meets);
     checkAttachedItems(db, row.sessionId, checked.data);
     const now = options.now ?? Date.now();
+    applyOwnerWord(row, checked, by, now);
     // A check that was not verified stays blocked: nothing reads it as passed.
     const notVerified = (checked.data.notVerified ?? parseData(row.data).notVerified) === true;
     if (kind === 'verification' && notVerified) {
@@ -915,6 +1027,9 @@ export function updateRecord(
         delete data.closedWhy;
       }
       if (options.internal?.closedVia === undefined) delete data.closedVia;
+      // Closed again, it is a new answer, not a change of the one before.
+      delete data.change;
+      if (options.internal?.answerFrom === undefined) delete data.answerFrom;
     }
     for (const [key, value] of Object.entries(options.internal ?? {})) {
       if (value === null) delete data[key];
@@ -934,10 +1049,13 @@ export function updateRecord(
     const changed = next.text !== row.text || next.state !== row.state || next.data !== row.data;
     if (changed) addVersion(db, updated, by, now, options.writer);
     if (checked.evidence) setEvidence(db, row, checked.evidence, now);
-    // An item the owner put off is back once its session changes it, and off no more once closed.
+    // An item the owner put off is back once its session changes it, and off no more once closed. A
+    // session's own notes (`internal` alone) change nothing for the owner.
     if (kind === 'question' || kind === 'action') {
       if (closedAt !== null) endPutOff(db, [id], 'gone', now);
-      else if (by === 'agent' && (changed || checked.evidence)) endPutOff(db, [id], 'session', now);
+      else if (by === 'agent' && Object.keys(body).length > 0 && (changed || checked.evidence)) {
+        endPutOff(db, [id], 'session', now);
+      }
     }
     return getRecord(db, id);
   });
@@ -1056,21 +1174,34 @@ export const ofSessions = (db: Db, ids?: readonly string[] | null) =>
     ids ? [...ids] : db.select({ id: t.sessions.id }).from(t.sessions),
   );
 
+/** When a question's session went on without its answer; null for one that waits. */
+export const wentOnAt = sql`json_extract(${t.workRecords.data}, '$.wentOn.at')`;
+
 /** Open records of a kind per session (of those sessions, or all), for the board: questions, action items. */
-export function openCounts(db: Db, kind: RecordKind, ids?: readonly string[]): Map<string, number> {
+export function openCounts(
+  db: Db,
+  kind: RecordKind,
+  ids?: readonly string[],
+  only?: SQL,
+): Map<string, number> {
   const rows = db
     .select({ sessionId: t.workRecords.sessionId })
     .from(t.workRecords)
-    .where(and(ofSessions(db, ids), eq(t.workRecords.kind, kind), isNull(t.workRecords.closedAt)))
+    .where(
+      and(ofSessions(db, ids), eq(t.workRecords.kind, kind), isNull(t.workRecords.closedAt), only),
+    )
     .all();
   const counts = new Map<string, number>();
   for (const row of rows) counts.set(row.sessionId, (counts.get(row.sessionId) ?? 0) + 1);
   return counts;
 }
 
-/** Open questions per session, for the board. */
+/**
+ * Open questions that wait on the owner, per session, for the board. One its session went on
+ * without stays open and answerable (To do keeps it apart), and holds nothing up.
+ */
 export const openQuestionCounts = (db: Db, ids?: readonly string[]): Map<string, number> =>
-  openCounts(db, 'question', ids);
+  openCounts(db, 'question', ids, isNull(wentOnAt));
 
 /** A version row as the record it was then. */
 function versionOf(row: RecordRow, v: VersionRow, evidence: number[]): RecordVersion | null {

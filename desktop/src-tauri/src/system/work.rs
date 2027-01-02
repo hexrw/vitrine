@@ -232,7 +232,7 @@ fn one(app: &AppHandle, desk: &Desk) -> bool {
         say: end.say(),
         output: end.output(),
     };
-    let told = service::tell(&desk.address, word, service::LIMIT);
+    let told = service::tell(&desk.address, desk.data.as_deref(), word, service::LIMIT);
     desk.say(format_args!("work {} told {told}", end.word()));
     true
 }

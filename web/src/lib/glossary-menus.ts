@@ -17,9 +17,12 @@ export const ROW_MENU = {
   openElsewhere: 'Open elsewhere',
   openIn: { tab: 'In a new tab', page: 'Its session page', project: 'Its project' },
   openTab: 'Open in a new tab',
+  showOnMap: 'Show on the map',
   /** A session's own notices, in the Inbox (docs/inbox.md). */
   notices: (n: number) => `Its notifications, ${n} unread`,
   openProject: 'Open the project',
+  /** A project's tickets by status (features/tickets/), from its heading. */
+  openTickets: 'Open its tickets',
   /** The icon picker, for a session or a project (features/icons/icon-picker.tsx). */
   changeIcon: 'Change icon…',
   changeIconFor: (name: string) => `Change icon: ${name}`,
@@ -36,6 +39,8 @@ export const ROW_MENU = {
   makeRoutine: 'Make a routine from this…',
   /** A session's submenu of what is rarely needed (lib/session-menu.ts, withMore). */
   moreMenu: 'More',
+  /** Its submenu of how it goes on with nobody there. */
+  byItselfMenu: 'On its own',
   /** The row's Copy submenu, and the short words of its entries there (each named in full too). */
   copyMenu: 'Copy',
   copyIn: { id: 'The id', resume: 'Resume command', path: 'Folder path' },
@@ -97,3 +102,6 @@ export const PAGE_ACTION = {
   on: 'on',
   off: 'off',
 } as const;
+
+/** The "i" beside a control that explains it (components/explain.tsx). */
+export const EXPLAIN = { about: (name: string) => `About ${name}` } as const;

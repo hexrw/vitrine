@@ -3,13 +3,23 @@
 // open one, and the palette's actions for it. The menu for several rows chosen at once too.
 // Which entries show follows what makes sense for the session's kind; which are disabled follows
 // what holds right now, with the reason. features/terminal/session-menu.tsx runs them.
+import { coldSend } from '@shared/cold-send';
 import { compactBlock } from '@shared/compact-now';
-import type { HostedSession, Session, SessionDefaultView } from '@shared/types';
+import type {
+  HostedSession,
+  LongWord,
+  Session,
+  SessionDefaultView,
+  TeamPause,
+} from '@shared/types';
+import { coldWords } from './context';
 import { isHttpUrl } from './files';
-import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
+import { ago } from './format';
+import { MAP_PAGE, ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
+import { TEAM } from './glossary-team';
 import {
   AFTER_SLEEP,
   ASK,
@@ -17,23 +27,30 @@ import {
   BRANCH,
   COMPACT_NOW,
   COPY,
+  FRESH,
   GROUPS,
   LIFECYCLE,
+  LONG,
   PHONE_FIT,
   SELF_CONTROL,
+  STOPPED_EARLY,
   TERMINAL,
   WAKE_UP,
 } from './glossary-terminal';
 import { hostedLook } from './hosted';
 import { type SwitchAction, switchEntry } from './kind-switch';
-import { isArchived } from './lifecycle';
+import { endsOf, isArchived } from './lifecycle';
 import { type OpenAction, type OpenWith, openEntries } from './open-with';
 import type { MenuEntry } from './row-menu';
 import { type ChosenControls, sdkControls } from './sdk-controls';
 import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
-import { nextWakeUp, whenWords } from './wake-ups';
+import { type TeamChoices, type TeamWorkAction, teamWork } from './team';
+import { nextWakeUp, wakeUpActs } from './wake-ups';
+
+/** Its type, long-living or short-living (docs/long-living.md). */
+export type LongAction = 'makeLong' | 'backToNormal' | 'pauseLong' | 'goOnLong';
 
 export type SessionAction =
   | 'open'
@@ -49,6 +66,7 @@ export type SessionAction =
   | 'full'
   | 'list'
   | 'sessionPage'
+  | 'showOnMap'
   | 'project'
   | 'answer'
   | 'sendAnswers'
@@ -56,7 +74,9 @@ export type SessionAction =
   | 'stop'
   | 'interrupt'
   | 'continue'
+  | 'keepGoing'
   | 'compact'
+  | 'startFresh'
   | 'wakeUpNow'
   | 'cancelWakeUp'
   | 'cancelSelf'
@@ -64,7 +84,10 @@ export type SessionAction =
   | 'remind'
   | 'makeRoutine'
   | 'keepAwake'
+  | 'limitCarryOn'
   | 'autoAccept'
+  | 'declineAway'
+  | LongAction
   | 'setMode'
   | 'setModel'
   | SwitchAction
@@ -76,6 +99,8 @@ export type SessionAction =
   | 'moveToGroup'
   | 'newGroup'
   | 'leaveGroup'
+  | TeamAction
+  | 'openTeam'
   | 'choose'
   | 'markRead'
   | 'done'
@@ -119,6 +144,8 @@ export interface SessionMenuContext {
   sendNow?: true | string | null;
   /** The groups of its project it can move to (lib/session-groups.ts); absent: none offered. */
   groups?: GroupChoices;
+  /** The teams it can go into, and what its own offers (lib/team.ts); absent: teams are off. */
+  teams?: TeamChoices;
   /** The page's clock, for the wake-up's time in its entry. */
   now?: number;
   /**
@@ -253,7 +280,9 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           disabled: ctx.daemon ? null : ROW_MENU.noDaemon,
         }
       : null,
+    archived ? null : keepGoingEntry(s, ctx),
     archived || noScreen ? null : compactEntry(s),
+    freshEntry(s, ctx),
     cancelSelfEntry(s),
     ...wakeUpEntries(s, ctx),
     carryOnEntry(s, ctx),
@@ -263,9 +292,24 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           id: 'keepAwake',
           label: LIFECYCLE.keepAwake,
           group: 'state',
+          about: LIFECYCLE.keepAwakeAbout,
           checked: s.keepAwake === true,
         },
+    // An older server has no such switch.
+    archived || s.limitCarryOn === undefined
+      ? null
+      : {
+          id: 'limitCarryOn',
+          label: WAKE_UP.carryOnSwitch,
+          group: 'state',
+          note: WAKE_UP.carryOnSwitchAbout,
+          checked: s.limitCarryOn,
+        },
     archived ? null : autoAcceptEntry(s, ctx.away === true),
+    archived ? null : declineAwayEntry(s, ctx.away === true),
+    // Undefined from a server that does not know them.
+    archived || s.long === undefined ? null : longEntry(s.long !== null, ctx.away === true),
+    archived ? null : longPauseEntry(s.long?.state),
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
     ...(archived
       ? []
@@ -308,6 +352,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
     },
     ...groupEntries(ctx.groups),
+    ...teamEntries(ctx.teams, archived),
     ctx.unseen ? { id: 'markRead', label: ROW_MENU.markRead, group: 'organise' } : null,
     {
       id: 'choose',
@@ -409,6 +454,33 @@ export function groupEntries(groups: GroupChoices | undefined): MenuEntry<GroupA
   ];
 }
 
+type TeamAction = 'team' | 'addToTeam' | 'newTeam' | 'makeLead' | 'leaveTeam';
+
+/**
+ * Teams, for one row or several (docs/teams.md), in one submenu as the groups are, since the menu is
+ * near the window's height: the teams they may go to and New team…; for one in a team, Make lead
+ * unless it leads, and Take out of team. The simple mode, which makes no teams, has the last alone.
+ * What is archived does no work, so it goes into none and leads none.
+ */
+export function teamEntries(
+  teams: TeamChoices | undefined,
+  archived = false,
+): MenuEntry<TeamAction>[] {
+  if (!teams) return [];
+  const sub: MenuEntry<TeamAction>[] = [];
+  if (!archived) {
+    for (const t of teams.to) {
+      sub.push({ id: 'addToTeam', arg: t.id, label: t.name, group: 'organise' });
+    }
+    sub.push({ id: 'newTeam', label: TEAM.newTeam, group: 'organise' });
+    if (teams.canLead) sub.push({ id: 'makeLead', label: TEAM.makeLead, group: 'organise' });
+  }
+  if (teams.inTeam) sub.push({ id: 'leaveTeam', label: TEAM.takeOut, group: 'organise' });
+  if (sub.length === 0) return [];
+  const label = teams.inTeam ? TEAM.team : TEAM.addTo;
+  return [{ id: 'team', label, group: 'organise', sub }];
+}
+
 /**
  * The entries as the palette lists them: a submenu's entries each on their own, its name before
  * theirs ("Copy: Last reply", "Move to group: Release"), with the argument they run with.
@@ -427,8 +499,8 @@ export function flatEntries<Id extends string>(entries: readonly MenuEntry<Id>[]
 
 /**
  * The places a session opens in other than here, in one submenu (the menu is near the window's
- * height): a new tab, its session page (once its Claude session is known), its project's page, in
- * the desktop app its folder in the person's own programs (lib/open-with.ts) and, for one in a
+ * height): a new tab, its session page (once its Claude session is known), its project's page, its
+ * team's, in the desktop app its folder in the person's own programs (lib/open-with.ts) and, for one in a
  * terminal, the same Claude session without it (lib/kind-switch.ts).
  */
 function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> {
@@ -446,6 +518,12 @@ function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
       : null,
     s.project
       ? { id: 'project', label: ROW_MENU.openIn.project, name: ROW_MENU.openProject, group: 'open' }
+      : null,
+    isArchived(s)
+      ? null
+      : { id: 'showOnMap', label: MAP_PAGE, name: ROW_MENU.showOnMap, group: 'open' },
+    ctx.teams?.in
+      ? { id: 'openTeam', label: TEAM.openInMenu, name: TEAM.open, group: 'open' }
       : null,
     ...openEntries(ctx.openWith),
     isArchived(s) || noTerminal(s) || ctx.away ? null : switchEntry(s, ctx),
@@ -509,6 +587,44 @@ function autoAcceptEntry(s: HostedSession, away: boolean): MenuEntry<SessionActi
   };
 }
 
+/** Make long-living…, which a paired device cannot, or Make short-living, which it can. */
+const longEntry = (long: boolean, away: boolean): MenuEntry<LongAction> =>
+  long
+    ? { id: 'backToNormal', label: LONG.makeShort, group: 'state', note: LONG.makeShortNote }
+    : {
+        id: 'makeLong',
+        label: LONG.make,
+        group: 'state',
+        note: LONG.makeNote,
+        disabled: away ? ONLY_ON_MAC : null,
+      };
+
+/**
+ * "Decline prompts while I am away" for this session: a switch while the setting is on, and nothing
+ * while it is off, since a session cannot be the only one.
+ */
+function declineAwayEntry(s: HostedSession, away: boolean): MenuEntry<SessionAction> | null {
+  if (typeof s.declinedWhenAway !== 'boolean') return null;
+  return {
+    id: 'declineAway',
+    label: AUTO.declineLabel,
+    group: 'state',
+    checked: s.declinedWhenAway,
+    disabled: away ? ONLY_ON_MAC : null,
+  };
+}
+
+/**
+ * Pause, or Go on once it is paused or stopped, from a phone too. None before the server's clock
+ * first looked at the session, nor from a server without one.
+ */
+const longPauseEntry = (state: LongWord | null | undefined): MenuEntry<LongAction> | null =>
+  !state
+    ? null
+    : state === 'paused' || state === 'stopped'
+      ? { id: 'goOnLong', label: LONG.goOn, group: 'state' }
+      : { id: 'pauseLong', label: LONG.pause, group: 'state', note: LONG.pauseNote };
+
 /**
  * Cancel for the sleep or the archive it asked for itself (docs/sessions.md, "A session ends
  * itself"), named for which; none when it asked for neither.
@@ -534,13 +650,15 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
   const running = s.state === 'running';
   const busy = running && s.status === 'busy';
   const waits = running && s.status === 'waiting';
-  const branch = w.as === 'branch';
+  // Neither touches the session itself, whatever it does now.
+  const branch = w.as === 'branch' || w.as === 'start';
+  const acts = wakeUpActs(w, ctx.now ?? Date.now());
   return [
     {
       id: 'wakeUpNow',
-      label: WAKE_UP.wakeNow,
+      label: acts.now,
       group: 'state',
-      note: branch ? WAKE_UP.wakeBranchNote : WAKE_UP.wakeNowNote,
+      note: acts.note,
       disabled: !ctx.daemon
         ? ROW_MENU.noDaemon
         : branch
@@ -555,11 +673,27 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
     },
     {
       id: 'cancelWakeUp',
-      label: WAKE_UP.cancel(whenWords(w.at, ctx.now ?? Date.now())),
+      label: acts.cancel,
       name: WAKE_UP.cancelName,
       group: 'state',
     },
   ];
+}
+
+/** Keep going, for one that may have stopped before the end, with what the prompt costs when cold. */
+function keepGoingEntry(
+  s: HostedSession,
+  ctx: SessionMenuContext,
+): MenuEntry<SessionAction> | null {
+  if (!s.stoppedEarly) return null;
+  const cold = coldSend(s, ctx.now ?? Date.now());
+  return {
+    id: 'keepGoing',
+    label: STOPPED_EARLY.keepGoing,
+    group: 'state',
+    note: [STOPPED_EARLY.note, cold.confirm ? coldWords(cold) : null].filter(Boolean).join('. '),
+    disabled: ctx.daemon ? null : ROW_MENU.noDaemon,
+  };
 }
 
 /**
@@ -589,6 +723,21 @@ function carryOnState(
           : running && s.status === 'waiting'
             ? (WAKE_UP.why['waits-on-you'] ?? null)
             : null,
+  };
+}
+
+/**
+ * Start fresh from the handoff (docs/compaction.md): for a session that wrote one, an archived one
+ * too, since it is only read. None from a server that does not say.
+ */
+function freshEntry(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> | null {
+  if (!s.handoffAt) return null;
+  return {
+    id: 'startFresh',
+    label: FRESH.action,
+    group: 'state',
+    note: FRESH.note(ago(s.handoffAt, ctx.now ?? Date.now())),
+    disabled: ctx.daemon ? null : ROW_MENU.noDaemon,
   };
 }
 
@@ -675,30 +824,62 @@ export function barMenu(
   });
 }
 
-/** What a session's menu draws: its actions, and the submenu that runs none itself. */
-export type DrawnAction = BarAction | 'more';
+/** What a session's menu draws: its actions, and the two submenus that run none themselves. */
+export type DrawnAction = BarAction | 'more' | 'byItself';
 
 /**
- * What a person rarely needs from a session's menu, in any state: none of it is about what the
- * session does or waits on, and each has another door (L and ⌘B; the palette's Remind me; New
- * session, and + on a group's heading; the Routines page; X and a ⌘ click). The menu keeps them under More, so the
- * entries a session's state brings have room (it is near the window's height).
+ * What a person rarely needs from a session's menu, in any state. The menu keeps them under More, so
+ * that what is done often, and the entries a session's state brings, have room (it is near the
+ * window's height). None of them is what the session waits on, and how it goes on with nobody there has
+ * a submenu of its own (BY_ITSELF). The palette lists them on their own.
  */
 const RARELY: ReadonlySet<string> = new Set<SessionAction>([
+  // L and ⌘B.
   'list',
+  // Once, if ever: a session picks its own icon; the session's page has it.
+  'changeIcon',
+  // The palette's Remind me, the Routines page, New session and the + of a group's heading.
   'remind',
   'makeRoutine',
   'newHere',
+  // X and a ⌘ click.
   'choose',
 ]);
 
 /**
- * The menu as it is drawn: the rare entries under More, the last before the destructive ones, each
- * with its key and name. A single one stays where it is. The palette lists them on their own.
+ * How a session goes on with nobody there: set once and then left, and all of one kind, so one
+ * submenu holds them. What acts on it now (Pause, Keep awake, Interrupt) stays beside it.
  */
-export function withMore(entries: readonly MenuEntry<BarAction>[]): MenuEntry<DrawnAction>[] {
-  const rare = entries.filter((e) => RARELY.has(e.id));
-  if (rare.length < 2) return [...entries];
+const BY_ITSELF: ReadonlySet<string> = new Set<SessionAction>([
+  'limitCarryOn',
+  'autoAccept',
+  'declineAway',
+  'makeLong',
+  'backToNormal',
+]);
+
+/** Those entries under On its own, where the first of them stood. A single one stays an entry. */
+function withByItself(entries: readonly MenuEntry<BarAction>[]): MenuEntry<DrawnAction>[] {
+  const sub = entries.filter((e) => BY_ITSELF.has(e.id));
+  if (sub.length < 2) return [...entries];
+  return entries.flatMap((e): MenuEntry<DrawnAction>[] =>
+    e === sub[0]
+      ? [{ id: 'byItself', label: ROW_MENU.byItselfMenu, group: e.group, sub }]
+      : BY_ITSELF.has(e.id)
+        ? []
+        : [e],
+  );
+}
+
+/**
+ * The menu as it is drawn: how the session goes on by itself under On its own, and the rare entries
+ * under More, the last before the destructive ones, each with its key and name. A single one stays
+ * where it is. The palette lists them on their own.
+ */
+export function withMore(all: readonly MenuEntry<BarAction>[]): MenuEntry<DrawnAction>[] {
+  const entries = withByItself(all);
+  const rare = all.filter((e) => RARELY.has(e.id));
+  if (rare.length < 2) return entries;
   const more: MenuEntry<DrawnAction> = {
     id: 'more',
     label: ROW_MENU.moreMenu,
@@ -718,6 +899,7 @@ export type ChoiceAction =
   | 'doneAll'
   | 'bringBackAll'
   | GroupAction
+  | Exclude<TeamAction, 'makeLead'>
   | 'leaveOut'
   | 'clear'
   | 'removeForGoodAll';
@@ -728,12 +910,13 @@ export type ChoiceAction =
  */
 export function choiceMenu(
   sessions: readonly HostedSession[],
-  ctx: { daemon: boolean; groups?: GroupChoices; away?: boolean },
+  ctx: { daemon: boolean; groups?: GroupChoices; teams?: TeamChoices; away?: boolean },
 ): MenuEntry<ChoiceAction>[] {
-  const live = sessions.filter((s) => !isArchived(s));
+  const ends = endsOf(sessions);
+  const { live } = ends;
   const archived = sessions.length - live.length;
-  const asleep = live.filter((s) => s.state !== 'running').length;
-  const running = live.length - asleep;
+  const running = ends.running.length;
+  const asleep = live.length - running;
   const noDaemon = ctx.daemon ? null : ROW_MENU.noDaemon;
   const entries: (MenuEntry<ChoiceAction> | null)[] = [
     asleep > 0
@@ -764,6 +947,10 @@ export function choiceMenu(
       ? { id: 'bringBackAll', label: ROW_MENU.bringBackMany(archived), group: 'organise' }
       : null,
     ...groupEntries(ctx.groups),
+    // A lead is one session: Make lead is a single row's.
+    ...(teamEntries(ctx.teams && { ...ctx.teams, canLead: false }, live.length === 0) as MenuEntry<
+      Exclude<TeamAction, 'makeLead'>
+    >[]),
     {
       id: 'leaveOut',
       label: LIFECYCLE.unchooseRow,
@@ -790,13 +977,20 @@ export type HeadingAction =
   | 'newHere'
   | 'newGroup'
   | 'openProject'
+  | 'openTickets'
   | 'changeIcon'
   | 'rename'
   | 'moveUp'
   | 'moveDown'
-  | 'remove';
+  | 'remove'
+  | 'teamOfGroup'
+  | 'openTeam'
+  | 'newInTeam'
+  | 'renameTeam'
+  | 'endTeam'
+  | TeamWorkAction;
 
-/** What a heading's menu needs to know: a project's (or a folder's), or one of its groups. */
+/** What a heading's menu needs to know: a project's (or a folder's), one of its groups, or a team's. */
 export type HeadingMenuTarget =
   | {
       kind: 'project';
@@ -807,13 +1001,27 @@ export type HeadingMenuTarget =
       /** Groups can be made: the list is grouped by project and the server keeps them. */
       groups: boolean;
     }
-  | { kind: 'group'; collapsed: boolean; first: boolean; last: boolean };
+  | {
+      kind: 'group';
+      collapsed: boolean;
+      first: boolean;
+      last: boolean;
+      /** Teams are on, and it holds sessions to make one of. */
+      team?: boolean;
+    }
+  | {
+      kind: 'team';
+      collapsed: boolean;
+      /** Whether it is paused, and by whom; undefined from a server that pauses and writes to none. */
+      paused?: TeamPause | null;
+    };
 
 /**
  * A heading's menu (its right-click, the menu key, its "more" button). A project's: fold it, a new
- * session in it, a new group in it, its page, and a known project's icon (a folder keeps none). A
- * group's: fold it, rename it, move it among its project's groups, and Remove last (its sessions
- * go back to the project).
+ * session in it, a new group in it, its page, its tickets, and a known project's icon (a folder keeps none). A
+ * group's: fold it, rename it, move it among its project's groups, a team of its sessions, and Remove
+ * last (its sessions go back to the project). A team's: fold it, its page, writing to it, Pause or Go on,
+ * a new session in it, its name, and End team last (its sessions stay; the toast has Undo).
  */
 export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
   const fold: MenuEntry<HeadingAction> = {
@@ -827,12 +1035,26 @@ export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
     const entries: (MenuEntry<HeadingAction> | null)[] = [
       fold,
       h.project ? { id: 'openProject', label: ROW_MENU.openProject, group: 'open' } : null,
+      h.project ? { id: 'openTickets', label: ROW_MENU.openTickets, group: 'open' } : null,
       { id: 'newHere', label: TERMINAL.newIn(h.label), group: 'organise' },
       h.groups ? { id: 'newGroup', label: GROUPS.newGroup, group: 'organise' } : null,
       h.project ? { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' } : null,
     ];
     return entries.filter((e): e is MenuEntry<HeadingAction> => e !== null);
   }
+  if (h.kind === 'team') {
+    return [
+      fold,
+      { id: 'openTeam', label: TEAM.open, group: 'open' },
+      ...teamWork(h.paused),
+      { id: 'newInTeam', label: TEAM.newIn, group: 'organise' },
+      { id: 'renameTeam', label: TEAM.rename, group: 'organise' },
+      { id: 'endTeam', label: TEAM.end, group: 'danger', note: TEAM.endNote },
+    ];
+  }
+  const ofGroup: MenuEntry<HeadingAction>[] = h.team
+    ? [{ id: 'teamOfGroup', label: TEAM.ofGroup, group: 'organise' }]
+    : [];
   return [
     fold,
     { id: 'rename', label: GROUPS.rename, group: 'organise' },
@@ -848,6 +1070,7 @@ export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
       group: 'organise',
       disabled: h.last ? GROUPS.last : null,
     },
+    ...ofGroup,
     { id: 'remove', label: GROUPS.remove, group: 'danger', note: GROUPS.removeNote },
   ];
 }
@@ -862,6 +1085,7 @@ export type PageAction =
   | 'remind'
   | 'makeRoutine'
   | 'carryOn'
+  | LongAction
   | 'continueHere'
   | 'archive'
   | 'bringBack';
@@ -871,7 +1095,8 @@ export type PageAction =
  * page renames the title in place (its R), the resume command where no button beside the menu
  * copies it, its link, its pull request, in the desktop app its folder in the person's own programs,
  * Change icon…, the row's Remind me…, Carry on while a
- * carry-on is held after the Mac slept (its Scheduled block's button), Continue in Vitrine for one
+ * carry-on is held after the Mac slept (its Scheduled block's button), Make long-living… or Make
+ * normal, Continue in Vitrine for one
  * not in Vitrine (disabled, saying why, while it runs elsewhere), then Archive or Bring back.
  * features/session/session-actions.tsx runs them.
  */
@@ -881,6 +1106,10 @@ export function pageMenu(
     rename: boolean;
     resume: boolean;
     carryOn?: boolean;
+    /** Whether it is long-living; absent: the server does not say. */
+    long?: boolean;
+    /** How it goes on by itself, when it is long-living and the server says. */
+    longState?: LongWord | null;
     /** What can be done with it (session-can.ts), and what continuing it here costs. */
     can?: SessionCan | null;
     cost?: string | null;
@@ -910,6 +1139,8 @@ export function pageMenu(
     offer.carryOn
       ? { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', note: AFTER_SLEEP.carryOnNote }
       : null,
+    s.archived || offer.long === undefined ? null : longEntry(offer.long, offer.away === true),
+    s.archived || !offer.long ? null : longPauseEntry(offer.longState),
     continueEntry(offer.can, offer.cost),
     // No Remove for good here: an archived session's page offers Bring back (its archived line
     // and this menu); the Sessions page's Archived view and the board's offer Remove for good.

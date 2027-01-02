@@ -31,6 +31,7 @@ import { staysRemoved, transcriptWrittenAt } from './removed.ts';
 import * as t from './schema.ts';
 import { keepStart, startsKept } from './session-starts.ts';
 import { deriveProject, deriveTicket, earliest, nowMs, transcriptStart } from './store.ts';
+import { giveStartTickets, startTicketsDue } from './tickets/start-ticket.ts';
 import { syncSession } from './work.ts';
 
 type SessionRow = typeof t.sessions.$inferSelect;
@@ -409,6 +410,8 @@ function mirrorDiffers(db: Db, live: ReadonlyMap<string, LiveRecord>): boolean {
     if (rec ? Object.keys(changes(row, mirrored(row, rec))).length > 0 : hasEnded(row)) return true;
   }
   if (found < live.size) return true;
+  // The ticket a session was started for, kept until now (src/core/tickets/start-ticket.ts).
+  if (startTicketsDue(db)) return true;
   // What forgetOwnFolders removes.
   const folders = db.selectDistinct({ path: t.sessions.cwd }).from(t.sessions).all();
   const roots = db.select({ path: t.projectRoots.path }).from(t.projectRoots).all();
@@ -503,6 +506,7 @@ export function syncLive(db: Db): boolean {
         .run();
       changed = true;
     }
+    if (giveStartTickets(db, ts).length > 0) changed = true;
   });
   return changed;
 }

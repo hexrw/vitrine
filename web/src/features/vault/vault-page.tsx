@@ -43,6 +43,7 @@ import {
 } from '@/api/vault';
 import { EmptyLine } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { GROUP, GROUP_NOTE } from '@/components/page-group';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
   AlertDialog,
@@ -81,6 +82,7 @@ import {
 } from '@/lib/glossary-vault';
 import { mailboxScope, testText } from '@/lib/mailbox';
 import type { VaultDialog } from '@/lib/route-search';
+import { cn } from '@/lib/utils';
 import {
   entryButtons,
   entryMenu,
@@ -125,9 +127,9 @@ function Frame({
   children: ReactNode;
 }) {
   return (
-    <PageFrame crumb={VAULT_PAGE} underBoard={false} actions={actions}>
+    <PageFrame crumb={VAULT_PAGE} underBoard={false} ground="grouped" actions={actions}>
       <PageTitle>{VAULT_PAGE}</PageTitle>
-      {about && <p className="max-w-[70ch] px-1 text-muted-foreground">{VAULT.description}</p>}
+      {about && <p className="max-w-[70ch] px-3 text-muted-foreground">{VAULT.description}</p>}
       {children}
     </PageFrame>
   );
@@ -199,7 +201,7 @@ export function VaultPage() {
   if (isPairedDevice())
     return (
       <Frame>
-        <p className="mt-3 px-1 text-muted-foreground text-sm">{REMOTE.vaultOnMac}</p>
+        <p className="mt-3 px-3 text-muted-foreground text-sm">{REMOTE.vaultOnMac}</p>
       </Frame>
     );
   if (settings.isPending) return <Frame>{null}</Frame>;
@@ -218,7 +220,7 @@ export function VaultPage() {
   if (status.error)
     return (
       <Frame>
-        <p className="mt-3 px-1 text-destructive text-sm" role="alert">
+        <p className="mt-3 px-3 text-destructive text-sm" role="alert">
           {VAULT.failed.load}: {status.error.message}
         </p>
       </Frame>
@@ -525,12 +527,12 @@ function VaultOpen({
       }
     >
       {lockAt && (
-        <p className="px-1 text-muted-foreground text-xs" data-vault-locks-at="">
+        <p className={GROUP_NOTE} data-vault-locks-at="">
           {VAULT.header.locksAt(lockAt)}
         </p>
       )}
       {status.unlockedBy === 'recovery' && (
-        <p className="mt-2 flex max-w-[70ch] flex-wrap items-center gap-2 border-y px-1 py-2 text-sm text-waiting-ink">
+        <p className="card mt-2 flex max-w-[70ch] flex-wrap items-center gap-2 px-3 py-2 text-sm text-waiting-ink">
           {VAULT.header.byRecovery}
           <Button size="sm" variant="outline" onClick={() => setPasswordOpen(true)}>
             {VAULT.header.changePassword}
@@ -565,7 +567,7 @@ function VaultOpen({
         </Button>
       </div>
       {current && (
-        <p className="mt-1 flex flex-wrap items-center gap-2 px-1 text-muted-foreground text-xs">
+        <p className="mt-1 flex flex-wrap items-center gap-2 px-3 text-muted-foreground text-xs">
           {vaultScope(current, projectName)}
           {emptyVault && (
             <Button
@@ -595,7 +597,7 @@ function VaultOpen({
         />
       </div>
       {entriesAnswer.error && !closedVault(entriesAnswer.error) ? (
-        <p className="mt-3 px-1 text-destructive text-sm" role="alert">
+        <p className="mt-3 px-3 text-destructive text-sm" role="alert">
           {VAULT.failed.load}: {entriesAnswer.error.message}
         </p>
       ) : entriesAnswer.isPending ? null : inVault.length === 0 ? (
@@ -604,11 +606,11 @@ function VaultOpen({
         <EmptyLine className="mt-2">{VAULT.list.noMatch(q.trim())}</EmptyLine>
       ) : (
         <>
-          <p className="mt-2 px-1 text-muted-foreground text-xs" data-vault-count="">
+          <p className={cn(GROUP_NOTE, 'mt-3')} data-vault-count="">
             {VAULT.list.count(shown.length, inVault.length)}
           </p>
           <ul
-            className="mt-1 border-t pt-1"
+            className={cn(GROUP, 'mt-1')}
             aria-label={labelOf(current?.id ?? '')}
             data-vault-entries=""
           >
@@ -618,7 +620,7 @@ function VaultOpen({
                 <li
                   key={e.id}
                   data-vault-row={e.id}
-                  className="group/row flex min-h-(--row-two-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-1 hover:bg-fill"
+                  className="group/row flex min-h-(--row-two-h) flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 py-1 hover:bg-fill"
                   {...menu.triggers(e)}
                 >
                   <div className="min-w-0 flex-1">

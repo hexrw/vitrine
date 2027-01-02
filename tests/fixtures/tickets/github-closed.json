@@ -1,0 +1,41 @@
+{
+  "data": {
+    "repository": {
+      "issues": {
+        "totalCount": 2,
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOnYyOpHOend"
+        },
+        "nodes": [
+          {
+            "number": 11,
+            "title": "Totals round the wrong way",
+            "state": "CLOSED",
+            "url": "https://github.com/example/shop/issues/11",
+            "updatedAt": "2026-12-19T12:00:00Z",
+            "closedAt": "2026-12-19T12:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            }
+          },
+          {
+            "number": 3,
+            "title": "Old login page",
+            "state": "CLOSED",
+            "url": "https://github.com/example/shop/issues/3",
+            "updatedAt": "2026-12-17T12:00:00Z",
+            "closedAt": "2026-10-01T12:00:00Z",
+            "labels": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  }
+}

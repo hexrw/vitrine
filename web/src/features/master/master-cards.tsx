@@ -28,6 +28,7 @@ import { RequestCard } from '@/features/chat/request-card';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { loadNewSessionDialog } from '@/lazy';
 import { answerPlan } from '@/lib/answers';
+import { changePlan } from '@/lib/change-answer';
 import { CARD, MEMORY_TEXT, NOTE } from '@/lib/glossary-master';
 import {
   answerWords,
@@ -108,7 +109,7 @@ function SentBody({
     <>
       <figure className="min-w-0">
         <figcaption className="sr-only">{CARD.sendText}</figcaption>
-        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-md bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
+        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
           {card.send.text}
         </pre>
       </figure>
@@ -161,7 +162,7 @@ function SendBody({
     <div className="grid gap-2">
       <figure className="grid gap-1">
         <figcaption className="text-muted-foreground text-xs">{CARD.sendText}</figcaption>
-        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-md bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
+        <pre className="max-h-48 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-(--code-bg) px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]">
           {send.text}
         </pre>
       </figure>
@@ -467,10 +468,12 @@ export function Card({
   const open = pressable(card);
   const target = card.target;
   const held = open && Boolean(card.answer?.request);
-  // A recorded question goes now, with the next prompt, or wakes its session: To do's choices.
+  // A recorded question goes now, with the next prompt, or wakes its session: To do's choices. A
+  // changed answer wakes a session only by choice.
+  const planOf = card.answer?.change ? changePlan : answerPlan;
   const ways =
     card.kind === 'answer_question' && card.answer?.question
-      ? answerPlan(
+      ? planOf(
           hosted
             ? {
                 hostedId: hosted.id,
@@ -624,6 +627,11 @@ export function Card({
         {card.state === 'done' && card.started && (
           <Button size="sm" variant="outline" onClick={() => go(`/sessions/${card.started}`)}>
             {CARD.started}
+          </Button>
+        )}
+        {card.state === 'done' && card.team?.id && !card.action?.undone && (
+          <Button size="sm" variant="outline" onClick={() => go(`/team/${card.team?.id}`)}>
+            {CARD.openTeam}
           </Button>
         )}
         <span className="min-w-0 grow basis-48 text-muted-foreground text-xs">

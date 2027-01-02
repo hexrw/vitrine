@@ -47,7 +47,7 @@ export interface InboxRouteOptions {
 export const OWNER_MARKS =
   'Remote access’s own notices are cleared only by you, in the Inbox on the Mac.';
 
-/** The route each act's button calls (POST), each with its own checks. */
+/** The route each act's button calls, each with its own checks: a POST, but for ACT_DELETES. */
 export const ACT_ROUTES: Record<InboxAct['act'], (id: string) => string> = {
   run: (id) => `/api/routines/${id}/run`,
   resume: (id) => `/api/routines/${id}/resume`,
@@ -55,7 +55,17 @@ export const ACT_ROUTES: Record<InboxAct['act'], (id: string) => string> = {
   decline: (id) => `/api/routines/${id}/dismiss`,
   wake: (id) => `/api/hosted-sessions/wake-ups/${id}/now`,
   carryOn: (id) => `/api/hosted-sessions/after-sleep/${id}/carry-on`,
+  allow: (id) => `/api/hosted-sessions/declined/${id}/allow`,
+  endTeam: (id) => `/api/teams/${id}`,
+  // There is one at a time, so its route names none.
+  cancelRestart: () => '/api/session-daemon/restart',
 };
+
+/** The acts that take something away: a DELETE of their route. */
+const ACT_DELETES: ReadonlySet<InboxAct['act']> = new Set(['endTeam', 'cancelRestart']);
+
+export const actMethod = (act: InboxAct['act']): 'POST' | 'DELETE' =>
+  ACT_DELETES.has(act) ? 'DELETE' : 'POST';
 
 /**
  * A notification as a paired device gets it: only the acts whose route it may use. With none left
@@ -67,7 +77,7 @@ export function forDevice(
 ): InboxNotification {
   if (!n.acts?.length) return n;
   const { acts: all, ...rest } = n;
-  const acts = all.filter((a) => !refused('POST', ACT_ROUTES[a.act](a.id)));
+  const acts = all.filter((a) => !refused(actMethod(a.act), ACT_ROUTES[a.act](a.id)));
   return acts.length > 0 ? { ...rest, acts } : rest;
 }
 

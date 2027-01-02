@@ -117,6 +117,8 @@ export class Far {
         key: keyHeader(selfId, key),
         fetch: this.#fetch,
         timeoutMs,
+        // Each step finds what was done of it (in.ts), since it is asked again after any failure.
+        repeatable: true,
         ...(json === undefined ? {} : { body: JSON.stringify(json) }),
         ...(bytes === undefined
           ? {}

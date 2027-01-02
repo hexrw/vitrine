@@ -7,6 +7,7 @@ import {
   endOf,
   kindChoices,
   lastLine,
+  listed,
   moreArgs,
   startersFor,
   valuesFor,
@@ -62,6 +63,21 @@ describe('how a run ended', () => {
     expect(lastLine({ lastRun: { at: 1, outcome: 'failed', say: null } }, ago)).toBe(
       'Failed 2 min ago',
     );
+  });
+
+  test('from the palette is of one that runs here and has the words typed', () => {
+    const action = (name: string, kind: 'command' | 'dbus' = 'command', about = '') =>
+      ({ name, kind, about }) as Parameters<typeof listed>[0]['actions'][number];
+    const actions = [
+      action('Show a folder', 'command', 'In Finder'),
+      action('Notify', 'dbus'),
+      ...['1', '2', '3', '4', '5'].map((n) => action(`Say ${n}`)),
+    ];
+    const names = (query: string) => listed({ actions, kinds: [...MAC] }, query).map((a) => a.name);
+    expect(names(' ')).toEqual(['Show a folder', 'Say 1', 'Say 2', 'Say 3', 'Say 4']);
+    expect(names('finder SHOW')).toEqual(['Show a folder']);
+    expect(names('say')).toHaveLength(5);
+    expect(names('notify')).toEqual([]);
   });
 
   test('is its answer, or why there is none', () => {

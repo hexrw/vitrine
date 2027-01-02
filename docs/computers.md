@@ -1,5 +1,9 @@
 # Linked computers
 
+See what the sessions of your other computer do, and move one there. How to, step by step, and what to do when it does not work: [A server and this computer](../guide/remote/link-two-computers.md), [Move a session to another computer](../guide/remote/move-a-session.md).
+
+## How it works
+
 Vitrine on two computers, a laptop and a server say, each whole by itself: its own store, its own session daemon, its own terminals. Linked, each shows the other's sessions beside its own, live. A session has one home, the computer it runs on, and is changed there. How far one computer may go on the other is a level the other one keeps: look, work or host. A row opens the session on its own computer, in a new tab, where this browser is paired as any device is ([remote.md](remote.md)); the server can also use it from here ("Acting from here"), which the pages do not yet. What waits for the person on the other computer is read over the link, the person's arrangements are the same on both where each may work on the other, and one system notification comes where the person is; the pages show none of it yet.
 
 Nothing here runs while no computer is linked: no timer, no request, no file (`tests/link-client.test.ts`, `tests/computer-routes.test.ts`).
@@ -27,6 +31,7 @@ Nothing here runs while no computer is linked: no timer, no request, no file (`t
 | `src/server/link/waits.ts` | Whether what waits here changed, for those that listen quietly |
 | `src/server/link/shared.ts` | The shared rows passed both ways |
 | `src/server/link/notices.ts` | Which computer tells the person, and the notification |
+| `src/server/link/held-back.ts`, `told.ts` | This computer's own notifications held back while a linked one tells the person; how long its word counts |
 | `src/server/link/heard.ts` | What another computer says, checked, and the last rows heard (`links/<id>.json`) |
 | `src/server/link/wire.ts` | One request to another computer |
 | `src/server/link/self.ts` | What this computer says of itself |
@@ -75,9 +80,9 @@ The gate finds the key before it asks anything else about who calls, whatever wa
 | What waits, entry by entry | no | yes | yes |
 | The person's arrangements, both ways, where that computer lets this one work on it too | no | yes | yes |
 | Conversations, cards, files, usage; the settings, to read | no | yes | yes |
-| Answer, prompt, ask, a terminal, stop, wake, archive, a card's name and records, To do, reminders, the Inbox, drafts | no | yes | yes |
+| Answer, prompt, ask, a terminal, stop, wake, archive, a card's name and records, To do, reminders, the Inbox, drafts, the teams of its sessions | no | yes | yes |
 | Start a session, or a branch, with this computer's default start options or tighter, with what New session asks; routines | no | no | yes |
-| The vault, mailboxes, logins and tokens, the plan's limits, Composio, the backup, Data and SQL, remote access, pairing, linking and levels, hooks, skills and plugins, the accept switch, deleting for good, the slot's configuration, the computer's settings, what sessions ask the desktop app to do with its allow list, the saved actions, the Mac-only list | never | never | never |
+| The vault, mailboxes, logins and tokens, the plan's limits, Composio, the backup, Data and SQL, the projects' worktrees, remote access, pairing, linking and levels, hooks, skills and plugins, the accept switch, deleting for good, the owner's comments on a session's changes, the slot's configuration, restarting the session daemon, the computer's settings, what sessions ask the desktop app to do with its allow list, the saved actions, the Mac-only list | never | never | never |
 | Going on to a third computer | never | never | never |
 
 Work is close to a shell: a prompt makes Claude run things, as `docs/remote.md` says it of a phone. A route no row names is refused at every level. `tests/gate.test.ts` asks for every route the server registers at each level and fails for one without an answer by the path it is registered under (`relayAnswer`): a row for `:id` answers for no fixed path beside it; `tests/computer-may.test.ts` has a test for each row. The routes that hold a caller beyond this machine tighter hold a linked computer so too: a permission mode that asks less is this computer's own to choose.
@@ -102,9 +107,9 @@ page ── /api/at/<id>/<route> ──▶ this server (door.ts) ── /api/lin
 
 **What crosses.** By name: the method, the route and its query (never a `token` in it), the body (at most 16 MB), and the few headers a route reads. No cookie, no terminal token, nothing else of the page. Back come the status, the body, and the headers a page reads. The other computer may be the one that was broken into, so nothing it sends runs as this site: a stored page is sandboxed as here, any other document runs nothing, and `Set-Cookie`, redirects and the like are dropped.
 
-**There.** The gate lets the request in by its key and its level. Then the route is made a request of its own, meets the gate and every check again, and goes to the same handlers as any other, with the caller `computer`. An event stream passes as it comes; either end that closes closes the other, and so does ending the link or lowering the level.
+**There.** The gate lets the request in by its key and its level. Then the route is made a request of its own, meets the gate and every check again, and goes to the same handlers as any other, with the caller `computer`. An event stream passes as it comes; either end that closes closes the other, and so does ending the link or lowering the level. JSON is read whole here before the page gets it (at most 64 MB), so that none of it is open: one that breaks off is an answer that did not come.
 
-**A write is done once.** It has a one-time id, `X-Vitrine-Once`, the page's or one made here. It runs only once its whole body arrived. The same request under the same id within ten minutes runs nothing and gets the first answer, also while the first is still at work; one that failed forgets its id. While the line to a computer is not live, it is asked whether it is there before a write is sent.
+**A write is done once.** It has a one-time id, `X-Vitrine-Once`, the page's or one made here. It runs only once its whole body arrived. The same request under the same id within ten minutes runs nothing and gets the first answer, also while the first is still at work; one that failed forgets its id. While the line to a computer does not stand, it is asked whether it is there before a write is sent.
 
 **When no route there answered**, the answer is an `AtFailure`: `{ error, at: { computer, why, once } }`, never with status 403, after which a page would ask for a new terminal token and send again.
 
@@ -129,12 +134,21 @@ page ── /api/at/<id>/<route> ──▶ this server (door.ts) ── /api/lin
 | `POST /api/link/pair` | `LinkPairResponse`; refused with `{ error, reason }`, of which only `reason` is read: the page's words are its own side's |
 | `GET /api/link/board` | `LinkBoard`: every session Vitrine runs that is not archived; of the others those that run, need the person, or did something in the last 14 days; at most 500. A name, a place, a state and what waits: no path, no conversation. A session with no title yet goes by its folder's name, never by its first prompt. With an ETag, compressed, held while nothing changed (`KeptAnswer`) |
 | `GET /api/link/mine` | `LinkMine`: what waits for the person ("What waits for you, everywhere"); at Look the numbers alone. With an ETag, held as the board is |
-| `GET /api/link/events` | Server-sent: `change` when the board should be asked again, `ping` every 15 seconds. With `?quiet=1`: `waits` alone when what waits changed, `ping` every 30. On both `shared`: further shared rows are there, for one that may work here. 425 to a key that is still being tried: the computer that was reached opens its line before the other one has heard that they are linked, and asks again after a second |
-| `GET /api/link/presence` | `LinkPresence`: `here`, `near`, `away`, `nobody` or `unknown` ([machine.md](machine.md#the-word)), and nothing of when or how it is known |
+| `GET /api/link/events` | Server-sent: `change` when the board should be asked again, `ping` every 15 seconds. With `?quiet=1`: `waits` alone when what waits changed, `ping` every 30. On both `shared`: further shared rows are there, for one that may work here; and `tells`, with each `ping` while it is so: the person is at this computer and is told here what waits there ("One notification"). 425 to a key that is still being tried: the computer that was reached opens its line before the other one has heard that they are linked, and asks again after a second |
+| `GET /api/link/presence` | `LinkPresence`: `here`, `near`, `away`, `nobody` or `unknown` ([machine.md](machine.md#the-word)), and nothing of when or how it is known; `quiet: true` when this computer held its own notifications back for the one that asks |
 | `POST /api/link/shared` | `LinkSharedResponse`: the shared rows both ways ("The same on every computer"); from Work on |
 | `POST /api/link/key` | `LinkKeyResponse`: a new key, for the one in use alone, once that is 5 days old; 409 otherwise |
 | `POST /api/link/forget` | `{ ok: true }` |
 | any method, `/api/link/relay/<route>` | that route's answer, marked `X-Vitrine-Relayed`; an answer without the mark is the gate's, or that of what stands before it |
+
+**A write on a connection that is closing.** The other side drops a connection that was quiet for some seconds; a request on its way on it then gets no answer, and it is not known whether it arrived. The runtime asks a read again by itself, a write never. So each write is one of two kinds, in the one function that asks (`askOther` in `wire.ts`, `repeatable`). None is done twice, and one that may have arrived without an answer is said to be so (`NoAnswer.sent`).
+
+| Write | Asked again | Since |
+|---|---|---|
+| A page's write through the relay | Once, on a connection of its own | It has a one-time id; a draft or a read mark is the same however often |
+| The shared rows | Once, on a connection of its own | A row that is there already changes nothing |
+| The steps of a move | Once, on a connection of its own | Each finds what was done of it; `out.ts` asks again later too |
+| Linking, a new key, the end of a link | Never: it goes on a connection of its own from the start | A code counts once, each key asked for is another. Unanswered, the page is told, or the key is asked for in an hour |
 
 What comes back is another computer's word, and that one may be the one that was broken into. `heard.ts` reads it field by field: words on one line, clipped, without control characters; a path only to a session's page; an address never taken from it, since the key would follow.
 
@@ -149,8 +163,11 @@ One stream per linked computer, in one of two modes (`modes.ts`):
 | To the other computer | A client, no page: it looks at its store each second | Neither: it looks at its store every 10 seconds, and says `waits` only for another list (`waits.ts`) |
 | Opened again after it ended | After 1, 2, 5 and 15 seconds, then every 30 | After 1, 5, 15 and 60 seconds, then every 120 |
 | Ended by silence of | 35 seconds | 75 seconds |
+| Away, once its server is off | After 9 seconds | After 7 seconds |
 
-In both a line is tried at once when this computer slept, a page is opened, or the other computer opens a line here: then it is back. Nothing runs while the computer sleeps; the first look after it, within ten seconds, finds the gap in the clock. A computer that refuses the key is asked again after 5 minutes. When something was heard the pages get `only: ['computers']` on `/api/events` and ask `GET /api/computers` and `GET /api/computers/mine` alone. A quiet line hears nothing of the other one's sessions: until it is open again they count as `connecting`, with when they were right.
+**When it shows as away.** A computer that stops without a word is away once the silence is over, found by the next look (5 or 10 seconds). One whose server stops ends its lines, and the first try that fails 5 seconds after that says so (`GAP_MS`): a restart that takes less shows nothing. A write is not sent on trust in those seconds (`stands`): it is asked first whether anybody is there.
+
+In both a line is tried at once when this computer slept, a page is opened, or the other computer opens a line here: then it is back. What was open to it before is then given up if its last ping is overdue, and so is a try of more than 2 seconds that it has not answered (`leadsNowhere`): it may have fallen over without a word, and nothing comes on that connection any more. Nothing runs while the computer sleeps; the first look after it, within ten seconds, finds the gap in the clock. A computer that refuses the key is asked again after 5 minutes. When something was heard the pages get `only: ['computers']` on `/api/events` and ask `GET /api/computers` and `GET /api/computers/mine` alone. A quiet line hears nothing of the other one's sessions: until it is open again they count as `connecting`, with when they were right.
 
 A linked computer's open stream makes the server it listens to look for changes each second, as an open page does, but it is no page (`ChangeHub.pages`): the providers' refresh, the plan's limits, the notices for a person who looks and that server's own lines do not run for it. Without that, two computers would keep each other's lines open for ever. For the same reason `only` events are not passed on over a link.
 
@@ -177,9 +194,17 @@ Copied both ways: the settings that are the person's (`of: 'person'` in `src/sha
 
 ## One notification
 
-A session that stops to ask is told by its own computer, as ever (`src/daemon/notify.ts`, the setting System notifications). When something begins to wait on a linked computer, this one asks how near the person is there and tells it itself if they are nearer to this one (`notifiesOn`): `here` before `near`, not known, `away` and `nobody`; equally near, the person's own computer before a server; else the one it waits on. When the two do not reach each other, each tells its own.
+A session that stops to ask is told by its own computer, as ever ([notifications.md](notifications.md), the setting System notifications). When something begins to wait on a linked computer, this one asks how near the person is there and tells it itself if they are nearer to this one (`notifiesOn`): `here` before `near`, not known, `away` and `nobody`; equally near, the person's own computer before a server; else the one it waits on. When the two do not reach each other, each tells its own.
 
-What was waiting before is no news: a list is compared with the last one heard, which is on disk, so a question is told once, also after a night's sleep. Action items and Inbox notifications send none, as on one computer. At Look only that something waits is told, without a name. The other computer's own notification is not held back: its session daemon sends it. On a server without a desktop there is none.
+What was waiting before is no news: a list is compared with the last one heard, which is on disk, so a question is told once, also after a night's sleep. One that nobody answered is told again as on its own computer ([inbox.md](inbox.md), "Told again"): what is sent says how often each was told (`told`), and more often than before is news. Action items send none, as on one computer. At Look only that something waits is told, without a name. On a server without a desktop there is none.
+
+**The computer it waits on stays silent meanwhile.** Its server sends none while that holds (`DesktopLease.elsewhere`, `wayOf` in `src/core/notice-way.ts`), by its desktop app neither, and its session daemon is silent as ever while a server runs. It does so on the other computer's word, by a rule under which the person may be told twice, and never not at all:
+
+- **Said** (`LinkNotices.tells`) on the stream with each sign of life: the person is `here`, and is told here what waits there. Only while this computer hears of it over a line that stands, by name (from Work on), with System notifications on and something to show them with.
+- **Heard** (`HeldBack`) only from a computer that may work here, and only while the person is nearer to that one (`notifiesOn`). It holds 65 seconds (`WORD_MS`), ends with the line, and is let go as the server stops; the row is put right as it starts.
+- **Kept to.** What waits is heard of some seconds later, when the person may have gone from one computer to the other. So the one that was silent says so with how near they are (`quiet`), up to 30 seconds after its silence ended, and the other one tells them whatever the two words are by then; also when no answer comes.
+
+All of its notifications are held back, the one for a finished turn too, which no other computer sends. Only a desktop app from before the server made them sends its own. A computer that this one cannot reach (`inward`) has no stream to say anything on, and each tells its own.
 
 ## The routes for the page
 
@@ -203,7 +228,7 @@ On the terminal bridge (the terminal token).
 
 **A list of this computer's sessions** takes them from `useComputerRows(ready)`, with the choices of a filter by computer; both are empty while none is linked. `ready` is true once the list's own sessions stand, so the first load asks nothing of it.
 
-**The Sessions list** has them after this computer's own groups, a heading per computer that folds ("On office-server"), also while this computer has no session to list (`listRows`, then `computerGroups` in `lib/computer-rows.ts`; drawn by `features/terminal/computer-group.tsx`). Each is a line with its state's mark that opens the session there in a new tab. While that computer is away its lines stand in grey, none of them asks or works, and the heading says when they were last right. The list's filters and the filter by computer do not reach them yet.
+**The Sessions list** has them after this computer's own groups, a heading per computer that folds ("On office-server"), also while this computer has no session to list (`listRows`, then `computerGroups` in `lib/computer-rows.ts`; drawn by `features/terminal/computer-group.tsx`). Each is a card with its state's mark that opens the session there in a new tab. While that computer is away its lines stand in grey, none of them asks or works, and the heading says when they were last right. **Computer**, the first group of the list's Filters, is there while a computer is linked (`computerGroup` in `lib/filter-menu.ts`): all of them, this one, or a linked one, each with how many sessions it keeps. The choice is a chip under the bar, is kept with the list's view, and shows all again once that computer is no longer linked (`filterNow`). The list's other filters do not reach a linked computer's sessions.
 
 ## Moving a session
 
@@ -275,8 +300,8 @@ VITRINE_LINK_LOOPBACK=1 VITRINE_COMPUTER_NAME=Second VITRINE_HOME=/tmp/second \
 
 ## Tests
 
-`tests/computer.test.ts`, `tests/computers.test.ts` (the id, the keys, the level, the record), `tests/computer-keys.test.ts` (the weekly change), `tests/computer-may.test.ts` (each row of the table), `tests/link-relay.test.ts`, `tests/link-door.test.ts`, `tests/link-terminal.test.ts` (acting from here, each side by itself), `tests/gate.test.ts` (the check, every route), `tests/link-pairing.test.ts` (linking and ending, both sides in one process), `tests/link-board.test.ts` (the rows), `tests/link-client.test.ts` (the lines), `tests/link-modes.test.ts` (their modes, who is told that something waits), `tests/link-mine.test.ts` (what waits, as it is answered and as it is believed), `tests/shared-rows.test.ts` (two stores changed apart and joined in both orders, a clock an hour wrong, what is never copied), `tests/link-shared.test.ts` (the exchange), `tests/link-notices.test.ts` (who tells the person, by a table), `tests/computer-routes.test.ts` (the page's routes), `tests/link.test.ts` (two processes), `tests/moves-store.test.ts` (where a session is), `tests/move-words.test.ts` (what is said over the link, and the levels), `tests/link-move.test.ts` (a move there, cut, cancelled and back, two processes), `tests/e2e/computers.e2e.ts` (two servers, two browsers; the second case through Settings), `web/src/lib/computers.test.ts` (the states, the rows, the filter, a shown code). A session's move: `tests/move-conversation.test.ts`, `tests/move-git.test.ts` (real git in temporary repositories), `tests/move-records.test.ts`, `tests/move-plan.test.ts` (each step broken once) and `tests/move.test.ts` (a whole move there and back on one machine).
+`tests/computer.test.ts`, `tests/computers.test.ts` (the id, the keys, the level, the record), `tests/computer-keys.test.ts` (the weekly change), `tests/computer-may.test.ts` (each row of the table), `tests/link-relay.test.ts`, `tests/link-door.test.ts`, `tests/link-terminal.test.ts` (acting from here, each side by itself), `tests/gate.test.ts` (the check, every route), `tests/link-pairing.test.ts` (linking and ending, both sides in one process), `tests/link-board.test.ts` (the rows), `tests/link-wire.test.ts` (a write on a closing connection), `tests/link-client.test.ts` (the lines), `tests/link-away.test.ts` (when a computer shows as away and as live again, over a made-up clock), `tests/link-modes.test.ts` (their modes, who is told that something waits), `tests/link-mine.test.ts` (what waits, as it is answered and as it is believed), `tests/shared-rows.test.ts` (two stores changed apart and joined in both orders, a clock an hour wrong, what is never copied), `tests/link-shared.test.ts` (the exchange), `tests/link-notices.test.ts` (who tells the person, by a table), `tests/link-held-back.test.ts` (the other one silent meanwhile, wherever the person goes), `tests/computer-routes.test.ts` (the page's routes), `tests/link.test.ts` (two processes), `tests/moves-store.test.ts` (where a session is), `tests/move-words.test.ts` (what is said over the link, and the levels), `tests/link-move.test.ts` (a move there, cut, cancelled and back, two processes), `tests/e2e/computers.e2e.ts` (two servers, two browsers; the second case through Settings), `web/src/lib/computers.test.ts` (the states, the rows, the filter, a shown code). A session's move: `tests/move-conversation.test.ts`, `tests/move-git.test.ts` (real git in temporary repositories), `tests/move-records.test.ts`, `tests/move-plan.test.ts` (each step broken once) and `tests/move.test.ts` (a whole move there and back on one machine).
 
 ## Not built yet
 
-The pages for acting on a session of the other computer and for what waits there; the dialog that moves a session; a notification held back on the computer the person is not at, and cloning a repository the other computer lacks.
+The pages for acting on a session of the other computer and for what waits there; the dialog that moves a session, and cloning a repository the other computer lacks.

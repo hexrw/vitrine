@@ -19,6 +19,7 @@ import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { ACTIONS, SESSIONS, SKILLS_SEED } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { openTodo } from './todo-frame.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
 
@@ -131,11 +132,12 @@ test('On with the way in ready: the warning once, the address, a code and its co
     // the server's, with two counted; tests/remote-pairing.test.ts types real ones).
     await page.route('**/api/remote', async (route) => {
       // Asked again from here it lacks what the browser adds, which the route wants of a page.
-      const headers = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
-      const answer = await route.fetch({ headers });
-      const status = (await answer.json()) as RemoteStatusResponse;
-      if (status.code) status.code.wrongTries = 2;
-      await route.fulfill({ response: answer, json: status });
+      const headers = { 'sec-fetch-site': 'same-origin' };
+      const two = (status: RemoteStatusResponse) => {
+        if (status.code) status.code.wrongTries = 2;
+        return status;
+      };
+      await changeAnswer(route, two, headers);
     });
     await expect(page.locator('[data-pair-tries]')).toHaveText('2 wrong tries');
     await page.unroute('**/api/remote');
@@ -390,7 +392,9 @@ test('On a paired device Settings says that notifications show on the Mac', asyn
   await page
     .getByRole('searchbox', { name: 'Search the settings by name or description' })
     .fill('browser notifications');
-  await expect(page.getByText('notifications show on the Mac.')).toBeVisible();
+  await expect(
+    page.getByText('notifications show on the Mac, and in Vitrine’s iPhone app.'),
+  ).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Browser notifications' })).toBeDisabled();
 });
 

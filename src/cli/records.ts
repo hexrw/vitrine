@@ -4,9 +4,10 @@
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { withAskLine } from '../core/access-ask.ts';
-import { buildCard, type Card, refOf } from '../core/card.ts';
+import { buildCard, type Card, parseRef, refOf } from '../core/card.ts';
 import { verifiedText } from '../core/checks.ts';
 import type { Db } from '../core/db.ts';
+import { noteQuestion } from '../core/late-answers.ts';
 import { sessionUrl } from '../core/paths.ts';
 import { sectionsForSession } from '../core/project-sections.ts';
 import {
@@ -31,6 +32,7 @@ import {
 import { setTaskType } from '../core/store.ts';
 import { listSuggestions, targetText } from '../core/suggestions.ts';
 import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../core/task-types.ts';
+import { reportedCheck } from '../shared/owners-check.ts';
 import { criterionProof, type DecisionGroup, decisionGroups } from '../shared/record-view.ts';
 import {
   type CriterionRecord,
@@ -295,9 +297,49 @@ function attachmentOf(value: string): AskAttachment {
     : { kind: 'file', path: value };
 }
 
+/** `vitrine question q7 remember "..."` and `went-on "..."`: the session's notes on its own question. */
+async function questionNote(input: Input, ref: string, act: string): Promise<void> {
+  if (!parseRef(ref) && !/^[\w-]{8,64}$/.test(ref)) {
+    die(
+      'question: give the question as one quoted argument (or q7 remember "...", q7 went-on "...")',
+    );
+  }
+  if (act !== 'remember' && act !== 'went-on') {
+    die(`question: ${ref} takes remember "..." or went-on "...", not ${act}`);
+  }
+  const words = input.str('words');
+  if (words === undefined) die(`question: say what: vitrine question ${ref} ${act} "..."`);
+  const text = await textOrStdin(words);
+  const { db, sid } = openSession(input);
+  const record = resolveRef(db, sid, ref);
+  if (record.kind !== 'question') die(`question: ${ref} is a ${record.kind}, not a question`);
+  const kind = act === 'remember' ? 'remember' : 'wentOn';
+  const noted = guard(() => noteQuestion(db, sid, record.id, kind, text));
+  if (kind === 'remember') {
+    printRecord('noted for', noted, ': it comes back to you with a late answer');
+    return;
+  }
+  printRecord('went on without', noted, ': still open for the owner, and nothing waits on it');
+  if (!noted.remember) {
+    warn(
+      `no note for a late answer: vitrine question ${refOf(noted)} remember "..." says what you will need`,
+    );
+  }
+}
+
 async function question(input: Input): Promise<void> {
-  const stdin = [input.str('detail'), input.str('diagram')].filter((v) => v === '-');
-  if (stdin.length > 1) die('question: only one of --detail and --diagram can read standard input');
+  const act = input.str('act');
+  const named = input.str('text') ?? '';
+  if (act !== undefined) return await questionNote(input, named, act);
+  if (parseRef(named)) {
+    die(
+      `question: ${named} is the name of a question: add remember "..." or went-on "...", or read it with vitrine action ${named}`,
+    );
+  }
+  const reads = ['detail', 'diagram', 'remember'] as const;
+  if (reads.filter((name) => input.str(name) === '-').length > 1) {
+    die('question: only one of --detail, --diagram and --remember can read standard input');
+  }
   const options: AskOption[] = [];
   for (const { name, value } of input.sequence(['option', 'tip', 'explain', 'option-attach'])) {
     if (name === 'option') {
@@ -335,6 +377,8 @@ async function question(input: Input): Promise<void> {
   }
   const given = input.str('detail');
   const detail = given !== undefined ? await textOrStdin(given) : undefined;
+  const note = input.str('remember');
+  const remember = note !== undefined ? await textOrStdin(note) : undefined;
   const { db, sid } = openSession(input);
   const fallback = input.str('default');
   const text = input.str('text') ?? '';
@@ -364,6 +408,7 @@ async function question(input: Input): Promise<void> {
         ...(input.flag('multiple') ? { multiple: true } : {}),
         ...(input.flag('options-only') ? { freeText: false } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
+        ...(remember !== undefined ? { remember } : {}),
       },
     ]);
     if (!made) die('no such session', 1);
@@ -571,6 +616,7 @@ function metBy(r: CriterionRecord, c: Card): string {
   const proof = criterionProof(r, c.records);
   if (proof?.by === 'check') return `met by ${refOf(proof.check)}`;
   if (proof?.by === 'owner') return `met by ${refOf(proof.record)}`;
+  if (proof?.by === 'report') return `met on your report ${refOf(proof.record)}, not confirmed`;
   return proof?.by === 'none' && c.gated ? 'met, without a check' : '';
 }
 
@@ -604,7 +650,9 @@ function detail(r: WorkRecord, byId: Map<string, WorkRecord>, c: Card): string {
     case 'untracked':
       return `${r.target} ${r.where}; undo: ${r.undo ?? 'NOT GIVEN'}`;
     case 'question':
-      return r.answer ? `answer: ${r.answer}` : `default: ${r.defaultAction ?? 'NOT GIVEN'}`;
+      if (r.answer) return `answer: ${r.answer}`;
+      if (r.wentOn && r.state === 'open') return `you went on with: ${r.wentOn.text}`;
+      return `default: ${r.defaultAction ?? 'NOT GIVEN'}`;
     case 'action': {
       const draft = r.draft?.split('\n')[0];
       return [
@@ -618,7 +666,13 @@ function detail(r: WorkRecord, byId: Map<string, WorkRecord>, c: Card): string {
     }
     case 'human': {
       const related = r.relatesTo ? byId.get(r.relatesTo) : undefined;
-      return [r.asked ? 'asked' : 'own initiative', related ? `re ${refOf(related)}` : '']
+      return [
+        r.asked ? 'asked' : 'own initiative',
+        related ? `re ${refOf(related)}` : '',
+        r.ownerWord?.word === 'disputed' ? 'the owner says it is not what they said' : '',
+        r.ownerWord?.word === 'confirmed' ? 'confirmed by the owner' : '',
+        r.state === 'done' && reportedCheck(r) ? 'your report, not confirmed by the owner' : '',
+      ]
         .filter(Boolean)
         .join('; ');
     }
@@ -681,7 +735,8 @@ const CATEGORY_HELP: Record<string, string> = {
   approved: 'they approved something (a plan, a change, a result)',
   rejected: 'they rejected something',
   cancelled: 'they cancelled or stopped something',
-  checked: 'they checked or verified something themselves',
+  checked:
+    'they checked or verified something themselves (your report until they confirm it on the page)',
   manual: 'they did a manual step: made an account, changed a setting',
   supplied: 'they supplied information or a credential',
   instructed: 'they gave an instruction that changes the plan',
@@ -931,6 +986,15 @@ export const RECORDS: CommandSpec[] = [
         'or with their next prompt, naming the question (q1 and its record id). When the ' +
         'owner answers in chat: vitrine human "..." --approved --asked --re q1 records it and ' +
         'marks q1 answered.',
+      'An answer may come hours later, after you were compacted, slept or went on. It then brings ' +
+        'the whole question, what you recorded since and your own note: --remember, or vitrine ' +
+        'question q7 remember "..." later, which replaces it. Say what you were doing and why ' +
+        'this came up; what each option makes you do next (files, commands, the branch); what ' +
+        'you do if no answer comes, and when; where to pick the thread up (the handoff, a file, ' +
+        'a commit). The owner can read it under the question.',
+      'Going on without the answer: vitrine question q7 went-on "<what you did and why>". The ' +
+        'question stays open and answerable, but no longer counts as holding you up. One that ' +
+        'no longer matters is dropped instead: vitrine mark q7 dropped --why "...".',
       'A question that reads like a missing login, password, code, token, account, app or tool ' +
         'is searched for first, as vitrine access does. When Vitrine has things that may cover ' +
         'it, the first ask is not recorded (exit status 4): it lists them with the commands to ' +
@@ -938,9 +1002,21 @@ export const RECORDS: CommandSpec[] = [
         'what Vitrine found; --looked does so at once after your own vitrine access in that time.',
     ],
     session: true,
-    args: [TEXT('the question')],
+    args: [
+      TEXT('the question; or the short name of one you asked (q7), with remember or went-on'),
+      { name: 'act', help: 'remember or went-on, for a question you asked', count: '?' },
+      { name: 'words', help: 'its text; - reads standard input', count: '?' },
+    ],
     options: [
       { name: 'default', type: 'string', metavar: 'WHAT', help: 'what you do if nobody answers' },
+      {
+        name: 'remember',
+        type: 'string',
+        metavar: 'TEXT|-',
+        help:
+          'a note to your later self, sent back to you with a late answer (at most 1,500 ' +
+          'characters); - reads standard input',
+      },
       {
         name: 'detail',
         type: 'string',
@@ -1028,6 +1104,9 @@ export const RECORDS: CommandSpec[] = [
         '--option "Sidebar" --tip "Always visible on wide screens" --explain "The total ' +
         'stays in view while scrolling." --option-attach shots/sidebar.png ' +
         '--option "Under the items" --tip "Where it is today" --wait 60',
+      'vitrine question q7 remember "Building the cart page on branch cart-total; Sidebar means ' +
+        'moving Total.tsx into Aside.tsx. No answer by noon: I keep it under the items. Handoff: notes/cart.md"',
+      'vitrine question q7 went-on "Kept it under the items, to finish the page today"',
     ],
     run: question,
   },

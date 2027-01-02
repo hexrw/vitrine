@@ -7,6 +7,8 @@ import {
   overviewSummary,
   proofTiles,
   summaryParts,
+  textParts,
+  tileColumns,
 } from './overview';
 
 const facts = (fields: Partial<ActivityFacts>) => ({
@@ -73,6 +75,16 @@ describe('summaryParts', () => {
     const preview = 'Preview: https://preview.example.com/cart';
     expect(drawn(`Done.\n${preview}`)).toEqual([['text', 'Done.', preview]]);
   });
+
+  test('any other text in the same parts, an address at its end kept', () => {
+    const url = 'https://github.com/example/shop/pull/7';
+    const parts = textParts(`Two archived:\n- Bags\n- Labels\n\nPull request: ${url}\n`);
+    expect(parts.map((p) => [p.kind, ...p.lines.map((l) => l.text)])).toEqual([
+      ['text', 'Two archived:'],
+      ['list', 'Bags', 'Labels'],
+      ['text', `Pull request: ${url}`],
+    ]);
+  });
 });
 
 describe('overviewGoal', () => {
@@ -117,6 +129,10 @@ describe('the evidence shown first', () => {
     ];
     expect(ids(items)).toEqual([2, 4, 3, 1]);
     expect(ids([...items, item(5, 'image', 70)])).toEqual([2, 5, 4, 3]);
+  });
+
+  test('as many columns as tiles, two for a single one: no empty place at the right of several', () => {
+    expect([1, 2, 3, 4].map(tileColumns)).toEqual([2, 2, 3, 4]);
   });
 
   test('neither a file nor a link; nothing when there is neither', () => {

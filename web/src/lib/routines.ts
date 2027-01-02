@@ -3,12 +3,16 @@
 // first), the filter, the New routine form's checks and body, a run's line, and a routine's menu.
 // Plain data, no DOM. Words: glossary-routines.ts.
 import { localZone, nextOccurrence, type Repeat, repeatWords } from '@shared/repeat';
-import { readTypedWhen } from '@shared/routine-when';
+import { CHECK_SECONDS, checkFieldProblem, pausedItself } from '@shared/routine-check';
+import { readTypedWhen, readUntil } from '@shared/routine-when';
 import { SESSION_MODELS } from '@shared/sdk-control';
 import { CLAUDE_DEFAULT, EFFORT_OPTION, PERMISSION_OPTION } from '@shared/start-options';
 import type {
   ActivityFacts,
   AppSettings,
+  PlanHeld,
+  RoutineCheck,
+  RoutineCheckTried,
   RoutineCreate,
   RoutineEdit,
   RoutineMissed,
@@ -78,17 +82,28 @@ export const usdCap = (n: number): string => (Number.isInteger(n) ? `$${n}` : us
 
 type RowFacts = Pick<
   RoutineView,
-  'state' | 'pausedWhy' | 'failures' | 'createdBy' | 'when' | 'nextAt' | 'name' | 'skippedAt'
+  | 'state'
+  | 'pausedWhy'
+  | 'failures'
+  | 'createdBy'
+  | 'when'
+  | 'nextAt'
+  | 'name'
+  | 'skippedAt'
+  | 'held'
+  | 'finishedAt'
 >;
 
-/** Whether it waits on the owner: a proposal, or a routine that paused itself after failures. */
+/** Whether it waits on the owner: a proposal, or a routine that paused itself. */
 export const needsOwner = (r: Pick<RoutineView, 'state' | 'pausedWhy'>): boolean =>
-  r.state === 'proposed' || (r.state === 'paused' && r.pausedWhy === 'failures');
+  r.state === 'proposed' || (r.state === 'paused' && pausedItself(r.pausedWhy));
 
 /** Its state in words: Active, Paused, Paused itself after 3 failed runs, Proposed by a session. */
 export function stateWord(r: Pick<RowFacts, 'state' | 'pausedWhy' | 'failures' | 'createdBy'>) {
   if (r.state === 'proposed')
     return r.createdBy === 'helper' ? ROUTINES.states.proposedHelper : ROUTINES.states.proposed;
+  if (r.state === 'finished') return ROUTINES.states.finished;
+  if (r.state === 'paused' && r.pausedWhy === 'blocked') return ROUTINES.states.pausedBlocked;
   if (r.state === 'paused')
     return r.pausedWhy === 'failures'
       ? ROUTINES.states.pausedFailures(Math.max(r.failures, FAILURES_TO_PAUSE))
@@ -103,6 +118,12 @@ export function stateWord(r: Pick<RowFacts, 'state' | 'pausedWhy' | 'failures' |
 export function nextWords(r: RowFacts, now: number, fmt: RoutineFormat): string {
   if (r.state === 'proposed') return ROUTINES.next.proposed;
   if (r.state === 'paused') return ROUTINES.next.paused;
+  if (r.held) {
+    const until = r.held.until === null ? null : fmt.when(r.held.until);
+    return ROUTINES.next.held(until, heldReason(r.held));
+  }
+  if (r.state === 'finished')
+    return r.finishedAt ? ROUTINES.next.finished(fmt.when(r.finishedAt)) : ROUTINES.next.none;
   const next =
     r.nextAt !== null
       ? ROUTINES.next.at(inWords(r.nextAt, now), fmt.when(r.nextAt))
@@ -114,6 +135,7 @@ export function nextWords(r: RowFacts, now: number, fmt: RoutineFormat): string 
 
 /** Why its next run cannot be skipped, in words; null when it can. */
 export function skipProblem(r: Pick<RoutineView, 'state' | 'when' | 'nextAt'>): string | null {
+  if (r.state === 'finished') return ROUTINES.noSkip.finished;
   if (r.state !== 'active') return ROUTINES.noSkip.paused;
   if (r.when.kind === 'demand') return ROUTINES.noSkip.demand;
   return r.nextAt === null ? ROUTINES.noSkip.none : null;
@@ -134,8 +156,22 @@ export function comingTimes(when: RoutineWhen, now: number, n = 3): number[] {
   return out;
 }
 
-/** What a run found, in one line; null while the server knows none (an older one never does). */
-const foundIn = (run: Pick<RoutineRunView, 'result'>): string | null => run.result?.trim() || null;
+/** The last line with words of an output. */
+const lastLine = (text: string | null | undefined): string | null =>
+  text
+    ?.split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .at(-1) ?? null;
+
+/**
+ * What a run found, in one line: its session's result, or, where nothing was to do and none started,
+ * the last its check said; null while the server knows none (an older one never does).
+ */
+const foundIn = (run: Pick<RoutineRunView, 'result' | 'outcome' | 'hostedId' | 'check'>) =>
+  run.outcome === 'nothing' && run.hostedId === null
+    ? lastLine(run.check?.output)
+    : run.result?.trim() || null;
 
 /** The last run's outcome, in words: "Last run: Done, 2 h ago: 3 pull requests wait for review". */
 export function lastRunWords(r: Pick<RoutineView, 'lastRun'>, now: number): string {
@@ -153,6 +189,7 @@ export function runShape(outcome: RunOutcome): Shape {
   if (outcome === 'done') return 'done';
   if (outcome === 'running') return 'working';
   if (outcome === 'waiting') return 'waiting';
+  if (outcome === 'nothing') return 'idle';
   return outcome === 'skipped' ? 'asleep' : 'failed';
 }
 
@@ -161,7 +198,8 @@ function lineMark(r: RoutineView): { shape: Shape; label: string } {
   if (needsOwner(r)) return { shape: 'waiting', label: stateWord(r) };
   if (r.lastRun)
     return { shape: runShape(r.lastRun.outcome), label: ROUTINES.outcomes[r.lastRun.outcome] };
-  return { shape: r.state === 'paused' ? 'asleep' : 'idle', label: ROUTINES.last.never };
+  const over = r.state === 'paused' || r.state === 'finished';
+  return { shape: over ? 'asleep' : 'idle', label: ROUTINES.last.never };
 }
 
 /**
@@ -190,6 +228,13 @@ function secondWords(r: RoutineView, fmt: RoutineFormat): RoutineRow['second'] {
 /** The modes in which a run edits or runs commands without asking. */
 const ALONE: ReadonlySet<string> = new Set(['acceptEdits', 'auto', 'dontAsk']);
 
+/** Why the plan's limits hold its run back. */
+function heldReason(h: PlanHeld): string {
+  if (h.about === 'week-spent') return ROUTINES.heldWhy.weekSpent;
+  if (h.about === 'week-ahead') return ROUTINES.heldWhy.weekAhead(Math.round(h.ahead ?? 0));
+  return h.left < 1 ? ROUTINES.heldWhy.spent : ROUTINES.heldWhy.left(Math.round(h.left));
+}
+
 /** Its own mode's name where that acts without asking: said on its line, as nobody watches it. */
 function aloneMode(r: Pick<RoutineView, 'action' | 'permissionMode'>): string | null {
   if (r.action !== 'start' || !r.permissionMode || !ALONE.has(r.permissionMode)) return null;
@@ -199,6 +244,7 @@ function aloneMode(r: Pick<RoutineView, 'action' | 'permissionMode'>): string | 
 /** When it next runs, for the line's right edge: "in 9 h", "on demand"; null when it will not. */
 function nextShort(r: RowFacts, now: number): string | null {
   if (r.state !== 'active') return null;
+  if (r.held) return ROUTINES.nextShort.held;
   if (r.nextAt !== null) return inWords(r.nextAt, now);
   return r.when.kind === 'demand' ? ROUTINES.nextShort.demand : null;
 }
@@ -258,21 +304,23 @@ export function detailButtons(r: Pick<RoutineView, 'state' | 'pausedWhy'>): Deta
       { action: 'run' },
       { action: 'edit' },
     ];
+  // A later end, in Edit, is what takes a finished one up again.
+  if (r.state === 'finished') return [{ action: 'edit' }, { action: 'run' }];
   return [{ action: 'run' }, { action: 'edit' }, { action: 'pause' }];
 }
 
 const rank = (r: RowFacts): number => {
   if (r.state === 'proposed') return 0;
-  if (r.state === 'paused' && r.pausedWhy === 'failures') return 1;
+  if (needsOwner(r)) return 1;
   if (r.state === 'active' && r.nextAt !== null) return 2;
   if (r.state === 'active') return 3;
-  return 4;
+  return r.state === 'finished' ? 5 : 4;
 };
 
 /**
  * The page's order: what needs the owner first (proposals, then routines that paused themselves
- * after failures), then by the next run, soonest first, then on demand, then paused by the owner;
- * by name within each.
+ * after failures), then by the next run, soonest first, then on demand, then paused by the owner,
+ * then the finished; by name within each.
  */
 export function sortRoutines<T extends RowFacts>(list: readonly T[]): T[] {
   return [...list].sort(
@@ -283,7 +331,7 @@ export function sortRoutines<T extends RowFacts>(list: readonly T[]): T[] {
   );
 }
 
-export type RoutineGroupKey = 'proposed' | 'failures' | 'on' | 'paused';
+export type RoutineGroupKey = 'proposed' | 'failures' | 'on' | 'paused' | 'finished';
 
 export interface RoutineGroup<T> {
   key: RoutineGroupKey;
@@ -294,12 +342,13 @@ export interface RoutineGroup<T> {
 function groupOf(r: Pick<RoutineView, 'state' | 'pausedWhy'>): RoutineGroupKey {
   if (r.state === 'proposed') return 'proposed';
   if (needsOwner(r)) return 'failures';
+  if (r.state === 'finished') return 'finished';
   return r.state === 'paused' ? 'paused' : 'on';
 }
 
 /** The routines, sorted (sortRoutines), under their headings; a group with none is left out. */
 export function routineGroups<T extends RowFacts>(sorted: readonly T[]): RoutineGroup<T>[] {
-  return (['proposed', 'failures', 'on', 'paused'] as const).flatMap((key) => {
+  return (['proposed', 'failures', 'on', 'paused', 'finished'] as const).flatMap((key) => {
     const routines = sorted.filter((r) => groupOf(r) === key);
     return routines.length > 0 ? [{ key, label: ROUTINES.groups[key], routines }] : [];
   });
@@ -307,12 +356,14 @@ export function routineGroups<T extends RowFacts>(sorted: readonly T[]): Routine
 
 /** Those whose name, prompt or command, folder or rule holds every word typed. */
 export function filterRoutines<
-  T extends Pick<RoutineView, 'name' | 'prompt' | 'command' | 'cwd' | 'whenText'>,
+  T extends Pick<RoutineView, 'name' | 'prompt' | 'command' | 'cwd' | 'whenText' | 'check'>,
 >(list: readonly T[], query: string): T[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [...list];
   return list.filter((r) => {
-    const text = [r.name, r.prompt, r.command, r.cwd, r.whenText].join('\n').toLowerCase();
+    const text = [r.name, r.prompt, r.command, r.check?.command, r.cwd, r.whenText]
+      .join('\n')
+      .toLowerCase();
     return words.every((w) => text.includes(w));
   });
 }
@@ -373,11 +424,36 @@ function startFacts(r: RoutineView): RoutineFact[] {
 const modelWord = (model: string | null): string =>
   SESSION_MODELS.find((m) => m.value === (model ?? CLAUDE_DEFAULT))?.label ?? model ?? '';
 
+/** Which exit of a check means nothing to do, in words. */
+const nothingWords = (exit: string | number | null | undefined): string =>
+  exit ? ROUTINE_DIALOG.checkNothingOne(String(exit)) : ROUTINE_DIALOG.checkNothingAll;
+
+/** When it ends: "after 15 Jan 23:59, after 5 runs (2 so far)"; null for never. */
+function endsWords(r: RoutineView, fmt: RoutineFormat): string | null {
+  const parts = [
+    r.until ? ROUTINE_DETAIL.endsAfter(fmt.when(r.until)) : null,
+    r.maxRuns ? ROUTINE_DETAIL.endsRuns(r.ran ?? 0, r.maxRuns) : null,
+  ].filter((part) => part !== null);
+  return parts.length > 0 ? capital(parts.join(', ')) : null;
+}
+
 /** By which rules it runs, in the order its detail lists them. */
-export function routineFacts(r: RoutineView): RoutineFact[] {
+export function routineFacts(r: RoutineView, fmt: RoutineFormat): RoutineFact[] {
+  const ends = endsWords(r, fmt);
   const facts: (RoutineFact | null)[] = [
     { key: 'when', label: ROUTINE_DETAIL.when, value: r.whenText },
+    ends ? { key: 'ends', label: ROUTINE_DETAIL.ends, value: ends } : null,
     { key: 'folder', label: ROUTINE_DETAIL.folder, value: r.cwd, mono: true },
+    r.check
+      ? {
+          key: 'check',
+          label: ROUTINE_DETAIL.checkFact,
+          value: ROUTINE_DETAIL.checkRules(
+            r.check.seconds ?? CHECK_SECONDS,
+            nothingWords(r.check.nothingExit).toLowerCase(),
+          ),
+        }
+      : null,
     r.action === 'start'
       ? {
           key: 'session',
@@ -409,6 +485,8 @@ export function routineFacts(r: RoutineView): RoutineFact[] {
           ? ROUTINE_DETAIL.startLimits(r.maxWorkMinutes, usdCap(r.maxSpendUsd), r.maxRunsPerDay)
           : ROUTINE_DETAIL.runLimits(r.timeoutMinutes),
     },
+    // What is kept shows under it, on the routine's page alone: a proposal has nothing yet.
+    r.long ? { key: 'memory', label: ROUTINE_DETAIL.memory, value: ROUTINE_DETAIL.memoryOn } : null,
   ];
   return facts.filter((f): f is RoutineFact => f !== null);
 }
@@ -446,7 +524,9 @@ export function routineMenu(
     entry('history', 'open'),
     entry('run', 'state'),
     entry('skip', 'state', { disabled: skipProblem(r) }),
-    r.state === 'paused' ? entry('resume', 'state') : entry('pause', 'state'),
+    ...(r.state === 'finished'
+      ? []
+      : [r.state === 'paused' ? entry('resume', 'state') : entry('pause', 'state')]),
     entry('edit', 'organise'),
     entry('duplicate', 'organise'),
     entry('delete', 'danger'),
@@ -532,6 +612,16 @@ export interface RoutineForm {
   maxSpendUsd: string;
   maxRunsPerDay: string;
   timeoutMinutes: string;
+  /** For a session: the command that decides whether it starts; empty for none. */
+  check: string;
+  /** How long that may take, and the one exit that means nothing to do; empty for the usual. */
+  checkSeconds: string;
+  checkNothing: string;
+  /** Its last day in words, and its most runs; empty for no end. */
+  until: string;
+  maxRuns: string;
+  /** Its runs share a memory. */
+  long: boolean;
 }
 
 /** A folder the form offers under a project's name. */
@@ -586,7 +676,20 @@ export const EMPTY_FORM: RoutineForm = {
   maxSpendUsd: '',
   maxRunsPerDay: '',
   timeoutMinutes: '',
+  check: '',
+  checkSeconds: '',
+  checkNothing: '',
+  until: '',
+  maxRuns: '',
+  long: false,
 };
+
+/** A day as the Last day box takes it: 2027-01-15. */
+function dayWords(at: number): string {
+  const d = new Date(at);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
 
 /** A routine's own limits as the form shows them: empty where it follows the setting. */
 export function formOf(r: RoutineView): RoutineForm {
@@ -609,6 +712,12 @@ export function formOf(r: RoutineView): RoutineForm {
     maxSpendUsd: String(r.maxSpendUsd),
     maxRunsPerDay: String(r.maxRunsPerDay),
     timeoutMinutes: String(r.timeoutMinutes),
+    check: r.check?.command ?? '',
+    checkSeconds: r.check?.seconds ? String(r.check.seconds) : '',
+    checkNothing: r.check?.nothingExit ? String(r.check.nothingExit) : '',
+    until: r.until ? dayWords(r.until) : '',
+    maxRuns: r.maxRuns ? String(r.maxRuns) : '',
+    long: r.long === true,
   };
 }
 
@@ -680,6 +789,8 @@ export function duplicateForm(
       ...limits,
       name: ROUTINE_DIALOG.copyOf(cut(r.name, room)),
       when: gone ? '' : form.when,
+      // An end gone by is the other routine's; a number of runs starts anew.
+      until: r.until && r.until > now ? form.until : '',
     },
     kept: r.when.kind === 'demand' || gone ? null : { words: form.when, when: r.when },
   };
@@ -728,7 +839,19 @@ export function whenWords(when: RoutineWhen, fmt: RoutineFormat): string {
   );
 }
 
-export type FormField = 'name' | 'prompt' | 'command' | 'cwd' | 'when' | 'keepRuns' | 'limits';
+export type FormField =
+  | 'name'
+  | 'prompt'
+  | 'command'
+  | 'cwd'
+  | 'when'
+  | 'keepRuns'
+  | 'limits'
+  | 'check'
+  | 'checkSeconds'
+  | 'checkNothing'
+  | 'until'
+  | 'maxRuns';
 export interface FormProblem {
   field: FormField;
   message: string;
@@ -740,6 +863,71 @@ function limitOf(text: string): number | undefined {
   if (!t) return undefined;
   const n = Number(t.replace(/^\$/, ''));
   return Number.isFinite(n) && n > 0 ? n : Number.NaN;
+}
+
+/** The check as typed; null for none: a command needs none, and an empty box is none. */
+export function formCheck(f: RoutineForm): RoutineCheck | null {
+  if (f.action !== 'start' || !f.check.trim()) return null;
+  const seconds = limitOf(f.checkSeconds);
+  const nothingExit = limitOf(f.checkNothing);
+  return {
+    command: f.check.trim(),
+    ...(seconds === undefined ? {} : { seconds }),
+    ...(nothingExit === undefined ? {} : { nothingExit }),
+  };
+}
+
+/** What a check's exits mean, under its box. */
+export const checkExitWords = (f: Pick<RoutineForm, 'checkNothing'>): string =>
+  ROUTINE_DIALOG.checkExits(nothingWords(f.checkNothing.trim()));
+
+/** What is wrong with the check as typed, and in which of its fields. */
+export function checkFormProblem(f: RoutineForm): FormProblem | null {
+  const check = formCheck(f);
+  const wrong = check && checkFieldProblem(check);
+  if (!wrong) return null;
+  const fields = {
+    command: 'check',
+    seconds: 'checkSeconds',
+    nothingExit: 'checkNothing',
+  } as const;
+  return { field: fields[wrong.field], message: wrong.message };
+}
+
+/** A time as a check's is said: "1.2 s", "45 s". */
+const secondsWords = (ms: number): string =>
+  `${ms < 10_000 ? Math.round(ms / 100) / 10 : Math.round(ms / 1000)} s`;
+
+/** What came of Try it now, in a sentence. */
+export function triedWords(t: RoutineCheckTried): string {
+  const W = ROUTINE_DIALOG.tried;
+  const then =
+    t.verdict === 'start'
+      ? W.start
+      : t.verdict === 'nothing'
+        ? W.nothing
+        : t.why
+          ? W.failed(t.why)
+          : W.failedBare;
+  return `${W.exit(t.exit, secondsWords(t.ms))}: ${then}.`;
+}
+
+/** What its end is as typed: undefined where a box cannot be read. */
+const endOfForm = (
+  f: RoutineForm,
+  now: number,
+): { until: number | null; maxRuns: number | null } => {
+  const read = f.until.trim() ? readUntil(f.until, now) : null;
+  return {
+    until: read && 'at' in read ? read.at : null,
+    maxRuns: limitOf(f.maxRuns) ?? null,
+  };
+};
+
+/** Its last day read back: "Ends Fri 15 Jan 23:59"; null while the box is empty or not a date. */
+export function untilWords(f: RoutineForm, now: number, fmt: RoutineFormat): string | null {
+  const { until } = endOfForm(f, now);
+  return until === null ? null : ROUTINE_DIALOG.untilRead(fmt.when(until));
 }
 
 /** Whether its runs leave sessions behind to tidy: one continued session is never archived. */
@@ -754,7 +942,7 @@ export const keeps = (f: Pick<RoutineForm, 'action' | 'sessionMode'>): boolean =
 export function formProblem(
   f: RoutineForm,
   now: number,
-  opts: { tz?: string; keptWhen?: string; read?: WhenRead | null } = {},
+  opts: { tz?: string; keptWhen?: string; keptUntil?: string; read?: WhenRead | null } = {},
 ): FormProblem | null {
   const name = f.name.replace(/\s+/g, ' ').trim();
   if (!name) return { field: 'name', message: ROUTINE_PROBLEMS.name };
@@ -767,12 +955,21 @@ export function formProblem(
   const cwd = f.cwd.trim();
   if (!cwd.startsWith('/') && !cwd.startsWith('~/'))
     return { field: 'cwd', message: ROUTINE_PROBLEMS.folder };
+  const check = checkFormProblem(f);
+  if (check) return check;
   // Words left as the routine had them keep its rule (Edit), whether or not they read back.
   const when = f.when === opts.keptWhen ? null : readWhen(f.when, now, opts.tz);
   if (when && 'error' in when) {
     const message = modelReadProblem(f.when, when.error, now, opts.tz, opts.read);
     if (message) return { field: 'when', message };
   }
+  // A last day left as it was may have gone by: a finished routine can still be renamed.
+  const until = f.until.trim() && f.until !== opts.keptUntil ? readUntil(f.until, now) : null;
+  if (until && 'error' in until)
+    return { field: 'until', message: ROUTINE_PROBLEMS.until(until.error) };
+  const most = limitOf(f.maxRuns);
+  if (most !== undefined && !Number.isInteger(most))
+    return { field: 'maxRuns', message: ROUTINE_PROBLEMS.maxRuns };
   if (keeps(f)) {
     const kept = limitOf(f.keepRuns);
     if (kept !== undefined && !Number.isInteger(kept))
@@ -831,12 +1028,16 @@ export function routineCreate(
 ): RoutineCreate | null {
   const when = kept && f.when === kept.words ? { when: kept.when } : readWhen(f.when, now, tz);
   if ('error' in when) return null;
+  const { until, maxRuns } = endOfForm(f, now);
+  const check = formCheck(f);
   const common = {
     name: f.name.replace(/\s+/g, ' ').trim(),
     cwd: f.cwd.trim(),
     when: when.when,
     missed: f.missed,
     notify: f.notify,
+    ...(until === null ? {} : { until }),
+    ...(maxRuns === null ? {} : { maxRuns }),
   };
   if (f.action === 'run')
     return {
@@ -857,8 +1058,12 @@ export function routineCreate(
     maxWorkMinutes: limitOf(f.maxWorkMinutes) ?? null,
     maxSpendUsd: limitOf(f.maxSpendUsd) ?? null,
     maxRunsPerDay: limitOf(f.maxRunsPerDay) ?? null,
+    ...(check ? { check } : {}),
+    ...(f.long ? { long: true } : {}),
   };
 }
+
+const CHECK_KEYS = ['check', 'checkSeconds', 'checkNothing'] as const;
 
 const KEPT_KEYS = [
   'maxWorkMinutes',
@@ -889,7 +1094,18 @@ export function routineEdit(
   if (!body) return null;
   const kept = new Set<string>(KEPT_KEYS.filter((k) => f[k] === before[k]));
   if (whenSame) kept.add('when');
-  return Object.fromEntries(Object.entries(body).filter(([k]) => !kept.has(k))) as RoutineEdit;
+  // Its check and its end go only when they changed; emptied, as null, which takes them away.
+  const same = (keys: readonly (keyof RoutineForm)[]) => keys.every((k) => f[k] === before[k]);
+  const end = endOfForm(f, now);
+  const changed: RoutineEdit = {
+    ...(f.action === 'run' || same(CHECK_KEYS) ? {} : { check: formCheck(f) }),
+    ...(same(['until']) ? {} : { until: end.until }),
+    ...(same(['maxRuns']) ? {} : { maxRuns: end.maxRuns }),
+    ...(f.action === 'run' || same(['long']) ? {} : { long: f.long }),
+  };
+  for (const key of ['check', 'until', 'maxRuns', 'long']) kept.add(key);
+  const rest = Object.fromEntries(Object.entries(body).filter(([k]) => !kept.has(k)));
+  return { ...rest, ...changed } as RoutineEdit;
 }
 
 // ------------------------------------------------------------------ the history
@@ -963,6 +1179,8 @@ export interface RunLine {
   archived: boolean;
   /** A session's last reply, as Markdown; a script's last lines of output. */
   output: string | null;
+  /** Its check: "Check: exit 0, 1.2 s", and what that printed. */
+  check: { label: string; output: string | null } | null;
 }
 
 export function runLine(run: RoutineRunView, fmt: RoutineFormat): RunLine {
@@ -984,6 +1202,12 @@ export function runLine(run: RoutineRunView, fmt: RoutineFormat): RunLine {
     hostedId: run.hostedId,
     archived: run.hostedId !== null && run.archived === true,
     output: run.output?.trim() || null,
+    check: run.check
+      ? {
+          label: ROUTINE_HISTORY.check(run.check.exit, secondsWords(run.check.ms)),
+          output: run.check.output,
+        }
+      : null,
   };
 }
 

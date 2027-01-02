@@ -8,8 +8,9 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ICON_NOTE } from '../src/cli/hook.ts';
+import { refOf } from '../src/core/card.ts';
 import { type Db, open } from '../src/core/db.ts';
-import { createRecord, listRecords } from '../src/core/records.ts';
+import { createRecord, listRecords, updateRecord } from '../src/core/records.ts';
 import * as store from '../src/core/store.ts';
 import { END_NOTE } from '../src/hooks/improve.ts';
 import { BASE, makeCli } from './run-cli.ts';
@@ -332,6 +333,36 @@ describe('hints and reminders', () => {
         `check again unless something changed.\n${ICON_NOTE}`,
     );
     expect(await prompt()).toBeNull();
+  });
+
+  test('the owner’s answer to a report of their check: heard once, and not changed from inside', async () => {
+    const report = (text: string) =>
+      createRecord(
+        store$(),
+        SID2,
+        { kind: 'human', text, category: 'checked', asked: true },
+        'agent',
+      )!;
+    const prompt = () =>
+      hook('prompt', SID2, {
+        hook_event_name: 'UserPromptSubmit',
+        prompt: 'and the next one please',
+      });
+    const yes = report('Saw 35.70 on their phone');
+    const no = report('Saw every total');
+    expect(await prompt()).toBeNull();
+    updateRecord(store$(), yes.id, { ownerWord: 'confirmed' }, 'owner');
+    updateRecord(store$(), no.id, { ownerWord: 'disputed' }, 'owner');
+    expect(await prompt()).toBe(
+      `Vitrine, from the owner: this is not what they said, so it is taken back: ${refOf(no)} ` +
+        '"Saw every total". Do not count it as their check; record only their own words.\n' +
+        `Vitrine, from the owner: they confirmed your report of their check: ${refOf(yes)} ` +
+        '"Saw 35.70 on their phone". Do not ask them to check it again.',
+    );
+    expect(await prompt()).toBeNull();
+    const back = await run(['mark', refOf(no), 'done'], SID2);
+    expect(back.err).toContain('the owner answered this report');
+    expect((await run(['card'], SID2)).out).toContain('confirmed by the owner');
   });
 
   test('nothing for a session that started before checks said how', async () => {

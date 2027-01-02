@@ -174,6 +174,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'plan-held',
+    label: 'Waits for the plan’s limits',
+    description:
+      'Work that starts by itself (a routine, a wake-up, a session another session starts, a long-living session’s going on) is held back so that some of the 5-hour window stays yours: when it runs by itself is in it, said once. Also when a plan limit stopped a session again right after it was carried on, or did not say when it resets.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'import',
     label: 'Sessions to import',
     description:
@@ -193,6 +202,34 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'start-held',
+    label: 'Starts held',
+    description:
+      'This machine is under load, so a routine, a wake-up, a session started by a session or the heavy slot waits. Said once while it lasts, and once more after half an hour.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'mac-slept',
+    label: 'Mac slept during work',
+    description:
+      'This Mac went to sleep while sessions were working, which stood still until it woke: from when to when, and how many. Once per sleep, with a link to Keep this Mac awake.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'daemon-restart',
+    label: 'Session daemon restart',
+    description:
+      'A session asked to restart the session daemon when nothing works, with what that waits for and Cancel; that it was restarted, and how many sessions were brought back; that no quiet moment came in time, or that it failed. One per request.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
     kind: 'after-sleep',
     label: 'Carry on held',
     description:
@@ -202,10 +239,37 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'long-stopped',
+    label: 'Long-living session stopped',
+    description:
+      'A long-living session does not go on by itself any more: it needs your answer, a budget or your plan’s pace was reached, nothing came of its work, or something is wrong that only you can put right. One per session, the newest replacing the older.',
+    severity: 'warning',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'long-digest',
+    label: 'Daily digest',
+    description:
+      'What a long-living session did since the last one: steps done, lessons learned, each with Undo, where it is stuck, what it spent and which way its score goes. One per session and day, at the hour set in Settings, Sessions; none for a day it did not work. Also for a routine that keeps a memory, when its runs learned something.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'wake-limit',
     label: 'Wake-up limit',
     description:
       'A woken session reached its spend limit for the wake-up: it was asked to stop and put to sleep.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
+    kind: 'wake-nothing',
+    label: 'Waited for nothing',
+    description:
+      'A session waited for something (a pull request’s checks, a file, another session, a check command) and its last moment came first. It is woken all the same, and told so.',
     severity: 'notice',
     on: true,
     from: 'vitrine',
@@ -249,7 +313,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'routine-finished',
     label: 'Routine finished',
     description:
-      'A routine’s run ended: how long it worked and what it spent, or a script’s exit code and last lines. Only for routines set to tell you always.',
+      'A routine’s run ended: how long it worked and what it spent, or a script’s exit code and last lines, for routines set to tell you always. Once too when a routine reached its last day or its last run.',
     severity: 'info',
     on: true,
     from: 'vitrine',
@@ -275,7 +339,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'routine-paused',
     label: 'Routine paused itself',
     description:
-      'Three runs of a routine in a row failed or reached a limit, so it paused itself; nothing runs until you resume it.',
+      'Three runs of a routine in a row failed or reached a limit, or one failed in a way that cannot pass (its folder, its command or a login is gone), so it paused itself; nothing runs until you resume it.',
     severity: 'notice',
     on: true,
     from: 'vitrine',
@@ -309,10 +373,69 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     ownerMarks: true,
   },
   {
+    kind: 'auto-declined',
+    label: 'Declined while away',
+    description:
+      'A permission prompt nobody answered was declined while you were away (Settings, Permission prompts). Allow it now lets the session run that one command and tells it so.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'never-run',
+    label: 'Never run',
+    description:
+      'A session tried a command on your never-run list and was refused; once per session and line of the list.',
+    severity: 'warning',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'unanswered',
+    label: 'Still waiting for you',
+    description:
+      'A question or a permission prompt nobody answered, told again after a while and a last time some hours later (Settings, Sessions).',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'session-sent',
     label: 'Session to session',
     description:
-      'A session sent a prompt or keys to another session, one it did not start, or stopped, archived, renamed, woke or brought it back, with a command; one of each per pair of sessions, counting them. Or it took Vitrine’s hooks out of Claude Code or stopped the session daemon.',
+      'A session sent a prompt or keys to another session, one it did not start, or stopped, archived, renamed, woke or brought it back, with a command; one of each per pair of sessions, counting them. Or it took Vitrine’s hooks out of Claude Code.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'team-made',
+    label: 'Team made',
+    description:
+      'A session made a team of itself and of sessions it started; Undo ends the team, its sessions stay.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'team-limit',
+    label: 'Team writes a lot',
+    description:
+      'The sessions of a team wrote to one another as often as they may in an hour or a day; what came after was refused. Once per team and hour.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
+    kind: 'team-paused',
+    label: 'Team paused',
+    description:
+      'A team used up its budget for the day, so nothing starts by itself in its sessions until the next day, or until you say so.',
     severity: 'notice',
     on: true,
     from: 'vitrine',
@@ -432,6 +555,8 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   projects: { label: 'Projects', path: '/projects' },
   days: { label: 'Day by day', path: '/days' },
   usage: { label: 'Usage', path: '/usage' },
+  /** Every Claude subscription's limits, a page under Usage. */
+  limits: { label: 'Plan limits', path: '/usage/limits' },
   storage: { label: 'Storage and backup', path: '/storage' },
   trash: { label: 'Trash', path: '/trash' },
   settings: { label: 'Settings', path: '/settings' },
@@ -441,6 +566,11 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   computers: { label: 'Computers', path: '/settings?group=computers' },
   /** The import's row in Settings (Sessions), found by its search. */
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
+  /** The session daemon's row there, with Cancel while a restart waits. */
+  'daemon-restart': {
+    label: 'Restart the session daemon',
+    path: '/settings?q=Restart%20the%20session%20daemon',
+  },
   agenda: { label: 'Agenda', path: '/agenda' },
   routines: { label: 'Routines', path: '/routines' },
   improvements: { label: 'Improvements', path: '/improvements?view=batches' },

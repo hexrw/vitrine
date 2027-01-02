@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { AskedQuestion, ChatRequest, ChatRequestEnd } from '@shared/types';
+import type { AskedQuestion, ChatItem, ChatRequest, ChatRequestEnd } from '@shared/types';
 import {
   answeredWords,
   answersOf,
@@ -12,11 +12,14 @@ import {
   cardNotes,
   cardReason,
   cardState,
+  carefulStep,
   changesNothing,
   editLine,
   endedAnswered,
   endWords,
+  fallbackName,
   goneWords,
+  keysGoTo,
   NOTE_MS,
   noteSince,
   noteStays,
@@ -29,6 +32,8 @@ import {
   pickedIn,
   planAsks,
   planModes,
+  refusalLines,
+  refusedPrompt,
   shellFacts,
   suggestionWords,
   unreadPart,
@@ -110,6 +115,23 @@ describe('a question card', () => {
     expect(answersOf([fruit], [picked(fruit, both, ['Plum'])])).toEqual({
       'Which fruits?': 'Plum',
     });
+  });
+
+  test('the keys go to the question in focus, stay with one of several answers, else to the first without one', () => {
+    const one = { question: 'Colour?', multiSelect: false, options: [{ label: 'Red' }] };
+    const many = { question: 'Fruits?', multiSelect: true, options: [{ label: 'Plum' }] };
+    const asked = [one, many, one] as unknown as AskedQuestion[];
+    const none = { chosen: [], own: '' };
+    const red = { chosen: ['Red'], own: '' };
+    const plum = { chosen: ['Plum'], own: '' };
+    expect(keysGoTo(asked, [none, none, none], -1, -1)).toBe(0);
+    expect(keysGoTo(asked, [none, none, none], 2, -1)).toBe(2);
+    expect(keysGoTo(asked, [red, none, none], -1, 0)).toBe(1);
+    // Another key may add a second fruit: it is no answer to the next question.
+    expect(keysGoTo(asked, [red, plum, none], -1, 1)).toBe(1);
+    expect(keysGoTo(asked, [red, plum, none], 2, 1)).toBe(2);
+    // All answered: where the last one went, not back to the first.
+    expect(keysGoTo(asked, [red, plum, red], -1, 2)).toBe(2);
   });
 
   test('says how many have an answer and which are left', () => {
@@ -272,6 +294,14 @@ describe('what is read before the key allows', () => {
 
 describe('a shell command’s options', () => {
   const bash = (over: Partial<ChatRequest>): ChatRequest => ({ ...request('r1'), ...over });
+
+  test('a card over other work allows nothing before it was read, and never what it does not hold', () => {
+    expect(carefulStep(bash({}), true)).toBe('read');
+    expect(carefulStep(bash({}), false)).toBe('allow');
+    expect(carefulStep(bash({ cut: true }), false)).toBe('open');
+    expect(carefulStep(bash({ shell: { unsandboxed: true } }), false)).toBe('open');
+    expect(carefulStep(bash({ shell: { background: true } }), false)).toBe('allow');
+  });
 
   test('the key allows a command, reads on first, and never allows one outside the sandbox', () => {
     expect(permissionKey(bash({}), false)).toBe('allow');
@@ -515,5 +545,64 @@ describe('an MCP server’s question', () => {
     const late = { ...ended, how: 'expired', answer: null, why: 'Nobody answered' } as const;
     expect(endWords(late)).toBe('Nobody answered');
     expect(endedAnswered(late)).toBe(false);
+  });
+});
+
+describe('a model that refused', () => {
+  const refusal = {
+    model: 'claude-opus-5-6',
+    fallback: 'claude-sonnet-5-6',
+    category: 'bio',
+    guidance: 'Say what it is for.',
+    notice: '{model} has limits on this.',
+    learnMore: null,
+  };
+  const card = {
+    id: 'r1',
+    sessionId: 's1',
+    kind: 'refusal',
+    tool: 'claude-opus-5-6',
+    source: 'sdk',
+    refusal,
+  } as unknown as ChatRequest;
+
+  test('its heading, its lines and the model that would answer, by their names', () => {
+    expect(cardHeading(card)).toBe('Opus 5.6 refused to answer');
+    expect(refusalLines(refusal)).toEqual([
+      'Opus 5.6 has limits on this.',
+      'What it refused: bio',
+      'Say what it is for.',
+    ]);
+    expect(fallbackName(refusal)).toBe('Sonnet 5.6');
+    const bare = { ...refusal, fallback: null, category: null, guidance: null, notice: null };
+    expect(refusalLines(bare)).toEqual([]);
+    expect(fallbackName(bare)).toBe('another model');
+  });
+
+  test('how it ended, in words', () => {
+    const ended = (over: object) =>
+      endWords({ id: 'r1', kind: 'refusal', source: 'sdk', at: 1, ...over } as ChatRequestEnd);
+    expect(ended({ how: 'answered', answer: { kind: 'refusal', choice: 'fallback' } })).toBe(
+      'Another model answers',
+    );
+    expect(ended({ how: 'expired', answer: null, why: 'Nobody chose in time' })).toBe(
+      'Nobody chose in time',
+    );
+  });
+
+  test('the prompt it was about: the owner’s last, not one that waits nor another session’s', () => {
+    const said = (text: string, over: object = {}) =>
+      ({ kind: 'prompt', id: text, text, at: 10, queued: false, ...over }) as unknown as ChatItem;
+    const items = [
+      said('first'),
+      said('refused'),
+      said('from a session', { sentBy: { by: 'session' } }),
+      said('waits', { queued: true }),
+    ];
+    expect(refusedPrompt(items)).toBe('refused');
+    // Sent a moment ago, and not in the transcript yet.
+    expect(refusedPrompt(items, [{ text: 'newer', at: 11, queued: false }])).toBe('newer');
+    expect(refusedPrompt(items, [{ text: 'next', at: 11, queued: true }])).toBe('refused');
+    expect(refusedPrompt([])).toBeNull();
   });
 });

@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { checkInstalledClaude } from '../core/agent/claude.ts';
+import { sdkLine } from '../core/agent/sdk-module.ts';
 import {
   BackupError,
   backupName,
@@ -24,11 +25,13 @@ import { relayDoctorLine } from '../core/composio/relay.ts';
 import { computersDoctor } from '../core/computers.ts';
 import { allLogins, variablesOf, whereText } from '../core/connection-list.ts';
 import { composioLogin, connectionsFile, connectionsFileMode } from '../core/connections.ts';
+import { pendingRestart } from '../core/daemon-restart-store.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
 import { dataFolderLine } from '../core/data-folder.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
 import { type DoctorLine, doctorVerdict } from '../core/doctor-verdict.ts';
+import { gitRead, gitReadEnv } from '../core/git.ts';
 import { allowedNames, extraHostNames, listenWarning, shownName } from '../core/host-names.ts';
 import { applyDoctor } from '../core/improve-apply.ts';
 import { pruneDoctor } from '../core/improve-close.ts';
@@ -41,6 +44,7 @@ import {
 import { awakeDoctorLine } from '../core/keep-awake.ts';
 import { computerChoice, machineDoctorLine, machineState } from '../core/machine.ts';
 import { readLinger, readMachine } from '../core/machine-reads.ts';
+import { neverRunLines } from '../core/never-run-file.ts';
 import {
   claudeDir,
   dbPath,
@@ -49,11 +53,13 @@ import {
   listenPort,
   localUrl,
   publicUrl,
+  realFolder,
   rootDir,
   webDir,
 } from '../core/paths.ts';
 import { sectionsDoctor } from '../core/project-sections.ts';
 import { auditDoctor } from '../core/prompt-audit.ts';
+import { installKind, releaseAt } from '../core/release.ts';
 import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
 import {
@@ -76,23 +82,21 @@ import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
 import { hookBase } from '../hooks/chat-hooks.ts';
-import { blockForm } from '../hooks/follow-settings.ts';
 import { installCheck } from '../hooks/install-check.ts';
-import {
-  type BlockForm,
-  type BlockSources,
-  blockLine,
-  blockSources,
-} from '../hooks/instructions.ts';
+import { blockIn } from '../hooks/instructions.ts';
+import { keptAsBlock, notCarried, toldLine } from '../hooks/instructions-move.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
-import { installedHooks, preToolSees } from '../hooks/settings.ts';
+import { installedHooks, slotHooked } from '../hooks/settings.ts';
 import { callersLine, refusalSummary, traceSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
 import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { Running } from '../server/serve.ts';
-import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
+import { WHEN_IDLE_COMMAND } from '../shared/daemon-restart.ts';
+import { momentText } from '../shared/time-format.ts';
+import type { AppSettings, GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { insideSession, isFile, missingLine, warn } from './common.ts';
+import { daemonNow, restartLines } from './daemon.ts';
 import { mailboxCounts, mailboxesDoctorLine } from './mail.ts';
 
 async function serveCommand(input: Input): Promise<void> {
@@ -344,8 +348,27 @@ async function run(cmd: string[], cwd: string): Promise<number> {
   return ran.code ?? 1;
 }
 
+/** Which kind of install this is: a checkout at a commit, or a release and where it lives. */
+async function installLine(): Promise<string> {
+  const root = rootDir();
+  const release = releaseAt(root);
+  if (release) return installKind(realFolder(root), release, null);
+  const head = await runCommand(gitRead(['rev-parse', '--short', 'HEAD']), {
+    cwd: root,
+    env: gitReadEnv(),
+    timeoutMs: 10_000,
+    stderr: 'ignore',
+  });
+  return installKind(root, null, head.code === 0 ? head.out.trim() || null : null);
+}
+
 async function setupBrowser(input: Input): Promise<void> {
   const root = rootDir();
+  if (releaseAt(root)) {
+    die(
+      'this Vitrine is a release, which cannot bring a browser of its own yet. vitrine shot and vitrine record use the Playwright of the project you run them in, when it has one; for Vitrine’s own, install from a clone (https://github.com/hexrw/vitrine#install).',
+    );
+  }
   // The Bun the checkout pins (scripts/pinned-bun), once installed; before that the machine's,
   // started from / so a version manager such as Volta does not look for the pinned one first.
   const pinned = await runCommand([join(root, 'scripts', 'pinned-bun'), '--path'], {
@@ -382,19 +405,20 @@ function hostNameLines(): string[] {
   return lines;
 }
 
-/** Which form of Vitrine's block is in Claude Code's global instructions, against the setting's. */
-function instructionsLine(wanted: BlockForm): string {
+/** Where sessions get Vitrine's instructions from: the hooks, or a block in the global file. */
+function instructionsLine(asking: AppSettings): string {
   const memory = join(claudeDir(), 'CLAUDE.md');
-  let sources: BlockSources | null = null;
+  const file = join(claudeDir(), 'settings.json');
   try {
-    sources = blockSources(rootDir());
-  } catch {
-    // The checkout is gone or moved: whether there is a block can still be said.
-  }
-  try {
-    return blockLine(memory, isFile(memory) ? readFileSync(memory, 'utf8') : '', sources, wanted);
+    return toldLine({
+      memory,
+      state: blockIn(memory),
+      asBlock: keptAsBlock(),
+      notCarried: notCarried(isFile(file) ? readFileSync(file, 'utf8') : ''),
+      settings: asking,
+    });
   } catch (error) {
-    return `cannot read ${memory}: ${error instanceof Error ? error.message : String(error)}`;
+    return `cannot read ${memory} or ${file}: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
@@ -452,7 +476,10 @@ async function awakeLine(): Promise<string> {
     });
     if (res.status === 404) return 'the server does not keep this computer awake (an older build)';
     if (!res.ok) return `cannot read it (${res.status})`;
-    return awakeDoctorLine(((await res.json()) as KeepAwakeResponse).keepAwake);
+    const now = Date.now();
+    return awakeDoctorLine(((await res.json()) as KeepAwakeResponse).keepAwake, (at) =>
+      momentText(at, now, {}),
+    );
   } catch (error) {
     return `cannot read it: ${error instanceof Error ? error.message : String(error)}`;
   }
@@ -464,7 +491,14 @@ function hooksLine(ask: boolean, vault: boolean, mail: boolean, composio = false
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     // The chat view's hooks go in only for a server on this machine, as the install decides.
     const chat = hookBase(listenHost(), listenPort()) !== null;
-    const { expected, missing } = installCheck(text, { chat, ask, vault, mail, composio });
+    const { expected, missing } = installCheck(text, {
+      chat,
+      ask,
+      never: neverRunLines().length > 0,
+      vault,
+      mail,
+      composio,
+    });
     if (missing.length === 0) return `installed in ${file}`;
     const what =
       missing.length === expected.length ? 'NOT installed' : `${missing.join(', ')} missing`;
@@ -490,18 +524,18 @@ function slotLines(): string[] {
   } catch {
     // hooksLine says the file cannot be read
   }
-  // PreToolUse may be there for the question tool alone: the slot's part is the Bash matcher.
-  let bash = false;
+  // PreToolUse may be there for the question tool, the never-run list or the guard of long-living
+  // sessions: SessionEnd is the slot's.
+  let hooked = false;
   try {
-    bash = preToolSees(text, 'Bash');
+    hooked = slotHooked(text);
   } catch {
     // as above
   }
-  const hooked = bash && events.includes('SessionEnd');
   return [
     on
       ? `on; its hooks ${hooked ? 'installed' : 'NOT installed (vitrine hooks install)'}`
-      : `off${bash ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
+      : `off${events.includes('SessionEnd') ? '; its hooks still installed (vitrine hooks install takes them out)' : ''}`,
   ];
 }
 
@@ -594,6 +628,9 @@ async function doctorLines(
 ): Promise<void> {
   line('version', versionLine());
   line('root', rootDir());
+  line('install', await installLine());
+  const sdk = await sdkLine();
+  if (sdk) line('agent sdk', sdk);
   line('data dir', dataFolderLine());
   const db = open();
   const counts = db.sqlite
@@ -720,7 +757,7 @@ async function doctorLines(
       asking.composio === true,
     ),
   );
-  line('instructions', instructionsLine(blockForm(asking)));
+  line('instructions', instructionsLine(asking));
   line(
     'question tool',
     questionToolLine(
@@ -748,7 +785,14 @@ async function doctorLines(
       : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service where launchd or systemd answers; by hand: vitrine session daemon)`,
   );
   const installed = daemon ? await installedBinary() : null;
-  if (daemon) for (const text of daemonVersionLines(daemon, installed)) line('', text);
+  if (daemon) {
+    const older = daemonVersionLines(daemon, installed);
+    for (const text of older) line('', text);
+    // A restart that waits for a quiet moment, else how to ask for one.
+    if (pendingRestart(db)) {
+      for (const text of restartLines(db, await daemonNow())) line('', text);
+    } else if (older.length > 0) line('', `to restart it when nothing works: ${WHEN_IDLE_COMMAND}`);
+  }
   const hosts = (await new ProviderSync(db, { log: () => {} }).status()).hosts;
   if (hosts.length === 0) line('providers', 'no pull requests or work items yet');
   hosts.forEach((h, i) => {
@@ -793,7 +837,11 @@ async function doctorLines(
     "for(const n of ['playwright','@playwright/test','playwright-core']){" +
     "try{const r=c(p.join(b,'x.js'));r(n);" +
     "console.log(n+' '+r(n+'/package.json').version+' from '+b);process.exit(0)}" +
-    "catch(e){}}}console.log('missing: run vitrine setup-browser')";
+    `catch(e){}}}console.log(${JSON.stringify(
+      releaseAt(rootDir())
+        ? "missing (optional: vitrine shot and record use a project's own where they run)"
+        : 'missing: run vitrine setup-browser',
+    )})`;
   const out = await runCommand(['node', '-e', probe], { timeoutMs: 10_000, stderr: 'ignore' });
   line('playwright', out.timedOut ? 'node did not answer within 10 s' : out.out.trim());
 }

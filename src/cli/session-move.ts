@@ -5,6 +5,7 @@ import { linkedComputers } from '../core/computers.ts';
 import { type Db, open } from '../core/db.ts';
 import { findHosted, HostedError } from '../core/hosted.ts';
 import { sizeWords } from '../core/move/plan.ts';
+import { rest } from '../core/rest.ts';
 import { getSession } from '../core/store.ts';
 import { terminalToken } from '../daemon/paths.ts';
 import type {
@@ -19,7 +20,7 @@ import { base } from './vault.ts';
 
 /** Why a session moves none, itself included: it would send its work to another computer. */
 const OWNER_MOVES =
-  'only the owner moves a session: with Move to in its menu, or with vitrine session move outside a Claude Code session';
+  'only the owner moves a session: with vitrine session move outside a Claude Code session';
 const LOOK_MS = 700;
 
 /** Either answer of a session's move: the plan is null when none was asked for. */
@@ -145,7 +146,7 @@ async function moveCommand(input: Input): Promise<void> {
     const line = `${move.words}${move.why ? ` (${move.why})` : ''}`;
     if (line !== printed) console.log(line);
     printed = line;
-    await Bun.sleep(LOOK_MS);
+    await rest(LOOK_MS);
   }
 }
 

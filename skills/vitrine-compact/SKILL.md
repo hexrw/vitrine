@@ -68,3 +68,14 @@ vitrine compact --save-only <<'END_HANDOFF'
 # Handoff: ...
 END_HANDOFF
 ```
+
+## In a long-living session
+
+Only when its start said "this is a long-living session": the handoff is kept in Vitrine as well and comes back after every compaction, with its charter and its playbook. Before you compact, while the detail is still there:
+
+- What is left to do, a step each: `vitrine next add "<step>"`, with `--waits q3` when it needs the owner's answer first. Vitrine has you go on with these when your turn has ended and nobody is there; close them as you go, `vitrine next done n4 --proof <v3, a commit or a pull request>`.
+- The owner said something that should hold for all of the work: `vitrine charter propose --words "<their sentence, exactly>"`. They keep or drop it.
+- Look back once: `vitrine lesson look` shows what Vitrine recorded of your work since the last time (corrections, checks that failed, helpers lost) and how to answer it. Vitrine also asks for this by itself.
+- Something else went wrong that would go wrong again: `vitrine lesson add "<rule>" --happened "<what>" --proof <v3, a commit or a pull request>`, or `vitrine lesson again <l4> --proof <ref>` when a lesson says it already. At most three.
+- A lesson of yours that was seen twice and would help the project's other sessions: `vitrine lesson propose <l4> --why "<why>"`. Its owner shares it or does not.
+- A lesson another session shared, named like p1a2b3c: `vitrine lesson again <p1a2b3c> --proof <ref>` when it showed itself here too, `vitrine lesson against <p1a2b3c> --why "<what you saw>"` when it does not hold here.

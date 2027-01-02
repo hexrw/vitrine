@@ -6,6 +6,7 @@ import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
 import { pageVirtualizer } from '@/hooks/page-scroll';
+import { useMarks } from '@/hooks/use-marks';
 import { useScrollMargin } from '@/hooks/use-scroll-margin';
 import { type BoardEntry, STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
@@ -15,6 +16,7 @@ import { CardMoreButton } from './card-menu-host';
 import { cardTriggers } from './card-menu-store';
 import { EntryLink } from './entry-link';
 import { entryTitle, sessionsLabel } from './entry-title';
+import { OwnMark } from './own-mark';
 
 const ROW_HEIGHT = 41;
 const cell = 'border-b px-3 py-2.5 align-top';
@@ -31,6 +33,7 @@ export function BoardList({
 }) {
   // TanStack Virtual hands back a mutable instance; the compiler must not memoize around it.
   'use no memo';
+  const markOf = useMarks().card;
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   const scrollMargin = useScrollMargin(bodyRef);
   const virtualizer = useWindowVirtualizer({
@@ -57,7 +60,7 @@ export function BoardList({
   const padBottom = last ? virtualizer.getTotalSize() - (last.end - scrollMargin) : 0;
 
   return (
-    <div className="-mx-3 overflow-x-auto">
+    <div className="card overflow-x-auto">
       <div>
         <table className="w-full border-collapse text-left">
           <thead>
@@ -103,6 +106,11 @@ export function BoardList({
                     </span>
                   </td>
                   <td className={`${cell} min-w-[14rem]`}>
+                    {entry.kind === 'session' && (
+                      <span className="mr-2 inline-block align-[-3px]">
+                        <OwnMark mark={markOf(entry.session)} className="size-4" />
+                      </span>
+                    )}
                     {entry.pinned && (
                       <Pin
                         aria-label="Pinned"
