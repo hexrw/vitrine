@@ -688,6 +688,7 @@ Each row, the terminal's bar, the board's cards and the session page show the se
 | `state-mark.tsx` | The state's dot in the terminal's bar |
 | `web/src/components/cache-mark.tsx`, `web/src/lib/cache.ts` | The cache mark (also on the board's cards and the session page), its state, words and order |
 | `late-terminal.tsx` | The terminal as the pages draw it: its code is fetched when one first shows |
+| `late-panes.tsx` | The same for the page's pane: a session's chat, and the home pane with none open |
 | `terminal-view.tsx`, `terminal.css` | xterm.js on the WebSocket, the terminal bar, full window, copy and paste |
 | `copy-panel.tsx`, `clipboard.ts` | The Copy panel; putting text on the clipboard from a key or a click |
 | `late-new-session.tsx`, `new-session-dialog.tsx`, `dialog-parts.tsx`, `github-source.tsx`, `new-session-button.tsx` | The New session dialog and the buttons that open it in place |

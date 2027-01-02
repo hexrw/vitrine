@@ -6,6 +6,7 @@ import { latePart } from '@/components/late-part';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import type ChatView from '@/features/chat/chat-view';
+import { ConversationColumn } from '@/features/conversation/column';
 import { loadChatView, loadHomePane } from '@/lazy';
 import { CHAT } from '@/lib/glossary-chat';
 import { HOME } from '@/lib/glossary-home';
@@ -17,12 +18,14 @@ export function LateChat(props: ComponentProps<typeof ChatView>): ReactNode {
   const code = chat.usePart();
   if (code) return <code.default {...props} />;
   return (
-    <p
-      role="status"
-      className="absolute inset-0 flex items-center justify-center gap-2 text-muted-foreground text-sm"
-    >
-      <Spinner className="size-3.5" aria-hidden="true" /> {CHAT.reading}
-    </p>
+    // Where the chat itself says it, which still reads the conversation once its code is here.
+    <div className="absolute inset-0 bg-card px-3 sm:px-6 sm:@max-xl/pane:px-3">
+      <ConversationColumn className="pt-3">
+        <p role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
+          <Spinner className="size-3.5" aria-hidden="true" /> {CHAT.reading}
+        </p>
+      </ConversationColumn>
+    </div>
   );
 }
 
