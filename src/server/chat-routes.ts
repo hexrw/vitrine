@@ -56,7 +56,7 @@ import {
 import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
 import { claudeDir, listenHost, listenPort } from '../core/paths.ts';
-import { readScreenDialog } from '../core/screen-dialog.ts';
+import { readScreenDialog, screenRefusal } from '../core/screen-dialog.ts';
 import { withSenders } from '../core/session-sends.ts';
 import { isVitrineFolder, readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
@@ -87,7 +87,6 @@ import type {
   ConversationResponse,
   HostedAutoAccept,
   HostedSession,
-  ScreenDialog,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
 import { followRoutes } from './follow-routes.ts';
@@ -145,12 +144,6 @@ export async function takeDraft(io: {
     if (still >= 3) break;
   }
   return { draft, cleared: !now.trim() };
-}
-
-/** Why a prompt is not typed while Claude Code shows a screen of its own, in the owner's words. */
-export function screenRefusal(shows: ScreenDialog): string {
-  const what = shows.name ? `“${shows.name}”` : 'a screen of its own';
-  return `Claude Code shows ${what} in the terminal, so the message was not typed: it would go into that screen. Close it there (Esc) or answer it, then send again.`;
 }
 
 /** Why Send now is refused for a session in a terminal, which reads what is typed in its turn. */

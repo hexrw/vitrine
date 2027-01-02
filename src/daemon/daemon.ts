@@ -64,6 +64,7 @@ import { backgroundCommand, parseProcesses } from '../core/lifecycle.ts';
 import { wakeRefusal } from '../core/moves.ts';
 import { localUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
+import { readScreenDialog, screenRefusal } from '../core/screen-dialog.ts';
 import { pidAlive, readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import {
@@ -1252,6 +1253,11 @@ export class SessionDaemon {
         409,
       );
     }
+    // Claude Code can show a screen of its own while it says it is idle, such as an offer after a
+    // turn: the text would be lost in it, and Enter would take whatever it has chosen.
+    await term.flushed();
+    const shows = force ? null : readScreenDialog(term.text());
+    if (shows) throw new HostedError(screenRefusal(shows), 409);
     const multiline = text.includes('\n');
     if (multiline && term.bracketedPaste) term.write(`\x1b[200~${text}\x1b[201~`);
     else term.write(multiline ? text.replace(/\r?\n/g, ' ') : text);

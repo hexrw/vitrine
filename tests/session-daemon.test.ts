@@ -170,6 +170,23 @@ describe('the session daemon', () => {
     expect(notes).toContain('"body":"permission to run Bash"');
   });
 
+  test('a prompt is not typed into an offer Claude Code shows while it is idle', async () => {
+    const session = await call('create', { cwd: folder('offer'), title: 'Offered' });
+    await reportedId(session);
+    const { id } = session;
+    const shows = (words: string) =>
+      until(async () => (await call('read', { id })).text.includes(words), words);
+    await call('prompt', { id, text: 'offer' });
+    await shows('enter to confirm');
+    expect((await call('get', { id })).status).toBe('idle');
+    const refused = call('prompt', { id, text: 'go' });
+    await expect(refused).rejects.toThrow('Claude Code shows a screen of its own in the terminal');
+    await call('send', { id, data: 'n' });
+    await shows('offer: no');
+    await call('prompt', { id, text: 'go' });
+    await shows('reply: go');
+  });
+
   test('two prompts sent at once arrive one after the other, each whole', async () => {
     const session = await call('create', { cwd: folder('two-prompts'), title: 'Two' });
     await reportedId(session);
