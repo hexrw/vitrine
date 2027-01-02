@@ -20,7 +20,6 @@ import {
   SquareTerminal,
 } from 'lucide-react';
 import {
-  lazy,
   type MouseEvent,
   type ReactNode,
   Suspense,
@@ -32,6 +31,7 @@ import {
 import { settingsQuery } from '@/api/queries';
 import { ICON, NAME, THEMES } from '@/components/app-sidebar';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/lazy-sheet';
+import { quietLazy } from '@/components/quiet-lazy';
 import { Button } from '@/components/ui/button';
 import { setHelperOpen } from '@/features/helper/helper-store';
 import { setPaletteOpen } from '@/features/palette/palette-store';
@@ -63,8 +63,8 @@ import {
 import { cn } from '@/lib/utils';
 
 // The column's own counts (their chunks load after the first paint): one count, one rule.
-const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
-const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
+const TodoBadge = quietLazy(() => import('@/features/todo/todo-badge'));
+const InboxBadge = quietLazy(() => import('@/features/inbox/inbox-badge'));
 
 const BAR: Record<BarPlace, { label: string; icon: LucideIcon }> = {
   sessions: { label: SESSIONS_PAGE, icon: SquareTerminal },

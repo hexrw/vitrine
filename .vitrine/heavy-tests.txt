@@ -125,6 +125,7 @@ tests/slot-count-cli.test.ts
 tests/slot-count.test.ts
 tests/slot-server.test.ts
 tests/slot.test.ts
+tests/slow-reader.test.ts
 tests/start-options-daemon.test.ts
 tests/start-options-routes.test.ts
 tests/store-copy.test.ts

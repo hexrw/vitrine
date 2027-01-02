@@ -35,7 +35,6 @@ import {
 } from 'lucide-react';
 import {
   type KeyboardEvent,
-  lazy,
   type PointerEvent,
   type ReactNode,
   Suspense,
@@ -47,6 +46,7 @@ import {
 import { settingsQuery } from '@/api/queries';
 import { setColumnSlot } from '@/components/column-slot';
 import { LazyPopover } from '@/components/lazy-popover';
+import { quietLazy } from '@/components/quiet-lazy';
 import { Button } from '@/components/ui/button';
 import {
   Sidebar,
@@ -99,15 +99,15 @@ import { cn } from '@/lib/utils';
 import { oneTabStop } from './one-tab-stop';
 
 // How many action items and questions wait on the owner: its own chunk, after the rail is drawn.
-const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
+const TodoBadge = quietLazy(() => import('@/features/todo/todo-badge'));
 // How many notifications are unread in the Inbox: its own chunk too.
-const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
+const InboxBadge = quietLazy(() => import('@/features/inbox/inbox-badge'));
 // The plan's limit nearest to it, when one is near: its own chunk too.
 // This machine's load, only while it is strained or critical: its own chunk too.
-const LoadMark = lazy(() => import('@/features/storage/load-mark'));
-const LimitsBadge = lazy(() => import('@/features/usage/limits-badge'));
+const LoadMark = quietLazy(() => import('@/features/storage/load-mark'));
+const LimitsBadge = quietLazy(() => import('@/features/usage/limits-badge'));
 // The heavy slot, while someone holds it or waits for it: its own chunk too.
-const RailSlot = lazy(() => import('@/features/terminal/slot-indicator'));
+const RailSlot = quietLazy(() => import('@/features/terminal/slot-indicator'));
 
 export const THEMES: Record<Theme, { label: string; icon: LucideIcon }> = {
   light: { label: 'Light', icon: Sun },

@@ -967,6 +967,9 @@ export function serve({
       return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
     if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
     else if (path === '/api/providers/sync') srv.timeout(req, 600);
+    // A large file of the page over a slow line: its reader takes the next piece when it can, which
+    // may be longer than Bun's 10 s after the last one, and a file cut off is a page that fails.
+    else if (path.startsWith('/assets/')) srv.timeout(req, 120);
     // A folder of many files is counted, and removed, slowly (worktree-routes.ts).
     else if (path.startsWith(`${WORKTREES_PATH}/`)) srv.timeout(req, 0);
     else if (path === WORKTREES_PATH) srv.timeout(req, 120);

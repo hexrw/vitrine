@@ -321,3 +321,38 @@ test('the error page at 390 px: nothing wider than the screen, every way out in 
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test('a slow or broken line: what nothing waits for takes nothing with it, and a wait is never an empty page', async ({
+  page,
+}) => {
+  // The toasts' file breaks off once. The page stays as it is, and the toasts come a moment later.
+  let asked = 0;
+  await page.route('**/assets/sonner-*.js', (route) => {
+    asked++;
+    return asked === 1 ? route.abort() : route.continue();
+  });
+  await page.goto('/everything');
+  const search = column(page).getByRole('link', { name: 'Search everything' });
+  await expect(search).toBeVisible();
+  // A mark on the document: a page that was loaded anew has lost it.
+  await page.evaluate(() => document.documentElement.setAttribute('data-same-page', ''));
+  await expect.poll(() => asked, { timeout: 15_000 }).toBe(1);
+  await expect.poll(() => asked, { timeout: 15_000 }).toBe(2);
+  await expect(search).toBeVisible();
+  await expect(page.locator('html[data-same-page]')).toHaveCount(1);
+
+  // The error page's own file is on its way: the page says that it loads.
+  let arrive = () => {};
+  const held = new Promise<void>((done) => {
+    arrive = done;
+  });
+  await page.route('**/assets/surfaces-*.js', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await breakSession(page);
+  await page.goto(BROKEN);
+  await expect(page.getByRole('main').getByRole('status', { name: 'Loading' })).toBeVisible();
+  arrive();
+  await expect(page.getByRole('button', { name: 'Copy details' })).toBeVisible();
+});
