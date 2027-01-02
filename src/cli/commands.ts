@@ -7,6 +7,7 @@ import { ACTIONS } from './actions.ts';
 import { ADMIN } from './admin.ts';
 import { CliError, type CommandSpec, commandHelp, mainHelp, parse } from './args.ts';
 import { BATCH } from './batch.ts';
+import { BLOCKED, keepOwnersRefusal } from './blocked.ts';
 import { CAPTURE } from './capture.ts';
 import { COMPACT } from './compact.ts';
 import { CONNECTIONS_COMMANDS } from './connections.ts';
@@ -47,7 +48,7 @@ import { WORKTREES } from './worktrees.ts';
 // biome-ignore format: a list
 export const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
-  'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
+  'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'blocked', 'action', 'action list',
   'action sweep', 'answer', 'answers', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
   'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide', 'presence', 'limits', 'usage',
   'worktrees',
@@ -70,7 +71,7 @@ export const ORDER = [
 ];
 // biome-ignore format: a list
 export const COMMANDS: CommandSpec[] = [
-  ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...INSTRUCTIONS, ...SLOT,
+  ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...BLOCKED, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...INSTRUCTIONS, ...SLOT,
   ...SESSION, ...DAEMON, sessionMoveCommand, ...LONG, ...NEXT, ...TEAM, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...MASTER_TALK, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
   ...GUIDE, ...PRESENCE, ...LIMITS, ...USAGE, ...SYSTEM, ...WORKTREES,
   ...accessCommands(() => COMMANDS),
@@ -171,6 +172,7 @@ export async function runMain(argv: string[]): Promise<void> {
       if (error.usage) process.stderr.write(`${sayHere(error.usage)}\n`);
       process.stderr.write(`vitrine: ${sayHere(error.message)}\n`);
       process.exitCode = error.code;
+      keepOwnersRefusal(argv, error.message);
     } else {
       const message = error instanceof Error ? error.message : String(error);
       process.stderr.write(`vitrine: ${sayHere(message)}\n`);

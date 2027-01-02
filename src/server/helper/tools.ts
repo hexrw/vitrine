@@ -60,6 +60,7 @@ import { getSession, listSessions } from '../../core/store.ts';
 import { listTodo, openOf } from '../../core/todo.ts';
 import { freshSpend } from '../../core/usage-tail.ts';
 import { whereLine } from '../../core/where-running.ts';
+import { blockedLine } from '../../shared/blocked-words.ts';
 import { inboxKind } from '../../shared/inbox-kinds.ts';
 import { nodeKey } from '../../shared/map-regions.ts';
 import {
@@ -215,6 +216,10 @@ export interface Found {
 
 const folderOf = (cwd: string | null | undefined) =>
   cwd ? basename(cwd.replace(/\/+$/, '')) || cwd : null;
+
+/** What a session cannot go on without, in a line; null when nothing blocks it. */
+export const blockedWords = (h: HostedSession | null | undefined): string | null =>
+  h?.blocker ? blockedLine(h.blocker) : null;
 
 export function hostedState(h: HostedSession): HelperSessionState {
   if (h.state === 'running') {
@@ -480,7 +485,7 @@ async function runGetSession(ctx: HelperContext, args: { id: string }) {
     ...forModel(f, ctx.now()),
     folder: f.cwd,
     branch: card?.branch ?? card?.activity?.branch ?? null,
-    waitsFor: card?.needs?.text ?? f.hosted?.waitingFor ?? null,
+    waitsFor: card?.needs?.text ?? f.hosted?.waitingFor ?? blockedWords(f.hosted),
     started: when(card?.startedAt ?? f.hosted?.createdAt),
     summary: clip(card?.summary, SUMMARY_MAX),
     firstPrompt: clip(card?.activity?.firstPrompt, 300),
