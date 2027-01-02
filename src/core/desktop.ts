@@ -28,7 +28,7 @@ import { givenTitles } from './given-titles.ts';
 import { withBoardFacts } from './hosted-rows.ts';
 import { notShown } from './moves.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
-import { clip } from './redact.ts';
+import { clip, isWhole, oneLine } from './redact.ts';
 import { menuMark } from './saved-actions.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
@@ -156,9 +156,6 @@ const WHOLE_INPUT: Readonly<Record<string, string>> = {
   WebFetch: 'url',
   Read: 'file_path',
 };
-/** Line ends, control characters and those that hide or turn text around. */
-const UNSEEN = /[\p{C}\p{Zl}\p{Zp}]/u;
-
 /** The owner's settings behind the app's notifications. */
 const notifyOf = (s: AppSettings): DesktopNotify => ({
   on: s.systemNotifications !== false && s.desktopNotifications !== false,
@@ -167,22 +164,32 @@ const notifyOf = (s: AppSettings): DesktopNotify => ({
 });
 
 /**
- * All that a request asks, when a notification may offer Allow and Deny for it, else null: a
- * permission whose command, address or file to read is there in full, on one short line with nothing
- * unseen in it and no option beside it that changes what allowing means. Never what the setting for
- * accepting prompts keeps for a person, whether that setting is on or off: what cannot be taken back
- * is read on its card.
+ * The command, address or file to read a permission asks for, when that is all there is to allow: it
+ * is there in full on one line, with nothing unseen in it and no option beside it that changes what
+ * allowing means. Else null: the request is read on its card.
+ */
+export function wholeTarget(request: ChatRequest): string | null {
+  const { kind, tool, target, cut, shell, defaultToNo, blockedPath } = request;
+  if (kind !== 'permission' || !WHOLE_INPUT[tool] || !target) return null;
+  if (cut || shell?.unsandboxed || shell?.background || defaultToNo) return null;
+  // Asked for a path the line does not name: the card says which.
+  if (blockedPath && !target.includes(blockedPath)) return null;
+  return isWhole(target, oneLine(target)) ? target : null;
+}
+
+/**
+ * All that a request asks, when a notification may offer Allow and Deny for it, else null: one short
+ * line that says everything (wholeTarget), for a command without any option of its own. Never what
+ * the setting for accepting prompts keeps for a person, whether that setting is on or off: what
+ * cannot be taken back is read on its card.
  */
 export function wholeOf(request: ChatRequest, settings: AppSettings): string | null {
   const { on, answers, hide } = notifyOf(settings);
   if (!on || !answers || hide) return null;
-  const { kind, tool, target, cut, shell, defaultToNo, autoNever, blockedPath } = request;
+  const { tool, shell, autoNever } = request;
+  const target = wholeTarget(request);
   const input = WHOLE_INPUT[tool];
-  if (kind !== 'permission' || !input || !target) return null;
-  if (cut || shell || defaultToNo || autoNever) return null;
-  if (target.length > WHOLE || UNSEEN.test(target) || target.includes('[redacted]')) return null;
-  // Asked for a path the line does not name: the card says which.
-  if (blockedPath && !target.includes(blockedPath)) return null;
+  if (!target || !input || target.length > WHOLE || shell || autoNever) return null;
   const call = { tool, input: { [input]: target }, cwd: null };
   return neverOf(call, settings.autoAcceptNever ?? []) === null ? target : null;
 }
@@ -197,7 +204,7 @@ export function wholeOfSystem(request: SystemRequest, settings: AppSettings): st
   if (request.action === 'propose') return null;
   const target = systemTarget(request);
   if (!on || !answers || hide || request.state !== 'waiting') return null;
-  return target && target.length <= WHOLE && !UNSEEN.test(target) ? target : null;
+  return target && target.length <= WHOLE && isWhole(target, oneLine(target)) ? target : null;
 }
 
 /**

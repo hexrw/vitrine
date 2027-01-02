@@ -61,7 +61,7 @@ import { pendingRestart } from './daemon-restart-store.ts';
 import { atomic, type Db, newId } from './db.ts';
 import { givenTitleOf } from './given-titles.ts';
 import { findRecord, getRecord } from './records.ts';
-import { declinedCall } from './refusals.ts';
+import { declinedCall, mayAllow } from './refusals.ts';
 import * as t from './schema.ts';
 import { getSettings, setSettings } from './settings.ts';
 import { answered } from './unanswered.ts';
@@ -854,9 +854,11 @@ export function actsOf(
       return only('carryOn', held?.id);
     }
     case 'auto-declined': {
-      // `<session>:<call>`: the newest decline of that call, until the owner allows it.
+      // `<session>:<call>`: the newest decline of that call, until the owner allows it. None when
+      // the notice does not show all of the call: that one is answered on the session's card.
       const [of = '', call = ''] = id.split(':');
-      return only('allow', declinedCall(db, of, call)?.id);
+      const declined = declinedCall(db, of, call);
+      return declined && !mayAllow(declined) ? undefined : only('allow', declined?.id);
     }
     case 'team-made': {
       // Undo: the team ends, its sessions stay (docs/teams.md).

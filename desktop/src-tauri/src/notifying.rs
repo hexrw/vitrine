@@ -2,7 +2,8 @@
 //! the server told that this app does it, so that the session daemon does not; a press answers or
 //! opens a page; and the main window's page may read how the system stands to them and have it ask
 //! the person (docs/desktop.md, "Notifications").
-use std::path::PathBuf;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -188,21 +189,35 @@ pub fn step(app: &AppHandle, seen: &Seen) {
         state.sender().withdraw(key);
     }
     for mut notice in look.show {
-        notice.file = picture(&desk, &notice);
+        notice.file = picture(app, &notice);
         state.sender().show(&notice);
     }
 }
 
 /// The notice's picture as a file, which is how the system takes one. One file for each group, so
 /// that they do not pile up; None when there is none: the notice is then shown without.
-fn picture(desk: &Desk, notice: &Notice) -> Option<PathBuf> {
+fn picture(app: &AppHandle, notice: &Notice) -> Option<PathBuf> {
+    let desk = app.state::<Desk>();
     let png = service::picture(&desk.address, notice.picture.as_deref()?)?;
     let group = notice.group.as_deref().unwrap_or_default();
     let plain = |c: char| if c.is_ascii_alphanumeric() { c } else { '-' };
     let name: String = group.chars().map(plain).take(80).collect();
-    let file = std::env::temp_dir().join(format!("vitrine-notice-{name}.png"));
+    let cache = match desk.test {
+        true => std::env::temp_dir().join(format!("vitrine-notices-{}", std::process::id())),
+        false => app.path().app_cache_dir().ok()?,
+    };
+    let file = own_folder(&cache)?.join(format!("{name}.png"));
     std::fs::write(&file, png).ok()?;
     Some(file)
+}
+
+/// The folder for those files, which no other account of this computer writes in.
+fn own_folder(cache: &Path) -> Option<PathBuf> {
+    let folder = cache.join("notices");
+    let mut made = std::fs::DirBuilder::new();
+    made.recursive(true).mode(0o700).create(&folder).ok()?;
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).ok()?;
+    Some(folder)
 }
 
 /// The path of the page the person looks at in the main window; None when another program, or the
@@ -244,9 +259,18 @@ pub fn pressed(app: &AppHandle, key: String, press: Press, text: Option<String>)
                 // Something else is asked now, or nothing: the page shows what.
                 (!taken).then_some(page)
             }
-            Does::Act { id, action, page } => {
-                let text = text.as_deref();
-                let word = Word::Presses { id, action, text };
+            Does::Act {
+                id,
+                action,
+                shows,
+                page,
+            } => {
+                let word = Word::Presses {
+                    id,
+                    action,
+                    text: text.as_deref(),
+                    shows: shows.as_deref(),
+                };
                 let taken =
                     service::tell(&desk.address, desk.data.as_deref(), word, service::LIMIT);
                 desk.say(format_args!("answer taken {taken}"));
@@ -300,4 +324,22 @@ pub fn ask_notices(window: WebviewWindow) -> Option<&'static str> {
     // The server hears at once that the app notifies from now on.
     desk.look_now();
     Some(now.word())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pictures_are_in_a_folder_of_this_account_alone() {
+        let cache = std::env::temp_dir().join(format!("vitrine-pictures-{}", std::process::id()));
+        let folder = own_folder(&cache).unwrap();
+        // One that was there already, open to others, is closed again.
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(own_folder(&cache), Some(folder.clone()));
+        let mode = std::fs::metadata(&folder).unwrap().permissions().mode();
+        std::fs::remove_dir_all(&cache).unwrap();
+        assert!(folder.starts_with(&cache));
+        assert_eq!(mode & 0o777, 0o700);
+    }
 }

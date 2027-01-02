@@ -407,7 +407,7 @@ export function serve({
       cwd,
       granted: (tool, input) => {
         const of = getHosted(db, id)?.claudeSessionId;
-        return Boolean(of && grantFor(db, of, tool, input));
+        return Boolean(of && grantFor(db, of, { tool, input, cwd }));
       },
     }),
     onAuto: accepted,

@@ -3,8 +3,11 @@
 // finds what happened and sends it, src/core/notice-way.ts says by which way.
 //
 // A notification holds no more than the pages show. Its text is redacted, on one line and cut at a
-// word. What it may answer it shows whole, and the answer counts only while the very same is asked.
+// word. What it may answer it shows whole, and the answer counts only while the very same is asked:
+// each names the request and the words it shows (`shows`), and a press says that name.
+import { createHmac, randomBytes } from 'node:crypto';
 import { NOTICE_GROUPS } from '../shared/notice-kinds.ts';
+import { systemAct, systemTarget } from '../shared/system-words.ts';
 import type {
   AppSettings,
   ChatAnswer,
@@ -13,9 +16,10 @@ import type {
   NoticeAction,
   NoticeKind,
   SystemNotice,
+  SystemRequest,
 } from '../shared/types.ts';
-import { wholeOf } from './desktop.ts';
-import { redact } from './redact.ts';
+import { wholeOf, wholeOfSystem } from './desktop.ts';
+import { isWhole, oneLine, redact, UNSEEN } from './redact.ts';
 
 /** The most of a title and of a text. */
 const TITLE = 80;
@@ -25,13 +29,6 @@ const CHOICE = 40;
 const CHOICES = 4;
 /** The most of an answer typed in a notification. */
 const REPLY = 4000;
-
-/** Line ends, control characters and those that hide or turn text around. */
-const UNSEEN = /[\p{C}\p{Zl}\p{Zp}]/u;
-
-/** On one line, without what would turn the rest of it around. */
-const oneLine = (text: string): string =>
-  text.replace(/[\s\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim();
 
 /** One line without a secret, cut after a whole word. */
 export function short(text: string, max: number): string {
@@ -54,11 +51,33 @@ export interface Offer {
   actions: NoticeAction[];
   /** The text that stands in it; null when the request names none. */
   text: string | null;
-  /** What was asked, to compare with what is asked as the button is pressed. Null: nothing to answer. */
-  whole: string | null;
+  /**
+   * The name of the request and of what is shown of it, to compare with what is asked as the button
+   * is pressed. Null: nothing to answer.
+   */
+  shows: string | null;
 }
 
-const NOTHING: Offer = { actions: [], text: null, whole: null };
+const NOTHING: Offer = { actions: [], text: null, shows: null };
+
+const ALLOW_DENY: readonly NoticeAction[] = [
+  { id: 'allow', label: 'Allow once' },
+  { id: 'deny', label: 'Deny' },
+];
+
+/** Made as this server starts, so that no other program can name what a notification shows. */
+const KEY = randomBytes(32);
+const nameOf = (request: string, words: string): string =>
+  createHmac('sha256', KEY)
+    .update(JSON.stringify([request, words]))
+    .digest('hex')
+    .slice(0, 32);
+
+/** Allow once and Deny under these words when they stand in a notification whole, else the words alone. */
+const allowing = (request: string, words: string): Offer =>
+  isWhole(words, short(words, BODY))
+    ? { actions: [...ALLOW_DENY], text: words, shows: nameOf(request, words) }
+    : { ...NOTHING, text: words };
 
 /** A question and its choices as one text, which changes when any of it does. */
 const wordsOf = (request: ChatRequest): string =>
@@ -71,23 +90,17 @@ const wordsOf = (request: ChatRequest): string =>
   );
 
 /**
- * The buttons for a held request: Allow once and Deny for a permission that fits whole (wholeOf in
- * desktop.ts has the rule), a single question's choices when they are few and short, else a field
- * for the words. None for anything that has to be read on its card, and none when the owner turned
- * the buttons or the text off.
+ * The buttons for a held request: Allow once and Deny for a permission whose every word stands in
+ * the notification (wholeOf in desktop.ts has the rest of the rule), a single question's choices
+ * when they are few and short, else a field for the words. None for anything that has to be read on
+ * its card, and none when the owner turned the buttons or the text off.
  */
 export function offerOf(request: ChatRequest, settings: AppSettings): Offer {
   if (request.kind === 'permission') {
     const whole = wholeOf(request, settings);
-    if (whole === null) return { ...NOTHING, text: request.target };
-    return {
-      actions: [
-        { id: 'allow', label: 'Allow once' },
-        { id: 'deny', label: 'Deny' },
-      ],
-      text: `${request.tool}: ${whole}`,
-      whole,
-    };
+    return whole === null
+      ? { ...NOTHING, text: request.target }
+      : allowing(request.id, `${request.tool}: ${whole}`);
   }
   const [question, second] = request.questions ?? [];
   if (request.kind !== 'question' || !question) return NOTHING;
@@ -108,27 +121,43 @@ export function offerOf(request: ChatRequest, settings: AppSettings): Offer {
       ? labels.map((label, i) => ({ id: `choice:${i}` as const, label }))
       : [{ id: 'reply', label: 'Reply' }],
     text,
-    whole: wordsOf(request),
+    shows: nameOf(request.id, wordsOf(request)),
   };
 }
 
 /**
- * The answer a press gives, for the way an answer on the card takes; null when it gives none: the
- * notification had no such button, what is asked is no longer what it showed, or nothing was typed.
+ * The same for what a session asks the desktop app to do: the act and with what, whole. Allow is for
+ * this once.
+ */
+export function offerOfSystem(request: SystemRequest, settings: AppSettings): Offer {
+  const words = `${systemAct(request)}: ${systemTarget(request)}`;
+  return wholeOfSystem(request, settings) === null
+    ? { ...NOTHING, text: words }
+    : allowing(request.id, words);
+}
+
+/** Whether `now`, what may be answered as a button is pressed, is what the notification offered. */
+export const stands = (offer: Offer, now: Offer, action: string): boolean =>
+  offer.shows !== null && offer.shows === now.shows && offer.actions.some((a) => a.id === action);
+
+/**
+ * The answer a press gives, for the way an answer on the card takes, under the settings as they are
+ * now; null when it gives none: the notification had no such button, what is asked is no longer
+ * what it showed, or nothing was typed.
  */
 export function answerOf(
   request: ChatRequest,
   offer: Offer,
   action: string,
   text: string | null,
+  settings: AppSettings,
 ): ChatAnswer | null {
-  if (offer.whole === null || !offer.actions.some((a) => a.id === action)) return null;
+  if (!stands(offer, offerOf(request, settings), action)) return null;
   if (request.kind === 'permission') {
-    if (request.target !== offer.whole) return null;
     return action === 'allow' ? { kind: 'allow' } : { kind: 'deny' };
   }
   const question = request.questions?.[0];
-  if (!question || wordsOf(request) !== offer.whole) return null;
+  if (!question) return null;
   const typed = text?.trim().slice(0, REPLY);
   const answer =
     action === 'reply' ? typed : question.options[Number(action.slice('choice:'.length))]?.label;
@@ -217,6 +246,7 @@ export function makeNotice(
   const group = facts.group ?? (session ? `session:${session.id}` : 'vitrine');
   const where = facts.computer ?? session?.project;
   const what = facts.what ?? whatOf(facts);
+  const offer = text ? facts.offer : undefined;
   return {
     id,
     kind,
@@ -229,7 +259,8 @@ export function makeNotice(
     urgent,
     sound: sound && (urgent || kind === 'test'),
     to: facts.to ?? (session ? pageOf(session) : '/inbox'),
-    actions: text ? (facts.offer?.actions ?? []) : [],
+    actions: offer?.actions ?? [],
+    ...(offer?.shows ? { shows: offer.shows } : {}),
     at,
   };
 }

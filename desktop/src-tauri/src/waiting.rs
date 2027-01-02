@@ -72,6 +72,9 @@ pub struct Made {
     /// The page a click opens.
     pub to: String,
     pub actions: Vec<Action>,
+    /// The server's name for what it asks and shows, which a press says; None without buttons, and
+    /// from a server that gives none.
+    pub shows: Option<String>,
 }
 
 /// A button the server put on one.

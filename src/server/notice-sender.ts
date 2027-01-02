@@ -20,6 +20,9 @@ const which = (tool: string): string | null =>
  */
 const value = (text: string): string => text.replace(/^[\s-]+/, '');
 const escaped = (text: string): string => value(text).replace(/^(?=[[({"'<\\])/, '\\');
+/** As a Linux desktop shows it letter by letter: it reads markup in a notification's text. */
+const plain = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export interface Sends {
   platform: string;
@@ -72,7 +75,7 @@ export function commandFor(notice: SystemNotice, sends: Sends): string[] | null 
     ...(sends.picture ? [`--icon=${sends.picture}`] : []),
     '--',
     title,
-    [under, body].filter(Boolean).join('\n'),
+    plain([under, body].filter(Boolean).join('\n')),
   ];
 }
 

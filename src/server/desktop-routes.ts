@@ -185,13 +185,23 @@ export function desktopRoutes(
   // A button on a notification this server made. What may be answered, and with what, was decided as
   // it was made, and is looked at again now (SystemNotices.press).
   app.post(PRESS, async (c) => {
-    const said: { action?: unknown; text?: unknown } | null = await c.req.json().catch(() => null);
+    const said: { action?: unknown; text?: unknown; shows?: unknown } | null = await c.req
+      .json()
+      .catch(() => null);
     if (typeof said?.action !== 'string') {
-      return c.json({ error: 'expected { action, text: what was typed, if anything }' }, 400);
+      const expected = 'expected { action, text: what was typed, if anything, shows: as it came }';
+      return c.json({ error: expected }, 400);
     }
     const text = typeof said.text === 'string' ? said.text : null;
+    // Left out by an app from before it said this; one that says it says it of every notification.
+    const shows = typeof said.shows === 'string' ? said.shows : null;
     try {
-      const done = await notices?.press(c.req.param('id'), said.action, text);
+      const done = await notices?.press(
+        c.req.param('id'),
+        said.action,
+        text,
+        'shows' in said ? shows : undefined,
+      );
       return done === 'done' ? c.body(null, 204) : c.json({ error: CHANGED }, 409);
     } catch (error) {
       if (error instanceof ChatAnswerError) return c.json({ error: error.message }, error.status);

@@ -15,12 +15,20 @@
 // The first look tells nothing: what asked before was told before.
 import { and, asc, gt, inArray, isNull } from 'drizzle-orm';
 import { type Db, storeVersion } from '../core/db.ts';
-import { desktopNow, sessionNames, wholeOfSystem } from '../core/desktop.ts';
+import { desktopNow, sessionNames } from '../core/desktop.ts';
 import { withSdkStatus } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { aboutOf } from '../core/inbox.ts';
 import { type NoticeWay, phonesToo, wayOf } from '../core/notice-way.ts';
-import { answerOf, makeNotice, type NoticeFacts, type Offer, offerOf } from '../core/notices.ts';
+import {
+  answerOf,
+  makeNotice,
+  type NoticeFacts,
+  type Offer,
+  offerOf,
+  offerOfSystem,
+  stands,
+} from '../core/notices.ts';
 import { hostedReplies, resultLine } from '../core/replies.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
@@ -76,8 +84,8 @@ interface Told {
   until: number;
   /** Whether it has been answered since, so that the app takes it back. */
   over: () => boolean;
-  /** The session whose dialog it tells again: it has the buttons that dialog's own had. */
-  asks: string | null;
+  /** The dialog it tells again, as it stood then: it has the buttons that dialog's own had. */
+  dialog: ({ session: string } & Pick<Asked, 'request' | 'offer'>) | null;
 }
 
 interface Kept {
@@ -153,6 +161,8 @@ export class SystemNotices {
   readonly #open = new Map<string, Told>();
   /** Offered to the pages: what to do once one claims it, or none does. */
   readonly #offered = new Map<string, { notice: SystemNotice; claimed: () => void }>();
+  /** Since when each session asked as it was last given an id of its own time (#askId). */
+  readonly #spells = new Map<string, number>();
   /** The newest Inbox notification looked at. */
   #inboxAt: number;
   /** The last look at the Inbox, and since when each kind the owner chose then is told. */
@@ -285,7 +295,7 @@ export class SystemNotices {
         : {
             request,
             since: one.since,
-            id: this.#askId(one, old),
+            id: this.#askId(one),
             offer: null,
             over: before === null,
           };
@@ -301,7 +311,7 @@ export class SystemNotices {
       const offer = held
         ? offerOf(held, settings)
         : system
-          ? this.#systemOffer(wholeOfSystem(system, settings), one.text)
+          ? offerOfSystem(system, settings)
           : null;
       const what = whatOf(one, held);
       const facts: NoticeFacts = {
@@ -324,25 +334,16 @@ export class SystemNotices {
     }
   }
 
-  /** The same after a restart of the server, so that an app takes nothing back that still waits. */
-  #askId(one: DesktopAsking, old: Asked | undefined): string {
-    const id = `ask:${one.id}:${one.since ?? one.request?.id ?? ''}`;
-    return old?.id === id ? `${id}~${++this.#made}` : id;
-  }
-
-  /** What a session asks the desktop app to do: answered like a permission, for this once. */
-  #systemOffer(whole: string | null, text: string): Offer {
-    return {
-      actions:
-        whole === null
-          ? []
-          : [
-              { id: 'allow', label: 'Allow once' },
-              { id: 'deny', label: 'Deny' },
-            ],
-      text,
-      whole,
-    };
+  /**
+   * The same after a restart of the server, so that an app takes nothing back that still waits; and
+   * never one that stood for something else, as what was told under it would come back with it.
+   */
+  #askId({ id, since, request }: DesktopAsking): string {
+    if (since !== null && since > (this.#spells.get(id) ?? -1)) {
+      this.#spells.set(id, since);
+      return `ask:${id}:${since}`;
+    }
+    return `ask:${id}:${since ?? request?.id ?? ''}~${this.#now()}-${++this.#made}`;
   }
 
   /** Who ended a turn that took a while. */
@@ -432,7 +433,9 @@ export class SystemNotices {
         continue;
       }
       const kind = noticeKindOf(row.kind);
-      const session = row.sessionId ? sessionNames(db, [row.sessionId])(row.sessionId) : null;
+      // Who says it, whichever session's item it is about: that one is where a click goes.
+      const by = row.fromSessionId ?? row.sessionId;
+      const session = by ? sessionNames(db, [by])(by) : null;
       // Each stands for itself: only the same one, raised again, takes its place.
       const group = session ? `session:${session.id}` : `inbox:${row.id}`;
       // Those that do not fit now come with a later look.
@@ -448,7 +451,8 @@ export class SystemNotices {
         id: `inbox:${row.id}:${row.latestAt}`,
         at: now,
         session,
-        ...(session ? {} : { title: row.title, to: path ?? '/inbox' }),
+        ...(session ? {} : { title: row.title }),
+        ...(by && by === row.sessionId ? {} : { to: path ?? '/inbox' }),
         text: session ? [row.title, row.body].filter(Boolean).join(': ') : row.body,
         group,
       });
@@ -462,19 +466,21 @@ export class SystemNotices {
   }
 
   /**
-   * One that another part of the server found: by the same way, past the limits. `over` and `asks`:
-   * Told.
+   * One that another part of the server found: by the same way, past the limits. `over`: Told;
+   * `asks`: the session whose dialog it tells again.
    */
   tell(
     facts: Omit<NoticeFacts, 'id' | 'at'>,
-    { over = () => false, asks = null }: Partial<Pick<Told, 'over' | 'asks'>> = {},
+    { over = () => false, asks = null }: { over?: Told['over']; asks?: string | null } = {},
   ): Promise<Shown> {
     const now = this.#now();
     const id = `${facts.kind}:${now}-${++this.#made}`;
-    this.#open.set(id, { until: now + OPEN_MS, over, asks });
+    const asked = asks === null ? undefined : this.#asked?.get(asks);
+    const offer = asked?.offer ?? null;
+    const dialog = asks === null ? null : { session: asks, request: asked?.request ?? null, offer };
+    this.#open.set(id, { until: now + OPEN_MS, over, dialog });
     // It shows what it may answer, whole.
-    const offer = asks === null ? null : this.#asked?.get(asks)?.offer;
-    const again = offer?.whole ? { offer, text: offer.text } : {};
+    const again = offer?.shows ? { offer, text: offer.text } : {};
     return this.#send({ ...facts, ...again, id, at: now });
   }
 
@@ -504,7 +510,11 @@ export class SystemNotices {
     if (phones) this.#tellPhones(notice);
     if (!here) return 'none';
     if (first === 'app') {
-      this.#forApp.set(notice.id, { notice, until: facts.at + APP_MS });
+      // By `replaces` an app knows which one was pressed, and what it stood for: one with buttons
+      // takes the place of none that showed something else. That one goes as it is over.
+      const own = notice.shows ? `${notice.replaces}:${notice.shows}` : notice.replaces;
+      const until = facts.at + APP_MS;
+      this.#forApp.set(notice.id, { notice: { ...notice, replaces: own }, until });
       return 'app';
     }
     if (first === 'page' && (await this.#claimed(notice))) return 'page';
@@ -553,10 +563,17 @@ export class SystemNotices {
   /** The ids of all that still wait for an answer. */
   #openNow(): string[] {
     const now = this.#now();
-    for (const [id, { until, over }] of this.#open) {
-      if (until <= now || over()) this.#open.delete(id);
+    for (const [id, told] of this.#open) {
+      if (told.until <= now || told.over() || this.#passed(told)) this.#open.delete(id);
     }
     return [...[...(this.#asked?.values() ?? [])].map((a) => a.id), ...this.#open.keys()];
+  }
+
+  /** The session asks something else than the dialog it told again. */
+  #passed({ dialog }: Told): boolean {
+    if (!dialog?.request) return false;
+    const now = this.#asked?.get(dialog.session)?.request ?? null;
+    return now !== null && now !== dialog.request;
   }
 
   /** Offers it to the open pages; whether one took it. */
@@ -583,43 +600,47 @@ export class SystemNotices {
   /** What the desktop app shows; `open` is null until the first look, when nobody knows yet. */
   forApp(): DesktopNotices {
     const now = this.#now();
-    for (const [id, { until }] of this.#forApp) if (until <= now) this.#forApp.delete(id);
     const open = this.#openNow();
-    return {
+    for (const [id, { notice, until }] of this.#forApp) {
       // One answered before the app read it is no news.
-      show: [...this.#forApp.values()]
-        .map((one) => one.notice)
-        .filter((notice) => !isOver(notice, open)),
+      if (until <= now || isOver(notice, open)) this.#forApp.delete(id);
+    }
+    return {
+      show: [...this.#forApp.values()].map((one) => one.notice),
       open: this.#asked && open,
     };
   }
 
   /**
    * A button pressed in the desktop app: answers by the way an answer on the card takes, and only
-   * while the very thing the notification showed is asked.
+   * while the very request that notification was made for is asked, in the words it showed. `shows`:
+   * the name the pressed one had for both; undefined from an app that does not say it, which the
+   * notification's own id then answers for, as none is given twice.
    */
-  async press(id: string, action: string, text: string | null): Promise<Pressed> {
+  async press(
+    id: string,
+    action: string,
+    text: string | null,
+    shows?: string | null,
+  ): Promise<Pressed> {
     const { db, live, notify } = this.#options;
-    const asks = this.#open.get(id)?.asks;
-    const asked = asks
-      ? this.#asked?.get(asks)
-      : [...(this.#asked?.values() ?? [])].find((a) => a.id === id);
-    const { request, offer } = asked ?? {};
+    const { request, offer } =
+      this.#open.get(id)?.dialog ??
+      [...(this.#asked?.values() ?? [])].find((a) => a.id === id) ??
+      {};
     if (!request || !offer) return 'gone';
+    if (shows !== undefined && shows !== offer.shows) return 'gone';
+    // As they are now: buttons turned off since answer nothing.
+    const settings = getSettings(db);
     const held = live.requests().find((r) => r.id === request);
     if (held) {
-      // The settings as they are now: buttons turned off since answer nothing.
-      if (offerOf(held, getSettings(db)).whole !== offer.whole) return 'gone';
-      const answer = answerOf(held, offer, action, text);
+      const answer = answerOf(held, offer, action, text, settings);
       return answer && (await live.respond(held.id, answer)).outcome === 'answered'
         ? 'done'
         : 'gone';
     }
     const system = requestById(db, request);
-    if (!system || offer.whole === null || !offer.actions.some((a) => a.id === action)) {
-      return 'gone';
-    }
-    if (wholeOfSystem(system, getSettings(db)) !== offer.whole) return 'gone';
+    if (!system || !stands(offer, offerOfSystem(system, settings), action)) return 'gone';
     const done = answerRequest(db, request, { allow: action === 'allow' });
     if (typeof done === 'string') return 'gone';
     notify?.([done.sessionId]);

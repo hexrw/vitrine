@@ -28,9 +28,13 @@ function which(tool: string): string | null {
   return Bun.which(tool, { PATH: path });
 }
 
-function command(notice: Notice): string[] | null {
-  if (process.platform === 'darwin') {
-    const notifier = which('terminal-notifier');
+export function command(
+  notice: Notice,
+  platform: string = process.platform,
+  find: (tool: string) => string | null = which,
+): string[] | null {
+  if (platform === 'darwin') {
+    const notifier = find('terminal-notifier');
     if (notifier) {
       return [
         notifier,
@@ -56,8 +60,10 @@ function command(notice: Notice): string[] | null {
       notice.body,
     ];
   }
-  const send = which('notify-send');
-  return send ? [send, '--app-name=Vitrine', notice.title, notice.body] : null;
+  const send = find('notify-send');
+  // The desktop reads markup in the text; neither is an option, whatever it begins with.
+  const body = notice.body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return send ? [send, '--app-name=Vitrine', '--', notice.title, body] : null;
 }
 
 export class Notifier {
