@@ -13,6 +13,7 @@ import {
   newItems,
   sinceOf,
   stoppedOrDue,
+  todoSecond,
   WALL_CAP,
   WALL_DAYS,
   type WallItem,
@@ -286,6 +287,22 @@ describe('what waits, one line each', () => {
       'Keep it?',
       'Waiting for your check: Read only',
     ]);
+    // What is decided on To do is named first, what it is and why it waits come under it.
+    const todo = {
+      automation: [
+        {
+          kind: 'proposed',
+          id: 'r1',
+          title: 'Weekly check',
+          why: 'A session proposed it',
+          at: NOW,
+        },
+      ],
+      improvements: [{ batch: { id: 'b1' }, id: 'b1', waiting: 3, global: 0, at: NOW }],
+    } as unknown as HomeTodo;
+    const decided = needsLines([], [], [], todo);
+    expect(decided.map(lineTitle)).toEqual(['Weekly check', 'Improvements: 3 changes to decide']);
+    expect(decided.map(todoSecond)).toEqual(['Proposed routine · A session proposed it', null]);
     // What a session stands still for wears the diamond, the rest a ring.
     expect(lines.map(holdsUp)).toEqual([true, true, false, false]);
   });

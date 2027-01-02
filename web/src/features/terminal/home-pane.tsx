@@ -46,6 +46,7 @@ import {
   newItems,
   sinceOf,
   stoppedOrDue,
+  todoSecond,
   WALL_CAP,
   type WallItem,
   wallRange,
@@ -153,8 +154,9 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
 
   return (
     <div data-home="" className="bg-(--group-ground) min-h-0 flex-1 overflow-y-auto">
-      {/* One column from the list's edge, 880 px at most beside its side padding. */}
-      <div className="grid max-w-[58rem] grid-cols-[minmax(0,1fr)] gap-6 px-6 pt-2 pb-6 max-sm:px-3">
+      {/* One column from the list's edge, 880 px at most beside its side padding. In a narrow window
+          the list stands under it: its cards and these share their edges. */}
+      <div className="grid max-w-[58rem] grid-cols-[minmax(0,1fr)] gap-6 px-6 pt-2 pb-6 max-md:px-2">
         {intro}
         <NeedsYou
           lines={lines}
@@ -352,7 +354,7 @@ const SIGN: Record<NonNullable<HomeLine['todo']>['kind'], LucideIcon> = {
 /** Whose line it is, and where it opens: its terminal here when it has one, else its page. */
 function sourceOf(line: HomeLine): { name: string; to: 'terminal' | 'page' | 'todo'; id: string } {
   // A routine, a held wake-up, a reminder and a batch of improvements are decided on To do.
-  if (line.todo) return { name: line.todo.title, to: 'todo', id: line.todo.key };
+  if (line.todo) return { name: todoSecond(line) ?? '', to: 'todo', id: line.todo.key };
   const from =
     line.card?.kind === 'item' ? line.card.item.session : (line.card?.dialog.session ?? null);
   const words = from
@@ -467,21 +469,23 @@ function NeedsLine({
           state={<StateShape shape={still ? 'waiting' : 'idle'} label={line.what} />}
           age={line.at !== null && <time>{shortAgo(line.at, now)}</time>}
           second={
-            <LongTitle long={long || null}>
-              {source.to === 'todo' ? (
-                <Link to="/todo" search={{ item: source.id }} className={SOURCE_LINK}>
-                  {source.name}
-                </Link>
-              ) : source.to === 'terminal' ? (
-                <Link to="/sessions/{-$id}" params={{ id: source.id }} className={SOURCE_LINK}>
-                  {source.name}
-                </Link>
-              ) : (
-                <Link to="/s/$id" params={{ id: source.id }} className={SOURCE_LINK}>
-                  {source.name}
-                </Link>
-              )}
-            </LongTitle>
+            source.name === '' ? null : (
+              <LongTitle long={long || null}>
+                {source.to === 'todo' ? (
+                  <Link to="/todo" search={{ item: source.id }} className={SOURCE_LINK}>
+                    {source.name}
+                  </Link>
+                ) : source.to === 'terminal' ? (
+                  <Link to="/sessions/{-$id}" params={{ id: source.id }} className={SOURCE_LINK}>
+                    {source.name}
+                  </Link>
+                ) : (
+                  <Link to="/s/$id" params={{ id: source.id }} className={SOURCE_LINK}>
+                    {source.name}
+                  </Link>
+                )}
+              </LongTitle>
+            )
           }
         >
           {kind && <span className="sr-only">{kind}: </span>}

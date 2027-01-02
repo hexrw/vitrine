@@ -1649,7 +1649,9 @@ export function TerminalsPage({
         !id && !home && 'max-md:hidden',
         // On a phone the Sessions page is the list, full width: no home pane over it.
         !id && 'phone:hidden',
-        home && 'max-md:order-first max-md:max-h-[60%] max-md:flex-none',
+        // Over the list in a narrow window, and scrolled under a line of its own.
+        home &&
+          'max-md:order-first max-md:max-h-[60%] max-md:flex-none max-md:border-(--glass-line) max-md:border-b',
         full &&
           'fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
       )}
@@ -1681,7 +1683,12 @@ export function TerminalsPage({
               data-phone-keep=""
               onBack={() => go(null, false)}
             />
-            <StateMark state={stateOf(current)} label={look.label} className="mx-1" />
+            <StateMark
+              state={stateOf(current)}
+              label={look.label}
+              // The title's button has its own room before the words: the mark stands by them.
+              className={switcherInBar ? '-mr-1 ml-1' : 'mx-1'}
+            />
             {/* On a phone the bar keeps Back, this and its one menu (app.css). */}
             <div data-phone-keep="" className="contents">
               {barRenaming === current.id ? (
