@@ -135,13 +135,16 @@ function Facts({
   return (
     <div className="mb-4 grid gap-1.5">
       <p className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-muted-foreground text-xs">
-        <span>
-          {source.readAt
-            ? TICKET_BOARD.read(ago(source.readAt, now))
-            : reading
-              ? TICKET_BOARD.reading
-              : TICKET_BOARD.neverRead}
-        </span>
+        {/* A reading that failed says below from when the tickets are. */}
+        {!problem && (
+          <span>
+            {source.readAt
+              ? TICKET_BOARD.read(ago(source.readAt, now))
+              : reading
+                ? TICKET_BOARD.reading
+                : TICKET_BOARD.neverRead}
+          </span>
+        )}
         {source.columnsFrom === 'worked' && <span>{TICKET_BOARD.workedOut}</span>}
         {source.cut && (
           <span>

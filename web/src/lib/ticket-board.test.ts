@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type {
   BoardTicket,
+  SessionCard,
   TicketBoardColumn,
   TicketBoardResponse,
   TicketBoardSource,
@@ -27,6 +28,8 @@ import {
   stepTicket,
   ticketModes,
   viewShown,
+  waitingIn,
+  waitsWords,
 } from './ticket-board';
 import { ticketMenu } from './ticket-menu';
 
@@ -206,6 +209,26 @@ describe('a long column', () => {
 });
 
 describe('the lines', () => {
+  test('what waits: what the session asks now, else what it left open, else only that it waits', () => {
+    const at = (session: Partial<SessionCard> | null, waits = true) =>
+      waitsWords({ waits, session: session as SessionCard | null });
+    const needs = { kind: 'question', text: 'Keep the old endpoint?' } as SessionCard['needs'];
+    // Open questions do not speak over the one on its screen.
+    expect(at({ status: 'waiting', needs, openQuestions: 2 })).toBe('Keep the old endpoint?');
+    expect(at({ status: 'idle', openQuestions: 1, openActions: 2 })).toBe(
+      '1 open question, 2 open action items',
+    );
+    expect(at({ status: 'busy', openQuestions: 0, systemAsks: 1 })).toBe('1 request to allow');
+    expect(at({ status: 'idle' })).toBe('Waits for you');
+    expect(at(null)).toBe('Waits for you');
+    expect(at({ status: 'waiting', needs }, false)).toBeNull();
+  });
+
+  test('a column says how many of its tickets wait', () => {
+    expect(waitingIn([ticket('#1'), ticket('#2', { waits: true })])).toBe(1);
+    expect(waitingIn([])).toBe(0);
+  });
+
   test('the counts leave out what is nought, and never say how many are done', () => {
     const counts = { todo: 12, work: 3, review: 2, done: 9, waits: 1 };
     expect(countParts(counts)).toEqual({

@@ -116,7 +116,10 @@ test('GitHub’s issues stand in the columns worked out, Jira’s in its own', a
   await expect(waiting).toContainText('Waits for you');
   await expect(column(page, 'own:To Do').locator('[data-ticket]')).toHaveCount(2);
   const progress = column(page, 'own:In Progress');
-  await expect(progress.getByRole('heading')).toHaveText(/^In Progress\s*2$/);
+  // One of its two waits, and the heading says so: it may be far down a long column.
+  await expect(progress.getByRole('heading')).toHaveAccessibleName(
+    /^In Progress 2\b.*1 waits for you$/,
+  );
   await expect(ticket(page, WORK_ITEMS.cart.key)).toContainText(`#${PULL_REQUESTS.cart.number}`);
   await expect(page.getByRole('button', { name: 'Show Done, 1' })).toBeVisible();
 
@@ -166,6 +169,7 @@ test('a source that fails says why over its last tickets, and no more once it an
     await expect(problem).toBeVisible({ timeout: 1000 });
   }).toPass();
   await expect(ticket(page, 'SHOP-77')).toBeVisible();
+  await expect(page.getByText('Read just now')).toHaveCount(0);
   // The other source is as it was.
   await page.getByRole('radio', { name: 'GitHub' }).click();
   await expect(ticket(page, RECEIPTS)).toBeVisible();
@@ -365,6 +369,11 @@ test.describe('on a phone', () => {
     expect((await start.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await start.tap();
     await expect(newSession(page).getByRole('combobox', { name: 'Ticket' })).toContainText('#31');
+    // The ticket's address is one long word: the prompt's box stays in the dialog all the same.
+    const prompt = await newSession(page)
+      .getByRole('textbox', { name: 'First prompt' })
+      .boundingBox();
+    expect((prompt?.x ?? 0) + (prompt?.width ?? 999)).toBeLessThanOrEqual(393);
     await page.keyboard.press('Escape');
     await expect(newSession(page)).toBeHidden();
 

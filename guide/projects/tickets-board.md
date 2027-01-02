@@ -25,7 +25,7 @@ With both connected, **GitHub** and **Jira** over the tickets choose whose you s
 - **Done** holds those finished in the last 14 days and starts folded. Press its name to open it.
 - **Not on the board any more** holds, for seven days, those that were deleted, were moved or left the filter.
 
-A card has the ticket's key and title, and under them its session, its pull request and its first label. An orange diamond means that the session waits for you.
+A card has the ticket's key and title, and under them its session, its pull request and its first label. An orange diamond means that the session waits for you: the list says for what, and a column's heading how many of its tickets do.
 
 Some cards say where the ticket and the work do not agree. The ticket stays in its column, for you to put right at GitHub or Jira:
 

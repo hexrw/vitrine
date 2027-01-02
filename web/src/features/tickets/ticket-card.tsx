@@ -13,13 +13,14 @@ import { StateShape } from '@/components/state-shape';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { PullRequestMark } from '@/components/work-mark';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { loadNewSessionDialog } from '@/lazy';
 import { STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
 import { TICKET_BOARD } from '@/lib/glossary-ticket-board';
 import { TICKET_SOURCES } from '@/lib/glossary-tickets';
 import { sessionName } from '@/lib/names';
-import { needsLine } from '@/lib/needs';
+import { waitsWords } from '@/lib/ticket-board';
 import { mainAction, ticketPlace } from '@/lib/ticket-menu';
 import { cn } from '@/lib/utils';
 
@@ -50,6 +51,8 @@ function TicketLink({
         href={place.url}
         target="_blank"
         rel="noopener noreferrer"
+        // The mark after a long title is cut off with it.
+        title={TICKET_BOARD.openIn(TICKET_SOURCES[ticket.source])}
         data-row-focus=""
         className={className}
       >
@@ -68,19 +71,26 @@ function TicketLink({
   );
 }
 
-/** The key, with the outside mark where the title leads to the tracker, and the title. */
+/** The key and the title, with the outside mark after it where it leads to the tracker. */
 function Words({ ticket }: { ticket: BoardTicket }): ReactNode {
   const outside = ticketPlace(ticket).at === 'tracker';
+  const title = ticket.title ?? '';
+  const cut = title.lastIndexOf(' ') + 1;
+  const [head, last] = [title.slice(0, cut), title.slice(cut)];
   return (
     <>
-      <span className="font-mono font-normal text-muted-foreground text-xs">{ticket.key}</span>
-      {outside && (
-        <ExternalLink
-          aria-hidden="true"
-          className="ml-1 inline size-3 align-[-0.0625rem] text-muted-foreground"
-        />
-      )}{' '}
-      {ticket.title}
+      <span className="font-mono font-normal text-muted-foreground text-xs">{ticket.key}</span>{' '}
+      {head}
+      {/* The mark never stands alone on a second line; a word as long as a line may still break. */}
+      <span className={cn(outside && last.length < 20 && 'whitespace-nowrap')}>
+        {last}
+        {outside && (
+          <ExternalLink
+            aria-hidden="true"
+            className="ml-1 inline size-3 align-[-0.0625rem] text-muted-foreground"
+          />
+        )}
+      </span>
       {outside && (
         <span className="sr-only"> ({TICKET_BOARD.outside(TICKET_SOURCES[ticket.source])})</span>
       )}
@@ -109,6 +119,25 @@ const markWords = (ticket: BoardTicket): string =>
 /** The first label, else the type Jira gives it; GitHub's are all issues. */
 const firstFact = (ticket: BoardTicket): string | null =>
   ticket.labels[0] ?? (ticket.source === 'jira' ? ticket.kind : null);
+
+/** When it last changed at the tracker. */
+const ChangedAt = ({
+  at,
+  now,
+  className,
+}: {
+  at: number;
+  now: number;
+  className?: string;
+}): ReactNode => (
+  <time
+    dateTime={new Date(at).toISOString()}
+    title={TICKET_BOARD.changed(ago(at, now))}
+    className={className}
+  >
+    {ago(at, now)}
+  </time>
+);
 
 const MoreSessions = ({ count }: { count: number }): ReactNode =>
   count > 0 && (
@@ -174,8 +203,15 @@ function Actions({
 const SCROLL = 'scroll-mt-[calc(var(--bar-h)+2.75rem)] scroll-mb-4 phone:scroll-mb-24';
 
 /** A ticket in a column: the look of a session's card, without a colour of its own. */
-export function TicketCard({ ticket, menu, onStart }: TicketProps): ReactNode {
+export function TicketCard({
+  ticket,
+  menu,
+  onStart,
+  now,
+}: TicketProps & { now: number }): ReactNode {
   const fact = ticket.marks.length === 0 ? firstFact(ticket) : null;
+  // A card with nothing else to say has when it last changed, so that no card ends in a blank line.
+  const plain = !fact && !ticket.session && !ticket.pullRequest && ticket.marks.length === 0;
   const state = stateWords(ticket);
   return (
     <li
@@ -193,8 +229,9 @@ export function TicketCard({ ticket, menu, onStart }: TicketProps): ReactNode {
       >
         <Words ticket={ticket} />
       </TicketLink>
-      <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
-        <span className="flex min-w-0 flex-[1_1_8rem] items-center gap-2 empty:hidden">
+      <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+        {/* What does not fit goes on a line of its own before the session's name is cut short. */}
+        <span className="flex min-w-0 max-w-full items-center gap-2 empty:hidden">
           {ticket.session && (
             <span
               className={cn('flex min-w-14 items-center gap-1', ticket.waits && 'text-waiting-ink')}
@@ -206,7 +243,8 @@ export function TicketCard({ ticket, menu, onStart }: TicketProps): ReactNode {
           )}
           <MoreSessions count={ticket.moreSessions} />
           {ticket.pullRequest && <PullRequestMark pr={ticket.pullRequest} />}
-          {fact && <span className="min-w-10 max-w-28 truncate">{fact}</span>}
+          {fact && <span className="min-w-10 truncate">{fact}</span>}
+          {plain && ticket.updatedAt !== null && <ChangedAt at={ticket.updatedAt} now={now} />}
         </span>
         {ticket.marks.length > 0 && <span className="text-foreground">{markWords(ticket)}</span>}
       </div>
@@ -228,14 +266,11 @@ export function TicketRow({
   now,
 }: TicketProps & { now: number }): ReactNode {
   const { session } = ticket;
-  const second = [
-    ticket.waits && session && needsLine(session.needs, session.waitingFor),
-    markWords(ticket),
-  ]
-    .filter(Boolean)
-    .join('. ');
+  const second = [waitsWords(ticket), markWords(ticket)].filter(Boolean).join('. ');
   const fact = firstFact(ticket);
   const state = stateWords(ticket);
+  // A phone's line has room for three words of a title: two lines of it there.
+  const phone = usePhoneLayout();
   return (
     <li
       data-ticket={ticket.ref}
@@ -244,28 +279,27 @@ export function TicketRow({
     >
       <TicketLink
         ticket={ticket}
-        className={cn(lineClass({ two: second !== '' }), 'pointer-coarse:pr-12')}
+        className={cn(lineClass({ two: second !== '' }), 'pointer-coarse:pr-12 phone:py-2')}
       >
         <Line
           mark={<SessionMark ticket={ticket} />}
+          wrap={phone}
           second={second || null}
           tone={ticket.waits ? 'waiting' : 'blocked'}
           quiet={session && `${sessionName(session)}: ${state}`}
           facts={
             <span
               // The button and the "more" button take its place at a desk, so it has their width.
-              className="flex items-center justify-end gap-2 pointer-fine:min-w-32 pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-data-[state=open]/row:opacity-0"
+              className="flex items-center justify-end gap-2 pl-3 pointer-fine:min-w-32 pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-data-[state=open]/row:opacity-0"
             >
-              {fact && <span className="max-w-32 truncate max-sm:hidden">{fact}</span>}
+              {fact && <span className="max-w-44 truncate xl:max-w-56 max-sm:hidden">{fact}</span>}
               {ticket.pullRequest && <PullRequestMark pr={ticket.pullRequest} />}
               {ticket.updatedAt !== null && (
-                <time
-                  dateTime={new Date(ticket.updatedAt).toISOString()}
-                  title={TICKET_BOARD.changed(ago(ticket.updatedAt, now))}
+                <ChangedAt
+                  at={ticket.updatedAt}
+                  now={now}
                   className="min-w-16 text-right max-sm:hidden"
-                >
-                  {ago(ticket.updatedAt, now)}
-                </time>
+                />
               )}
             </span>
           }

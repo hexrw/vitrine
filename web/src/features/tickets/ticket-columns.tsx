@@ -5,11 +5,19 @@ import type { BoardTicket } from '@shared/types';
 import { type CSSProperties, type ReactNode, useState } from 'react';
 import { COLUMN_HEADING, ColumnRail, columnsGrid, FoldColumn } from '@/components/column-parts';
 import { GROUP } from '@/components/page-group';
+import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { type ColumnMode, modesTemplate } from '@/lib/columns';
 import { TICKET_BOARD } from '@/lib/glossary-ticket-board';
 import type { TicketView } from '@/lib/route-search';
-import { narrowed, SHOWN, shownOf, startsFolded, type TicketColumn } from '@/lib/ticket-board';
+import {
+  narrowed,
+  SHOWN,
+  shownOf,
+  startsFolded,
+  type TicketColumn,
+  waitingIn,
+} from '@/lib/ticket-board';
 import { cn } from '@/lib/utils';
 import { TicketCard, type TicketProps, TicketRow } from './ticket-card';
 
@@ -72,7 +80,7 @@ export function TicketColumns({
         style={{ '--cards': `repeat(${side ? 1 : cols}, minmax(0, 1fr))` } as CSSProperties}
       >
         {tickets.map((ticket) => (
-          <TicketCard key={ticket.ref} ticket={ticket} {...props} />
+          <TicketCard key={ticket.ref} ticket={ticket} now={now} {...props} />
         ))}
       </ul>
     );
@@ -102,11 +110,26 @@ export function TicketColumns({
           );
         }
         const whole = state.whole.includes(id);
+        const waiting = waitingIn(tickets);
         return (
           <section key={id} aria-labelledby={heading} data-column={id} className="min-w-0">
-            <h2 id={heading} className={cn(COLUMN_HEADING, mode === 'empty' && 'mb-0')}>
+            <h2
+              id={heading}
+              // Over the list's rows as the other grouped lists' headings are; over cards, their edge.
+              className={cn(COLUMN_HEADING, list && 'mb-0 px-3', mode === 'empty' && 'mb-0')}
+            >
               <span className="min-w-0 truncate">{label}</span>
               <span className="fact font-normal">{tickets.length}</span>
+              {waiting > 0 && (
+                <span
+                  title={TICKET_BOARD.waits(waiting)}
+                  className="flex items-center gap-1 font-normal text-waiting-ink"
+                >
+                  <StateShape shape="waiting" />
+                  <span aria-hidden="true">{waiting}</span>
+                  <span className="sr-only">{TICKET_BOARD.waits(waiting)}</span>
+                </span>
+              )}
               {startsFolded(column) && state.opened.includes(id) && (
                 <FoldColumn
                   id={id}

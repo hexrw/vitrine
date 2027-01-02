@@ -21,6 +21,7 @@ export const TICKET_BOARD = {
   workedOut: 'Worked out from sessions and pull requests',
 
   // The line on the project's page.
+  all: 'All tickets',
   counted: {
     todo: (n: number) => `${count(n)} to do`,
     work: (n: number) => `${count(n)} in work`,
@@ -41,6 +42,12 @@ export const TICKET_BOARD = {
 
   // A card.
   waitsForYou: 'Waits for you',
+  /** What a session that asks nothing now has left open for the owner. */
+  leftOpen: {
+    questions: (n: number) => `${count(n)} open ${n === 1 ? 'question' : 'questions'}`,
+    actions: (n: number) => `${count(n)} open ${n === 1 ? 'action item' : 'action items'}`,
+    asks: (n: number) => `${count(n)} ${n === 1 ? 'request' : 'requests'} to allow`,
+  },
   moreSessions: (n: number) => `${count(n)} more`,
   moreSessionsLong: (n: number) => `${count(n)} more ${n === 1 ? 'session' : 'sessions'}`,
   /** Said after a title that leads to the tracker. */

@@ -14,6 +14,7 @@ import { type ColumnMode, modesFit } from './columns';
 import { ago } from './format';
 import { TICKET_BOARD } from './glossary-ticket-board';
 import { sessionName } from './names';
+import { needsLine } from './needs';
 import type { TicketView } from './route-search';
 import { type Direction, type GridSection, gridLocate, gridStep } from './spatial';
 
@@ -136,6 +137,26 @@ export function countParts(counts: TicketBoardCounts): { stages: string; waits: 
     stages: stages.join(', ') || TICKET_BOARD.nothingOpen,
     waits: counts.waits > 0 ? TICKET_BOARD.waits(counts.waits) : null,
   };
+}
+
+/** How many of a column's tickets wait for the owner. */
+export const waitingIn = (tickets: readonly BoardTicket[]): number =>
+  tickets.filter((t) => t.waits).length;
+
+/** What waits for the owner at a ticket: what its session asks now, else what it left open. */
+export function waitsWords({
+  waits,
+  session,
+}: Pick<BoardTicket, 'waits' | 'session'>): string | null {
+  if (!waits) return null;
+  if (session?.status === 'waiting') return needsLine(session.needs, session.waitingFor);
+  const { questions, actions, asks } = TICKET_BOARD.leftOpen;
+  const open = [
+    session?.openQuestions && questions(session.openQuestions),
+    session?.openActions && actions(session.openActions),
+    session?.systemAsks && asks(session.systemAsks),
+  ].filter(Boolean);
+  return open.join(', ') || TICKET_BOARD.waitsForYou;
 }
 
 /** "The newest 300 of 812." */

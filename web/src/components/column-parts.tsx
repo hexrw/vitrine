@@ -74,8 +74,8 @@ export function ColumnRail({
   const words = (
     <>
       {mark}
-      <span className={cn('fact font-normal', side && 'order-first')}>{count}</span>
       <span className={cn(side && '[writing-mode:vertical-rl]')}>{name}</span>
+      <span className={cn('fact font-normal', side && 'order-first')}>{count}</span>
     </>
   );
   return (

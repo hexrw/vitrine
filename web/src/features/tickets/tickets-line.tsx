@@ -59,12 +59,15 @@ export function TicketsLine({
         {TICKET_BOARD.title}
         <span className="fact font-normal">{read ? stages : TICKET_BOARD.neverRead}</span>
         {waits && (
-          <span className="flex items-center gap-1 font-normal text-waiting-ink">
+          <span className="flex items-center gap-1 font-normal text-waiting-ink text-xs">
             <StateShape shape="waiting" />
             {waits}
           </span>
         )}
-        <ChevronRight aria-hidden="true" className="ml-auto size-3.5" />
+        <span className="ml-auto flex items-center gap-1 font-normal text-xs">
+          <span className="max-sm:hidden">{TICKET_BOARD.all}</span>
+          <ChevronRight aria-hidden="true" className="size-3.5" />
+        </span>
       </Link>
     </h2>
   );
