@@ -377,6 +377,9 @@ test.describe('on a phone', () => {
       await expect(field(page)).toHaveValue('3');
       // The keys do not come up over the lines to choose from.
       await expect(words(page)).not.toBeFocused();
+      // The line right under the box, at its very top.
+      await code(4).tap({ position: { x: 40, y: 3 } });
+      await expect(field(page)).toHaveValue('3-4');
       await code(6).tap({ position: { x: 40, y: 8 } });
       await expect(field(page)).toHaveValue('3-6');
       await expect(cart.locator('tr[data-taken]')).toHaveCount(4);

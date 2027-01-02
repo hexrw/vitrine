@@ -1777,6 +1777,13 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
     cursor: pointer;
     -webkit-tap-highlight-color: var(--accent-selection);
   }
+  /*
+   * A line under a finger says so, and by that the browser takes it for something to tap: without
+   * it a tap on the line right under the comment's box was moved up onto the box and lost.
+   */
+  .diff-host [data-takes] tr[data-state="diff"]:active > td {
+    background-image: linear-gradient(var(--accent-selection), var(--accent-selection));
+  }
 }
 
 /*
