@@ -1,8 +1,8 @@
 // The heavy slot's hooks (src/core/slot.ts), loaded on their own by main.ts so a shell command
 // waits only for this module, not for the whole command:
-//   pre-tool     PreToolUse on Bash: a command on the never-run list is refused, whether the slot is
-//                on or not and whatever the session's permission mode; then, slot or no slot, what
-//                a long-living session may not do with nobody there (src/hooks/long-guard.ts); a
+//   pre-tool     PreToolUse on Bash and Monitor: a command on the never-run list is refused, whether
+//                the slot is on or not and whatever the session's permission mode; then, slot or no
+//                slot, what a long-living session may not do with nobody there (src/hooks/long-guard.ts); a
 //                light one goes through untouched (three small files, a match and, for a test run,
 //                the repository's list of heavy test files, nothing else); a heavy one is recorded
 //                when its session holds a slot, granted when a slot is free, refused with what to
@@ -11,13 +11,15 @@
 //                was recorded for it, and drops its place in the queue
 // Both fail open: whatever goes wrong goes to <data>/hooks/errors.log and the command runs.
 
+import { writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { neverRunLines } from '../core/never-run-file.ts';
 import { commandDeps, logSlotError, Slot, whoIs } from '../core/slot.ts';
 import { classify, compile, readConfig } from '../core/slot-config.ts';
 import { ASK_ENV, askGuard } from '../hooks/ask-guard.ts';
 import { longGuard, refusal } from '../hooks/long-guard.ts';
-import { neverRunLine, neverRunRefusal } from '../shared/never-run.ts';
+import { neverRunFound, neverRunRefusal } from '../shared/never-run.ts';
+import { SHELL_TOOLS } from '../shared/shell-line.ts';
 
 type Data = Record<string, unknown>;
 
@@ -37,15 +39,39 @@ const denied = (reason: string): string =>
     },
   });
 
+/** What the hook answers, and what is kept of it once that is said. */
+interface Answer {
+  text: string;
+  keep?: () => Promise<void>;
+}
+
+/**
+ * How long keeping a refusal waits for a store another process writes to. Claude Code ends a hook
+ * after 10 seconds, and a hook it ends refuses nothing.
+ */
+const KEEP_MS = 1000;
+
 /**
  * The refusal of a command on the never-run list, or null. The session's record and the Inbox are
- * written only then, by modules loaded only then; when they cannot be, it is refused all the same.
+ * written after it is said, by modules loaded only then; when they cannot be, it is refused all the
+ * same.
  */
-async function neverRun(data: Data, command: string): Promise<string | null> {
+function neverRun(data: Data, tool: string, command: string): Answer | null {
   const cwd = typeof data.cwd === 'string' ? data.cwd : null;
   const place = { home: process.env.HOME || homedir(), cwd };
-  const line = neverRunLine(command, neverRunLines(), place);
-  if (line === null) return null;
+  const found = neverRunFound(command, neverRunLines(), place);
+  if (!found) return null;
+  const { line } = found;
+  const text = denied(neverRunRefusal(found));
+  return line === null ? { text } : { text, keep: () => keepNeverRun(data, tool, command, line) };
+}
+
+async function keepNeverRun(
+  data: Data,
+  tool: string,
+  command: string,
+  line: string,
+): Promise<void> {
   try {
     if (usableId(data.session_id)) {
       const [{ open }, { hostedFor }, { tellNeverRun }] = await Promise.all([
@@ -53,26 +79,31 @@ async function neverRun(data: Data, command: string): Promise<string | null> {
         import('../core/answers.ts'),
         import('../core/refusal-notices.ts'),
       ]);
-      const db = open();
+      const db = open(undefined, KEEP_MS);
       const sessionId = data.session_id;
       const hostedId = hostedFor(db, sessionId)?.id ?? null;
-      const call = { sessionId, hostedId, tool: 'Bash', input: { command }, callId: callOf(data) };
+      const call = { sessionId, hostedId, tool, input: { command }, callId: callOf(data) };
       tellNeverRun(db, call, line);
     }
   } catch (error) {
     logSlotError('never-run', error);
   }
-  return denied(neverRunRefusal(line));
 }
 
 const callOf = (data: Data): string | null =>
   typeof data.tool_use_id === 'string' ? data.tool_use_id : null;
 
 /**
- * Keeps what one of Vitrine's guards refused (docs/blocked.md), by modules loaded only then; the
- * answer to Claude Code is the same when that fails.
+ * Keeps what one of Vitrine's guards refused (docs/blocked.md), once that is said and by modules
+ * loaded only then; the command is refused all the same when that fails.
  */
-async function keepRefusal(data: Data, command: string, guard: 'long' | 'slot', reason: string) {
+async function keepRefusal(
+  data: Data,
+  tool: string,
+  command: string,
+  guard: 'long' | 'slot',
+  reason: string,
+): Promise<void> {
   const sessionId = data.session_id;
   if (!usableId(sessionId)) return;
   try {
@@ -81,11 +112,11 @@ async function keepRefusal(data: Data, command: string, guard: 'long' | 'slot', 
       import('../core/answers.ts'),
       import('../core/blocked-notices.ts'),
     ]);
-    const db = open();
+    const db = open(undefined, KEEP_MS);
     tellBlocked(db, {
       sessionId,
       hostedId: hostedFor(db, sessionId)?.id ?? null,
-      tool: 'Bash',
+      tool,
       input: { command },
       by: 'vitrine',
       guard,
@@ -97,20 +128,35 @@ async function keepRefusal(data: Data, command: string, guard: 'long' | 'slot', 
   }
 }
 
-/** What the hook prints for Claude Code (a PreToolUse hookSpecificOutput), or null for nothing. */
-export async function preTool(data: Data): Promise<string | null> {
-  if (data.tool_name !== 'Bash') return null;
+/**
+ * What the hook answers Claude Code (a PreToolUse hookSpecificOutput), or null for nothing. `say` is
+ * given it before anything is kept of it. `only`: the never-run list alone is asked.
+ */
+export async function preTool(
+  data: Data,
+  say: (text: string) => void = () => {},
+  only = false,
+): Promise<string | null> {
+  const answer = await answerTo(data, only);
+  if (!answer) return null;
+  say(answer.text);
+  await answer.keep?.();
+  return answer.text;
+}
+
+async function answerTo(data: Data, only: boolean): Promise<Answer | null> {
+  const tool = data.tool_name;
+  if (typeof tool !== 'string' || !SHELL_TOOLS.has(tool)) return null;
   const input = data.tool_input;
   const command =
     input && typeof input === 'object' ? (input as Data).command : (undefined as unknown);
   if (typeof command !== 'string' || !command.trim()) return null;
-  const never = await neverRun(data, command);
-  if (never) return never;
+  const never = neverRun(data, tool, command);
+  if (never || only) return never;
   // Whether the slot is on or not: what a long-living session may not do with nobody there.
   const held = longGuard(data);
   if (held) {
-    await keepRefusal(data, command, 'long', held);
-    return refusal(held);
+    return { text: refusal(held), keep: () => keepRefusal(data, tool, command, 'long', held) };
   }
   const config = readConfig();
   if (!config.enabled) return null;
@@ -131,11 +177,11 @@ export async function preTool(data: Data): Promise<string | null> {
     const answer = slot.request(me, heavy, command);
     if (answer.outcome === 'held') return null;
     if (answer.outcome !== 'granted') {
-      await keepRefusal(data, command, 'slot', answer.text);
-      return denied(answer.text);
+      const { text } = answer;
+      return { text: denied(text), keep: () => keepRefusal(data, tool, command, 'slot', text) };
     }
     const out = { hookEventName: 'PreToolUse', additionalContext: answer.text };
-    return JSON.stringify({ hookSpecificOutput: out });
+    return { text: JSON.stringify({ hookSpecificOutput: out }) };
   } finally {
     slot.close();
   }
@@ -179,12 +225,15 @@ async function guardAsk(): Promise<void> {
 /** `vitrine hook pre-tool|session-end`: reads the event's JSON on stdin; never fails the command. */
 export async function runSlotHook(event: string): Promise<void> {
   if (process.env[ASK_ENV]) return event === 'pre-tool' ? guardAsk() : undefined;
-  if (process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;
+  // A session's own environment may hold these too: the never-run list is asked in any.
+  const only = Boolean(process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]);
+  if (only && event !== 'pre-tool') return;
   try {
     const raw = await Bun.stdin.text();
     const data: unknown = raw.trim() ? JSON.parse(raw) : {};
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
     if (event === 'pre-tool' && (data as Data).tool_name === 'AskUserQuestion') {
+      if (only) return;
       // Claude Code's own question tool: refused while questionToolOnly is on (docs/questions.md).
       const [{ open }, { getSettings }, { askDenial }] = await Promise.all([
         import('../core/db.ts'),
@@ -195,8 +244,8 @@ export async function runSlotHook(event: string): Promise<void> {
       return;
     }
     if (event === 'pre-tool') {
-      const out = await preTool(data as Data);
-      if (out) process.stdout.write(`${out}\n`);
+      // At once: what comes after it may wait, and a stream is written only when nothing does.
+      await preTool(data as Data, (out) => writeSync(1, `${out}\n`), only);
     } else if (event === 'session-end') await sessionEnd(data as Data);
   } catch (error) {
     logSlotError(event, error);

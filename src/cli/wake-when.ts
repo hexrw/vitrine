@@ -34,7 +34,7 @@ import {
 } from '../core/wake-when.ts';
 import { call } from '../daemon/client.ts';
 import { baseName, parseShell, unwrap } from '../hooks/shell.ts';
-import { neverRunLine } from '../shared/never-run.ts';
+import { neverRunFound } from '../shared/never-run.ts';
 import type { AppSettings } from '../shared/types.ts';
 import { parseDuration, parseWhen } from '../shared/when.ts';
 import { die, type Input } from './args.ts';
@@ -144,11 +144,15 @@ export function checkRefusal(
   cwd: string,
   never: readonly string[],
 ): string | null {
-  const barred = neverRunLine(command, neverRunLines(), {
+  const barred = neverRunFound(command, neverRunLines(), {
     home: process.env.HOME || homedir(),
     cwd,
   });
-  if (barred) return `it is on the never-run list (“${barred}”), which holds for every session`;
+  if (barred?.line === null) {
+    return 'it is nested too deep to be held against the never-run list: write it in simpler parts';
+  }
+  if (barred)
+    return `it is on the never-run list (“${barred.line}”), which holds for every session`;
   const held = neverOf({ tool: 'Bash', input: { command }, cwd }, never);
   if (held) return `it ${held}, which Vitrine never runs by itself`;
   if (parseShell(command).some((c) => baseName(unwrap(c.argv).argv[0] ?? '') === 'claude')) {

@@ -80,6 +80,7 @@ describe('with nobody there', () => {
   test('another session, another tool, no file: nothing is held back', () => {
     expect(longGuard(bash('gh pr merge 12', 'another'), NOW)).toBeNull();
     expect(longGuard({ ...bash('gh pr merge 12'), tool_name: 'Read' }, NOW)).toBeNull();
+    expect(longGuard({ ...bash('gh pr merge 12'), tool_name: 'Monitor' }, NOW)).not.toBeNull();
     rmSync(guardFile());
     expect(longGuard(bash('gh pr merge 12'), NOW)).toBeNull();
   });
@@ -105,6 +106,75 @@ describe('which commands it knows', () => {
     expect(what('VITRINE_SLOT=light npm run deploy')).toBe('deploy');
     expect(what('git push origin +fix')).toBe('force-push');
     expect(what('git push origin HEAD:main')).toBe('merge');
+  });
+
+  /** Each way to write one of them, and what is written nearly the same and is none. */
+  const FORMS: [string, LongMay, string][] = [
+    ['vitrine vault run shop -- gh pr merge 12', 'merge', 'vitrine vault find gh pr merge'],
+    ['./scripts/with-lock gh pr merge 12', 'merge', './scripts/with-lock gh pr view 12'],
+    ['gh -R example/shop pr merge 12', 'merge', 'gh -R example/shop pr view 12'],
+    ['git push -uf origin fix', 'force-push', 'git push -u origin fix'],
+    ['git push --force-with-lease=fix origin fix', 'force-push', 'git push --follow-tags'],
+    ['git push -d origin fix', 'delete', 'git push --dry-run origin fix'],
+    ['git push origin :fix', 'delete', 'git push origin fix:next'],
+    ['git branch -fd fix', 'delete', 'git branch -f fix main'],
+    ['git branch --delete --force fix', 'delete', 'git branch --delete fix'],
+    ['cd .. && rm -rf other', 'delete', 'cd src && rm -rf old'],
+    ['rm -rf "../my notes"', 'delete', 'rm -rf "my notes"'],
+    [
+      'gh api repos/example/shop/issues/12/comments -f body=Done',
+      'people',
+      'gh api repos/example/shop/issues/12/comments',
+    ],
+    [
+      'gh api -X POST repos/example/shop/issues/12/comments --input note.json',
+      'people',
+      'gh api -X GET repos/example/shop/issues/12/comments -f per_page=5',
+    ],
+  ];
+  test.each(FORMS)('%s', (command, held, other) => {
+    expect([command, what(command)]).toEqual([command, held]);
+    expect([other, what(other)]).toEqual([other, null]);
+  });
+
+  test('a push that names no branch goes where the folder is', () => {
+    const shop = join(root, 'shop');
+    mkdirSync(join(shop, '.git'), { recursive: true });
+    mkdirSync(join(shop, 'src'), { recursive: true });
+    const on = (branch: string) =>
+      writeFileSync(join(shop, '.git', 'HEAD'), `ref: refs/heads/${branch}\n`);
+    const push = (command: string, cwd = shop) => guarded(command, { cwd });
+    on('main');
+    expect(push('git push')).toBe('merge');
+    expect(push('git push origin HEAD', join(shop, 'src'))).toBe('merge');
+    expect(push('cd shop && git push -u origin', root)).toBe('merge');
+    for (const other of [
+      'git push --tags',
+      'git push --dry-run',
+      'git push origin fix',
+      'git pull',
+    ]) {
+      expect([other, push(other)]).toEqual([other, null]);
+    }
+    on('fix');
+    expect(push('git push')).toBeNull();
+    expect(push('git push origin HEAD')).toBeNull();
+  });
+
+  test('a command that cannot be read to its end is held back, and soon', () => {
+    const many = Array.from({ length: 32 }, (_, i) => i).join(' ');
+    const start = performance.now();
+    expect(what(`gh pr merge 12; for i in ${many}; do ${'$A/x '.repeat(96)}$i; done`)).toBe(
+      'merge',
+    );
+    const deep = '$('.repeat(50);
+    expect(what(deep)).toBe('unread');
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(longGuard(bash(deep), NOW)).toContain('Write it in simpler parts');
+    // Nothing is held back from a session that may do all of it.
+    ticked(...REFUSED.map(([w]) => w));
+    expect(longGuard(bash(deep), NOW)).toBeNull();
+    expect(what(`git add ${'src/some/folder/file-name.ts '.repeat(30_000)}`)).toBeNull();
   });
 
   test('the project’s own deploy, as the owner wrote it', () => {
@@ -161,7 +231,7 @@ describe('the file and the hook', () => {
       );
     hook('AskUserQuestion');
     expect(guardInstalled(settings)).toBe(false);
-    hook('Bash|AskUserQuestion');
+    hook('Bash|Monitor|AskUserQuestion');
     expect(guardInstalled(settings)).toBe(true);
   });
 

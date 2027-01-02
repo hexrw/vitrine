@@ -1254,8 +1254,8 @@ const BUSY_MS = 15_000;
  * within a read, where it answers "database is locked" at once instead of waiting busy_timeout, so
  * that two processes switching the same store cannot wait for each other: asked again here.
  */
-function useWal(sqlite: Database): void {
-  const until = Date.now() + BUSY_MS;
+function useWal(sqlite: Database, busyMs: number): void {
+  const until = Date.now() + busyMs;
   for (;;) {
     try {
       sqlite.exec('PRAGMA journal_mode = WAL');
@@ -1268,13 +1268,14 @@ function useWal(sqlite: Database): void {
   }
 }
 
-export function open(path = dbPath()): Db {
+/** `busyMs`: how long a statement waits for another process, for a caller who cannot wait as long. */
+export function open(path = dbPath(), busyMs = BUSY_MS): Db {
   makeDataFolder();
   mkdirSync(filesDir(), { recursive: true });
   const sqlite = new Database(path, { create: true });
   // The wait first: every statement after it, the switch to WAL included, may meet another process.
-  sqlite.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
-  useWal(sqlite);
+  sqlite.exec(`PRAGMA busy_timeout = ${busyMs}`);
+  useWal(sqlite, busyMs);
   const db = connect(sqlite);
   migrate(db);
   sqlite.exec('PRAGMA foreign_keys = ON');

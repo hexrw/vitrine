@@ -37,7 +37,7 @@ export function tellNeverRun(db: Db, call: Refused, line: string, now = Date.now
     },
     { now, once: true },
   );
-  const why = { by: 'vitrine', guard: 'never-run', reason: neverRunRefusal(line) } as const;
+  const why = { by: 'vitrine', guard: 'never-run', reason: neverRunRefusal({ line }) } as const;
   tellBlocked(db, { ...call, ...why }, undefined, now);
 }
 

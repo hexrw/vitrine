@@ -425,6 +425,7 @@ describe('what may not be a check', () => {
     expect(checkRefusal('kubectl get pods', HOME, ['kubectl'])).toContain('kubectl');
     // The list no session may run anything of, whatever its permission mode.
     expect(checkRefusal('csrutil disable', HOME, [])).toContain('never-run list');
+    expect(checkRefusal('$('.repeat(50), HOME, [])).toContain('nested too deep');
     expect(checkRefusal('curl -fsS https://example.com/health', HOME, [])).toBeNull();
     expect(checkRefusal('grep -q claude notes.md', HOME, [])).toBeNull();
   });

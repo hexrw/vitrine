@@ -8,6 +8,12 @@
 // them runs. Kept free of imports: the hook before every shell command loads it, and so does the
 // Settings page.
 
+/**
+ * Claude Code's tools that run a line of a shell like this one, which the hook before a command is
+ * called for: each has it in `command`.
+ */
+export const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'Monitor']);
+
 /** One simple command: its words, and what here-documents and here-strings feed to its input. */
 export interface SimpleCommand {
   words: string[];
@@ -16,12 +22,44 @@ export interface SimpleCommand {
 
 /** A simple command as `readLine` gives it: with what its place in the line says. */
 export interface PlacedCommand extends SimpleCommand {
+  /** Which of its words had quotes: a variable in any other is split into words by the shell. */
+  quoted: readonly boolean[];
   /** The command whose output a pipe gives it, or null. */
   from: PlacedCommand | null;
   /** The commands whose output stands in its words (`$(...)`, backticks, `<(...)`). */
   within: PlacedCommand[];
   /** The subshells it runs in, the outermost first: a `cd` in one ends with it. */
   scope: readonly number[];
+}
+
+/**
+ * How much of one line may still be read, in characters. A command counts each time it is read, once
+ * for each value of a loop's variable and once more behind a wrapper, and takes as much as a long
+ * line does however short it is. All of it is read in a second or two. The longest command a system
+ * starts is a million characters, and a loop of 32 values over a script of a thousand lines takes a
+ * third of this. Without a bound a short line can be one that is read for minutes, and a hook that
+ * does not answer in ten seconds is not asked.
+ */
+export interface Room {
+  left: number;
+}
+export const newRoom = (): Room => ({ left: 32_000_000 });
+
+/** A line that needs more room than it has. */
+export class TooLong extends Error {}
+
+/** Takes room for what is about to be read. */
+export function take(room: Room, characters: number): void {
+  room.left -= characters;
+  if (room.left < 0) throw new TooLong('a line too long to be read');
+}
+
+/** The same for a command's words; the command itself costs something too. */
+export function takeWords(room: Room, words: readonly string[]): void {
+  take(
+    room,
+    words.reduce((sum, word) => sum + word.length + 8, 256),
+  );
 }
 
 /**
@@ -39,8 +77,12 @@ export const unmark = (word: string): string =>
 /** What a command substitution leaves in a word: its output, unknown when the line is read. */
 export const SUBSTITUTED = '$_';
 
-/** Substitutions nested deeper than this are skipped over, their commands not read. */
+/** Substitutions and arrays nested deeper than this are skipped over, their commands not read. */
 const MAX_DEPTH = 8;
+/** Parentheses in parentheses past this many are read as one subshell. */
+const MAX_SUBSHELLS = 100;
+/** No `((...))` a person writes is longer; what is not closed by then is read as commands. */
+const MAX_ARITHMETIC = 2000;
 
 /** What the next word is: a word of the command, a redirection's file, a here-doc's delimiter... */
 type Next = 'word' | 'file' | 'heredoc' | 'heredoc-tabs' | 'herestring';
@@ -78,23 +120,34 @@ interface Sink {
   marks: boolean;
   /** Subshells met so far: each has a number of its own. */
   scopes: number;
+  /** Called for what is nested too deep to be read. */
+  tooDeep: () => void;
 }
 
-function readInto(line: string, marks: boolean): PlacedCommand[] {
-  const out: Sink = { list: [], marks, scopes: 0 };
+const ignored = () => {};
+
+function readInto(line: string, marks: boolean, tooDeep = ignored): PlacedCommand[] {
+  const out: Sink = { list: [], marks, scopes: 0, tooDeep };
   new Reader(line, 0, out, []).read(0, false);
   return out.list;
+}
+
+/** Adds to a list that may be longer than a call takes arguments. */
+function append<T>(list: T[], more: Iterable<T>): void {
+  for (const one of more) list.push(one);
 }
 
 /** The simple commands of a shell line, in the order the shell meets them. */
 export const simpleCommands = (line: string): SimpleCommand[] =>
   readInto(line, false).map(({ words, input }) => ({ words, input }));
 
-/** The same with each command's place in the line. */
-export const placedCommands = (line: string): PlacedCommand[] => readInto(line, false);
+/** The same with each command's place in the line. `tooDeep`: called when a part was not read. */
+export const placedCommands = (line: string, tooDeep?: () => void): PlacedCommand[] =>
+  readInto(line, false, tooDeep);
 
 /** And with what was quoted marked (`unmark`). */
-export const readLine = (line: string): PlacedCommand[] => readInto(line, true);
+export const readLine = (line: string, tooDeep?: () => void): PlacedCommand[] =>
+  readInto(line, true, tooDeep);
 
 /** Past the parentheses that open at `at + 1`, without reading what they hold. */
 function pastParens(src: string, at: number): number {
@@ -110,6 +163,62 @@ function pastParens(src: string, at: number): number {
   return src.length;
 }
 
+/**
+ * Past the `((...))` that starts at `at`: arithmetic, where `<<` and `#` are no redirection and no
+ * comment. Null when the parentheses do not close together: a subshell in a subshell then.
+ */
+function pastArithmetic(src: string, at: number): number | null {
+  let level = 0;
+  const limit = Math.min(src.length, at + MAX_ARITHMETIC);
+  for (let i = at; i < limit; i++) {
+    const ch = src.charAt(i);
+    if (ch === '(') level++;
+    else if (ch === ')' && --level === 1) return src.charAt(i + 1) === ')' ? i + 2 : null;
+  }
+  return null;
+}
+
+/** What a backslash and a letter stand for in `$'...'`. */
+const ESCAPES: Readonly<Record<string, string>> = {
+  a: '\x07',
+  b: '\b',
+  e: '\x1b',
+  E: '\x1b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t',
+  v: '\v',
+};
+const NUMBERED = /x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}/y;
+
+/** The text of a `$'...'` whose quote is at `at`, its escapes read, and where it ends. */
+function dollarQuoted(src: string, at: number): [string, number] {
+  let text = '';
+  let i = at + 1;
+  while (i < src.length && src.charAt(i) !== "'") {
+    if (src.charAt(i) !== '\\') {
+      text += src.charAt(i++);
+      continue;
+    }
+    const after = src.charAt(i + 1);
+    NUMBERED.lastIndex = i + 1;
+    const number = NUMBERED.exec(src)?.[0];
+    if (number === undefined) {
+      text += ESCAPES[after] ?? (/[\\'"?]/.test(after) ? after : `\\${after}`);
+      i += 2;
+      continue;
+    }
+    const code = /^[0-7]/.test(number) ? parseInt(number, 8) : parseInt(number.slice(1), 16);
+    text += code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    i += 1 + number.length;
+  }
+  return [text, Math.min(i + 1, src.length)];
+}
+
+/** A `${...}` outside quotes, with no quote, expansion or line break in it: one piece of a word. */
+const EXPANSION = /\$\{[^{}"'`$\\\n]*\}/y;
+
 /** Past the `$(...)` (or `<(...)`, `>(...)`) that starts at `at`; its commands go to `out`. */
 function substitution(
   src: string,
@@ -118,8 +227,12 @@ function substitution(
   out: Sink,
   scope: readonly number[],
 ): number {
-  // `$((...))` is arithmetic: no command in it.
-  if (src.startsWith('$((', at) || depth >= MAX_DEPTH) return pastParens(src, at);
+  const arithmetic = src.startsWith('$((', at) ? pastArithmetic(src, at + 1) : null;
+  if (arithmetic !== null) return arithmetic;
+  if (depth >= MAX_DEPTH) {
+    out.tooDeep();
+    return pastParens(src, at);
+  }
   return new Reader(src, depth + 1, out, [...scope, ++out.scopes]).read(at + 2, true);
 }
 
@@ -136,6 +249,7 @@ function backticks(
   // Inside backticks a backslash quotes only `, $ and \.
   const inner = src.slice(at + 1, end).replace(/\\([`$\\])/g, '$1');
   if (depth < MAX_DEPTH) new Reader(inner, depth + 1, out, [...scope, ++out.scopes]).read(0, false);
+  else out.tooDeep();
   return Math.min(end + 1, src.length);
 }
 
@@ -183,6 +297,7 @@ function expand(
 /** Reads one level of a line: the top, or the inside of one `$(...)`. */
 class Reader {
   private words: string[] = [];
+  private quotes: boolean[] = [];
   private input: string[] = [];
   /** The word being read; null between words. */
   private word: string | null = null;
@@ -211,7 +326,7 @@ class Reader {
   private holds<T>(read: () => T): T {
     const before = this.out.list.length;
     const got = read();
-    this.within.push(...this.out.list.slice(before));
+    append(this.within, this.out.list.slice(before));
     return got;
   }
 
@@ -257,8 +372,17 @@ class Reader {
         const at = i;
         i = this.holds(() => substitution(src, at, this.depth, this.out, this.scope));
         this.add(SUBSTITUTED);
-      } else if (ch === '$' && (after === "'" || after === '"')) {
-        i++; // $'...' and $"...": quoted text
+      } else if (ch === '$' && after === "'") {
+        const [text, end] = dollarQuoted(src, i + 1);
+        this.add(this.literal(text), true);
+        i = end;
+      } else if (ch === '$' && after === '"') {
+        i++; // $"...": quoted text
+      } else if (ch === '$' && after === '{') {
+        EXPANSION.lastIndex = i;
+        const whole = EXPANSION.exec(src)?.[0] ?? ch;
+        this.add(whole);
+        i += whole.length;
       } else if (ch === '#' && this.word === null) {
         // A comment, to the end of the line.
         const end = src.indexOf('\n', i);
@@ -272,16 +396,19 @@ class Reader {
       } else if (ch === '(' && !this.quoted && /^\w+\+?=$/.test(this.word ?? '')) {
         i = this.array(i);
       } else if (ch === '(') {
+        const arithmetic = after === '(' && this.mayStart() ? pastArithmetic(src, i) : null;
+        if (arithmetic !== null) {
+          i = arithmetic;
+          continue;
+        }
         this.endCommand();
-        parens++;
-        this.scope = [...this.scope, ++this.out.scopes];
+        if (++parens <= MAX_SUBSHELLS) this.scope = [...this.scope, ++this.out.scopes];
         i++;
       } else if (ch === ')') {
         this.endCommand();
         i++;
         if (parens > 0) {
-          parens--;
-          this.scope = this.scope.slice(0, -1);
+          if (parens-- <= MAX_SUBSHELLS) this.scope = this.scope.slice(0, -1);
         } else if (closes) return i;
       } else {
         this.add(ch);
@@ -297,12 +424,19 @@ class Reader {
    * substitutions. They stand in the word with a space between them. Gives where they end.
    */
   private array(at: number): number {
-    const inner: Sink = { list: [], marks: this.out.marks, scopes: this.out.scopes };
+    if (this.depth >= MAX_DEPTH) {
+      this.out.tooDeep();
+      return pastParens(this.src, at - 1);
+    }
+    const inner: Sink = { ...this.out, list: [] };
     const end = new Reader(this.src, this.depth + 1, inner, this.scope).read(at + 1, true);
     this.out.scopes = inner.scopes;
     const run = new Set(inner.list.flatMap((command) => command.within));
-    this.out.list.push(...inner.list.filter((command) => run.has(command)));
-    this.within.push(...run);
+    append(
+      this.out.list,
+      inner.list.filter((command) => run.has(command)),
+    );
+    append(this.within, run);
     const words = inner.list.filter((command) => !run.has(command)).flatMap((c) => c.words);
     this.add(words.join(' '));
     return end;
@@ -311,6 +445,11 @@ class Reader {
   private add(text: string, quoted = false): void {
     this.word = (this.word ?? '') + text;
     if (quoted) this.quoted = true;
+  }
+
+  /** Whether the next word is where a command stands: no word before it but the shell's own. */
+  private mayStart(): boolean {
+    return this.word === null && this.words.every((w) => RESERVED.has(w) || w === 'for');
   }
 
   private literal(text: string): string {
@@ -324,9 +463,10 @@ class Reader {
       const tabs = this.next === 'heredoc-tabs';
       this.pending.push({ delimiter: word, quoted: this.quoted, tabs, input: this.input });
     } else if (this.next === 'herestring') {
-      this.input.push(word);
+      this.input.push(unmark(word));
     } else if (this.next === 'word') {
       this.words.push(word);
+      this.quotes.push(this.quoted);
     } // a redirection's file is not a word of the command
     this.word = null;
     this.quoted = false;
@@ -339,6 +479,7 @@ class Reader {
     if (this.words.length > 0) {
       const command: PlacedCommand = {
         words: this.words,
+        quoted: this.quotes,
         input: this.input,
         from: this.piped ? this.last : null,
         within: this.within,
@@ -349,6 +490,7 @@ class Reader {
       this.piped = false;
     }
     this.words = [];
+    this.quotes = [];
     this.input = [];
     this.within = [];
   }
@@ -517,6 +659,17 @@ const VALUED = new Map<string, readonly string[]>([
 
 const nameOf = (word: string | undefined): string => (word ?? '').replace(/^.*\//, '');
 
+/** Whether the next word is an option's value: `-u` of `sudo -u me`, and `-iu` of `sudo -iu me`. */
+function takesNext(wrapper: string, option: string): boolean {
+  const valued = VALUED.get(wrapper);
+  if (!valued) return false;
+  if (valued.includes(option)) return true;
+  if (!/^-\w{2,}$/.test(option)) return false;
+  // Of letters together the first with a value has the rest of the word, or the next one.
+  const first = [...option].findIndex((letter) => valued.includes(`-${letter}`));
+  return first === option.length - 1;
+}
+
 /**
  * Drops what stands before the command that runs: leading `VAR=value` words, reserved words,
  * `function name`, wrappers (by name or by path: `/usr/bin/env`), their options and those options'
@@ -527,15 +680,15 @@ export function dropLeading(words: readonly string[]): string[] {
   let wrapper = '';
   let own = 0;
   let i = 0;
+  const pastDashes = (at: number): number => {
+    const dashes = words.indexOf('--', at);
+    return dashes > 0 && dashes + 1 < words.length ? dashes + 1 : 0;
+  };
   const wraps = (name: string, at: number) => {
+    const dashes = AFTER_DASHES.has(name) ? pastDashes(at) : 0;
     wrapper = name;
-    own = OWN_WORDS.get(name) ?? 0;
-    i = at;
-    const dashes = AFTER_DASHES.has(name) ? words.indexOf('--', at) : -1;
-    if (dashes > 0 && dashes + 1 < words.length) {
-      i = dashes + 1;
-      own = 0;
-    }
+    own = dashes ? 0 : (OWN_WORDS.get(name) ?? 0);
+    i = dashes || at;
   };
   while (i < words.length) {
     const first = words[i] ?? '';
@@ -545,13 +698,21 @@ export function dropLeading(words: readonly string[]): string[] {
     else if (first === 'function' && more) i += 2;
     else if (WRAPPERS.has(name)) wraps(name, i + 1);
     else if (ONLY_ASKS.get(wrapper)?.includes(first)) return [];
-    else if (first.startsWith('-')) i += VALUED.get(wrapper)?.includes(first) ? 2 : 1;
+    else if (first.startsWith('-')) i += takesNext(wrapper, first) ? 2 : 1;
     else if (own > 0 && more) {
       own--;
       i++;
     } else if (more && MORE_WRAPPERS.has(name)) wraps(name, i + 1);
     else if (i + 2 < words.length && RUNS.get(name)?.includes(words[i + 1] ?? ''))
       wraps(name, i + 2);
+    // `vitrine vault run --env TOKEN=shop.token -- npm publish`: Vitrine's own.
+    else if (name === 'vitrine' && words[i + 1] === 'vault' && words[i + 2] === 'run') {
+      const command = pastDashes(i + 3);
+      if (!command) break;
+      wrapper = '';
+      own = 0;
+      i = command;
+    }
     // `timeout 600 ...`, `nvm exec v20.1 ...`
     else if (more && /^v?\d+(\.\d+)*[smhd]?$/.test(first)) i++;
     else break;
@@ -565,6 +726,11 @@ const RUNS_TEXT = new Set(
 );
 /** Those of them, and npx, whose `-c` is followed by one. */
 const TEXT_OPTION = new Set(['flock', 'npx', 'runuser', 'script', 'su']);
+/** What tmux runs or types a line with; to its other commands one is a name or a message. */
+const TMUX_RUNS =
+  /^(send(-keys)?|new(-session|-window)?|neww|split(-window|w)|respawn(-pane|-window|p|w)|run(-shell)?|(display-)?popup|if(-shell)?|pipe(-pane|p))$/;
+/** Wrappers looked at before a command: nobody writes more. */
+const MAX_WRAPPERS = 64;
 
 /**
  * The command lines the program of a simple command, or a wrapper before it, is given as one word:
@@ -572,12 +738,14 @@ const TEXT_OPTION = new Set(['flock', 'npx', 'runuser', 'script', 'su']);
  * shell itself is given is `shellRun`'s.
  */
 export function textsOf(words: readonly string[]): string[] {
-  const program = words.length - dropLeading(words).length;
+  const program = Math.min(words.length - dropLeading(words).length, MAX_WRAPPERS);
   for (let i = 0; i <= program && i < words.length; i++) {
     const word = words[i] ?? '';
     if (/^\w+=/.test(word)) continue;
     const name = nameOf(word);
+    if (name !== 'env' && !RUNS_TEXT.has(name) && !TEXT_OPTION.has(name)) continue;
     const rest = words.slice(i + 1);
+    if (name === 'tmux' && !rest.some((w) => TMUX_RUNS.test(w))) return [];
     if (name === 'env') {
       const at = rest.findIndex((w) => /^(-S|--split-string)/.test(w));
       if (at < 0) continue;

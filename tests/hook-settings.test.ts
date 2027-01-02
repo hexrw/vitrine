@@ -503,7 +503,7 @@ describe('the heavy slot’s hooks', () => {
 }
 `;
 
-  test('in only with slot: PreToolUse on Bash and SessionEnd, beside the user’s own', () => {
+  test('in only with slot: PreToolUse on the shell tools and SessionEnd, beside the user’s own', () => {
     const on = installHooks(MINE, BIN, { slot: true });
     expect(installedHooks(on)).toEqual([
       'SessionStart',
