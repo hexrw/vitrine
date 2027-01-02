@@ -143,13 +143,14 @@ export function ownerGuard(
     if (strict && peer === null) return { error: NOT_TOLD, status: NOT_TOLD_STATUS };
     const eachTime = strict || (EACH_TIME.has(path) && (path === TERMINAL_PATH || !isRead(method)));
     const find = eachTime ? findSession : remembered;
-    let session: string | null = null;
+    /** The session the last look found behind the request. */
+    const behind: { session: string | null } = { session: null };
     /** Who asks; `untold` when that failed: no answer, or one that says a caller still here is gone. */
     const look = async (at: PeerAddress | null) => {
       const seen: { said?: Awaited<ReturnType<FindSession>> } = {};
       const by = await tracedFrom(req, at, async (far) => {
         seen.said = await find(far);
-        if (seen.said && seen.said !== 'gone') session = seen.said.sessionId;
+        if (seen.said && seen.said !== 'gone') behind.session = seen.said.sessionId;
         return seen.said;
       });
       if (by !== null || at === null) return by;
@@ -172,6 +173,7 @@ export function ownerGuard(
     }
     if (fromPage(req)) return { error: toPage(why), status: 403 };
     // A page's may have been the owner's own click; a command's was the session's.
+    const { session } = behind;
     if (session !== null && !isRead(method)) refused?.(session, `${method} ${path}`, why);
     return { error: why, status: 403 };
   };
