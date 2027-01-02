@@ -2,7 +2,7 @@
 // how many sessions it has, and at the right how many wait for the person. Nothing of it lies on
 // another, whatever the name's length and however little of the region is in the window. Pure: who
 // draws says how wide words are (features/map/map-canvas.ts). docs/map.md.
-import { REGION_PAD } from '@shared/map-layout';
+import { REGION_HEAD, REGION_PAD } from '@shared/map-layout';
 import type { MapRegion } from './scene';
 
 /** A name cut to fewer letters than this hardly says which it is: its number makes room. */
@@ -12,6 +12,8 @@ const ROOMY_FROM = 0.28;
 export const HEAD_DOT = 8;
 /** The sign of a team, in place of the dot where there is room: as on its heading in the list. */
 export const HEAD_SIGN = 14;
+/** From this zoom on a head is as high as a line of text, and the sign is no smudge. */
+const SIGN_FROM = 16 / REGION_HEAD;
 export const HEAD_WAITS = 8;
 
 /** Words with their left and right edge. */
@@ -55,7 +57,7 @@ export function headOf(
   }
   const roomy = zoom >= ROOMY_FROM;
   // What waits comes first: the mark before it stood on the dot of a region's corner.
-  const sign = r.kind === 'team' && roomy ? HEAD_SIGN : HEAD_DOT;
+  const sign = r.kind === 'team' && zoom >= SIGN_FROM ? HEAD_SIGN : HEAD_DOT;
   const dot =
     (r.kind === 'team' || roomy) && start + sign <= end ? { x: start, end: start + sign } : null;
   const x = dot ? dot.end + 6 : start;

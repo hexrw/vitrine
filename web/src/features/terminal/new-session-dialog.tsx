@@ -305,7 +305,7 @@ export function NewSessionDialog({
         // Everything between the title and the actions scrolls; the actions stay at the foot.
         // Held by its top at a desk, so New and Resume, and what opens in them, do not move it. On a
         // phone it is the whole screen; its Close stands level with the title on each.
-        className="grouped-float flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-(--group-ground) p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 max-sm:top-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] [&>[data-slot=dialog-close]]:top-[1.3125rem] pointer-coarse:[&>[data-slot=dialog-close]]:top-[0.4375rem] max-sm:pointer-coarse:[&>[data-slot=dialog-close]]:top-[calc(env(safe-area-inset-top)+0.1875rem)] pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
+        className="grouped-float flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-(--group-ground) p-0 sm:top-[12dvh] sm:max-h-[84dvh] sm:max-w-[40rem] sm:translate-y-0 max-sm:top-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:left-0 max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] [&>[data-slot=dialog-close]]:top-[1.3125rem] pointer-coarse:[&>[data-slot=dialog-close]]:top-[0.4375rem] max-sm:pointer-coarse:[&>[data-slot=dialog-close]]:top-[calc(env(safe-area-inset-top)+0.1875rem)] pointer-coarse:[&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:grid pointer-coarse:[&>[data-slot=dialog-close]]:size-11 pointer-coarse:[&>[data-slot=dialog-close]]:place-items-center"
       >
         {/* Its title stays over what scrolls, so nothing passes under the Close beside it. */}
         <DialogHeader className="shrink-0 px-5 pt-5 pb-3 max-sm:px-4 max-sm:pt-4">
@@ -1418,7 +1418,12 @@ function WhereFact({
       <RowName>{TERMINAL.where}</RowName>
       <span className={ROW_VALUE}>
         <Icon aria-hidden="true" className="size-3.5" />
-        {path ? <PathText path={path} /> : <span className="min-w-0 truncate">{words}</span>}
+        {/* Open, its choices say the path under it. */}
+        {path && !open ? (
+          <PathText path={path} />
+        ) : (
+          <span className="min-w-0 truncate">{words}</span>
+        )}
       </span>
       <ChevronRight
         aria-hidden="true"

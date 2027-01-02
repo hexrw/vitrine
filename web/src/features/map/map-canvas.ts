@@ -47,6 +47,8 @@ export interface Drawing {
   lit: ReadonlySet<string> | null;
   /** The word for a team that is held. */
   paused: string;
+  /** And for who leads a team. */
+  lead: string;
   /** A card says how long ago something was done in it. */
   now: number;
   /** Cards have the margin and the room they have from near. */
@@ -199,8 +201,8 @@ function people(ctx: Ctx, x: number, y: number): void {
   ctx.arc(x + 5, top + 4, 2.4, 0, Math.PI * 2);
   ctx.moveTo(x + 0.9, top + 12.6);
   ctx.arc(x + 5, top + 12.6, 4.1, Math.PI, 0);
-  ctx.moveTo(x + 9, top + 1.7);
-  ctx.arc(x + 8.6, top + 4, 2.4, -1.4, 1.4);
+  ctx.moveTo(x + 9.6, top + 1.7);
+  ctx.arc(x + 9.2, top + 4, 2.4, -1.4, 1.4);
   ctx.moveTo(x + 10.8, top + 9);
   ctx.arc(x + 9, top + 12.6, 4.1, -1.1, 0);
   ctx.stroke();
@@ -292,7 +294,8 @@ function head(
   if (!facts) return;
   ctx.font = fonts.facts;
   ctx.fillStyle = paint.soft;
-  ctx.fillText(facts.text, facts.x, y);
+  // On the name's own line: the middles of two sizes of letters are not level.
+  ctx.fillText(facts.text, facts.x, y + (size - 12) * 0.35);
 }
 
 /** In a tile's upper corner; of one that is its mark alone, round that mark. */
@@ -566,7 +569,7 @@ function badge(ctx: Ctx, { paint, picked }: Drawing, n: MapNode, c: Point, k: nu
  * each where the card has it, so that a region does not turn into another thing as a hand lifts it.
  */
 function cardPicture(ctx: Ctx, d: Drawing, n: MapNode, at: Rect, zoom: number): void {
-  const { paint } = d;
+  const { paint, lead } = d;
   // The card is laid out at a text step, and drawn so much larger than that.
   const step = textStep(zoom);
   const k = zoom / step;
@@ -588,8 +591,12 @@ function cardPicture(ctx: Ctx, d: Drawing, n: MapNode, at: Rect, zoom: number): 
   ctx.textAlign = 'right';
   ctx.fillStyle = paint.soft;
   ctx.fillText(age, right, top);
-  const end = right - (age ? ctx.measureText(age).width + 4 * k : 0);
+  let end = right - (age ? ctx.measureText(age).width + 4 * k : 0);
   mark(ctx, paint, n.shape, { x: end - 5 * k, y: top }, 8 * k);
+  if (roomy && n.lead) {
+    ctx.fillText(lead, end - 14 * k, top);
+    end -= ctx.measureText(lead).width + 4 * k;
+  }
   // With room the title stands beside its mark, else under it.
   const [x, y, line] = roomy ? [left + 24 * k, top, 18 * k] : [left, top + 21 * k, 16 * k];
   const room = (roomy ? end - 16 * k : right) - x;

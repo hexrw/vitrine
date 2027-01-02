@@ -74,7 +74,7 @@ export function readPaint(at: HTMLElement): Paint {
     // The colour alone of what the app's floating things cast.
     shadow: /^rgba?\([^)]*\)/.exec(style.boxShadow)?.[0] ?? 'transparent',
     icon: each((name) => `var(--icon-${name})`),
-    tile: each((name) => `color-mix(in srgb, var(--icon-${name}) 12%, var(--session-card))`),
+    tile: each((name) => `color-mix(in srgb, var(--icon-${name}) 16%, var(--session-card))`),
     tint: each(
       (name) =>
         `color-mix(in srgb, var(--icon-${name}) var(--session-tint-rest), var(--session-card))`,

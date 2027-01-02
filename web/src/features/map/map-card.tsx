@@ -138,7 +138,12 @@ export const MapCard = memo(function MapCard({
   const prompt = node.session?.firstPrompt?.trim();
   const first = prompt && (
     // Whole lines only: what stands over and under it may leave room for half a one.
-    <p className="mt-1 line-clamp-5 max-h-[round(down,100%-0.25rem,1rem)] border-border border-l-2 pl-2 text-muted-foreground text-xs leading-4">
+    <p
+      className={cn(
+        'mt-1 line-clamp-5 max-h-[round(down,100%-0.25rem,1rem)] text-muted-foreground text-xs leading-4',
+        roomy && 'pl-[calc(var(--session-icon)+0.375rem)]',
+      )}
+    >
       {prompt}
     </p>
   );
@@ -172,7 +177,7 @@ export const MapCard = memo(function MapCard({
       className={cn(
         'text-xs leading-4',
         live ? 'line-clamp-2 min-w-0 flex-1' : '',
-        !live && (near ? 'line-clamp-4' : two ? 'line-clamp-2' : 'line-clamp-1'),
+        !live && (near ? 'line-clamp-4' : two ? 'line-clamp-2' : 'line-clamp-1 break-all'),
         // Under the title, not under the icon.
         roomy && !live && 'pl-[calc(var(--session-icon)+0.375rem)]',
         TONE[said.tone],
@@ -242,6 +247,7 @@ export const MapCard = memo(function MapCard({
           <CardButtons node={node} shows={preview.t} chosen={chosen} acts={acts} />
         )}
         <span className="flex h-[1.125rem] shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
+          {roomy && node.lead && <span>{MAP.lead}</span>}
           <LongMark long={node.long} />
           <StateShape shape={node.shape} />
           {wide >= 140 && <span>{shortAgo(node.at, now)}</span>}
@@ -401,7 +407,6 @@ const Placed = memo(function Placed({
   const preview = usePreview(previews, near ? (node.session?.id ?? null) : null);
   const facts = near
     ? [
-        node.lead ? MAP.lead : null,
         node.project,
         ...(node.session?.tickets ?? []).slice(1, 3),
         ...relationsInWords(scene, node.key),

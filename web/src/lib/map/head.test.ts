@@ -84,6 +84,8 @@ test('a team has its sign where there is room, and its dot from far', () => {
     return dot && dot.end - dot.x;
   };
   expect([wide(0.5, 'team'), wide(0.5, 'project')]).toEqual([HEAD_SIGN, HEAD_DOT]);
+  // All of a map of fifty shows at about 20 %.
+  expect([wide(0.2, 'team'), wide(0.2, 'project')]).toEqual([HEAD_SIGN, null]);
   expect([wide(0.12, 'team'), wide(0.12, 'project')]).toEqual([HEAD_DOT, null]);
 });
 

@@ -79,7 +79,8 @@ export function Field({
 
 /** A path in one line: where it is too long its beginning is cut, never the folder it names. */
 export function PathText({ path }: { path: string }) {
-  const at = path.lastIndexOf('/') + 1;
+  // The stroke goes with the folder: beside a beginning that is cut the two read as one name.
+  const at = Math.max(0, path.lastIndexOf('/'));
   return (
     <span className="flex min-w-0">
       <span className="min-w-0 truncate">{path.slice(0, at)}</span>

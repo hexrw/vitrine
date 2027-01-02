@@ -23,6 +23,9 @@ const SMALL = {
   '--chat-gutter': 'calc(var(--session-icon) + 0.375rem)',
 } as CSSProperties;
 
+/** In a sheet what is said begins under the title too, which is 28 px in from the icon. */
+const ALONE = { '--chat-gutter': '1.75rem' } as CSSProperties;
+
 /** What Claude did is quieter here than what it says. */
 const QUIET = { '--foreground': 'var(--muted-foreground)' } as CSSProperties;
 
@@ -61,7 +64,7 @@ export default function MapPreview({
       ref={room}
       inert
       data-map-preview={preview.t}
-      style={alone ? undefined : SMALL}
+      style={alone ? ALONE : SMALL}
       className={cn(
         'flex size-full flex-col justify-end overflow-hidden [&_[data-call-opens]]:hidden [&_button]:min-h-5 [&_button]:pr-0',
         cut && '[mask-image:linear-gradient(to_bottom,transparent_0.625rem,#000_1.75rem)]',
