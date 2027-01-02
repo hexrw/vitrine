@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { type Point, type WheelIntent, wheelIntent, wheelPan, wheelZoomFactor } from '@/lib/zoom';
 import type { MapCamera } from './map-camera';
 import { type Carried, type Drawing, drawMap, drawOver, headAt, strips } from './map-canvas';
+import { onMarks } from './map-icon';
 import { onColours, type Paint, readPaint } from './map-paint';
 import type { MapView } from './use-map-view';
 
@@ -116,6 +117,8 @@ export function MapStage({
     if (layer.current) layer.current.style.transform = layerAt(camera.now, view.step);
     camera.redraw();
   });
+  // A session's icon or letter that was still on its way as its tile was drawn.
+  useEffect(() => onMarks(() => camera.redraw()), [camera]);
 
   useLayoutEffect(() => {
     const el = stage.current;
