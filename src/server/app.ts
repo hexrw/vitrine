@@ -70,6 +70,7 @@ import {
   saveSources,
   sourcePlan,
 } from '../core/ticket-sources.ts';
+import { TicketReader } from '../core/tickets/read.ts';
 import { inParts, part } from '../core/timed.ts';
 import {
   bringBackTodo,
@@ -177,6 +178,7 @@ import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './setti
 import { skillRoutes } from './skill-routes.ts';
 import { suggestionRoutes } from './suggestion-routes.ts';
 import { appInstalled, type SystemRouteOptions, systemRoutes } from './system-routes.ts';
+import { ticketBoardRoutes } from './ticket-board-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
 import { type WorktreeRouteOptions, worktreeRoutes } from './worktree-routes.ts';
 
@@ -326,6 +328,8 @@ export interface AppOptions {
   hub: ChangeHub;
   /** Where GitHub's login is found for a project's ticket sources; the machine's by default. */
   credentials?: Credentials;
+  /** Reads a project's tickets from GitHub and Jira (src/core/tickets/read.ts); one is made when not given. */
+  tickets?: TicketReader;
   /** How the session behind a connection is found (the Inbox's marks); tests hand their own. */
   findSession?: FindSession;
   /** The built UI; defaults to web/dist. */
@@ -637,6 +641,7 @@ export function createApp({
   loadLog,
   icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false }),
   credentials,
+  tickets = new TicketReader(credentials ? { credentials } : {}),
   planLimits,
   awake,
   machine = new MachineReader(),
@@ -1218,6 +1223,9 @@ export function createApp({
     saveSources(db, id, settings);
     return c.json((await ticketSources(id)) satisfies ProjectTicketSourcesResponse | null);
   });
+
+  // Its tickets by status, as last read and read anew (ticket-board-routes.ts).
+  ticketBoardRoutes(app, db, { reader: tickets, notify: () => hub.notify() });
 
   app.get('/api/work-items', (c) =>
     c.json({

@@ -2814,3 +2814,50 @@ describe('upgrading to sessions marked as run through the Agent SDK', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to the board of a project’s tickets', () => {
+  // The tickets as last read, how each reading went, and the ticket a session was started for
+  // (src/core/tickets/), one step of new tables alone.
+  const SCHEMA = 71;
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('board_tickets'));
+  const TABLES = [
+    ['board_tickets', schema.boardTickets],
+    ['board_reads', schema.boardReads],
+    ['start_tickets', schema.startTickets],
+  ] as const;
+
+  test('the step has its place and makes only its three tables', () => {
+    expect(STEP).toBe(SCHEMA - 1);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(3);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, a second run keeps what they hold, a project takes its own', () => {
+    const path = join(HOME, 'before-ticket-board.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name]) => `DROP TABLE ${name};`).join(' ')} PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', 'shop', 1, 1);
+       INSERT INTO board_tickets (project_id, source, ref, key) VALUES ('p', 'jira', 'PRJ-12', 'PRJ-12');
+       INSERT INTO board_reads (project_id, source, problem) VALUES ('p', 'jira', 'not reached');
+       INSERT INTO start_tickets (hosted_id, key) VALUES ('h-1', '#12');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    const all = (table: string) => again.sqlite.query(`SELECT * FROM ${table}`).all();
+    expect(all('board_tickets')).toMatchObject([{ key: 'PRJ-12', place: 0, gone_at: null }]);
+    expect(all('board_reads')).toMatchObject([{ problem: 'not reached', cut: 0, statuses: null }]);
+    expect(all('start_tickets')).toMatchObject([{ key: '#12', given_at: null }]);
+    again.sqlite.exec("DELETE FROM projects WHERE id = 'p'");
+    expect([all('board_tickets'), all('board_reads')]).toEqual([[], []]);
+    again.sqlite.close();
+  });
+});

@@ -12,7 +12,8 @@ import { capRefusal, runningNow, sessionCaps } from '../../core/session-cap.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { createWorktree } from '../../core/start.ts';
-import { newSessionPrompt } from '../../core/ticket-start.ts';
+import { newSessionPrompt, ticketOf } from '../../core/ticket-start.ts';
+import { keepStartTicket } from '../../core/tickets/start-ticket.ts';
 import { archiveSessions, putToSleep } from '../../daemon/archive.ts';
 import { call, hello, promptSender } from '../../daemon/client.ts';
 import { socketPath } from '../../daemon/paths.ts';
@@ -157,6 +158,7 @@ export function daemonActs(
         },
         opts,
       );
+      keepStartTicket(db, session.id, ticketOf(db, input.ticket ?? null));
       if (input.trust && backing === 'terminal') {
         watchTrust(db, session.id, true, opts).catch((error: unknown) =>
           console.warn(

@@ -14,6 +14,7 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | `/t/$ticket` | A ticket, by key | `routes/work-routes.tsx`, `features/ticket/` |
 | `/w/$id` | A work item | `routes/work-routes.tsx`, `features/work/` |
 | `/projects`, `/p/$id` | Projects, one project | `routes/work-routes.tsx`, `features/projects/` |
+| `/p/$id/tickets?source=&view=&q=` | A project's tickets by status ([tickets-board.md](tickets-board.md)) | `routes/tickets-route.tsx`, `features/tickets/` |
 | `/sessions/{-$id}` | The hosted sessions and their terminals (`/terminals/...` redirects here); with none open, the home pane ("The home pane"); `?new` opens New session, `?pane=terminal` or `chat` shows that view of the open session (then the address forgets it) | `routes/terminals-route.tsx`, `features/terminal/` |
 | `/team/$id` | A team: its goal, its sessions with what each was asked and says of its work, those blocked or waiting first, who was in it; an ended one can be brought back ([teams.md](teams.md)) | `routes/team-route.tsx`, `features/team/` |
 | `/map` | The Map: every session at its own place, by team, project and computer, with lines between them; `at` is where one looks, `to` a session to fly to ([map.md](map.md)) | `routes/map-route.tsx`, `features/map/` |

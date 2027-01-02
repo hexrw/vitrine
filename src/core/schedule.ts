@@ -3,6 +3,7 @@
 // and its prompt cache (the context rule), what a due entry does at a tick, how late counts, the
 // clock's gaps, and the marker a wake-up's prompt begins with. The store is schedule-store.ts, the
 // command src/cli/wake.ts, the clock src/server/scheduler.ts. Nothing here reads a file or the store.
+import type { TicketFacts } from '../shared/ticket-start.ts';
 import type { AppSettings } from '../shared/types.ts';
 import { DEFAULT_LIFETIME, ONE_HOUR } from './cache.ts';
 import { CACHE_WRITE_1H, CACHE_WRITE_5M, priceOf } from './prices.ts';
@@ -138,6 +139,8 @@ export interface HeldStart {
   backing: 'terminal' | 'chat';
   /** Whether it joins its starter's team (src/core/teams.ts, JoinAsk); absent: as the setting says. */
   team?: 'own' | 'none' | null;
+  /** The ticket it is for (src/core/tickets/start-ticket.ts); absent from one held by an older build. */
+  ticket?: TicketFacts | null;
 }
 
 /** A wake-up's id: w- and eight hex digits. */

@@ -114,6 +114,8 @@ export const MOVE_COLUMNS: Readonly<Record<string, MoveWord>> = {
   'team_messages.from_hosted_id': 'stays',
   // Each computer has a map of its own.
   'map_places.hosted_id': 'stays',
+  // Given to the session by now: its ticket goes along with its own row.
+  'start_tickets.hosted_id': 'stays',
   // What was done on this computer.
   'compact_reminders.session_id': 'stays',
   'compact_requests.session_id': 'stays',

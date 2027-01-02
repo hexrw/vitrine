@@ -65,7 +65,8 @@ import {
   teamHolds,
   teamRules,
 } from '../core/teams.ts';
-import { newSessionPrompt } from '../core/ticket-start.ts';
+import { newSessionPrompt, ticketOf } from '../core/ticket-start.ts';
+import { keepStartTicket } from '../core/tickets/start-ticket.ts';
 import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '../daemon/client.ts';
@@ -487,10 +488,11 @@ async function newCommand(input: Input): Promise<void> {
   // A ticket named and no --prompt: its first prompt, made as the create route makes it.
   const typed = input.str('prompt') ?? null;
   const resume = input.str('resume') ?? null;
+  const ticket = input.str('ticket')?.trim() || null;
   const prompt = newSessionPrompt(open(), {
     typed,
     resume,
-    ticket: input.str('ticket')?.trim() || null,
+    ticket,
     start: !input.flag('no-start'),
   });
   const long = longWanted(input, settings.longDefault === true);
@@ -504,6 +506,7 @@ async function newCommand(input: Input): Promise<void> {
     model,
     backing,
     team: team.join,
+    ticket: ticketOf(open(), ticket),
   });
   const askedAt = Date.now();
   const session = await daemon(() =>
@@ -519,6 +522,7 @@ async function newCommand(input: Input): Promise<void> {
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
   );
+  keepStartTicket(open(), session.id, ticketOf(open(), ticket));
   const started = getHosted(open(), session.id);
   if (input.flag('carry-on')) setLimitSwitch(open(), session.id, true);
   if (started) sentFirst(open(), started, prompt, askedAt);

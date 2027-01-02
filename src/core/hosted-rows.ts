@@ -14,6 +14,7 @@ import { sessionAhead } from './calls.ts';
 import { hookPointFile, sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
+import { parseWorkItemUrl } from './forge.ts';
 import { continuedIn, handoffTimes } from './fresh.ts';
 import { getHosted, withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
@@ -35,6 +36,7 @@ import { readLive } from './sessions.ts';
 import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
 import { teamPlaces, teamRules } from './teams.ts';
+import { startTicketsOf } from './tickets/start-ticket.ts';
 import { part } from './timed.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
 import { overlapsWith } from './worktree-overlaps.ts';
@@ -370,6 +372,12 @@ export function withBoardFacts(
     sessions.map((s) => s.id),
   );
 
+  // The ticket each was started for: shown until its Claude session has it as its own.
+  const startedFor = startTicketsOf(
+    db,
+    sessions.map((s) => s.id),
+  );
+
   const long = longMarks(db, now);
   // What a resting session said last: its transcript's end, read once per turn (last-turn.ts).
   const sayWords = settings.sessionLastWords !== false;
@@ -384,6 +392,7 @@ export function withBoardFacts(
     const row = s.claudeSessionId ? boardRow.get(s.claudeSessionId) : undefined;
     const ref = s.claudeSessionId ? refs.get(s.claudeSessionId) : undefined;
     const project = (row?.projectId ? projects.get(row.projectId) : undefined) ?? holding(s.cwd);
+    const started = startedFor.get(s.id);
     const main = ref?.pullRequests[0];
     let pullRequest: PullRequestRef | null = null;
     if (main) {
@@ -427,9 +436,12 @@ export function withBoardFacts(
           ? startOf(promptOf.get(s.claudeSessionId))
           : null,
       tickets: uniqueKeys([
-        row?.ticket,
+        started?.givenAt === null ? started.key : null,
+        // One set by its address is called by its key, as on its page.
+        parseWorkItemUrl(row?.ticket)?.key ?? row?.ticket,
         ...(ref?.workItems ?? []).map((w) => w.key),
-        deriveTicket(s.title, s.cwd),
+        // Started for a ticket, its name and folder say nothing more: issue-12 is #12, no ISSUE-12.
+        started ? null : deriveTicket(s.title, s.cwd),
       ]),
       pullRequest,
       activeAt,

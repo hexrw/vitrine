@@ -1,6 +1,8 @@
 // The Ticket field's search: each provider against its fake (GitHub's GraphQL answers, a small
 // Jira server on this machine), what a project searches by default and as set, and that one
-// source's trouble comes back in words without stopping the other. Nothing reaches the network.
+// source's trouble comes back in words without stopping the other; and the same two sources read for
+// the board of a project's tickets (docs/tickets-board.md; tests/ticket-board.test.ts has the rest).
+// Nothing reaches the network.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +14,8 @@ import { jiraJql, jiraKey, jiraWords } from '../src/core/providers/jira-search.t
 import * as t from '../src/core/schema.ts';
 import { TicketSearch } from '../src/core/ticket-search.ts';
 import { parseSources, saveSources, sourcePlan } from '../src/core/ticket-sources.ts';
+import { ticketBoard } from '../src/core/tickets/board.ts';
+import { TicketReader } from '../src/core/tickets/read.ts';
 import { STUB_TOKEN, stubGitHub } from './github-stub.ts';
 import { type FakeJira, startFakeJira } from './jira-stub.ts';
 
@@ -396,5 +400,188 @@ describe('the search layer', () => {
     ]);
     expect(broken?.problem).toBe(`Jira at ${jira.host} had a problem (HTTP 500).`);
     expect(fine?.hits.length).toBe(2);
+  });
+});
+
+describe('the board of a project’s tickets, read from both sources', () => {
+  /** In hours, as the stubs count. */
+  const DAY = 24;
+  let at = Date.now();
+  let tracker: FakeJira;
+  // 120 open issues: two pages of GitHub's hundred.
+  const repository = stubGitHub({
+    login: 'me',
+    repositories: [],
+    now: at,
+    issues: [
+      ...Array.from({ length: 120 }, (_, i) => ({
+        owner: 'example',
+        name: 'shop',
+        number: 100 + i,
+        title: `Open issue ${i}`,
+        updatedHoursAgo: 1 + i,
+        labels: i === 0 ? ['bug', 'export'] : [],
+      })),
+      {
+        owner: 'example',
+        name: 'shop',
+        number: 7,
+        title: 'A pull request',
+        pull: true,
+        updatedHoursAgo: 1,
+      },
+      {
+        owner: 'example',
+        name: 'shop',
+        number: 20,
+        title: 'Closed this week',
+        state: 'CLOSED',
+        updatedHoursAgo: 2 * DAY,
+      },
+      {
+        owner: 'example',
+        name: 'shop',
+        number: 21,
+        title: 'Closed long ago, commented on today',
+        state: 'CLOSED',
+        updatedHoursAgo: 3,
+        closedHoursAgo: 40 * DAY,
+      },
+    ],
+  });
+  const reader = new TicketReader({
+    credentials: githubLogin,
+    githubFetch: repository.fetch,
+    jiraSites: () => [{ ...site, base: tracker.url, host: tracker.host }],
+    now: () => at,
+  });
+
+  /** Reads what is due and answers the board; a minute later each time, so that all is due. */
+  async function read() {
+    at += 60_000;
+    const plan = reader.plan(db, SHOP);
+    if (!plan) throw new Error('no plan');
+    await reader.read(db, SHOP, plan);
+    const board = ticketBoard(db, SHOP, plan, at);
+    if (!board) throw new Error('no board');
+    return board;
+  }
+  const keys = (board: Awaited<ReturnType<typeof read>>, source: string, column: string) =>
+    board.tickets.filter((x) => x.source === source && x.column === column).map((x) => x.key);
+  const problems = (board: Awaited<ReturnType<typeof read>>) =>
+    board.sources.map((s) => [s.source, s.problem]);
+
+  beforeAll(() => {
+    tracker = startFakeJira({
+      email: EMAIL,
+      token: JIRA_TOKEN,
+      now: at,
+      issues: [
+        ...[1, 2, 3, 4, 5].map((n) => ({
+          key: `PRJ-${n}`,
+          summary: `Story ${n}`,
+          updatedHoursAgo: n,
+        })),
+        {
+          key: 'PRJ-6',
+          summary: 'In review',
+          status: 'Code review',
+          category: 'indeterminate' as const,
+        },
+        {
+          key: 'PRJ-7',
+          summary: 'Finished this week',
+          status: 'Done',
+          category: 'done' as const,
+          categoryHoursAgo: 3 * DAY,
+        },
+        {
+          key: 'PRJ-8',
+          summary: 'Finished long ago, commented on today',
+          status: 'Done',
+          category: 'done' as const,
+          updatedHoursAgo: 2,
+          categoryHoursAgo: 30 * DAY,
+        },
+        { key: 'OPS-9', summary: 'Another project’s' },
+      ],
+    });
+    // Fewer a page than asked for, as Jira may.
+    tracker.pageMax = 2;
+  });
+  afterAll(() => tracker.stop());
+
+  test('every page of both is read, and what was finished long ago is left out', async () => {
+    const board = await read();
+    expect(problems(board)).toEqual([
+      ['github', null],
+      ['jira', null],
+    ]);
+    expect(keys(board, 'github', 'worked:todo')).toEqual(
+      Array.from({ length: 120 }, (_, i) => `#${100 + i}`),
+    );
+    expect(keys(board, 'github', 'worked:done')).toEqual(['#20']);
+    expect(board.tickets.find((x) => x.key === '#100')?.labels).toEqual(['bug', 'export']);
+    expect(keys(board, 'jira', 'own:To Do')).toEqual(['PRJ-1', 'PRJ-2', 'PRJ-3', 'PRJ-4', 'PRJ-5']);
+    expect(keys(board, 'jira', 'own:Code review')).toEqual(['PRJ-6']);
+    expect(keys(board, 'jira', 'own:Done')).toEqual(['PRJ-7']);
+    expect(board.sources.map((s) => s.cut)).toEqual([null, null]);
+    // Six open ones at two a page, then one page of the finished.
+    expect(tracker.requests.map((r) => [r.jql, r.login])).toEqual([
+      ...Array(3).fill(['project = "PRJ" AND statusCategory != Done ORDER BY updated DESC', true]),
+      [
+        'project = "PRJ" AND statusCategory = Done AND statusCategoryChangedDate >= -14d ORDER BY updated DESC',
+        true,
+      ],
+    ]);
+    expect(repository.requests.length).toBe(3);
+    expect(JSON.stringify(board)).not.toContain(JIRA_TOKEN);
+  });
+
+  test('a source that fails keeps its tickets and says why; the other is read', async () => {
+    const before = await read();
+    tracker.fail = '500';
+    try {
+      const board = await read();
+      expect(problems(board)).toEqual([
+        ['github', null],
+        ['jira', `Jira at ${tracker.host} had a problem (HTTP 500).`],
+      ]);
+      expect(board.tickets).toEqual(before.tickets);
+      const [github, jiraSource] = board.sources;
+      expect((github?.readAt ?? 0) - (jiraSource?.readAt ?? 0)).toBe(60_000);
+    } finally {
+      tracker.fail = null;
+    }
+    expect(problems(await read())).toEqual([
+      ['github', null],
+      ['jira', null],
+    ]);
+  });
+
+  test('GitHub’s data with an error beside it is a failure: nothing is gone by it', async () => {
+    for (const fail of ['401', '500', 'partial'] as const) {
+      repository.fail = fail;
+      try {
+        const board = await read();
+        expect(board.sources[0]?.problem).toMatch(/GitHub/);
+        expect(board.sources[1]?.problem).toBeNull();
+        expect(keys(board, 'github', 'worked:todo').length).toBe(120);
+        expect(board.tickets.some((x) => x.column === 'gone')).toBe(false);
+        expect(JSON.stringify(board)).not.toContain(STUB_TOKEN);
+      } finally {
+        repository.fail = null;
+      }
+    }
+  });
+
+  test('read a moment ago, neither is asked again', async () => {
+    await read();
+    const asked = [tracker.requests.length, repository.requests.length];
+    at += 10_000;
+    const plan = reader.plan(db, SHOP);
+    if (!plan) throw new Error('no plan');
+    expect(await reader.read(db, SHOP, plan)).toBe(false);
+    expect([tracker.requests.length, repository.requests.length]).toEqual(asked);
   });
 });

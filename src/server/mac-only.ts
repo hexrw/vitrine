@@ -122,6 +122,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // Prune now spends the owner's usage on a prune batch (src/server/improve/routes.ts).
   ['all', '/api/improve/rules'],
   ['all', '/api/improve/prune'],
+  // A project's tickets by status: on this computer alone for now, and asking GitHub and Jira for them
+  // uses the owner's logins (src/server/ticket-board-routes.ts).
+  ['GET', '/api/projects/:id/tickets'],
+  ['POST', '/api/projects/:id/tickets/read'],
   // Removing for good cannot be undone: archived sessions with all Vitrine holds of them, and a
   // work item (src/core/removal.ts). The preview too, so a device is never offered the step. The
   // trash's own two as well: moving an item there and putting it back stay a device's.

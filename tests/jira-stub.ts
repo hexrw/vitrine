@@ -2,33 +2,32 @@
 // HTTP server on this machine answering the three REST v3 calls Vitrine makes, shaped as Jira
 // Cloud's documentation shows them (developer.atlassian.com, Jira REST v3):
 //   GET /rest/api/3/myself                 who the login is (401 for any other login)
-//   GET /rest/api/3/search/jql?jql=&fields=&maxResults=
+//   GET /rest/api/3/search/jql?jql=&fields=&maxResults=&nextPageToken=
 //                                          issues for a JQL of the forms Vitrine sends:
 //                                          project = "KEY" or (filter), then text ~ "words*" or
-//                                          statusCategory != Done, ORDER BY updated DESC
+//                                          statusCategory != Done, or statusCategory = Done AND
+//                                          statusCategoryChangedDate >= -14d, ORDER BY updated DESC;
+//                                          at most `pageMax` a page (Jira may give fewer than
+//                                          asked), with isLast, and nextPageToken on every page but
+//                                          the last. It never says how many there are
 //   GET /rest/api/3/issue/{key}?fields=    one issue; 404 with Jira's message when there is none
 // Every request is recorded with whether it carried the login. `fail` makes the next answers
 // fail: 401 (a wrong login), 500, or slow (answers after `slowMs`). A search whose words include
 // "boom" answers 500, so a page can show one source failing beside another.
 
-export interface FakeIssue {
-  key: string;
-  summary: string;
-  /** Jira's status name and its category key: new, indeterminate or done. */
-  status?: string;
-  category?: 'new' | 'indeterminate' | 'done';
-  type?: string;
-  /** Hours since it was last updated. */
-  updatedHoursAgo?: number;
-}
+import type { FakeIssue, FakeJiraFail } from './jira-issue.ts';
+
+export type { FakeIssue };
 
 export interface FakeJira {
   /** http://127.0.0.1:<port> */
   url: string;
   host: string;
   requests: { path: string; jql: string | null; login: boolean; auth: string | null }[];
-  fail: '401' | '500' | 'slow' | null;
+  fail: FakeJiraFail;
   slowMs: number;
+  /** At most this many issues a page, whatever is asked for. */
+  pageMax: number;
   stop(): void;
 }
 
@@ -73,6 +72,7 @@ export function startFakeJira({
     requests: [],
     fail: null,
     slowMs: 1000,
+    pageMax: 100,
     stop: () => server.stop(true),
   };
   const server = Bun.serve({
@@ -114,13 +114,29 @@ export function startFakeJira({
           .filter(Boolean);
         if (words.includes('boom')) return json({ errorMessages: ['Internal server error'] }, 500);
         const open = /statusCategory != Done/.test(jql);
+        const finished = /statusCategory = Done/.test(jql);
+        const days = /statusCategoryChangedDate >= -(\d+)d/.exec(jql)?.[1];
+        const changed = (i: FakeIssue) => i.categoryHoursAgo ?? i.updatedHoursAgo ?? 1;
         const found = issues
           .filter((i) => !project || i.key.startsWith(`${project}-`))
           .filter((i) => !open || i.category !== 'done')
+          .filter((i) => !finished || i.category === 'done')
+          .filter((i) => !days || changed(i) <= Number(days) * 24)
           .filter((i) => words.every((w) => i.summary.toLowerCase().includes(w)))
           .sort((a, b) => (a.updatedHoursAgo ?? 1) - (b.updatedHoursAgo ?? 1));
-        const max = Number(u.searchParams.get('maxResults') ?? 50);
-        return json({ issues: found.slice(0, max).map(issue), isLast: true });
+        const max = Math.min(Number(u.searchParams.get('maxResults') ?? 50), fake.pageMax);
+        const token = u.searchParams.get('nextPageToken');
+        const start = token === null ? 0 : Number(/^page-(\d+)$/.exec(token)?.[1] ?? Number.NaN);
+        if (!Number.isFinite(start)) {
+          return json({ errorMessages: ['The provided next page token is invalid.'] }, 400);
+        }
+        const end = start + max;
+        const isLast = end >= found.length;
+        return json({
+          issues: found.slice(start, end).map(issue),
+          isLast,
+          ...(isLast ? {} : { nextPageToken: `page-${end}` }),
+        });
       }
       return json({ errorMessages: ['Not found'] }, 404);
     },

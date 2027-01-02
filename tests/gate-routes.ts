@@ -166,6 +166,7 @@ export const SESSION_READS: readonly string[] = [
   '/api/projects',
   '/api/projects/:id',
   '/api/projects/:id/ticket-sources',
+  '/api/projects/:id/tickets',
   '/api/projects/:id/sections',
   '/api/work-items',
   '/api/work-items/:id',

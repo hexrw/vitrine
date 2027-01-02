@@ -173,6 +173,10 @@ export const NO_SESSION_WORKTREES = refusal(
   'removes a worktree, makes one again or sets a project’s setup command',
   'ask them to, on the project’s page; vitrine worktrees shows which can go',
 );
+export const NO_SESSION_ASKS_TRACKERS = refusal(
+  'has GitHub and Jira asked for a project’s tickets here',
+  'what was last read of them is open to you (GET /api/projects/:id/tickets), and your own tools read a ticket at its tracker',
+);
 export const NO_SESSION_ACTS = refusal(
   'does this here, on the page',
   'ask them to, or use the vitrine command where it has one for it (vitrine --help), which records it as yours',
@@ -397,6 +401,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', '/api/providers/sync'],
     ['POST', '/api/usage/limits/forget'],
   ),
+  // Its tickets read anew, which asks GitHub and Jira with the owner's logins.
+  ...owner(NO_SESSION_ASKS_TRACKERS, ['POST', '/api/projects/:id/tickets/read']),
   ...owner(NO_SESSION_WORKTREES, ['writes', '/api/worktrees/*']),
   ...owner(
     NO_SESSION_REMOVES,

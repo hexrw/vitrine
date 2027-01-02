@@ -74,7 +74,8 @@ import {
   teamsShown,
 } from '../core/teams.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
-import { newSessionPrompt } from '../core/ticket-start.ts';
+import { newSessionPrompt, ticketOf } from '../core/ticket-start.ts';
+import { keepStartTicket } from '../core/tickets/start-ticket.ts';
 import { inParts, part, timed } from '../core/timed.ts';
 import type { FindSession } from '../core/vault/caller.ts';
 import { recordUse } from '../core/vault/uses.ts';
@@ -897,6 +898,8 @@ export class TerminalBridge {
         },
         opts,
       );
+      // The ticket named is the session's own from here on, whatever its name or folder read as.
+      keepStartTicket(db, session.id, ticketOf(db, body.ticket));
       if (team) addStarted(db, team, session.id, prompt, settings);
       if (typeof body.limitCarryOn === 'boolean') {
         setLimitSwitch(db, session.id, body.limitCarryOn);

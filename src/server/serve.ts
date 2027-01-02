@@ -52,6 +52,7 @@ import { fileVitrineSuggestions, proposeRepeatedLessons } from '../core/suggesti
 import { ProviderSync } from '../core/sync.ts';
 import { settle } from '../core/system-requests.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
+import { TicketReader } from '../core/tickets/read.ts';
 import { setPartSink, setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
 import { accountBehind, type FindAccount, type FindSession } from '../core/vault/caller.ts';
@@ -483,6 +484,7 @@ export function serve({
     worktrees: { heavy: () => slot.get(false)?.state().holds ?? [] },
     map: () => map,
     ...(github?.credentials ? { credentials: github.credentials } : {}),
+    tickets: new TicketReader({ credentials: github?.credentials, githubFetch: github?.fetch }),
   });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
   // hear through the hub when a starting session's dialog comes or goes.

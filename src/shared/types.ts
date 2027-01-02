@@ -3128,6 +3128,103 @@ export interface ProjectTicketSourcesResponse {
   sites?: { host: string; account: string | null }[];
 }
 
+// ------------------------------------------------------- a project's tickets
+//
+// GET /api/projects/:id/tickets answers a TicketBoardResponse: the tickets as last read, without
+// asking any tracker. POST /api/projects/:id/tickets/read asks the trackers now and answers the
+// same (docs/tickets-board.md). Vitrine keeps no status of its own: a column is the tracker's own
+// status, or, where it has only open and closed, worked out from sessions and pull requests.
+
+/** Where a column stands, whatever its name: to do, in work, in review, done, not there any more. */
+export type TicketStage = 'todo' | 'work' | 'review' | 'done' | 'gone';
+
+/** What does not fit together between the tracker and what Vitrine knows; the ticket stays where it is. */
+export type TicketMark =
+  /** The ticket is closed and a pull request of it is still open. */
+  | 'closed-pull-open'
+  /** Its pull request is merged, none is open, and the ticket is not closed. */
+  | 'merged-ticket-open'
+  /** In work, and none of its sessions has done anything for three days. */
+  | 'quiet';
+
+export interface TicketBoardColumn {
+  /** `worked:<stage>` for one worked out, `own:<status>` for the tracker's own, `gone`. */
+  id: string;
+  /** The tracker's own name; null for one worked out and for `gone` (the page has the words). */
+  name: string | null;
+  stage: TicketStage;
+}
+
+/** One source of the board and how its last reading went. */
+export interface TicketBoardSource {
+  source: TicketSourceName;
+  /** What is read, in words: example/shop on GitHub. */
+  label: string | null;
+  /** own: the tracker's statuses; worked: worked out from sessions and pull requests. */
+  columnsFrom: 'own' | 'worked';
+  /** In the order they stand; one without tickets is there too where the source always has it. */
+  columns: TicketBoardColumn[];
+  /** When the tickets were last read; null: never. */
+  readAt: number | null;
+  /** Why the last reading failed, in words; its tickets are then those of `readAt`. */
+  problem: string | null;
+  /** Only the newest are read (at most `limit`): how many open ones there are, when it says. */
+  cut: { limit: number; total: number | null } | null;
+}
+
+export interface BoardTicket {
+  source: TicketSourceName;
+  /** Its identity, the same as a work item's: PRJ-12, github.com/example/shop#12. */
+  ref: string;
+  /** As people write it: PRJ-12, #12. */
+  key: string;
+  title: string | null;
+  url: string | null;
+  /** Bug, Story, Issue. */
+  kind: string | null;
+  labels: string[];
+  /** The id of its column. */
+  column: string;
+  /** Its page in Vitrine (/w/<id>), once a session had it or named it. */
+  workItemId: string | null;
+  /**
+   * The session to show: the one that waits for the owner, else the one that works, else the one
+   * active last, of those that have it as their own ticket and are not archived.
+   */
+  session: SessionCard | null;
+  /** How many more there are. */
+  moreSessions: number;
+  /** The pull request to show: an open one, else a draft, else the newest. */
+  pullRequest: PullRequestRef | null;
+  morePullRequests: number;
+  /** One of its sessions waits for the owner. */
+  waits: boolean;
+  marks: TicketMark[];
+  /** When it last changed at the tracker. */
+  updatedAt: number | null;
+}
+
+/** The tickets of every source by stage, for the line on the project's page. */
+export interface TicketBoardCounts {
+  todo: number;
+  work: number;
+  review: number;
+  done: number;
+  /** Of all of them, how many wait for the owner. */
+  waits: number;
+}
+
+export interface TicketBoardResponse {
+  project: ProjectRef;
+  /** GitHub first, then Jira: those read for this project. Empty when there is none. */
+  sources: TicketBoardSource[];
+  /** In the order they stand in their column. */
+  tickets: BoardTicket[];
+  counts: TicketBoardCounts;
+  /** With no source: why each is not read, in words. */
+  missing: string[];
+}
+
 export interface WorkItemsResponse {
   /** Most recently active first. */
   workItems: WorkItemSummary[];
