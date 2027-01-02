@@ -141,6 +141,23 @@ export function readLastTurn(path: string): LastTurn | null {
   return scan.found ? { words: scan.words, at: scan.at, promises: scan.promises } : null;
 }
 
+/**
+ * Whether the conversation ends on Claude's own words, so that the turn it was in came to its end:
+ * false after a call, a tool's answer, a prompt nobody answered, or an error in a reply's place.
+ */
+export function endsOnReply(path: string): boolean {
+  const read = tail(path, FIRST_READ);
+  for (const text of read ? linesOf(read).reverse() : []) {
+    if (!/"(?:assistant|user)"/.test(text)) continue;
+    const line = parseLine(text);
+    if (!line || line.sidechain || line.records.length === 0) continue;
+    if (line.records.some((r) => r.kind === 'assistant' && r.model === '<synthetic>')) return false;
+    const last = line.records.findLast((r) => r.kind !== 'assistant');
+    if (last) return last.kind === 'text';
+  }
+  return false;
+}
+
 const readings = new Map<string, { size: number; mtime: number; turn: LastTurn | null }>();
 
 /** readLastTurn, kept until the file changes. */

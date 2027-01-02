@@ -591,6 +591,10 @@ describe('a session through the Agent SDK', () => {
       await Bun.sleep(1000);
       expect(getHosted(db, session.id)?.state).toBe('sleeping');
       expect(daemon.log()).not.toContain('after the restart refused');
+      // A message sent meanwhile is refused with what happens, not with "close it where it runs".
+      await expect(call('prompt', { id: session.id, text: 'two' })).rejects.toThrow(
+        'Claude still finishes the turn it was in',
+      );
       process.kill(old, 'SIGKILL');
       await until(() => getHosted(db, session.id)?.state === 'running', 'the resume', 15_000);
       expect(getHosted(db, session.id)?.pid).not.toBe(old);

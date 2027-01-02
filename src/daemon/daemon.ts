@@ -59,6 +59,7 @@ import {
   updateHosted,
 } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
+import { endsOnReply } from '../core/last-turn.ts';
 import { backgroundCommand, parseProcesses } from '../core/lifecycle.ts';
 import { wakeRefusal } from '../core/moves.ts';
 import { localUrl } from '../core/paths.ts';
@@ -104,6 +105,7 @@ import {
 import {
   type CreateParams,
   encodeFrame,
+  FINISHES_TURN,
   FRAME_DATA,
   FRAME_JSON,
   FRAME_SCREEN,
@@ -186,8 +188,11 @@ const DEFAULT_COLS = 120;
 const DEFAULT_ROWS = 40;
 /** After a forced restart: how long a resume waits for the session's last process to end... */
 const LAST_ENDS_MS = 20_000;
-/** ...and how often it looks. */
+/** ...for one without a terminal, whose Claude first finishes the turn it was in... */
+const LAST_TURN_MS = 2 * 60 * 60_000;
+/** ...and how often it looks, in the first wait and after it. */
 const LAST_LOOK_MS = 250;
+const LAST_TURN_LOOK_MS = 2000;
 /** A shell started on the terminal has had this long to become claude before its screen counts. */
 const SHELL_WAIT_MS = 3000;
 /** ...and its screen has rested this long: what shows there waits. */
@@ -370,6 +375,8 @@ export class SessionDaemon {
   readonly #queue: WakeQueue<HostedSession>;
   /** Why a queued wake could not start the session, until it next starts. */
   readonly #wakeErrors = new Map<string, string>();
+  /** Those without a terminal whose Claude of before this daemon still finishes its turn. */
+  readonly #finishing = new Set<string>();
   /** The sessions through the Agent SDK. */
   readonly #sdk: SdkSessions;
   /** The model named for each session's running process; none: Claude Code's own default. */
@@ -612,14 +619,15 @@ export class SessionDaemon {
       updateHosted(this.db, id, { cutBusy: busy ? 1 : 0 });
       // Asked at once but for one whose last process is still there, which a wake would refuse.
       const woken = this.#lastRuns(id)
-        ? this.#lastEnds(id).then(() => this.wake(id))
+        ? this.#lastEnds(id).then(() => this.#wakeAfterLast(id))
         : this.wake(id);
       woken
-        .then(async () => {
+        .then(async (session) => {
+          if (!session) return;
           const started = getHosted(this.db, id)?.startedAt ?? Date.now();
           const row = updateHosted(this.db, id, { restartResumedAt: started });
           if (row) this.#announce(row);
-          if (busy && continueAfter) {
+          if (busy && continueAfter && row?.cutBusy === 1) {
             await this.#ready(id, 90_000);
             await this.prompt(id, CONTINUE_PROMPT, false);
           }
@@ -644,13 +652,34 @@ export class SessionDaemon {
   /**
    * A daemon that was cut off takes its sessions' processes with it, each a moment later: once its
    * terminal or its input has closed. Waits for that one, and not for good: one that goes on runs
-   * elsewhere, and the wake says so.
+   * elsewhere, and the wake says so. Without a terminal it ends only once the turn it was in has
+   * come to its end, however long that takes.
    */
   async #lastEnds(id: string): Promise<void> {
-    const until = Date.now() + LAST_ENDS_MS;
-    while (!this.#stopping && Date.now() < until && this.#lastRuns(id)) {
-      await Bun.sleep(LAST_LOOK_MS);
+    const began = Date.now();
+    const until = began + (this.#isSdk(id) ? LAST_TURN_MS : LAST_ENDS_MS);
+    if (this.#isSdk(id)) this.#finishing.add(id);
+    try {
+      while (!this.#stopping && Date.now() < until && this.#lastRuns(id)) {
+        await Bun.sleep(Date.now() - began < LAST_ENDS_MS ? LAST_LOOK_MS : LAST_TURN_LOOK_MS);
+      }
+    } finally {
+      this.#finishing.delete(id);
     }
+  }
+
+  /**
+   * The wake after that wait; null for one that was put away, removed or started meanwhile. A turn
+   * that came to its end without the daemon was not cut off: nothing of it is left to continue.
+   */
+  async #wakeAfterLast(id: string): Promise<HostedSession | null> {
+    const row = getHosted(this.db, id);
+    if (row?.state !== 'sleeping' || row.archivedAt !== null) return null;
+    const { claudeSessionId, cwd } = row;
+    const path =
+      row.backing === 'chat' && claudeSessionId ? locateTranscript(claudeSessionId, cwd) : null;
+    if (path && endsOnReply(path)) updateHosted(this.db, id, { cutBusy: 0 });
+    return this.wake(id);
   }
 
   /** Writes lifecycle.json: alive now, what runs, and how it stops when `stop` is given. */
@@ -1260,6 +1289,7 @@ export class SessionDaemon {
     if (!live || !pidAlive(live.pid)) return;
     const ownPid = own ? (this.#runtimes.get(own)?.term.pid ?? this.#sdk.pid(own)) : null;
     if (live.pid === ownPid) return;
+    if (own && this.#finishing.has(own)) throw new HostedError(FINISHES_TURN, 409);
     throw new HostedError(
       `Claude session ${claudeSessionId} is still running (pid ${live.pid}${live.cwd ? ` in ${live.cwd}` : ''}): ` +
         'close it where it runs first, then wake it here',
