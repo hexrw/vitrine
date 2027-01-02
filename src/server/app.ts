@@ -67,7 +67,7 @@ import { storageReport } from '../core/storage.ts';
 import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import {
-  type GitHubLoginKnown,
+  type ForgeLoginKnown,
   parseSources,
   saveSources,
   sourcePlan,
@@ -1230,20 +1230,23 @@ export function createApp({
   });
 
   // Where the New session dialog's Ticket field searches for the project (ticket-sources.ts),
-  // with whether its GitHub host has a login (gh's asked through the cached helper) and as whom.
-  const githubKnown = async (id: string): Promise<GitHubLoginKnown | null> => {
-    const host = sourcePlan(db, id, [])?.github.host;
+  // with whether its repository's host has a login (the command's asked through the cached helper)
+  // and as whom.
+  const loginKnown = async (id: string): Promise<ForgeLoginKnown | null> => {
+    const plan = sourcePlan(db, id, []);
+    const forge = plan?.github.host ? 'github' : 'gitlab';
+    const host = plan?.[forge].host;
     if (!host) return null;
     githubCredentials ??= machineCredentials();
-    const found = await githubCredentials.github(host);
+    const found = await githubCredentials[forge](host);
     return {
       found: found !== null,
-      account: found?.account ?? lastCheck('github', host)?.account ?? null,
+      account: found?.account ?? lastCheck(forge, host)?.account ?? null,
     };
   };
   const ticketSources = async (id: string) =>
     RECORD_ID.test(id)
-      ? (sourcePlan(db, id, jiraSites(), await githubKnown(id))?.view ?? null)
+      ? (sourcePlan(db, id, jiraSites(), await loginKnown(id))?.view ?? null)
       : null;
   app.get('/api/projects/:id/ticket-sources', async (c) => {
     const view = await ticketSources(c.req.param('id'));

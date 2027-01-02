@@ -13,7 +13,7 @@ import type { FetchLike } from '../src/core/providers/http.ts';
 import * as t from '../src/core/schema.ts';
 import { ensureSession, setSession } from '../src/core/store.ts';
 import { TicketSearch } from '../src/core/ticket-search.ts';
-import { AUTOMATIC, saveSources } from '../src/core/ticket-sources.ts';
+import { AUTOMATIC, saveSources, sourcePlan } from '../src/core/ticket-sources.ts';
 import { ticketBoard } from '../src/core/tickets/board.ts';
 import { TicketReader } from '../src/core/tickets/read.ts';
 
@@ -224,6 +224,23 @@ describe('the Ticket field', () => {
     ]);
     db.sqlite.run("UPDATE projects SET forge = 'github', forge_host = 'github.com'");
     expect(planNow().view.sources.map((s) => s.source)).toEqual(['github', 'jira']);
+  });
+
+  test('without a login its Ticket sources say so, and offer to connect one', () => {
+    const lab = (login: { found: boolean; account: string | null }) =>
+      sourcePlan(db, SHOP, [], login)?.view.sources.find((s) => s.source === 'gitlab');
+    expect(lab({ found: false, account: null })).toMatchObject({
+      on: false,
+      reason: 'no GitLab login is set up for gitlab.example.com',
+      problem:
+        'GitLab is not logged in on this machine for gitlab.example.com: connect it in Settings, Connections.',
+      connect: 'gitlab',
+    });
+    expect(lab({ found: true, account: 'octo' })).toMatchObject({
+      on: true,
+      account: 'octo',
+      connect: null,
+    });
   });
 
   test('finds issues by words, and one by its number', async () => {

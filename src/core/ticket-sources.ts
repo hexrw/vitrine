@@ -182,8 +182,8 @@ export interface SourcePlan {
   view: ProjectTicketSourcesResponse;
 }
 
-/** A GitHub login as the project page needs it: whether there is one, and who, when known. */
-export interface GitHubLoginKnown {
+/** The login of the repository's host as the project page needs it: whether there is one, and who. */
+export interface ForgeLoginKnown {
   found: boolean;
   account: string | null;
 }
@@ -193,15 +193,15 @@ const jiraAccount = (site: JiraCredential) =>
   site.account ?? lastCheck('jira', site.host)?.account ?? null;
 
 /**
- * The project's sources: as set, else by default; null when there is no such project. `github`
- * says whether the repository's host has a login (the project's page asks; the search finds out
- * when it searches): when it has none, GitHub is not searched and the page offers to connect it.
+ * The project's sources: as set, else by default; null when there is no such project. `login`
+ * says whether the repository's host has one (the project's page asks; the search finds out when it
+ * searches): when it has none, GitHub or GitLab is not searched and the page offers to connect it.
  */
 export function sourcePlan(
   db: Db,
   projectId: string,
   sites: readonly JiraCredential[],
-  github?: GitHubLoginKnown | null,
+  login?: ForgeLoginKnown | null,
 ): SourcePlan | null {
   const project = db.select().from(t.projects).where(eq(t.projects.id, projectId)).get();
   if (!project) return null;
@@ -211,7 +211,7 @@ export function sourcePlan(
   const suggested = suggestedJira(db, project);
 
   const githubOn = settings.github ?? repo !== null;
-  const noLogin = repo !== null && github?.found === false;
+  const noLogin = repo !== null && login?.found === false;
   const github_: TicketSourceState = {
     source: 'github',
     on: githubOn && repo !== null && !noLogin,
@@ -224,7 +224,7 @@ export function sourcePlan(
       : project.forge && project.forge !== 'github'
         ? `Its repository is not on GitHub (${project.forgeHost ?? project.forge}).`
         : 'Its folder has no GitHub remote (origin).',
-    account: github?.account ?? null,
+    account: login?.account ?? null,
     reason: repo
       ? noLogin
         ? `no GitHub login is set up for ${host}`
@@ -237,16 +237,19 @@ export function sourcePlan(
 
   const lab = project.forge === 'gitlab' && project.repoPath ? project.repoPath : null;
   const labHost = lab ? (project.forgeHost ?? 'gitlab.com') : null;
+  const labNoLogin = lab !== null && login?.found === false;
   const gitlab: TicketSourceState | null = lab
     ? {
         source: 'gitlab',
-        on: settings.gitlab ?? true,
+        on: (settings.gitlab ?? true) && !labNoLogin,
         set: (settings.gitlab ?? null) !== null,
         label: labHost === 'gitlab.com' ? `${lab} on GitLab` : `${lab} on ${labHost}`,
-        problem: null,
-        account: null,
-        reason: null,
-        connect: null,
+        problem: labNoLogin
+          ? `GitLab is not logged in on this machine for ${labHost}: connect it in Settings, Connections.`
+          : null,
+        account: login?.account ?? null,
+        reason: labNoLogin ? `no GitLab login is set up for ${labHost}` : null,
+        connect: labNoLogin ? 'gitlab' : null,
       }
     : null;
 
