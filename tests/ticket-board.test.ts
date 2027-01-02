@@ -84,6 +84,10 @@ const githubFetch: FetchLike = async (url, init) => {
   expect(url).toBe('https://api.github.com/graphql');
   expect(new Headers(init.headers).get('authorization')).toBe(`bearer ${TOKEN}`);
   const body = JSON.parse(String(init.body)) as Asked;
+  // No GitHub Project is linked here: ticket-board-project.test.ts has one.
+  if (body.query.includes('projectsV2(')) {
+    return json({ data: { repository: { issues: { totalCount: 5 }, projectsV2: { nodes: [] } } } });
+  }
   asked.github.push(body);
   const closed = body.query.includes('states: CLOSED');
   const same = asked.github.filter((a) => a.query === body.query).length;
@@ -362,6 +366,10 @@ describe('the columns', () => {
         readAt: now,
         problem: null,
         cut: null,
+        project: null,
+        elsewhere: 0,
+        outside: 0,
+        need: null,
       },
       {
         source: 'jira',

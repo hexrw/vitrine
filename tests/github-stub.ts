@@ -188,13 +188,126 @@ export interface StubGitHub {
   fail: '401' | '500' | 'partial' | null;
 }
 
+/** A GitHub Project linked to every repository, with its items in its own order. */
+export interface StubProject {
+  owner: string;
+  number: number;
+  title: string;
+  /** The options of its Status. */
+  statuses: string[];
+  /** A draft has no number. An issue or a pull request is described here alone. */
+  items: {
+    status?: string | null;
+    title: string;
+    number?: number;
+    pull?: boolean;
+    state?: 'OPEN' | 'CLOSED' | 'MERGED';
+    /** owner/name of its repository; the one of the question when left out. */
+    repo?: string;
+    labels?: string[];
+    archived?: boolean;
+    updatedHoursAgo?: number;
+  }[];
+}
+
+/** What is linked, and whether the login may read it. */
+export interface StubProjects {
+  right: boolean;
+  /** How many open issues the repository has. */
+  open?: number;
+  /** The repository its items belong to when they name none. */
+  repo: string;
+  linked: StubProject[];
+}
+
+/** Every question about Projects, in the shapes of github-project.ts; null for any other. */
+function projectAnswer(
+  { right, open = 0, repo, linked }: StubProjects,
+  query: string,
+  variables: Record<string, unknown>,
+  now: number,
+): unknown {
+  const about = /projectsV2\(|projectV2\(|projectItems\(/.exec(query)?.[0];
+  if (!about) return null;
+  if (!right) {
+    const message =
+      "Your token has not been granted the required scopes to execute this query. The 'number' field requires one of the following scopes: ['read:project'].";
+    return { errors: [{ type: 'INSUFFICIENT_SCOPES', message }] };
+  }
+  const facts = (p: StubProject) => ({
+    id: `PVT_${p.owner}_${p.number}`,
+    number: p.number,
+    title: p.title,
+    url: `https://github.com/orgs/${p.owner}/projects/${p.number}`,
+    closed: false,
+    owner: { login: p.owner },
+  });
+  if (about === 'projectsV2(') {
+    const nodes = linked.map(facts);
+    return { data: { repository: { issues: { totalCount: open }, projectsV2: { nodes } } } };
+  }
+  if (about === 'projectItems(') {
+    const all = linked.flatMap((p) => p.items.map((item) => ({ item, project: facts(p) })));
+    const numbers = [...query.matchAll(/issueOrPullRequest\(number: (\d+)\)/g)].map((m) =>
+      Number(m[1]),
+    );
+    const found = numbers.map((n) => {
+      const here = all.filter(({ item }) => item.number === n);
+      const nodes = here.map(({ item, project }) => ({
+        isArchived: item.archived === true,
+        project: { id: project.id },
+      }));
+      return [`n${n}`, { state: here[0]?.item.state ?? 'OPEN', projectItems: { nodes } }];
+    });
+    return { data: { repository: { id: 'R_1', ...Object.fromEntries(found) }, nodes: [] } };
+  }
+  const project = linked.find((p) => p.owner === variables.owner && p.number === variables.number);
+  if (!project) {
+    const message = `Could not resolve to a ProjectV2 with the number ${variables.number}.`;
+    return { data: { repositoryOwner: null }, errors: [{ type: 'NOT_FOUND', message }] };
+  }
+  const nodes = project.items.map((item, i) => {
+    const at = new Date(now - (item.updatedHoursAgo ?? 1) * 3_600_000).toISOString();
+    const of = item.repo ?? repo;
+    const state = item.state ?? 'OPEN';
+    const shared = { title: item.title, updatedAt: at };
+    const content =
+      item.number === undefined
+        ? { __typename: 'DraftIssue', ...shared }
+        : {
+            __typename: item.pull ? 'PullRequest' : 'Issue',
+            ...shared,
+            number: item.number,
+            ...(item.pull ? { pullState: state, isDraft: false } : { state }),
+            url: `https://github.com/${of}/${item.pull ? 'pull' : 'issues'}/${item.number}`,
+            closedAt: state === 'OPEN' ? null : at,
+            labels: { nodes: (item.labels ?? []).map((name) => ({ name })) },
+            repository: { nameWithOwner: of },
+          };
+    return {
+      id: `PVTI_${project.number}_${i}`,
+      isArchived: item.archived === true,
+      fieldValueByName: item.status ? { name: item.status } : null,
+      content,
+    };
+  });
+  const items = {
+    totalCount: nodes.length,
+    pageInfo: { hasNextPage: false, endCursor: null },
+    nodes,
+  };
+  const field = { options: project.statuses.map((name) => ({ name })) };
+  return { data: { repositoryOwner: { projectV2: { ...facts(project), field, items } } } };
+}
+
 /**
  * GitHub's GraphQL API as the stub answers it: the viewer and its organisations, the viewer's
  * repositories `pageSize` at a time in the order given, and one repository by owner and name
  * (`others` are found that way too, but not listed); `issues` found by a search (repo:, words in
  * the title, is:open; the most recently updated first), by number, or as a repository's issues
  * (no pull requests) of one state, `first` at a time, updated at or after `since` when that is
- * asked, with how many there are. Refuses anything but a query.
+ * asked, with how many there are; the GitHub Projects linked to one (`projects`, asked at each
+ * question, so a test can change them; none by itself). Refuses anything but a query.
  */
 export function stubGitHub({
   login,
@@ -204,6 +317,7 @@ export function stubGitHub({
   issues = [],
   pageSize = 100,
   now = Date.now(),
+  projects = () => ({ right: true, repo: 'example/shop', linked: [] }),
 }: {
   login: string;
   organizations?: string[];
@@ -212,6 +326,7 @@ export function stubGitHub({
   issues?: StubIssue[];
   pageSize?: number;
   now?: number;
+  projects?: () => StubProjects | Promise<StubProjects>;
 }): StubGitHub {
   const requests: StubGitHub['requests'] = [];
   const stub: StubGitHub = { fetch: (url, init) => fetch(url, init), requests, fail: null };
@@ -248,6 +363,8 @@ export function stubGitHub({
       return new Response('{"message":"Bad credentials"}', { status: 401 });
     }
     if (stub.fail === '500') return new Response('{"message":"Server Error"}', { status: 500 });
+    const ofProjects = projectAnswer(await projects(), query, body.variables ?? {}, now);
+    if (ofProjects) return answer(ofProjects);
     if (/organizations\(/.test(query)) {
       return answer({
         data: {

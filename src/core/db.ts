@@ -1055,7 +1055,26 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS blocked_events_at ON blocked_events (at);
    CREATE UNIQUE INDEX IF NOT EXISTS blocked_events_call ON blocked_events (session_id, call_id)
      WHERE call_id IS NOT NULL;`,
+  // GitHub Projects and GitLab on the tickets board (src/core/providers/github-project.ts,
+  // gitlab-issues.ts; docs/tickets-board.md): which Project a project shows and whether GitLab is
+  // read, a ticket's Status there and why it is gone, and what the last reading found of the Project.
+  ({ sqlite }) => addProjectBoard(sqlite),
 ];
+
+/** The columns of a GitHub Project's board and of GitLab as a source, each added when missing. */
+function addProjectBoard(sqlite: Database): void {
+  for (const [table, column, type] of [
+    ['project_ticket_sources', 'github_project', 'TEXT'],
+    ['project_ticket_sources', 'gitlab', 'INTEGER'],
+    ['board_tickets', 'status', 'TEXT'],
+    ['board_tickets', 'gone_why', 'TEXT'],
+    ['board_reads', 'board', 'TEXT'],
+  ] as const) {
+    const have = sqlite.query(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!have.some((c) => c.name === column))
+      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
 
 /** sessions.sdk_at, added when missing, and set for the sessions that run through the Agent SDK. */
 function addSdkMark(sqlite: Database): void {

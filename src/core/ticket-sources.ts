@@ -1,7 +1,10 @@
-// Where the New session dialog's Ticket field searches for a project: GitHub, Jira, both or none.
+// Where the New session dialog's Ticket field searches for a project, and what its tickets board
+// reads (docs/tickets-board.md): GitHub or GitLab, Jira, both or none.
 // What the owner set is one row of project_ticket_sources; a project without one, or a field left
 // null, follows the automatic default:
-//   GitHub  on when the project's repository is on GitHub (its origin remote);
+//   GitHub  on when the project's repository is on GitHub (its origin remote); the board then shows
+//           the GitHub Project chosen, else the one linked to the repository (github-project.ts);
+//   GitLab  on when the repository is there;
 //   Jira    on when a Jira site is connected and a project key is known: the one set, else the
 //           prefix most of the keys its sessions name share (PRJ for PRJ-12, PRJ-40), leaving out
 //           Linear's and the prefix that stands for the repository's own issues
@@ -11,6 +14,7 @@
 // when something is missing, why not, in words a person can act on.
 import { eq } from 'drizzle-orm';
 import type {
+  GitHubProjectRef,
   ProjectTicketSourcesResponse,
   TicketSourceSettings,
   TicketSourceState,
@@ -20,7 +24,9 @@ import { lastCheck } from './connections.ts';
 import type { Db } from './db.ts';
 import { keyPrefix, ticketKey } from './forge.ts';
 import type { JiraCredential } from './providers/credentials.ts';
+import { projectChoice } from './providers/github-project.ts';
 import * as t from './schema.ts';
+import { boardFacts, lastReads } from './tickets/keep.ts';
 
 export const AUTOMATIC: TicketSourceSettings = {
   github: null,
@@ -28,6 +34,8 @@ export const AUTOMATIC: TicketSourceSettings = {
   jiraSite: null,
   jiraProject: null,
   jiraJql: null,
+  githubProject: null,
+  gitlab: null,
 };
 
 /** A Jira project key as Jira allows it: a letter, then letters, digits or underscores. */
@@ -49,11 +57,19 @@ export function storedSources(db: Db, projectId: string): TicketSourceSettings {
     jiraSite: row.jiraSite,
     jiraProject: row.jiraProject,
     jiraJql: row.jiraJql,
+    githubProject: row.githubProject,
+    gitlab: bool(row.gitlab),
   };
 }
 
-/** The settings from a request's body, checked; why not when a value is not one. */
-export function parseSources(body: Record<string, unknown>): TicketSourceSettings | string {
+/**
+ * The settings from a request's body, checked; why not when a value is not one. `stored`: what is
+ * set now, for what a page from before a field does not send.
+ */
+export function parseSources(
+  body: Record<string, unknown>,
+  stored: TicketSourceSettings = AUTOMATIC,
+): TicketSourceSettings | string {
   const flag = (key: string): boolean | null | undefined => {
     const v = body[key];
     return v === null || v === undefined ? null : typeof v === 'boolean' ? v : undefined;
@@ -68,6 +84,14 @@ export function parseSources(body: Record<string, unknown>): TicketSourceSetting
   const github = flag('github');
   const jira = flag('jira');
   if (github === undefined || jira === undefined) return 'github and jira are true, false or null.';
+  const gitlab = 'gitlab' in body ? flag('gitlab') : (stored.gitlab ?? null);
+  if (gitlab === undefined) return 'gitlab is true, false or null.';
+  const typed =
+    'githubProject' in body ? text('githubProject', 300) : (stored.githubProject ?? null);
+  const githubProject = typed && projectChoice(typed);
+  if (typed === undefined || (typed !== null && githubProject === null)) {
+    return 'A GitHub Project is its address (https://github.com/orgs/example/projects/4) or its owner and number (example/4).';
+  }
   const site = text('jiraSite', 253);
   if (site === undefined) return 'jiraSite is a host name.';
   const jiraSite = site?.toLowerCase() ?? null;
@@ -77,7 +101,15 @@ export function parseSources(body: Record<string, unknown>): TicketSourceSetting
   }
   const jiraJql = text('jiraJql', 1000);
   if (jiraJql === undefined) return 'The JQL filter has at most 1,000 characters.';
-  return { github, jira, jiraSite, jiraProject: project?.toUpperCase() ?? null, jiraJql };
+  return {
+    github,
+    jira,
+    jiraSite,
+    jiraProject: project?.toUpperCase() ?? null,
+    jiraJql,
+    githubProject,
+    gitlab,
+  };
 }
 
 export function saveSources(db: Db, projectId: string, settings: TicketSourceSettings): void {
@@ -88,6 +120,8 @@ export function saveSources(db: Db, projectId: string, settings: TicketSourceSet
     jiraSite: settings.jiraSite,
     jiraProject: settings.jiraProject,
     jiraJql: settings.jiraJql,
+    githubProject: settings.githubProject ?? null,
+    gitlab: num(settings.gitlab ?? null),
     updatedAt: Date.now(),
   };
   db.insert(t.projectTicketSources)
@@ -125,9 +159,20 @@ export function suggestedJira(
   return { key: best[0], host };
 }
 
+/** The GitHub Projects linked to its repository, as the board's last reading found them. */
+const linkedProjects = (db: Db, projectId: string): GitHubProjectRef[] =>
+  boardFacts(lastReads(db, projectId).get('github'))?.linked ?? [];
+
 /** What the dialog searches for a project, as the search layer needs it. */
 export interface SourcePlan {
-  github: { on: boolean; host: string | null; repo: string | null };
+  github: {
+    on: boolean;
+    host: string | null;
+    repo: string | null;
+    /** The GitHub Project the board shows: owner/number, `issues` for none, null automatic. */
+    project: string | null;
+  };
+  gitlab: { on: boolean; host: string | null; repo: string | null };
   jira: {
     on: boolean;
     site: JiraCredential | null;
@@ -190,6 +235,21 @@ export function sourcePlan(
     connect: noLogin ? 'github' : null,
   };
 
+  const lab = project.forge === 'gitlab' && project.repoPath ? project.repoPath : null;
+  const labHost = lab ? (project.forgeHost ?? 'gitlab.com') : null;
+  const gitlab: TicketSourceState | null = lab
+    ? {
+        source: 'gitlab',
+        on: settings.gitlab ?? true,
+        set: (settings.gitlab ?? null) !== null,
+        label: labHost === 'gitlab.com' ? `${lab} on GitLab` : `${lab} on ${labHost}`,
+        problem: null,
+        account: null,
+        reason: null,
+        connect: null,
+      }
+    : null;
+
   const hostsSuggested = [
     ...sites.filter((s) => s.host === suggested.host),
     ...sites.filter((s) => s.host !== suggested.host),
@@ -230,17 +290,21 @@ export function sourcePlan(
   };
 
   return {
-    github: { on: github_.on, host, repo },
+    github: { on: github_.on, host, repo, project: settings.githubProject ?? null },
+    gitlab: { on: gitlab?.on ?? false, host: labHost, repo: lab },
     jira: { on: jira.on, site: site ?? null, project: key, jql },
     view: {
       settings,
-      sources: [github_, jira],
+      // GitLab last, and only where it can be read: older pages take the first two by their place.
+      sources: gitlab ? [github_, jira, gitlab] : [github_, jira],
       suggested: {
         githubRepo: repo,
         jiraProject: suggested.key,
         jiraSites: hostsSuggested,
         jiraSiteNamed: suggested.host,
         githubHost: host,
+        gitlabHost: labHost,
+        githubProjects: repo ? linkedProjects(db, projectId) : [],
       },
       sites: hostsSuggested.map((h) => {
         const s = sites.find((x) => x.host === h);

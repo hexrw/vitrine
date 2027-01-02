@@ -161,6 +161,8 @@ describe("a project's ticket sources", () => {
       jiraSites: [jira.host],
       jiraSiteNamed: jira.host,
       githubHost: 'github.com',
+      gitlabHost: null,
+      githubProjects: [],
     });
     expect(plan?.view.sources).toEqual([
       {
@@ -213,6 +215,8 @@ describe("a project's ticket sources", () => {
       jiraSite: null,
       jiraProject: 'OPS',
       jiraJql: null,
+      githubProject: null,
+      gitlab: null,
     });
     if (typeof set === 'string') throw new Error(set);
     saveSources(db, SHOP, set);
@@ -534,7 +538,8 @@ describe('the board of a project’s tickets, read from both sources', () => {
         true,
       ],
     ]);
-    expect(repository.requests.length).toBe(3);
+    // Whether a GitHub Project is linked, two pages of the open issues, and the closed.
+    expect(repository.requests.length).toBe(4);
     expect(JSON.stringify(board)).not.toContain(JIRA_TOKEN);
   });
 

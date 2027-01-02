@@ -1,8 +1,9 @@
 // Asks the trackers for a project's tickets and keeps what they say (docs/tickets-board.md,
 // "Reading"). Only when somebody asks, with the board open: nothing here runs by itself. The
-// sources are those of the project's Ticket sources (ticket-sources.ts), GitHub and Jira, each read
-// with the login its search uses (ticket-search.ts) and kept by itself (keep.ts), so one that fails
-// leaves the other alone.
+// sources are those of the project's Ticket sources (ticket-sources.ts), GitHub or GitLab and Jira,
+// each read with the login its search uses (ticket-search.ts) and kept by itself (keep.ts), so one
+// that fails leaves the other alone. GitHub gives a Project's board when there is one to read, else
+// the repository's issues.
 //
 // Who asks at the same time shares one reading, and what was read a moment ago is not read again:
 // several pages open on one board cost what one does.
@@ -15,14 +16,16 @@ import {
   machineCredentials,
 } from '../providers/credentials.ts';
 import { readGitHubIssues } from '../providers/github-issues.ts';
+import { findProject, readGitHubProject, whereTheyWent } from '../providers/github-project.ts';
 import { SearchProblem } from '../providers/github-search.ts';
+import { GitLabProblem, readGitLabIssues } from '../providers/gitlab-issues.ts';
 import { type FetchLike, HttpClient, RateLimits } from '../providers/http.ts';
 import type { IssueReading } from '../providers/issues.ts';
 import { readJiraIssues } from '../providers/jira-issues.ts';
 import { JiraSearchProblem } from '../providers/jira-search.ts';
 import { redact } from '../redact.ts';
 import { type SourcePlan, sourcePlan } from '../ticket-sources.ts';
-import { keepFailure, keepReading, lastReads } from './keep.ts';
+import { keepFailure, keepReading, lastReads, missingFrom, type SourceOf } from './keep.ts';
 
 /** Read this lately, a source is not asked again. */
 export const FRESH_MS = 20_000;
@@ -30,10 +33,11 @@ export const FRESH_MS = 20_000;
 export const AGAIN_MS = 5_000;
 
 export interface TicketReaderOptions {
-  /** GitHub's logins (the provider sync's by default). */
+  /** GitHub's and GitLab's logins (the provider sync's by default). */
   credentials?: Credentials;
-  /** How GitHub and Jira are reached (tests hand their own answers). */
+  /** How each tracker is reached (tests hand their own answers). */
   githubFetch?: FetchLike;
+  gitlabFetch?: FetchLike;
   jiraFetch?: FetchLike;
   /** The Jira sites with a login (the environment, secrets.env, Settings by default). */
   jiraSites?: () => JiraCredential[];
@@ -44,9 +48,13 @@ export interface TicketReaderOptions {
 /** The sources a project's board shows, each with what is asked of it: another one starts anew. */
 export function scopesOf(plan: SourcePlan): Map<TicketSourceName, string> {
   const scopes = new Map<TicketSourceName, string>();
-  const { github, jira } = plan;
+  const { github, gitlab, jira } = plan;
   if (github.on && github.host && github.repo) {
-    scopes.set('github', `${github.host}/${github.repo}`);
+    const of = github.project === null ? '' : ` project ${github.project}`;
+    scopes.set('github', `${github.host}/${github.repo}${of}`);
+  }
+  if (gitlab.on && gitlab.host && gitlab.repo) {
+    scopes.set('gitlab', `${gitlab.host}/${gitlab.repo}`);
   }
   if (jira.on && jira.site) {
     const what = jira.jql ? `filter ${jira.jql}` : jira.project ? `project ${jira.project}` : 'all';
@@ -55,18 +63,26 @@ export function scopesOf(plan: SourcePlan): Map<TicketSourceName, string> {
   return scopes;
 }
 
-const NAMES: Record<TicketSourceName, string> = { github: 'GitHub', jira: 'Jira' };
+const NAMES: Record<TicketSourceName, string> = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  jira: 'Jira',
+};
 
 /** Why a source could not be read, in words without anything that could be a secret. */
 function problemOf(source: TicketSourceName, error: unknown): string {
   const words = redact(error instanceof Error ? error.message : String(error));
-  const known = error instanceof SearchProblem || error instanceof JiraSearchProblem;
+  const known =
+    error instanceof SearchProblem ||
+    error instanceof GitLabProblem ||
+    error instanceof JiraSearchProblem;
   return (known ? words : `${NAMES[source]} could not be read: ${words}`).slice(0, 400);
 }
 
 export class TicketReader {
   readonly #credentials: Credentials;
   readonly #github: HttpClient;
+  readonly #gitlab: HttpClient;
   readonly #jira: HttpClient;
   readonly #sites: () => JiraCredential[];
   readonly #now: () => number;
@@ -79,13 +95,10 @@ export class TicketReader {
     const limits = new RateLimits(this.#now);
     const { timeoutMs } = options;
     this.#github = new HttpClient({ fetch: options.githubFetch, limits, timeoutMs });
-    // A Jira site's answers are never followed elsewhere: its login stays with it.
-    this.#jira = new HttpClient({
-      fetch: options.jiraFetch,
-      limits,
-      timeoutMs,
-      redirect: 'manual',
-    });
+    // Their answers are never followed elsewhere: a login stays with its own host.
+    const own = { limits, timeoutMs, redirect: 'manual' } as const;
+    this.#gitlab = new HttpClient({ fetch: options.gitlabFetch, ...own });
+    this.#jira = new HttpClient({ fetch: options.jiraFetch, ...own });
     this.#sites = options.jiraSites ?? jiraSites;
   }
 
@@ -136,14 +149,22 @@ export class TicketReader {
     const of = { projectId, source, scope };
     let reading: IssueReading;
     try {
-      reading = await (source === 'github' ? this.#askGitHub(plan) : this.#askJira(plan));
+      reading = await (source === 'github'
+        ? this.#askGitHub(db, of, plan)
+        : source === 'gitlab'
+          ? this.#askGitLab(plan)
+          : this.#askJira(plan));
     } catch (error) {
       return keepFailure(db, of, problemOf(source, error), this.#now());
     }
     return keepReading(db, of, reading, this.#now());
   }
 
-  async #askGitHub({ github: { host, repo } }: SourcePlan): Promise<IssueReading> {
+  async #askGitHub(
+    db: Db,
+    source: SourceOf,
+    { github: { host, repo, project } }: SourcePlan,
+  ): Promise<IssueReading> {
     if (!host || !repo) throw new SearchProblem('Its repository is not on GitHub.');
     const credential = await this.#credentials.github(host);
     if (!credential) {
@@ -151,7 +172,31 @@ export class TicketReader {
         `GitHub is not logged in on this machine for ${host}: connect it in Settings, Connections.`,
       );
     }
-    return readGitHubIssues(this.#github, host, credential, repo, this.#now());
+    const of = { http: this.#github, host, credential, repo };
+    const { pick, open, facts } = await findProject(of, project);
+    if (!pick) {
+      // A right just given counts at the next reading.
+      if (facts.need?.kind === 'right') this.#credentials.forgetGithub?.(host);
+      const issues = await readGitHubIssues(this.#github, host, credential, repo, this.#now());
+      return { ...issues, board: facts };
+    }
+    const reading = await readGitHubProject(of, { pick, open, facts });
+    const missing = missingFrom(db, source, reading);
+    if (missing.length === 0) return reading;
+    // Only why they are gone: that is not worth losing the answer for.
+    const lost = await whereTheyWent(of, reading.projectId, missing).catch(() => undefined);
+    return lost ? { ...reading, lost } : reading;
+  }
+
+  async #askGitLab({ gitlab: { host, repo } }: SourcePlan): Promise<IssueReading> {
+    if (!host || !repo) throw new GitLabProblem('Its repository is not on GitLab.');
+    const credential = await this.#credentials.gitlab(host);
+    if (!credential) {
+      throw new GitLabProblem(
+        `GitLab is not logged in on this machine for ${host}: connect it in Settings, Connections.`,
+      );
+    }
+    return readGitLabIssues({ http: this.#gitlab, host, credential, repo }, this.#now());
   }
 
   async #askJira({ jira: { site, project, jql } }: SourcePlan): Promise<IssueReading> {

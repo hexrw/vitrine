@@ -3176,12 +3176,13 @@ export interface ProjectResponse {
 // ------------------------------------------------------ a project's ticket sources
 //
 // Where the New session dialog's Ticket field searches for a project: none, GitHub (the
-// repository's issues and pull requests), Jira (a project key or a JQL filter on a connected
-// site), or both. Kept per project (project_ticket_sources); a project nobody set follows the
-// automatic default: GitHub when its repository is on GitHub, Jira when a site is connected and
-// its sessions' ticket keys suggest a Jira project key.
+// repository's issues and pull requests), GitLab (the repository's issues), Jira (a project key or a
+// JQL filter on a connected site), or one of the first two with Jira. Kept per project
+// (project_ticket_sources); a project nobody set follows the automatic default: GitHub or GitLab when
+// its repository is there, Jira when a site is connected and its sessions' ticket keys suggest a Jira
+// project key.
 
-export type TicketSourceName = 'github' | 'jira';
+export type TicketSourceName = 'github' | 'jira' | 'gitlab';
 
 /** What the owner set for a project; null in a field: the automatic default. */
 export interface TicketSourceSettings {
@@ -3195,6 +3196,14 @@ export interface TicketSourceSettings {
   jiraProject: string | null;
   /** A JQL filter searched instead of the project key (project = PRJ AND labels = web); null: none. */
   jiraJql: string | null;
+  /**
+   * The GitHub Project whose Status the tickets board shows: `owner/number`, or `issues` for none
+   * (columns worked out from the repository's issues). Null: the one linked to the repository, when
+   * there is one alone. Absent from an older server; absent in a PUT, it stays as it is.
+   */
+  githubProject?: string | null;
+  /** Read GitLab; null: when the project's repository is there. Absent as `githubProject` is. */
+  gitlab?: boolean | null;
 }
 
 /** One source as the dialog will search it with the settings, and why not when it cannot. */
@@ -3212,13 +3221,13 @@ export interface TicketSourceState {
   account?: string | null;
   /** Why it does not search, in words that follow "because": no Jira site is connected. */
   reason?: string | null;
-  /** What the project's page offers to make it search: connect a Jira site, or a GitHub login. */
-  connect?: 'jira' | 'github' | null;
+  /** What the project's page offers to make it search: connect a Jira site, a GitHub or GitLab login. */
+  connect?: 'jira' | 'github' | 'gitlab' | null;
 }
 
 export interface ProjectTicketSourcesResponse {
   settings: TicketSourceSettings;
-  /** GitHub first, then Jira. */
+  /** GitHub first, then Jira, then GitLab, which is there only for a repository on GitLab. */
   sources: TicketSourceState[];
   suggested: {
     /** owner/repo when the project's repository is on GitHub. */
@@ -3231,9 +3240,22 @@ export interface ProjectTicketSourcesResponse {
     jiraSiteNamed?: string | null;
     /** The GitHub host of the project's repository (github.com, or an Enterprise host). */
     githubHost?: string | null;
+    /** The GitLab host of the project's repository. */
+    gitlabHost?: string | null;
+    /** The open GitHub Projects linked to the repository, as the board's last reading found them. */
+    githubProjects?: GitHubProjectRef[];
   };
   /** The Jira sites connected, the suggested first, with the account each reads as when known. */
   sites?: { host: string; account: string | null }[];
+}
+
+/** A GitHub Project: a board of an organization or a person, over any of their repositories. */
+export interface GitHubProjectRef {
+  /** The organization or the person it belongs to. */
+  owner: string;
+  number: number;
+  title: string;
+  url: string;
 }
 
 // ------------------------------------------------------- a project's tickets
@@ -3253,7 +3275,11 @@ export type TicketMark =
   /** Its pull request is merged, none is open, and the ticket is not closed. */
   | 'merged-ticket-open'
   /** In work, and none of its sessions has done anything for three days. */
-  | 'quiet';
+  | 'quiet'
+  /** The issue is closed, and its Status in the GitHub Project is not one of those that are over. */
+  | 'closed-not-done'
+  /** Not on the board any more because it was archived in the GitHub Project. */
+  | 'archived';
 
 export interface TicketBoardColumn {
   /** `worked:<stage>` for one worked out, `own:<status>` for the tracker's own, `gone`. */
@@ -3262,6 +3288,15 @@ export interface TicketBoardColumn {
   name: string | null;
   stage: TicketStage;
 }
+
+/** Why the columns are worked out although the repository may have a GitHub Project. */
+export type GitHubProjectNeed =
+  /** The login of the gh command may not read Projects: what to run, once, where Vitrine runs. */
+  | { kind: 'right'; command: string }
+  /** A token kept in Settings or in a variable may not read them: it needs the right itself. */
+  | { kind: 'token' }
+  /** Several Projects are linked to the repository, and none was chosen in Ticket sources. */
+  | { kind: 'choose'; count: number };
 
 /** One source of the board and how its last reading went. */
 export interface TicketBoardSource {
@@ -3276,8 +3311,19 @@ export interface TicketBoardSource {
   readAt: number | null;
   /** Why the last reading failed, in words; its tickets are then those of `readAt`. */
   problem: string | null;
-  /** Only the newest are read (at most `limit`): how many open ones there are, when it says. */
+  /**
+   * Only the newest are read (at most `limit`): how many open ones there are, when it says. Of a
+   * GitHub Project they are the first of its own order, and the total is of all its items.
+   */
   cut: { limit: number; total: number | null } | null;
+  /** The GitHub Project whose Status the columns are, with its options in their order; else null. */
+  project?: GitHubProjectRef | null;
+  /** How many of that Project's items belong to other repositories, and are not here. */
+  elsewhere?: number;
+  /** How many open issues of the repository are not in that Project. */
+  outside?: number;
+  /** What is missing for a GitHub Project's columns; null when nothing is. */
+  need?: GitHubProjectNeed | null;
 }
 
 export interface BoardTicket {
@@ -3288,7 +3334,7 @@ export interface BoardTicket {
   key: string;
   title: string | null;
   url: string | null;
-  /** Bug, Story, Issue. */
+  /** Bug, Story, Issue; of a GitHub Project also Pull request and Draft issue, which has no number. */
   kind: string | null;
   labels: string[];
   /** The id of its column. */
@@ -3324,7 +3370,7 @@ export interface TicketBoardCounts {
 
 export interface TicketBoardResponse {
   project: ProjectRef;
-  /** GitHub first, then Jira: those read for this project. Empty when there is none. */
+  /** GitHub first, then GitLab, then Jira: those read for this project. Empty when there is none. */
   sources: TicketBoardSource[];
   /** In the order they stand in their column. */
   tickets: BoardTicket[];

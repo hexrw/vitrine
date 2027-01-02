@@ -2950,3 +2950,49 @@ describe('upgrading to what sessions were refused', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to GitHub Projects and GitLab on the board', () => {
+  // Five columns of three tables that are there (src/core/providers/github-project.ts).
+  const SCHEMA = 74;
+  const STEP = MIGRATIONS.findIndex(
+    (m) => typeof m === 'function' && String(m).includes('addProjectBoard'),
+  );
+  const ADDED = [
+    ['project_ticket_sources', 'github_project', schema.projectTicketSources],
+    ['project_ticket_sources', 'gitlab', schema.projectTicketSources],
+    ['board_tickets', 'status', schema.boardTickets],
+    ['board_tickets', 'gone_why', schema.boardTickets],
+    ['board_reads', 'board', schema.boardReads],
+  ] as const;
+
+  test('the step has its place', () => expect(STEP).toBe(SCHEMA - 1));
+
+  test('a store from before it gains them and keeps its rows, a second run changes nothing', () => {
+    const path = join(HOME, 'before-project-board.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${ADDED.map(([table, column]) => `ALTER TABLE ${table} DROP COLUMN ${column};`).join(' ')}
+       INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', 'shop', 1, 1);
+       INSERT INTO project_ticket_sources (project_id, github, updated_at) VALUES ('p', 1, 1);
+       INSERT INTO board_tickets (project_id, source, ref, key) VALUES ('p', 'github', 'github.com/example/shop#12', '#12');
+       INSERT INTO board_reads (project_id, source, scope) VALUES ('p', 'github', 'github.com/example/shop');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    for (const run of ['first', 'second']) {
+      const up = open(path);
+      for (const [name, , table] of ADDED) {
+        expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+      }
+      const all = (table: string) => up.sqlite.query(`SELECT * FROM ${table}`).all();
+      expect([run, all('project_ticket_sources')]).toMatchObject([
+        run,
+        [{ github: 1, github_project: null, gitlab: null }],
+      ]);
+      expect(all('board_tickets')).toMatchObject([{ key: '#12', status: null, gone_why: null }]);
+      expect(all('board_reads')).toMatchObject([{ scope: 'github.com/example/shop', board: null }]);
+      up.sqlite.exec(`PRAGMA user_version = ${STEP}`);
+      up.sqlite.close();
+    }
+  });
+});

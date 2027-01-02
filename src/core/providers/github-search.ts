@@ -29,7 +29,15 @@ const ONE = `query($owner: String!, $name: String!, $number: Int!) {
 }`;
 
 /** Why GitHub could not be searched, in words. */
-export class SearchProblem extends Error {}
+export class SearchProblem extends Error {
+  constructor(
+    message: string,
+    /** GitHub's own word for the kind of refusal: INSUFFICIENT_SCOPES, NOT_FOUND, undefinedField. */
+    readonly kind: string | null = null,
+  ) {
+    super(message);
+  }
+}
 
 /** An issue or pull request node as a hit; null when it is neither. */
 export function githubHit(node: Json): TicketHit | null {
@@ -126,6 +134,7 @@ export async function askGitHub(
     const why = (str(errors[0]?.message) ?? 'unknown').slice(0, 240).replace(/\.$/, '');
     throw new SearchProblem(
       whole ? `GitHub did not give all of it: ${why}.` : `GitHub refused the search: ${why}.`,
+      str(errors[0]?.type) ?? str(obj(errors[0]?.extensions)?.code),
     );
   }
   return data ?? {};

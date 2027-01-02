@@ -1015,6 +1015,10 @@ export const projectTicketSources = sqliteTable('project_ticket_sources', {
   /** A JQL filter searched instead of the project key. */
   jiraJql: text('jira_jql'),
   updatedAt: integer('updated_at').notNull(),
+  /** owner/number, or `issues` for no GitHub Project; null automatic: the one linked alone. */
+  githubProject: text('github_project'),
+  /** 1 on, 0 off, null automatic: on when the repository is on GitLab. */
+  gitlab: integer('gitlab'),
 });
 
 // ------------------------------------------------------------ project sections
@@ -2869,7 +2873,7 @@ export const boardTickets = sqliteTable(
     projectId: text('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
-    /** github or jira: which source's reading brought it. */
+    /** github, gitlab or jira: which source's reading brought it. */
     source: text('source').notNull(),
     /** Its identity, as work_items.ref: PRJ-12, github.com/example/shop#12. */
     ref: text('ref').notNull(),
@@ -2893,6 +2897,10 @@ export const boardTickets = sqliteTable(
     readAt: integer('read_at').notNull().default(0),
     /** When a full answer first came without it; null while it is on the board. */
     goneAt: integer('gone_at'),
+    /** Its Status in the GitHub Project read; null without one, and for every other source. */
+    status: text('status'),
+    /** Of a gone one: `archived` in its GitHub Project; null when that is not known. */
+    goneWhy: text('gone_why'),
   },
   (table) => [
     primaryKey({ columns: [table.projectId, table.source, table.ref] }),
@@ -2919,8 +2927,13 @@ export const boardReads = sqliteTable(
     total: integer('total'),
     /** 1: there were more open tickets than are read. */
     cut: integer('cut').notNull().default(0),
-    /** The names of its statuses in the order they were first seen, as JSON: its columns keep their places. */
+    /**
+     * The names of its statuses as JSON, its columns' order: as first seen, or the options of the
+     * GitHub Project's Status.
+     */
     statuses: text('statuses'),
+    /** GitHub: what the last answer said of its Projects, as JSON (BoardFacts, providers/issues.ts). */
+    board: text('board'),
   },
   (table) => [primaryKey({ columns: [table.projectId, table.source] })],
 );

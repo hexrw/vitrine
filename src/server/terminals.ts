@@ -986,7 +986,7 @@ export class TerminalBridge {
 
     app.get(`${HOSTED_PREFIX}/start/:project/tickets/search`, async (c) => {
       const source = c.req.query('source');
-      if (source !== 'github' && source !== 'jira') {
+      if (source !== 'github' && source !== 'gitlab' && source !== 'jira') {
         return c.json({ error: 'expected source=github or source=jira' }, 400);
       }
       const found = await tickets.search(

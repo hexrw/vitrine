@@ -25,6 +25,7 @@ import {
   machineCredentials,
 } from './providers/credentials.ts';
 import { getGitHub, githubNumber, SearchProblem, searchGitHub } from './providers/github-search.ts';
+import { GitLabProblem, getGitLab, searchGitLab } from './providers/gitlab-issues.ts';
 import { type FetchLike, HttpClient, RateLimits } from './providers/http.ts';
 import { getJira, JiraSearchProblem, jiraKey, searchJira } from './providers/jira-search.ts';
 import { redact } from './redact.ts';
@@ -43,10 +44,12 @@ export interface TicketProvider {
 }
 
 export interface TicketSearchOptions {
-  /** GitHub's logins (the provider sync's by default). */
+  /** GitHub's and GitLab's logins (the provider sync's by default). */
   credentials?: Credentials;
   /** How GitHub is reached (tests hand their own answers). */
   githubFetch?: FetchLike;
+  /** How GitLab is reached. */
+  gitlabFetch?: FetchLike;
   /** How Jira is reached. */
   jiraFetch?: FetchLike;
   /** The Jira sites with a login (the environment, secrets.env, Settings by default). */
@@ -60,6 +63,7 @@ const said = (error: unknown) => redact(error instanceof Error ? error.message :
 export class TicketSearch {
   readonly #credentials: Credentials;
   readonly #github: HttpClient;
+  readonly #gitlab: HttpClient;
   readonly #jira: HttpClient;
   readonly #sites: () => JiraCredential[];
 
@@ -68,13 +72,10 @@ export class TicketSearch {
     const limits = new RateLimits();
     const timeoutMs = options.timeoutMs ?? SEARCH_TIMEOUT_MS;
     this.#github = new HttpClient({ fetch: options.githubFetch, limits, timeoutMs });
-    // A Jira site's answers are never followed elsewhere: its login stays with it.
-    this.#jira = new HttpClient({
-      fetch: options.jiraFetch,
-      limits,
-      timeoutMs,
-      redirect: 'manual',
-    });
+    // Their answers are never followed elsewhere: a login stays with its own host.
+    const own = { limits, timeoutMs, redirect: 'manual' } as const;
+    this.#gitlab = new HttpClient({ fetch: options.gitlabFetch, ...own });
+    this.#jira = new HttpClient({ fetch: options.jiraFetch, ...own });
     this.#sites = options.jiraSites ?? jiraSites;
   }
 
@@ -112,6 +113,24 @@ export class TicketSearch {
         get: async (key, signal) => {
           const number = githubNumber(key);
           return number === null ? null : getGitHub(http, host, credential, repo, number, signal);
+        },
+      };
+    }
+    if (source === 'gitlab') {
+      const { host, repo } = plan.gitlab;
+      if (!host || !repo) return 'Its repository is not on GitLab.';
+      const credential = await this.#credentials.gitlab(host);
+      if (!credential) {
+        return `GitLab is not logged in on this machine for ${host}: connect it in Settings, Connections.`;
+      }
+      const of = { http: this.#gitlab, host, credential, repo };
+      return {
+        source,
+        label: state.label ?? repo,
+        search: (text, signal) => searchGitLab(of, text, signal),
+        get: async (key, signal) => {
+          const number = githubNumber(key);
+          return number === null ? null : getGitLab(of, number, signal);
         },
       };
     }
@@ -169,7 +188,10 @@ export class TicketSearch {
       const hits = await run(provider);
       return { source, label: provider.label, hits, problem: null };
     } catch (error) {
-      const known = error instanceof SearchProblem || error instanceof JiraSearchProblem;
+      const known =
+        error instanceof SearchProblem ||
+        error instanceof GitLabProblem ||
+        error instanceof JiraSearchProblem;
       return {
         source,
         label: provider.label,
@@ -180,4 +202,9 @@ export class TicketSearch {
   }
 }
 
-const label = (source: TicketSourceName) => (source === 'github' ? 'GitHub' : 'Jira');
+const NAMES: Record<TicketSourceName, string> = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  jira: 'Jira',
+};
+const label = (source: TicketSourceName) => NAMES[source];

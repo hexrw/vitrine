@@ -71,6 +71,7 @@ import {
   parseSources,
   saveSources,
   sourcePlan,
+  storedSources,
 } from '../core/ticket-sources.ts';
 import { TicketReader } from '../core/tickets/read.ts';
 import { inParts, part } from '../core/timed.ts';
@@ -1255,7 +1256,7 @@ export function createApp({
     if (!RECORD_ID.test(id) || !sourcePlan(db, id, [])) {
       return c.json({ error: 'no such project' }, 404);
     }
-    const settings = parseSources((await readBody(c)) ?? {});
+    const settings = parseSources((await readBody(c)) ?? {}, storedSources(db, c.req.param('id')));
     if (typeof settings === 'string') return c.json({ error: settings }, 400);
     saveSources(db, id, settings);
     return c.json((await ticketSources(id)) satisfies ProjectTicketSourcesResponse | null);

@@ -88,6 +88,49 @@ export function matchWorkItems(
   return out;
 }
 
+/** The pull requests these tickets are, by ref, each with the sessions that opened or own it. */
+export function matchPullRequests(
+  db: Db,
+  tickets: readonly { ref: string }[],
+): Map<string, { pull: typeof t.pullRequests.$inferSelect; sessions: string[] }> {
+  const out = new Map<string, { pull: typeof t.pullRequests.$inferSelect; sessions: string[] }>();
+  const numbers = new Map<string, string>();
+  for (const { ref } of tickets) {
+    const at = issueOf(ref);
+    if (at) numbers.set(issueId(at.host, at.scope, at.number), ref);
+  }
+  if (numbers.size === 0) return out;
+  const rows = db
+    .select({ pull: t.pullRequests, session: t.sessions.id })
+    .from(t.pullRequests)
+    .leftJoin(
+      t.sessionPullRequests,
+      and(
+        eq(t.sessionPullRequests.pullRequestId, t.pullRequests.id),
+        or(eq(t.sessionPullRequests.main, true), eq(t.sessionPullRequests.created, true)),
+      ),
+    )
+    .leftJoin(
+      t.sessions,
+      and(eq(t.sessions.id, t.sessionPullRequests.sessionId), eq(t.sessions.archived, 0)),
+    )
+    .where(
+      inArray(
+        t.pullRequests.number,
+        [...numbers.keys()].map((id) => Number(id.slice(id.lastIndexOf('#') + 1))),
+      ),
+    )
+    .all();
+  for (const { pull, session } of rows) {
+    const ref = numbers.get(issueId(pull.host, pull.repoPath, pull.number));
+    if (!ref) continue;
+    const found = out.get(ref) ?? { pull, sessions: [] };
+    if (session) found.sessions.push(session);
+    out.set(ref, found);
+  }
+  return out;
+}
+
 /** Whether a ticket was removed for good in Vitrine, whichever way its work item was called. */
 export function removedTickets(
   db: Db,
@@ -98,7 +141,7 @@ export function removedTickets(
   if (removed.size === 0) return () => false;
   return ({ source, ref }) => {
     if (removed.has(ref.toLowerCase())) return true;
-    const issue = source === 'github' && issueKeyPrefix ? issueOf(ref) : null;
+    const issue = source !== 'jira' && issueKeyPrefix ? issueOf(ref) : null;
     return issue !== null && removed.has(`${issueKeyPrefix}-${issue.number}`.toLowerCase());
   };
 }
