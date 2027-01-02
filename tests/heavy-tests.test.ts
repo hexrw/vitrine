@@ -207,7 +207,9 @@ describe('the slot’s hook and a repository’s heavy tests', () => {
     expect(kind(`cd ${repo} && bun test tests/gate.test.ts`, null)).toBe('tests');
     expect(kind(`bun --cwd ${repo} test tests/gate.test.ts`, elsewhere)).toBe('tests');
     expect(kind(`cd ${elsewhere} && bun test tests/gate.test.ts`)).toBeNull();
-    expect(kind('cd "$UNKNOWN" && bun test tests/gate.test.ts')).toBeNull();
+    // A folder the line does not say: the list of the folder before holds, when there is one.
+    expect(kind('cd "$UNKNOWN" && bun test tests/gate.test.ts')).toBe('tests');
+    expect(kind('cd "$UNKNOWN" && bun test tests/gate.test.ts', elsewhere)).toBeNull();
   });
 
   test('light: another file, a part with no listed file, a value, a name only read', () => {

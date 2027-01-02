@@ -59,10 +59,15 @@ export const heavyFiles = (root = ROOT): string[] =>
     .filter((path) => heavyReason(join(root, path), root))
     .sort();
 
+/** Files that are no tests and heavy to run: a release, and a demo store with its videos. */
+export const SCRIPTS = ['scripts/release.ts', 'tests/e2e/seed.ts'];
+
 export const listText = (files: readonly string[]): string =>
   `# Test files that start a process or open a port: a run of one takes the heavy slot (docs/slot.md).
 # Written by scripts/pinned-bun tests/heavy.ts --write; tests/heavy-tests.test.ts keeps it true.
 ${files.join('\n')}
+# Scripts as heavy as those.
+${SCRIPTS.join('\n')}
 `;
 
 type Env = Record<string, string | undefined>;

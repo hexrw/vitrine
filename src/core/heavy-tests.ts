@@ -1,9 +1,10 @@
 // The test files a repository itself says are heavy: `.vitrine/heavy-tests.txt`, one path from the
 // repository's root a line, `#` starting a comment. A test runner's command names a file, not what
 // the file starts, so the heavy slot's hook cannot tell `bun test tests/server.test.ts` from a unit
-// test by its text (docs/slot.md, "A repository's own heavy tests").
+// test by its text (docs/slot.md, "A repository's own heavy tests"). A script of its own in the list
+// (`bun tests/seed.ts`, `scripts/load`) is heavy when it is run.
 //
-// Read by the hook, only for a command that runs tests: the list is looked for from the command's
+// Read by the hook, only for a command that runs tests or a file of a repository: the list is looked for from the command's
 // folder up to the repository's root, and read once. The list holds paths and never patterns, so a
 // repository cannot make the hook slow or have it do anything.
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -50,21 +51,40 @@ function listFor(dir: string): string[] | null {
 export function runsHeavyTest(command: string, dir: string): boolean {
   const runner = RUNNER.exec(command)?.[0];
   if (runner === undefined) return false;
-  const heavy = listFor(dir);
-  if (!heavy?.length) return false;
   const named: string[] = [];
   const words = command.slice(runner.length).split(' ').filter(Boolean);
   for (let i = 0; i < words.length; i++) {
     const word = words[i] ?? '';
     if (VALUED.has(word)) i++;
-    else if (!word.startsWith('-')) named.push(word.replace(/[*?[{].*$/, '').replace(/^\.\//, ''));
+    else if (!word.startsWith('-')) named.push(word.replace(/[*?[{$].*$/, '').replace(/^\.\//, ''));
   }
-  return heavy.some((path) => {
+  // A file named by its whole path, or through `..`, may be another repository's.
+  const folders = named.filter((name) => /^(?:\/|\.\.\/)/.test(name));
+  const lists = [dir, ...folders.map((name) => dirname(resolve(dir, name)))].map(listFor);
+  const heavy = new Set(lists.flatMap((list) => list ?? []));
+  return [...heavy].some((path) => {
     const from = relative(dir, path);
-    if (named.length === 0) return !from.startsWith('..');
+    // None named, or only what a variable or a wildcard stands for: any below the folder.
+    if (named.length === 0 || named.includes('')) return !from.startsWith('..');
     return named.some((name) => from.includes(name) || path.startsWith(resolve(dir, name)));
   });
 }
+
+/**
+ * A file a command names, by its whole path. One under a folder the line does not say
+ * (`"$ROOT/scripts/load"`, as scripts write it) is looked for from the repository's root.
+ */
+export function fileAfter(dir: string, named: string): string | null {
+  const below = /^\$(?:\{[^}]*\}|\w+)\/([^$]+)$/.exec(named)?.[1];
+  if (below === undefined) return folderAfter(dir, named);
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, '.git'))) return join(at, below);
+    if (dirname(at) === at) return null;
+  }
+}
+
+/** Whether a file, by its whole path, is in the list of its repository. */
+export const isListed = (file: string): boolean => listFor(dirname(file))?.includes(file) ?? false;
 
 /** The folder a `cd` leads to from `dir`; null when the line does not say (`cd "$X"`, `cd -`). */
 export function folderAfter(dir: string | null, target: string | undefined): string | null {

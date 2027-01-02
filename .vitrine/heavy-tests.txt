@@ -151,3 +151,6 @@ tests/what-follows.test.ts
 tests/whole-output.test.ts
 tests/worktrees-command.test.ts
 tests/worktrees-git.test.ts
+# Scripts as heavy as those.
+scripts/release.ts
+tests/e2e/seed.ts
