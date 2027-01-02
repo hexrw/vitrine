@@ -10,7 +10,7 @@ keywords: [master memory, remember, forget, preferences, instructions, rules, me
 
 Say "remember that I ship on Tuesdays", or just state a preference or a decision. The chat shows "Remembered: …" with **Undo**. "Forget that" forgets one. Secrets are refused, and what sessions wrote is kept only as a note naming the session.
 
-Each conversation starts with the pinned and most used memories for the projects in view. When you start a **New conversation**, a few notes from the one before are kept.
+Each conversation starts with the pinned and most used memories for the projects in view. When you start a **New conversation** or continue an earlier one, a few notes from the one you leave are kept.
 
 ## Its instructions
 
