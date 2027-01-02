@@ -1048,7 +1048,9 @@ export default function ChatView({
                           <MessageMore
                             menu={messageMenu}
                             item={row.item}
-                            className="size-7 opacity-0 focus-visible:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
+                            // On the chat's ground, its hover fill over that: in a narrow pane it
+                            // stands over the end of the first line.
+                            className="size-7 bg-card opacity-0 hover:bg-card hover:[background-image:linear-gradient(var(--fill),var(--fill))] dark:hover:bg-card focus-visible:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
                           />
                         )
                       }

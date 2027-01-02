@@ -179,6 +179,7 @@ import {
   type SessionLine,
   sessionLines,
   sessionsOf,
+  TITLED_BY_SESSION,
 } from '@/lib/palette';
 import { handFocus } from '@/lib/return-focus';
 import { keyHint } from '@/lib/row-menu';
@@ -1504,8 +1505,9 @@ export default function CommandPalette({
                   const said = hit.snippet && !hit.inTitle && (
                     <HitSnippet snippet={hit.snippet} highlights={hit.highlights} />
                   );
-                  // Without an excerpt its second line says whose it is.
-                  const under = said || (card && displayTitle(card).name);
+                  // Without an excerpt the second line says whose it is, where the title does not.
+                  const under =
+                    said || (card && !TITLED_BY_SESSION.has(hit.kind) && displayTitle(card).name);
                   if (mark)
                     return (
                       <CommandItem
@@ -1516,13 +1518,13 @@ export default function CommandPalette({
                         data-href={hitHref(hit)}
                         onSelect={() => openHit(hit)}
                         style={cardTint(mark)}
-                        className={pickCard(!!under)}
+                        className={pickCard(!!said)}
                       >
                         <CardFace
                           mark={mark}
                           state={card && <StatusDot status={card.status} />}
                           age={card && <time>{shortAgo(lastActive(card), now)}</time>}
-                          second={under || undefined}
+                          second={said || undefined}
                         >
                           <PickTitle place={hitKind(hit)}>{hit.title ?? 'Untitled'}</PickTitle>
                         </CardFace>
@@ -1546,9 +1548,9 @@ export default function CommandPalette({
                           {hitKind(hit)}
                         </span>
                       </span>
-                      {said && (
+                      {under && (
                         <span className="truncate pl-[calc(var(--session-icon)+0.5rem)] text-muted-foreground text-xs">
-                          {said}
+                          {under}
                         </span>
                       )}
                     </CommandItem>

@@ -1924,6 +1924,14 @@ test('writing: the / menu and @ files, chosen by keys and by mouse, put the righ
     await box.pressSequentially('/compa');
     await expect(commandsMenu.getByRole('option').first()).toContainText('/compact');
     await expect(commandsMenu.getByRole('option').first()).toContainText('summarizing');
+    // In half a window too, what it does is whole, and its arguments take the room that leaves.
+    await page.setViewportSize({ width: 720, height: 900 });
+    const does = commandsMenu
+      .getByRole('option')
+      .first()
+      .getByText(/summarizing/);
+    await expect.poll(() => does.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await inWindow();
     await page.keyboard.press('Enter');
     await expect(box).toHaveValue('/compact ');

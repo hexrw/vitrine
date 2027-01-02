@@ -9,7 +9,7 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
-import { CHECKS, SESSIONS } from './fixture.ts';
+import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 
@@ -58,7 +58,10 @@ test('with words typed a session is one line, under a heading that fits what was
   // The words are in its title, its first prompt and its report.
   await page.keyboard.type('cart total');
   await expect(searchLine(palette, 'cart total')).toBeVisible();
-  await expect(palette.getByRole('option').filter({ hasText: SESSIONS.cart.name })).toHaveCount(1);
+  // What it holds names it under its own title; the session itself is listed once.
+  await expect(palette.locator('[data-pick]').filter({ hasText: SESSIONS.cart.name })).toHaveCount(
+    1,
+  );
   await expect(heading(palette, 'Sessions')).toBeVisible();
   await expect(heading(palette, 'Recently active')).toHaveCount(0);
 });
@@ -120,6 +123,14 @@ test('a check found goes by its own words, its kind beside them, in the palette 
   const found = page.getByRole('main').getByRole('link').filter({ hasText: CHECKS.browser });
   await expect(found).toContainText('Check');
   await expect(page.getByRole('main')).not.toContainText('verification');
+});
+
+test('what is found by its title alone says which session it belongs to', async ({ page }) => {
+  await page.goto('/usage');
+  const palette = await openByKey(page);
+  await page.keyboard.type(CART_ITEMS.log);
+  const found = palette.getByRole('option').filter({ hasText: CART_ITEMS.log });
+  await expect(found.first()).toContainText(SESSIONS.cart.name);
 });
 
 test('what matches nothing says so in one line, which opens Search with the words', async ({

@@ -124,7 +124,11 @@ export const FOUND = 6;
 export const FOUND_ASKED = 24;
 
 /** Hits that carry their session's title: each would read as the session once more. */
-const TITLED_BY_SESSION: ReadonlySet<SearchHit['kind']> = new Set(['session', 'prompt', 'report']);
+export const TITLED_BY_SESSION: ReadonlySet<SearchHit['kind']> = new Set([
+  'session',
+  'prompt',
+  'report',
+]);
 
 /**
  * What is listed of the hits, best first: a session at most once, by its best hit, and not when a
