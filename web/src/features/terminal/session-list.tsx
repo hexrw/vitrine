@@ -13,6 +13,7 @@
 // line of their own that counts them; the cards themselves are the same. The owner's teams
 // (docs/teams.md) stand first, each under a heading of its own; a row dragged onto one goes in, once
 // they say so. On a touch screen every control is 44px tall.
+
 import {
   closestCenter,
   DndContext,
@@ -33,6 +34,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { refusedToday } from '@shared/blocked-words';
 import type {
   AutoAcceptVia,
   HostedBacking,
@@ -44,6 +46,7 @@ import type {
 } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import {
+  Ban,
   Check,
   ChevronRight,
   Folder,
@@ -1340,6 +1343,19 @@ function RowTip({ details, onEscape }: { details: readonly string[]; onEscape: (
   );
 }
 
+/** How often something it tried was refused today; the list of them is on its page (docs/blocked.md). */
+function RefusedToday({ count }: { count: number }) {
+  if (count === 0) return null;
+  const words = refusedToday(count);
+  return (
+    <span data-refused-today="" title={words} className="inline-flex items-center gap-0.5">
+      <Ban aria-hidden="true" className="size-3" />
+      <span aria-hidden="true">{count}</span>
+      <span className="sr-only">{words}</span>
+    </span>
+  );
+}
+
 /**
  * The one warning before a row's age: a number in its ink, its sentence on hover and for a screen
  * reader. The cache keeps its ring, so that its minutes are not read as an age.
@@ -1605,7 +1621,14 @@ function Row({
               }
               about={details.join('\n')}
               part={isLead(session) && <LeadWord />}
-              warning={warning && <Warning kind={warning} session={session} />}
+              warning={
+                (warning || session.blockedToday) && (
+                  <span className="flex items-center gap-1.5">
+                    <RefusedToday count={session.blockedToday ?? 0} />
+                    {warning && <Warning kind={warning} session={session} />}
+                  </span>
+                )
+              }
               age={
                 <time
                   dateTime={new Date(activeAt).toISOString()}

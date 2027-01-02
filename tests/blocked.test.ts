@@ -618,6 +618,8 @@ describe('the owner’s side', () => {
       ['mail', 1],
       ['cart', 2],
     ]);
+    blocked.recordBlocker(db, 'mail-2', { what: 'Sending', needs: 'owner' });
+    expect((await get('')).sessions.at(-1)).toMatchObject({ id: 'mail-2', count: 0 });
     expect((await get('?by=rule')).events).toHaveLength(1);
     expect((await get('?session=mail')).events).toHaveLength(1);
     expect((await routes.request('/api/blocked?by=nobody')).status).toBe(400);

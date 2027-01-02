@@ -713,13 +713,15 @@ export function listBlocked(
   const blockers = openRows(db, find.sessionId ? ofSession(find.sessionId) : undefined).map(
     toBlocker,
   );
-  const named = titles([
-    ...new Set([...perSession, ...blockers.map((b) => ({ id: b.sessionId }))].map((s) => s.id)),
-  ]);
+  // A session that only recorded a blocker itself was refused nothing, and is named all the same.
+  const quiet = new Set(blockers.map((one) => one.sessionId));
+  for (const { id } of perSession) quiet.delete(id);
+  const sessions = [...perSession, ...[...quiet].map((id) => ({ id, n: 0 }))];
+  const named = titles(sessions.map((one) => one.id));
   return {
     blockers,
     events: page.map(toEvent),
-    sessions: perSession.map((s) => ({
+    sessions: sessions.map((s) => ({
       id: s.id,
       title: named.get(s.id)?.title ?? s.id,
       hostedId: named.get(s.id)?.hostedId ?? null,

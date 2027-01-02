@@ -77,3 +77,7 @@ export const blockerLine = (b: Pick<SessionBlocker, 'what' | 'by' | 'guard' | 'w
 /** The same after the word itself, as a row says it. */
 export const blockedLine = (b: Pick<SessionBlocker, 'what' | 'by' | 'guard' | 'why'>): string =>
   `${BLOCKED}: ${blockerLine(b)}`;
+
+/** How often something of a session's was refused today, as its row says it. */
+export const refusedToday = (n: number): string =>
+  n === 1 ? '1 refusal today' : `${n} refusals today`;

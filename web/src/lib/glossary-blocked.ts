@@ -64,5 +64,4 @@ export const REFUSED = {
   palette: 'Blocked: what was refused',
   paletteWords:
     'blocker blockers refused denied permission safety check classifier auto mode never run why stuck',
-  today: (n: number) => (n === 1 ? '1 refusal today' : `${n} refusals today`),
 } as const;
