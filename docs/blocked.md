@@ -59,7 +59,7 @@ By itself, in two cases, and only for a refusal of the last hour:
 
 Never: the owner's own No, and the heavy slot, which another session frees.
 
-A session's `vitrine blocked` about a refusal Vitrine saw (they share a number or the start of a word, `aboutSame`) takes on its action, so that it clears by itself; about a blocker Vitrine made it is that blocker, in the session's words.
+A session's `vitrine blocked` about a refusal Vitrine saw takes on its action, so that it clears by itself. It is about one (`aboutSame`) when they share two telling words (by their first four letters) or numbers, or every one that the session's words have; where both name numbers, one must be the same. A single shared number or word is chance: "run 99" is not about a folder named `shop-99`. Joined to none, it has no ready words; about a blocker Vitrine made it is that blocker, in the session's words.
 
 ## What clears one
 

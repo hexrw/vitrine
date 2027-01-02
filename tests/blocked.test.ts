@@ -472,8 +472,38 @@ describe('a session’s own blocker', () => {
   });
 
   test('about something else, a refusal nearby is not its own', () => {
-    expect(blocked.aboutSame('Merging pull request 99', 'gh pr merge 99')).toBe(true);
-    expect(blocked.aboutSame('The design file needs a login', 'gh pr merge 99')).toBe(false);
+    const merge = 'gh pr merge 99 [Merge Without Review]';
+    for (const [said, refused] of [
+      ['Merging pull request 99', merge],
+      ['Merging the pull request', merge],
+      ['Pull request 99', merge],
+      ['Pushing to main', 'git push origin main'],
+      ['Deploying to production', 'terraform apply [Production Deploy]'],
+    ] as const) {
+      expect([said, blocked.aboutSame(said, refused)]).toEqual([said, true]);
+    }
+    for (const [said, refused] of [
+      ['The design file needs a login', merge],
+      // One number, or one word, is no sign; nor is another number beside the same words.
+      ['Reading the log of run 99', 'gh repo delete example/shop-99 --yes'],
+      ['Merging the coupon branch into the release', merge],
+      ['Merging pull request 98 without review', merge],
+      ['Reading pull request comments', merge],
+      ['', merge],
+    ] as const) {
+      expect([said, blocked.aboutSame(said, refused)]).toEqual([said, false]);
+    }
+  });
+
+  test('joined to no refusal, it has no ready words, and that refusal clears nothing of it', () => {
+    const db = store();
+    const remove = { command: 'gh repo delete example/shop-99 --yes' };
+    refuse(db, remove, START);
+    const said = { what: 'Reading the log of run 99', needs: 'owner' as const, step: 'say yes' };
+    const { blocker } = blocked.recordBlocker(db, 'cart', said, { now: START + MIN });
+    expect(blocker).toMatchObject({ say: null, refused: null, by: null });
+    callRan(db, { session_id: 'cart', tool_name: 'Bash', tool_input: remove });
+    expect(blocked.openBlockers(db, 'cart')).toHaveLength(1);
   });
 
   test('it clears its own, never another session’s nor one Vitrine made', () => {

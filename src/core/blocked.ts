@@ -524,23 +524,32 @@ const plain = (text: string): string =>
 
 /** Words that say nothing of what a refusal was about. */
 const COMMON = new Set(
-  'this that with from have been into your permission action denied refused auto mode classifier claude code check safety reason command session owner need needs word merge-base'.split(
+  'this that with without from have been into your permission action denied refused auto mode classifier claude code check safety reason command session owner need needs word pull request users home'.split(
     ' ',
   ),
 );
-/** The start of each telling word, and each number: "merging pull request 99" is merg, pull, requ, 99. */
-const stems = (text: string): Set<string> =>
-  new Set(
+const isNumber = (word: string): boolean => /^\d+$/.test(word);
+/** The start of each telling word, and each number: "merging pull request 99" is merg and 99. */
+const stems = (text: string): string[] => [
+  ...new Set(
     plain(text)
       .split(' ')
-      .filter((w) => /^\d+$/.test(w) || (w.length >= 4 && !COMMON.has(w)))
-      .map((w) => (/^\d+$/.test(w) ? w : w.slice(0, 4))),
-  );
+      .filter((w) => isNumber(w) || (w.length >= 4 && !COMMON.has(w)))
+      .map((w) => (isNumber(w) ? w : w.slice(0, 4))),
+  ),
+];
 
-/** Whether a session's words are about a refusal: they share a number or the start of a word. */
+/**
+ * Whether a session's words are about a refusal: they share two telling words or numbers, or all
+ * that the words have. One alone is chance: run 99 and a folder named shop-99. Where both name
+ * numbers, one is the same: pull request 98 is not 99.
+ */
 export function aboutSame(words: string, refused: string): boolean {
   const said = stems(words);
-  return [...stems(refused)].some((stem) => said.has(stem));
+  const tried = stems(refused);
+  const shared = said.filter((stem) => tried.includes(stem));
+  if (said.some(isNumber) && tried.some(isNumber) && !shared.some(isNumber)) return false;
+  return shared.length >= Math.min(2, Math.max(1, said.length));
 }
 
 /** The command in backticks a step names, for the owner to copy. */
@@ -575,9 +584,10 @@ export function recordBlocker(
   ensureSession(db, sessionId);
   return atomic(db, () => {
     const words = [what, why, step].filter(Boolean).join(' ');
-    const event = standing(db, sessionId, now - SAME_MS).find(
-      (e) => e.refusedBy !== 'owner' && aboutSame(words, [e.target, e.reason].join(' ')),
-    );
+    const event = standing(db, sessionId, now - SAME_MS).find((e) => {
+      const refused = [e.target, e.reason].join(' ');
+      return e.refusedBy !== 'owner' && [what, words].some((said) => aboutSame(said, refused));
+    });
     const rows = openRows(db, ofSession(sessionId));
     const old =
       rows.find((b) => plain(b.what) === plain(what)) ??
