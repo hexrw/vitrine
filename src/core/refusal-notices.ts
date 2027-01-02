@@ -2,6 +2,8 @@
 // list's once per session and line, a prompt declined while the person was away once per call, the
 // newest replacing the older; and what the session reads of a decline and of the owner's Allow.
 import { createHash } from 'node:crypto';
+import { neverRunRefusal } from '../shared/never-run.ts';
+import { tellBlocked } from './blocked-notices.ts';
 import type { Db } from './db.ts';
 import { raiseQuietly } from './inbox.ts';
 import { clip } from './redact.ts';
@@ -35,6 +37,8 @@ export function tellNeverRun(db: Db, call: Refused, line: string, now = Date.now
     },
     { now, once: true },
   );
+  const why = { by: 'vitrine', guard: 'never-run', reason: neverRunRefusal(line) } as const;
+  tellBlocked(db, { ...call, ...why }, undefined, now);
 }
 
 const span = (minutes: number): string => (minutes === 1 ? 'a minute' : `${minutes} minutes`);
@@ -66,6 +70,8 @@ export function tellDeclined(
     { now },
     notify,
   );
+  const why = { by: 'vitrine', guard: 'away', reason: declinedText(minutes) } as const;
+  tellBlocked(db, { ...call, ...why }, notify, now);
   return id;
 }
 

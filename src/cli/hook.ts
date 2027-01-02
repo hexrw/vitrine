@@ -52,6 +52,10 @@
 //                  a Bash command failed: the improvements' word once its third failure comes
 //                  (src/hooks/improve.ts; the prompt hook says the owner's correction's word, the
 //                  end-of-work note in src/hooks/sections.ts carries the last)
+//   permission-denied
+//                  auto mode's own check refused a call: kept, and told to the owner when it blocks
+//                  the session (src/hooks/blocked.ts; prompt, post-tool, post-tool-failure and stop
+//                  keep and lift the rest); nothing is said to the session
 //   pre-tool, session-end
 //                  the heavy slot's (src/cli/slot-hook.ts, which main.ts loads on its own)
 // The next prompt or tool call after the classifier finished says once which
@@ -121,6 +125,7 @@ import {
 import { putOffs } from '../core/todo-later.ts';
 import { hookOfAnother } from '../core/vault/caller.ts';
 import { ASK_ENV } from '../hooks/ask-guard.ts';
+import { callRan, checkRefused, readRefusals, turnEnded } from '../hooks/blocked.ts';
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { correctionNote, failureNote } from '../hooks/improve.ts';
@@ -522,6 +527,9 @@ async function stop(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   // Whatever else is said: a long-living session goes on from here (src/server/long/keeper.ts).
   await quietly('long', () => noteTurnEnd(data));
+  if (usableId(sid) && !str(data.agent_id)) {
+    await quietly('blocked', async () => turnEnded(open(), data));
+  }
   if (!usableId(sid) || str(data.agent_id) || data.stop_hook_active === true) return null;
   try {
     const note = stopSettleNote(open(), sid);
@@ -864,6 +872,9 @@ async function prompt(data: Data): Promise<string | null> {
     matchSend(open(), str(data.prompt) ?? '', Date.now()) ??
     (byTeam === 'team' ? 'master' : byTeam);
   await quietly('long', () => noteWritten(sid, str(data.prompt) ?? '', said));
+  // A No at a prompt ends the turn with no Stop hook: read from the transcript now.
+  const transcript = str(data.transcript_path);
+  if (transcript) await quietly('blocked', async () => readRefusals(open(), sid, transcript));
   const first = joined(
     byTeam ? teamSendNews(byTeam) : masterNews(said),
     answersNews(sid, str(data.prompt) ?? ''),
@@ -943,6 +954,8 @@ function overlapNews(sid: string, data: Data): string | null {
 async function postTool(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
+  // What was refused of this action before is lifted (docs/blocked.md).
+  await quietly('blocked', async () => callRan(open(), data));
   const ctx = ruleContext(
     str(data.cwd) ?? process.cwd(),
     claudeDir(),
@@ -979,7 +992,9 @@ async function postTool(data: Data): Promise<string | null> {
  */
 async function postToolFailure(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
-  if (!usableId(sid) || str(data.agent_id) || data.tool_name !== 'Bash') return null;
+  if (!usableId(sid) || data.tool_name !== 'Bash') return null;
+  await quietly('blocked', async () => callRan(open(), data, { failed: true }));
+  if (str(data.agent_id)) return null;
   if (data.is_interrupt === true) return null;
   const input = data.tool_input;
   const command = input && typeof input === 'object' ? (input as Data).command : null;
@@ -993,6 +1008,14 @@ async function postToolFailure(data: Data): Promise<string | null> {
     return null;
   }
   return note && !(await nestedCheck(sid)()) ? note : null;
+}
+
+/** The check of auto mode refused a call (PermissionDenied); the session is told by Claude Code. */
+async function permissionDenied(data: Data): Promise<string | null> {
+  if (usableId(str(data.session_id))) {
+    await quietly('blocked', async () => checkRefused(open(), data));
+  }
+  return null;
 }
 
 /** The main conversation ran `vitrine goal` (a subagent's goal is not the session's). */
@@ -1032,6 +1055,7 @@ const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string
   prompt: { name: 'UserPromptSubmit', run: prompt },
   'post-tool': { name: 'PostToolUse', run: postTool },
   'post-tool-failure': { name: 'PostToolUseFailure', run: postToolFailure },
+  'permission-denied': { name: 'PermissionDenied', run: permissionDenied },
   // Open items to settle (src/hooks/settle.ts); self-compaction's nudge (src/hooks/compact.ts).
   stop: { name: 'Stop', run: stop },
 };
@@ -1305,7 +1329,7 @@ export const HOOK: CommandSpec[] = [
     args: [
       {
         name: 'event',
-        help: 'session-start, long-start, instructions, subagent-start, prompt, post-tool, post-tool-failure, pre-compact, stop, pre-tool or session-end',
+        help: 'session-start, long-start, instructions, subagent-start, prompt, post-tool, post-tool-failure, permission-denied, pre-compact, stop, pre-tool or session-end',
       },
     ],
     run: hook,

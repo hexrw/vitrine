@@ -119,6 +119,7 @@ describe('the text edits', () => {
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
         'Bash(vitrine lesson *)',
+        'Bash(vitrine blocked *)',
         'Bash(vitrine next *)',
         'Bash(vitrine charter propose *)',
         'Bash(vitrine team)',
@@ -141,6 +142,7 @@ describe('the text edits', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PermissionDenied',
       'PreCompact',
       'Stop',
     ]);
@@ -471,6 +473,7 @@ describe('the text edits', () => {
     expect(isVitrineCommand("'/Users/Jo Doe/bin/vitrine' hook prompt || true")).toBe(true);
     expect(isVitrineCommand('vitrine hook post-tool')).toBe(true);
     expect(isVitrineCommand('vitrine hook post-tool-failure || true')).toBe(true);
+    expect(isVitrineCommand('vitrine hook permission-denied || true')).toBe(true);
     expect(isVitrineCommand('myvitrine hook prompt')).toBe(false);
     expect(isVitrineCommand('vitrine add x')).toBe(false);
     expect(isVitrineCommand('vitrine hook stop || true')).toBe(true);
@@ -483,6 +486,7 @@ describe('the text edits', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PermissionDenied',
       'PreCompact',
       'Stop',
     ]);
@@ -507,6 +511,7 @@ describe('the heavy slot’s hooks', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PermissionDenied',
       'PreCompact',
       'Stop',
       'PreToolUse',
@@ -529,6 +534,7 @@ describe('the heavy slot’s hooks', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PermissionDenied',
       'PreCompact',
       'Stop',
     ]);
@@ -554,7 +560,7 @@ describe('vitrine hooks', () => {
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect((await cli.run(['hooks', 'show'])).out).toBe(
-      `installed in ${settings}: SessionStart, SubagentStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PreCompact, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
+      `installed in ${settings}: SessionStart, SubagentStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionDenied, PreCompact, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
     // Uninstalling also removes the copy the install made.
