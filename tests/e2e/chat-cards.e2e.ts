@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { dirname, join } from 'node:path';
-import { type APIResponse, expect, type Page, test } from '@playwright/test';
+import { type APIResponse, expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSession,
   HostedSessionResponse,
@@ -310,6 +310,19 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await blue.click();
     await expect(blue).toBeChecked();
     const fruits = card.getByRole('toolbar', { name: 'Which fruits do you like?' });
+    // The keys show on the question they answer alone, which the focus chooses.
+    const keys = (group: Locator) => group.locator('kbd:visible');
+    await expect(keys(colours)).toHaveCount(3);
+    await expect(keys(fruits)).toHaveCount(0);
+    await fruits.getByRole('button', { name: 'Apple' }).focus();
+    await expect(keys(colours)).toHaveCount(0);
+    await expect(keys(fruits)).toHaveCount(4);
+    // Two questions are two blocks: a line and more room between them than between two options.
+    const apart = await fruits.evaluate((el) => {
+      const second = el.closest('[data-question]')?.parentElement;
+      return second ? getComputedStyle(second).borderTopWidth : '';
+    });
+    expect(apart).toBe('1px');
     await fruits.getByRole('button', { name: 'Apple' }).click();
     await fruits.getByRole('button', { name: 'Plum' }).click();
     await send.click();

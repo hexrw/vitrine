@@ -138,7 +138,8 @@ export function useOptionKeys(pick: (n: number) => boolean, ready: boolean): voi
 export function OptionKeyHint({ n }: { n: number }) {
   if (!useContext(CardKeyed) || n > 9) return null;
   return (
-    <Kbd aria-hidden="true" className="shrink-0 phone:hidden">
+    // The fill of a control: on the waiting card the tile's own ground is hardly one, in dark above all.
+    <Kbd aria-hidden="true" className="shrink-0 bg-fill phone:hidden">
       {n}
     </Kbd>
   );
