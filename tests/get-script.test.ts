@@ -235,6 +235,28 @@ describe('get.sh stops before it downloads', () => {
     expect(existsSync(clone.versions)).toBe(false);
   });
 
+  test('without curl for an https address, whatever else could fetch; a folder needs neither', async () => {
+    const m = machine('no-curl');
+    await m.publish('0.4.0');
+    for (const tool of ['cat', 'cut', 'grep', 'head', 'readlink', 'sed', 'shasum', 'tar']) {
+      symlinkSync(Bun.which(tool) ?? '', join(m.bin, tool));
+    }
+    const asked = join(m.base, 'wget.log');
+    program(join(m.bin, 'wget'), `echo "$*" >> '${asked}'; exit 1`);
+    const plan = (from: string) =>
+      child(['/bin/sh', SCRIPT, '--plan'], {
+        cwd: m.base,
+        env: { HOME: m.home, PATH: m.bin, VITRINE_RELEASES: from },
+      });
+    const ran = await plan('https://releases.example.com');
+    expect(ran.code).toBe(1);
+    expect(ran.err).toContain('it needs curl to download');
+    expect(existsSync(asked)).toBe(false);
+    const folder = await plan(m.releases);
+    expect(folder).toMatchObject({ code: 0, err: '' });
+    expect(folder.out).toContain('Would download');
+  });
+
   test('an option it does not know, and an address that is not https', async () => {
     const m = machine('options');
     expect((await m.get('--force')).code).toBe(2);

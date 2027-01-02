@@ -8,7 +8,7 @@
 # compares its SHA-256 checksum with the one the release names before it opens it, unpacks it and
 # starts the install.sh inside. That one asks before it writes anything outside ~/.vitrine. A
 # second run updates; with nothing newer it only repairs what is missing. It writes nothing outside
-# your home folder and never needs sudo.
+# your home folder and never needs sudo. It downloads with curl, over https alone.
 #
 # The checksum comes from the same place as the archive. It tells a broken or exchanged download
 # from a whole one; it does not tell who made the release.
@@ -37,11 +37,11 @@ fail() {
   exit "${2:-1}"
 }
 
-# text <address or file>: prints it.
+# text <address or file>: prints it. An address is read over https alone, redirects included.
 text() {
   case $1 in
     /*) cat "$1" ;;
-    *) if [ "$loader" = curl ]; then curl -fsSL --proto '=https' --retry 2 --connect-timeout 20 "$1"; else wget -q -O - "$1"; fi ;;
+    *) curl -fsSL --proto '=https' --retry 2 --connect-timeout 20 "$1" ;;
   esac
 }
 
@@ -50,9 +50,7 @@ load() {
   case $1 in
     /*) cp "$1" "$2" ;;
     *)
-      if [ "$loader" = wget ]; then
-        wget -q -O "$2" "$1"
-      elif [ -t 2 ]; then
+      if [ -t 2 ]; then
         curl -fL --proto '=https' --retry 2 --connect-timeout 20 --progress-bar -o "$2" "$1"
       else
         curl -fsSL --proto '=https' --retry 2 --connect-timeout 20 -o "$2" "$1"
@@ -148,8 +146,9 @@ main() {
   from=${VITRINE_RELEASES:-$REPOSITORY/releases}
   case $from in https://* | /*) ;; *) fail "VITRINE_RELEASES is neither an https address nor a folder: $from" 2 ;; esac
   machine=$(platform) || exit 1
-  loader=$(first curl wget)
-  [ -n "$loader" ] || fail "it needs curl or wget to download: install one, then run this again"
+  case $from in
+    https://*) [ -n "$(first curl)" ] || fail "it needs curl to download: install it, then run this again. wget will not do, because not every wget can be told to stay on https" ;;
+  esac
   summer=$(first sha256sum shasum openssl)
   [ -n "$summer" ] || fail "it needs sha256sum, shasum or openssl to check the download: install one, then run this again"
   [ -n "$(first tar)" ] || fail "it needs tar to unpack the download: install it, then run this again"
