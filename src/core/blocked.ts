@@ -30,8 +30,8 @@ import {
   actionParts,
   actionWords,
   covers,
-  narrowed,
   sameAction,
+  WHOLE_INPUT,
 } from '../shared/blocked-action.ts';
 import { BLOCKED_BY, BLOCKER_NEEDS } from '../shared/blocked-words.ts';
 import { settingOf } from '../shared/settings-registry.ts';
@@ -43,9 +43,10 @@ import type {
   BlockerNeeds,
   SessionBlocker,
 } from '../shared/types.ts';
+import { isOn, leavesSandbox } from './auto-accept.ts';
 import { blockerWords } from './blocked-steps.ts';
 import { atomic, type Db, newId } from './db.ts';
-import { clip, excerpt, redact } from './redact.ts';
+import { clip, excerpt, isWhole, oneLine, redact } from './redact.ts';
 import { targetOf } from './refusals.ts';
 import * as t from './schema.ts';
 import { ensureSession } from './store.ts';
@@ -107,6 +108,7 @@ const toBlocker = (row: BlockerRow): Blocker => ({
   why: row.why,
   needs: oneOf(BLOCKER_NEEDS, row.needs) ?? 'other',
   step: row.step,
+  refused: row.refused === null ? null : { text: row.refused, whole: row.refusedWhole === 1 },
   say: row.say,
   command: row.command,
   setting: row.setting,
@@ -207,6 +209,42 @@ export const mayBlock = (e: { by: BlockedBy; guard?: string | null }): boolean =
 const partsOf = (tool: string, input: Obj): string[] =>
   actionParts(tool, input, targetOf(tool, input)).map(redact);
 
+/**
+ * Whether `target`, which is kept of a call, is all that the call would do: nothing was cut, hidden
+ * or folded, and no option beside it changes what allowing it means.
+ */
+function wholeCall(tool: string, input: Obj, target: string | null): boolean {
+  // A request to this server is named whole (refusedRoute in blocked-notices.ts).
+  const asked = input[tool === 'Vitrine' ? 'asked' : (WHOLE_INPUT[tool] ?? '')];
+  if (typeof asked !== 'string' || target === null) return false;
+  if (leavesSandbox(tool, input) || isOn(input.run_in_background)) return false;
+  return isWhole(asked.trim(), target);
+}
+
+/** What a blocker holds of the refusal it stands for: all of one, never parts of two. */
+const standsFor = (e: EventRow) => ({
+  why: e.reason,
+  refusedBy: e.refusedBy,
+  guard: e.guard,
+  action: e.action,
+  refused: e.target,
+  refusedWhole: e.whole,
+});
+const wordsOf = (e: EventRow) =>
+  blockerWords({
+    by: oneOf(BLOCKED_BY, e.refusedBy) ?? 'vitrine',
+    guard: e.guard,
+    reason: e.reason,
+    target: e.target,
+    whole: e.whole === 1,
+  });
+/** All that Vitrine itself says of a refusal on a blocker. */
+const toldBy = (e: EventRow) => ({
+  what: clip(actionWords(e.tool, partsIn(e.action), e.target), WHAT_MAX),
+  ...standsFor(e),
+  ...wordsOf(e),
+});
+
 /** The row of a refusal already told by another way; its call's id is noted when it was not known. */
 function toldBefore(db: Db, call: BlockedCall, target: string | null, at: number): boolean {
   const e = t.blockedEvents;
@@ -299,8 +337,10 @@ const reread = (db: Db, id: string): Blocker => {
 function blockerFrom(db: Db, events: readonly [EventRow, ...EventRow[]]): Blocker {
   const [last] = events;
   const first = events[events.length - 1] ?? last;
-  const by = oneOf(BLOCKED_BY, last.refusedBy) ?? 'vitrine';
-  const parts = events.map((e) => partsIn(e.action)).reduce(narrowed);
+  // The one that tried the least is what it cannot go on without; of several alike the newest.
+  const one = events.reduce((a, b) =>
+    partsIn(b.action).length < partsIn(a.action).length ? b : a,
+  );
   const id = newId();
   ensureSession(db, last.sessionId);
   db.insert(t.blockers)
@@ -308,13 +348,8 @@ function blockerFrom(db: Db, events: readonly [EventRow, ...EventRow[]]): Blocke
       id,
       sessionId: last.sessionId,
       hostedId: last.hostedId,
-      what: clip(actionWords(last.tool, parts, last.target), WHAT_MAX),
-      why: last.reason,
-      ...blockerWords({ by, guard: last.guard, reason: last.reason, target: last.target }),
+      ...toldBy(one),
       madeBy: 'vitrine',
-      refusedBy: by,
-      guard: last.guard,
-      action: joined(parts),
       count: events.length,
       createdAt: first.at,
       lastAt: last.at,
@@ -340,6 +375,7 @@ export function keepBlocked(db: Db, call: BlockedCall, now = Date.now()): Kept |
       at,
       tool: call.tool,
       target,
+      whole: wholeCall(call.tool, call.input, target) ? 1 : 0,
       action: joined(parts),
       callId: call.callId ?? null,
       refusedBy: call.by,
@@ -360,12 +396,15 @@ export function keepBlocked(db: Db, call: BlockedCall, now = Date.now()): Kept |
       if (known.clearedAt !== null && known.answer === null) {
         return { event, blocker: null, fresh: false };
       }
+      // The card the owner reads stays as it is, unless this try does less than the one on it. A
+      // blocker they answered comes back for what is refused now. A session's own keeps its words.
+      const anew = known.clearedAt !== null || parts.length < partsIn(known.action).length;
+      const own = { ...standsFor(row), say: wordsOf(row).say, why: known.why };
       db.update(t.blockers)
         .set({
+          ...(anew ? (known.madeBy === 'session' ? own : toldBy(row)) : {}),
           count: known.count + 1,
           lastAt: Math.max(known.lastAt, at),
-          why: known.madeBy === 'vitrine' ? (row.reason ?? known.why) : known.why,
-          action: joined(narrowed(partsIn(known.action), parts)),
           clearedAt: null,
           clearedBy: null,
         })
@@ -514,7 +553,7 @@ const settingIn = (text: string): string | null =>
   (text.match(/\b[a-z]+[A-Z][A-Za-z]+\b/g) ?? []).find((word) => settingOf(word)) ?? null;
 
 const line = (text: string | null | undefined, max: number): string | null =>
-  (text && excerpt(text, max)) || null;
+  (text && excerpt(oneLine(text), max)) || null;
 
 /**
  * What a session says it cannot go on without. The same words again, or words about a refusal that
@@ -564,23 +603,15 @@ export function recordBlocker(
         .run();
       return { blocker: reread(db, old.id), fresh: false };
     }
-    const by = event ? oneOf(BLOCKED_BY, event.refusedBy) : null;
     const id = newId();
     db.insert(t.blockers)
       .values({
         id,
         sessionId,
         hostedId,
+        ...(event ? { ...standsFor(event), say: wordsOf(event).say } : {}),
         ...fields,
-        say:
-          event && by
-            ? blockerWords({ by, guard: event.guard, reason: event.reason, target: event.target })
-                .say
-            : null,
         madeBy: 'session',
-        refusedBy: by,
-        guard: event?.guard ?? null,
-        action: event?.action ?? null,
         createdAt: now,
       })
       .run();
