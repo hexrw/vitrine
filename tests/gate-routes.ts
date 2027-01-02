@@ -289,6 +289,8 @@ export const SESSION_NEVER_READS: readonly string[] = [
   // The owner's conversations with the master and the helper, and what the master remembers.
   '/api/master',
   '/api/master/stream',
+  '/api/master/conversations',
+  '/api/master/conversations/:id',
   '/api/master/memory',
   '/api/master/memory/:id/versions',
   '/api/helper',
@@ -436,6 +438,9 @@ export const DEVICE_WRITES: readonly string[] = [
   'POST /api/master/messages',
   'POST /api/master/stop',
   'POST /api/master/new',
+  'POST /api/master/conversations/:id/continue',
+  'POST /api/master/conversations/:id/keep',
+  'DELETE /api/master/conversations/:id',
   'POST /api/master/off',
   'POST /api/master/on',
   'POST /api/master/direct',

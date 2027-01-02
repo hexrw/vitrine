@@ -1,7 +1,7 @@
 // The master's chat in the store (migration "master_conversations"): conversations, messages,
 // cards, the record of its acts and the watches. The model's side of a conversation is its Claude
 // transcript, which only resume reads; a card's press reads only these rows and the session.
-import { and, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { atomic, type Db, newId } from '../../core/db.ts';
 import * as t from '../../core/schema.ts';
 import type {
@@ -15,6 +15,7 @@ import type {
   MasterCardKind,
   MasterCardState,
   MasterConversation,
+  MasterEarlier,
   MasterMessage,
   MasterNote,
   MasterTarget,
@@ -60,6 +61,17 @@ export function getConversation(db: Db, id: string): ConversationRow | null {
   );
 }
 
+/**
+ * The current conversation becomes an earlier one: its days without use count from now, however long
+ * ago its last message is. Closed, the closing pass reads it; one it has read, continued and left
+ * again with nothing new said, stays read (state noted).
+ */
+function setAside(db: Db, row: ConversationRow, now: number): number {
+  const activeAt = Math.max(row.activeAt, now);
+  updateConversation(db, row.id, { state: row.state === 'noted' ? 'noted' : 'closed', activeAt });
+  return activeAt;
+}
+
 export function createConversation(db: Db, now: number, model: string | null): ConversationRow {
   const top = currentConversation(db);
   const row: ConversationRow = {
@@ -67,17 +79,49 @@ export function createConversation(db: Db, now: number, model: string | null): C
     claudeSessionId: null,
     startedAt: now,
     lastOwnerAt: null,
-    activeAt: top ? Math.max(now, top.activeAt + 1) : now,
+    activeAt: top ? Math.max(now, top.activeAt) + 1 : now,
     model,
     costUsd: 0,
     state: 'open',
     seenAt: null,
   };
   atomic(db, () => {
-    if (top) updateConversation(db, top.id, { state: 'closed' });
+    if (top) setAside(db, top, now);
     db.insert(t.masterConversations).values(row).run();
   });
   return row;
+}
+
+/** An earlier conversation becomes the current one, and the current one an earlier one. */
+export function continueConversation(db: Db, id: string, now: number): void {
+  atomic(db, () => {
+    const top = currentConversation(db);
+    const row = getConversation(db, id);
+    if (!top || !row || top.id === id) return;
+    const left = setAside(db, top, now);
+    // Open again, so no closing pass reads it; one already read opens with the owner's next words.
+    updateConversation(db, id, {
+      activeAt: left + 1,
+      state: row.state === 'noted' ? 'noted' : 'open',
+    });
+  });
+}
+
+/**
+ * A conversation is used now; never earlier than it was made current, so it stays the current one.
+ * `said`: the owner's words to the master, which the closing pass has yet to read.
+ */
+export function touchConversation(
+  db: Db,
+  id: string,
+  now: number,
+  by: { owner: boolean; said: boolean },
+): void {
+  updateConversation(db, id, {
+    activeAt: Math.max(getConversation(db, id)?.activeAt ?? 0, now),
+    ...(by.owner ? { lastOwnerAt: now } : {}),
+    ...(by.said ? { state: 'open' } : {}),
+  });
 }
 
 export function updateConversation(
@@ -142,11 +186,16 @@ function toMessage(row: MessageRow, cards: MasterCard[]): MasterMessage {
   };
 }
 
+/** The role of a row that holds only what a deleted conversation's answer cost today: never shown. */
+const SPENT = 'spent';
+
 export function messagesOf(db: Db, conversationId: string): MasterMessage[] {
   const rows = db
     .select()
     .from(t.masterMessages)
-    .where(eq(t.masterMessages.conversationId, conversationId))
+    .where(
+      and(eq(t.masterMessages.conversationId, conversationId), ne(t.masterMessages.role, SPENT)),
+    )
     .orderBy(t.masterMessages.createdAt, t.masterMessages.id)
     .all();
   const cards = cardsOf(
@@ -274,6 +323,17 @@ export function spentSince(db: Db, since: number): { costUsd: number; messages: 
   return { costUsd: Number(row?.cost ?? 0), messages: Number(row?.n ?? 0) };
 }
 
+/** What the master's own answers in a conversation cost, list price. */
+export function answersCost(db: Db, conversationId: string): number {
+  const m = t.masterMessages;
+  const row = db
+    .select({ cost: sql<number>`coalesce(sum(${m.costUsd}), 0)` })
+    .from(m)
+    .where(and(eq(m.conversationId, conversationId), eq(m.role, 'master')))
+    .get();
+  return Number(row?.cost ?? 0);
+}
+
 /** The messages of a conversation after `since`, for the note in front of the next turn. */
 export function messagesSince(db: Db, conversationId: string, since: number): MasterMessage[] {
   return messagesOf(db, conversationId).filter((m) => m.at > since);
@@ -294,32 +354,150 @@ export function talkSince(db: Db, since: number): MasterMessage[] {
     .filter((m) => !!m.note?.talk);
 }
 
+const TITLE_MAX = 80;
+
+/** A row of `settings` that is no setting: when a server with the list of earlier ones first ran. */
+const LISTED_SINCE = 'masterEarlierSince';
+
+/** When this store's earlier conversations could first be seen in a list; recorded once, as `now`. */
+export function listedSince(db: Db, now: number): number {
+  const row = db
+    .select({ value: t.settings.value })
+    .from(t.settings)
+    .where(eq(t.settings.key, LISTED_SINCE))
+    .get();
+  const kept = row ? Number(row.value) : Number.NaN;
+  if (Number.isFinite(kept)) return kept;
+  const value = String(now);
+  db.insert(t.settings)
+    .values({ key: LISTED_SINCE, value, updatedAt: now })
+    .onConflictDoUpdate({ target: t.settings.key, set: { value, updatedAt: now } })
+    .run();
+  return now;
+}
+
+/** How long earlier conversations are kept: `ms` without use, counted from `since` at the earliest. */
+export interface Keep {
+  ms: number;
+  since: number;
+}
+
 /**
- * Earlier conversations (not the current one) not used since `before` go, with their messages
- * and cards; returns their Claude session ids.
+ * When an earlier conversation is deleted, for its line in the list and for the sweep alike. It was
+ * last used when it was written in, made current or left; one from before the list could show it
+ * counts as used when the list first could, so none goes that the owner had no chance to see.
  */
-export function forgetConversations(db: Db, before: number): string[] {
+const deleteAt = (row: ConversationRow, keep: Keep): number =>
+  Math.max(row.activeAt, row.lastOwnerAt ?? 0, keep.since) + keep.ms;
+
+/** An earlier conversation as its list shows it. */
+export function earlierOf(db: Db, row: ConversationRow, keep: Keep): MasterEarlier {
+  const m = t.masterMessages;
+  const shown = and(eq(m.conversationId, row.id), ne(m.role, SPENT));
+  const all = db
+    .select({ n: sql<number>`count(*)`, last: sql<number | null>`max(${m.createdAt})` })
+    .from(m)
+    .where(shown)
+    .get();
+  const first = db
+    .select({ text: m.text })
+    .from(m)
+    .where(and(eq(m.conversationId, row.id), eq(m.role, 'owner')))
+    .orderBy(asc(m.createdAt), asc(m.id))
+    .limit(1)
+    .get();
+  return {
+    id: row.id,
+    title: clip(first?.text ?? '', TITLE_MAX),
+    startedAt: row.startedAt,
+    lastAt: Number(all?.last ?? row.startedAt),
+    messages: Number(all?.n ?? 0),
+    deleteAt: deleteAt(row, keep),
+  };
+}
+
+/** The conversations before the current one that hold a message, the one left last first. */
+export function earlierConversations(db: Db, keep: Keep): MasterEarlier[] {
   const current = currentConversation(db);
-  return atomic(db, () => {
-    const old = db
-      .select()
-      .from(t.masterConversations)
-      .where(lt(t.masterConversations.activeAt, before))
+  return db
+    .select()
+    .from(t.masterConversations)
+    .orderBy(desc(t.masterConversations.activeAt), desc(t.masterConversations.id))
+    .all()
+    .filter((r) => r.id !== current?.id)
+    .map((r) => earlierOf(db, r, keep))
+    .filter((e) => e.messages > 0);
+}
+
+/** The Claude sessions of every conversation still kept: their transcripts stay as long. */
+export function claudeSessionsKept(db: Db): Set<string> {
+  const rows = db.select({ id: t.masterConversations.claudeSessionId }).from(t.masterConversations);
+  return new Set(rows.all().flatMap((r) => (r.id ? [r.id] : [])));
+}
+
+/** Conversations with their messages and cards; returns their Claude session ids. */
+function remove(db: Db, rows: readonly ConversationRow[]): string[] {
+  for (const r of rows) {
+    const ids = db
+      .select({ id: t.masterMessages.id })
+      .from(t.masterMessages)
+      .where(eq(t.masterMessages.conversationId, r.id))
       .all()
-      .filter((r) => r.id !== current?.id && (r.lastOwnerAt ?? 0) < before);
-    for (const r of old) {
-      const ids = db
-        .select({ id: t.masterMessages.id })
-        .from(t.masterMessages)
-        .where(eq(t.masterMessages.conversationId, r.id))
+      .map((m) => m.id);
+    if (ids.length > 0) db.delete(t.masterCards).where(inArray(t.masterCards.messageId, ids)).run();
+    db.delete(t.masterMessages).where(eq(t.masterMessages.conversationId, r.id)).run();
+    db.delete(t.masterConversations).where(eq(t.masterConversations.id, r.id)).run();
+  }
+  return rows.map((r) => r.claudeSessionId).filter((id): id is string => !!id);
+}
+
+/**
+ * Earlier conversations (not the current one) whose time is over go, with their messages and
+ * cards; returns their Claude session ids.
+ */
+export function forgetConversations(db: Db, now: number, keep: Keep): string[] {
+  const current = currentConversation(db);
+  return atomic(db, () =>
+    remove(
+      db,
+      db
+        .select()
+        .from(t.masterConversations)
+        .where(lt(t.masterConversations.activeAt, now - keep.ms))
         .all()
-        .map((m) => m.id);
-      if (ids.length > 0)
-        db.delete(t.masterCards).where(inArray(t.masterCards.messageId, ids)).run();
-      db.delete(t.masterMessages).where(eq(t.masterMessages.conversationId, r.id)).run();
-      db.delete(t.masterConversations).where(eq(t.masterConversations.id, r.id)).run();
+        .filter((r) => r.id !== current?.id && deleteAt(r, keep) < now),
+    ),
+  );
+}
+
+/**
+ * One earlier conversation goes now (Delete now), never the current one; returns its Claude session
+ * id, if it had one. What its answers cost since `today` stays counted in the day's budget: those
+ * rows move to the current conversation, emptied of their words.
+ */
+export function deleteConversation(db: Db, id: string, today: number): string[] {
+  const m = t.masterMessages;
+  return atomic(db, () => {
+    const current = currentConversation(db);
+    const row = getConversation(db, id);
+    if (!row || !current || row.id === current.id) return [];
+    const paid = and(eq(m.conversationId, id), gte(m.createdAt, today), gt(m.costUsd, 0));
+    const ids = db.select({ id: m.id }).from(m).where(paid).all();
+    if (ids.length > 0) {
+      db.delete(t.masterCards)
+        .where(
+          inArray(
+            t.masterCards.messageId,
+            ids.map((r) => r.id),
+          ),
+        )
+        .run();
+      db.update(m)
+        .set({ conversationId: current.id, role: SPENT, text: '', parts: null, error: null })
+        .where(paid)
+        .run();
     }
-    return old.map((r) => r.claudeSessionId).filter((id): id is string => !!id);
+    return remove(db, [row]);
   });
 }
 

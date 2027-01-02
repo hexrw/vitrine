@@ -26,6 +26,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { RequestCard } from '@/features/chat/request-card';
 import { CardFrame } from '@/features/conversation/card-frame';
+import { useReadOnly } from '@/features/conversation/read-only';
 import { loadNewSessionDialog } from '@/lazy';
 import { answerPlan } from '@/lib/answers';
 import { changePlan } from '@/lib/change-answer';
@@ -254,6 +255,7 @@ export function DoneLineCard({
   replies: MasterMessage[];
 }) {
   const [busy, setBusy] = useState(false);
+  const readOnly = useReadOnly();
   const line = doneLine(card);
   if (!line) return null;
   const { session } = line;
@@ -277,7 +279,7 @@ export function DoneLineCard({
             line.title
           )}
         </p>
-        {line.undo && (
+        {line.undo && !readOnly && (
           <Button
             size="sm"
             variant="outline"
@@ -350,8 +352,10 @@ export function RememberCard({
   go?: (path: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const words = memoryCardWords(card);
-  const open = pressable(card);
+  const readOnly = useReadOnly();
+  const said = memoryCardWords(card);
+  const words = readOnly ? { ...said, undo: false, act: null } : said;
+  const open = pressable(card) && !readOnly;
   const act = async (call: () => Promise<MasterState>) => {
     setBusy(true);
     await run(call);
@@ -465,7 +469,8 @@ export function Card({
   const lines = cardLines(card);
   const start = startWords(card);
   const notes = replies.flatMap((m) => (m.note ? [m.note] : []));
-  const open = pressable(card);
+  const readOnly = useReadOnly();
+  const open = pressable(card) && !readOnly;
   const target = card.target;
   const held = open && Boolean(card.answer?.request);
   // A recorded question goes now, with the next prompt, or wakes its session: To do's choices. A
@@ -614,7 +619,7 @@ export function Card({
             </Button>
           </>
         )}
-        {card.state === 'done' && card.action?.undoable && (
+        {card.state === 'done' && card.action?.undoable && !readOnly && (
           <Button
             size="sm"
             variant="outline"

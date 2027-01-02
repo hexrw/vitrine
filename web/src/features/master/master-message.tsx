@@ -6,6 +6,7 @@ import type { HostedSession, MasterMessage, MasterState } from '@shared/types';
 import { undoChanges } from '@/api/master';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { OwnerBubble } from '@/features/conversation/owner-bubble';
+import { useReadOnly } from '@/features/conversation/read-only';
 import { EndNote, ReplyBlock } from '@/features/conversation/reply-block';
 import { StepLine } from '@/features/conversation/step-line';
 import { ChangeList } from '@/features/helper/change-list';
@@ -37,6 +38,7 @@ export function Message({
   under: Map<string, MasterMessage[]>;
   hostedOf: (id: string) => HostedSession | undefined;
 }) {
+  const readOnly = useReadOnly();
   if (message.role === 'owner') {
     return (
       <li>
@@ -60,7 +62,14 @@ export function Message({
   }
   if (message.role === 'event') {
     const note = message.note;
-    if (!note) return null;
+    // Vitrine's own line (a conversation continued without the master's side of it).
+    if (!note) {
+      return message.text ? (
+        <li data-master-line="">
+          <EndNote text={message.text} className="pl-[var(--chat-gutter,1.75rem)]" />
+        </li>
+      ) : null;
+    }
     const answer = askedAnswer(message);
     // An event's entry carries its proposal, a card of the master's own kinds, under its line.
     return (
@@ -155,7 +164,11 @@ export function Message({
           <div data-master-changes="" className="pl-[var(--chat-gutter,1.75rem)]">
             <ChangeList
               changes={changes}
-              undo={undoable({ changes }) ? () => void run(() => undoChanges(message.id)) : null}
+              undo={
+                undoable({ changes }) && !readOnly
+                  ? () => void run(() => undoChanges(message.id))
+                  : null
+              }
             />
           </div>
         )}

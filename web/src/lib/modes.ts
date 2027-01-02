@@ -79,6 +79,7 @@ export const PALETTE = {
   'composio-connect': 'mac',
   master: 'advanced',
   'master-memory': 'advanced',
+  'master-earlier': 'advanced',
   'master-check-in': 'mac',
   helper: 'both',
   // Reminders live on the Calendar page.
@@ -439,6 +440,7 @@ export const PAGE_MENUS = {
   improvement: '/improvements',
   change: '/improvements',
   memory: '/master/memory',
+  earlier: '/master/earlier',
   ticket: '/p/$id/tickets',
 } as const satisfies Record<string, PagePath>;
 

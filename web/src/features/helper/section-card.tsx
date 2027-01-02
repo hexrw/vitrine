@@ -8,6 +8,7 @@ import { addSection, changeSection, removeSection } from '@/api/sections';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { CardFrame } from '@/features/conversation/card-frame';
+import { useReadOnly } from '@/features/conversation/read-only';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { OnMac } from '@/features/remote/on-mac';
 import { HELPER_TEXT } from '@/lib/glossary-helper';
@@ -34,6 +35,7 @@ export function SectionCard({ card, go }: { card: SectionProposal; go: (path: st
     onSuccess: (next) => queryClient.setQueryData(['project-sections', card.project], next),
     onError: (error) => toastFailure(words.failed, error),
   });
+  const readOnly = useReadOnly();
   const name = card.current ?? card.input?.title ?? '';
   return (
     <CardFrame
@@ -61,17 +63,19 @@ export function SectionCard({ card, go }: { card: SectionProposal; go: (path: st
         <p className="text-muted-foreground text-xs">{words.reach}</p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <OnMac>
-          <Button
-            size="sm"
-            variant={card.action === 'remove' ? 'destructive' : 'default'}
-            disabled={apply.isPending || apply.isSuccess}
-            onClick={() => apply.mutate()}
-          >
-            {apply.isPending && <Spinner className="size-3.5" />}
-            {words.button[card.action]}
-          </Button>
-        </OnMac>
+        {!readOnly && (
+          <OnMac>
+            <Button
+              size="sm"
+              variant={card.action === 'remove' ? 'destructive' : 'default'}
+              disabled={apply.isPending || apply.isSuccess}
+              onClick={() => apply.mutate()}
+            >
+              {apply.isPending && <Spinner className="size-3.5" />}
+              {words.button[card.action]}
+            </Button>
+          </OnMac>
+        )}
         {apply.isSuccess ? (
           <Button
             variant="link"

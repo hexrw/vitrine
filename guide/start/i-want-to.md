@@ -72,6 +72,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - find out why nothing went on after it slept: [After a sleep](../troubleshooting/nothing-happened-after-the-mac-slept.md)
 - be reminded of something: [Reminders](../scheduling/reminders.md)
 - have one chat that manages all sessions: [The master](../agents/the-master.md)
+- find an earlier conversation with the master: [The master](../agents/the-master.md)
 
 ## Use it from elsewhere
 

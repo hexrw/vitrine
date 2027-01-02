@@ -1543,8 +1543,8 @@ const DEFINITIONS: {
     type: 'number',
     label: 'Keep earlier master conversations for',
     description:
-      'An earlier conversation of the master, and its transcript, goes for good after this many days without use. The current one stays.',
-    default: 30,
+      'An earlier conversation of the master, and its transcript, is kept for this many days without use, then deleted. The current one stays.',
+    default: 7,
     min: 1,
     max: 365,
     step: 1,

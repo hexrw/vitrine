@@ -12,6 +12,11 @@ const RETRY_MS = 2000;
 /** The state last seen, so the page opens on it at once while it asks again. */
 let remembered: MasterState | null = null;
 
+/** What the page opens on next: a conversation just continued elsewhere, not the one left. */
+export function rememberMaster(state: MasterState): void {
+  remembered = state;
+}
+
 export function useMasterState(onNavigate: (message: string, path: string) => void) {
   const [state, setState] = useState<MasterState | null>(remembered);
   const [offline, setOffline] = useState(false);

@@ -80,6 +80,7 @@ export const PAGES = {
   '/improvements': 'advanced',
   '/master': 'advanced',
   '/master/memory': 'advanced',
+  '/master/earlier': 'advanced',
   '/days': 'advanced',
   '/projects': 'advanced',
   '/p/$id': 'advanced',
