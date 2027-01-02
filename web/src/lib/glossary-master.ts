@@ -95,7 +95,7 @@ export const EARLIER_TEXT = {
   /** The one action of an earlier conversation: it becomes the current one. */
   continue: 'Continue this conversation',
   continues:
-    'It becomes the current conversation, and the current one is kept with the earlier ones.',
+    'Continued, it is the current conversation again, and the one you have now is kept with the earlier ones.',
   startsFresh:
     'The master no longer has its side of this conversation: continued, it starts fresh and does not know what was said here.',
   continueFailed: 'It was not continued',
