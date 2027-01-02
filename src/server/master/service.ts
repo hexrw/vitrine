@@ -126,6 +126,8 @@ import {
   getCard,
   getConversation,
   getMessage,
+  type Keep,
+  listedSince,
   markCut,
   markUndone,
   markUndoStale,
@@ -275,6 +277,8 @@ export class Master {
   #warnedAt: number | null = null;
   #problem: string | null = null;
   #checked = false;
+  /** When a server with the list of earlier conversations first ran on this store. */
+  readonly #listedSince: number;
   /** Earlier conversations deleted a moment ago, which Undo still brings back. */
   readonly #going = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -282,6 +286,7 @@ export class Master {
     this.#o = options;
     this.#limits = { ...LIMITS, ...options.limits };
     this.#acts = options.acts ?? daemonActs(options.db, options.notify);
+    this.#listedSince = listedSince(options.db, this.#now());
     const cut = markCut(options.db, this.#now());
     if (cut > 0) console.warn(`vitrine: ${cut} master answer(s) were cut off by a restart`);
     reopenDeciding(options.db);
@@ -937,13 +942,17 @@ export class Master {
 
   // ------------------------------------------------------------- earlier conversations
 
+  /** How long earlier conversations are kept, for the list and the sweep alike. */
+  #keep(): Keep {
+    return { ms: this.#settings().keepDays * DAY_MS, since: this.#listedSince };
+  }
+
   /** The earlier conversations, the one left last first, each with when it is deleted. */
   earlier(): MasterEarlierList {
-    const { keepDays } = this.#settings();
-    const conversations = earlierConversations(this.#o.db, keepDays * DAY_MS).filter(
+    const conversations = earlierConversations(this.#o.db, this.#keep()).filter(
       (e) => !this.#going.has(e.id),
     );
-    return { keepDays, conversations };
+    return { keepDays: this.#settings().keepDays, conversations };
   }
 
   /** An earlier conversation's row; refused for the current one, and for one that is gone. */
@@ -967,7 +976,7 @@ export class Master {
     const { db } = this.#o;
     const row = this.#earlierRow(id);
     return {
-      ...earlierOf(db, row, this.#settings().keepDays * DAY_MS),
+      ...earlierOf(db, row, this.#keep()),
       messages: messagesOf(db, row.id),
       resumes: this.#resumes(row.claudeSessionId),
     };
@@ -1831,8 +1840,9 @@ export class Master {
 
   /** Earlier conversations not used for masterKeepDays go, and the master's transcripts that old. */
   sweep(): { conversations: number; transcripts: number } {
-    const before = this.#now() - this.#settings().keepDays * DAY_MS;
-    const forgotten = forgetConversations(this.#o.db, before);
+    const keep = this.#keep();
+    const before = this.#now() - keep.ms;
+    const forgotten = forgetConversations(this.#o.db, this.#now(), keep);
     this.#dropTranscripts(forgotten);
     // A conversation closed but not read by the closing pass (a restart cut it): read it now.
     for (const id of closedUnread(this.#o.db, this.#now() - DAY_MS, 3)) this.#pass(id);

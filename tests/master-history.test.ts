@@ -398,6 +398,83 @@ describe('the sweep', () => {
   });
 });
 
+describe('the first start with the list', () => {
+  /** A store from before the list: a conversation last used 20 days ago, and the current one. */
+  function before(): string {
+    const old = NOON - 20 * DAY;
+    db.delete(t.settings).run();
+    db.insert(t.masterConversations)
+      .values([
+        { id: 'c-old', claudeSessionId: 's-old', startedAt: old, lastOwnerAt: old, activeAt: old },
+        { id: 'c-now', startedAt: NOON - DAY, activeAt: NOON - DAY },
+      ])
+      .run();
+    addMessage(db, {
+      conversationId: 'c-old',
+      role: 'owner',
+      text: 'Old',
+      state: 'done',
+      now: old,
+    });
+    writeFileSync(transcript('s-old'), '{}\n');
+    utimesSync(transcript('s-old'), old / 1000, old / 1000);
+    return 'c-old';
+  }
+
+  test('one 20 days old stays for seven days from then, with its transcript, and goes after', () => {
+    const old = before();
+    const master = masterWith();
+    expect(master.sweep().conversations).toBe(0);
+    expect(existsSync(transcript('s-old'))).toBe(true);
+    expect(master.earlier().conversations).toMatchObject([
+      { id: old, lastAt: NOON - 20 * DAY, deleteAt: NOON + 7 * DAY },
+    ]);
+    expect(master.readEarlier(old).deleteAt).toBe(NOON + 7 * DAY);
+    clock = NOON + 7 * DAY;
+    expect(master.sweep().conversations).toBe(0);
+    clock += 1;
+    expect(master.sweep().conversations).toBe(1);
+    expect(existsSync(transcript('s-old'))).toBe(false);
+  });
+
+  test('that moment is kept once: a later start and settings put back do not move it', () => {
+    before();
+    masterWith();
+    clock = NOON + 3 * DAY;
+    resetSettings(db, null);
+    expect(masterWith().earlier().conversations[0]?.deleteAt).toBe(NOON + 7 * DAY);
+  });
+
+  test('the sweep deletes each one right after the moment its line names, whatever the setting', async () => {
+    before();
+    setSettings(db, { masterKeepDays: 3 });
+    const master = masterWith();
+    clock = NOON + 2 * DAY;
+    await ask(master, 'Said after the update');
+    master.newConversation();
+    await ask(master, 'The current one');
+    const due = master.earlier().conversations.map((c) => [c.id, c.deleteAt] as const);
+    expect(due).toHaveLength(2);
+    for (const [id, deleteAt] of due.toReversed()) {
+      clock = deleteAt;
+      master.sweep();
+      expect(getConversation(db, id)).not.toBeNull();
+      clock = deleteAt + 1;
+      master.sweep();
+      expect(getConversation(db, id)).toBeNull();
+    }
+  });
+
+  test('a fresh install: seven days from the last use, as ever', async () => {
+    db.delete(t.settings).run();
+    const master = masterWith();
+    clock = NOON + 10 * DAY;
+    const first = await left(master, 'Hello');
+    const used = getConversation(db, first)?.activeAt ?? 0;
+    expect(master.earlier().conversations[0]?.deleteAt).toBe(used + 7 * DAY);
+  });
+});
+
 // -------------------------------------------------------------- the setting
 
 describe('masterKeepDays', () => {

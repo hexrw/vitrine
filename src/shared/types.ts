@@ -9022,7 +9022,10 @@ export interface MasterEarlier {
   /** When something was last written in it. */
   lastAt: number;
   messages: number;
-  /** When it is deleted unless it is continued: masterKeepDays after its last use or after it was left. */
+  /**
+   * When it is deleted unless it is continued: masterKeepDays after its last use, after it was left,
+   * or after a server first had this list, whichever is latest.
+   */
   deleteAt: number;
 }
 

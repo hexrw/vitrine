@@ -356,11 +356,42 @@ export function talkSince(db: Db, since: number): MasterMessage[] {
 
 const TITLE_MAX = 80;
 
-/** When a conversation was last used: written in, made current or left. */
-const usedAt = (row: ConversationRow) => Math.max(row.activeAt, row.lastOwnerAt ?? 0);
+/** A row of `settings` that is no setting: when a server with the list of earlier ones first ran. */
+const LISTED_SINCE = 'masterEarlierSince';
 
-/** An earlier conversation as its list shows it, kept `keepMs` after its last use. */
-export function earlierOf(db: Db, row: ConversationRow, keepMs: number): MasterEarlier {
+/** When this store's earlier conversations could first be seen in a list; recorded once, as `now`. */
+export function listedSince(db: Db, now: number): number {
+  const row = db
+    .select({ value: t.settings.value })
+    .from(t.settings)
+    .where(eq(t.settings.key, LISTED_SINCE))
+    .get();
+  const kept = row ? Number(row.value) : Number.NaN;
+  if (Number.isFinite(kept)) return kept;
+  const value = String(now);
+  db.insert(t.settings)
+    .values({ key: LISTED_SINCE, value, updatedAt: now })
+    .onConflictDoUpdate({ target: t.settings.key, set: { value, updatedAt: now } })
+    .run();
+  return now;
+}
+
+/** How long earlier conversations are kept: `ms` without use, counted from `since` at the earliest. */
+export interface Keep {
+  ms: number;
+  since: number;
+}
+
+/**
+ * When an earlier conversation is deleted, for its line in the list and for the sweep alike. It was
+ * last used when it was written in, made current or left; one from before the list could show it
+ * counts as used when the list first could, so none goes that the owner had no chance to see.
+ */
+const deleteAt = (row: ConversationRow, keep: Keep): number =>
+  Math.max(row.activeAt, row.lastOwnerAt ?? 0, keep.since) + keep.ms;
+
+/** An earlier conversation as its list shows it. */
+export function earlierOf(db: Db, row: ConversationRow, keep: Keep): MasterEarlier {
   const m = t.masterMessages;
   const shown = and(eq(m.conversationId, row.id), ne(m.role, SPENT));
   const all = db
@@ -381,12 +412,12 @@ export function earlierOf(db: Db, row: ConversationRow, keepMs: number): MasterE
     startedAt: row.startedAt,
     lastAt: Number(all?.last ?? row.startedAt),
     messages: Number(all?.n ?? 0),
-    deleteAt: usedAt(row) + keepMs,
+    deleteAt: deleteAt(row, keep),
   };
 }
 
 /** The conversations before the current one that hold a message, the one left last first. */
-export function earlierConversations(db: Db, keepMs: number): MasterEarlier[] {
+export function earlierConversations(db: Db, keep: Keep): MasterEarlier[] {
   const current = currentConversation(db);
   return db
     .select()
@@ -394,7 +425,7 @@ export function earlierConversations(db: Db, keepMs: number): MasterEarlier[] {
     .orderBy(desc(t.masterConversations.activeAt), desc(t.masterConversations.id))
     .all()
     .filter((r) => r.id !== current?.id)
-    .map((r) => earlierOf(db, r, keepMs))
+    .map((r) => earlierOf(db, r, keep))
     .filter((e) => e.messages > 0);
 }
 
@@ -421,10 +452,10 @@ function remove(db: Db, rows: readonly ConversationRow[]): string[] {
 }
 
 /**
- * Earlier conversations (not the current one) not used since `before` go, with their messages
- * and cards; returns their Claude session ids.
+ * Earlier conversations (not the current one) whose time is over go, with their messages and
+ * cards; returns their Claude session ids.
  */
-export function forgetConversations(db: Db, before: number): string[] {
+export function forgetConversations(db: Db, now: number, keep: Keep): string[] {
   const current = currentConversation(db);
   return atomic(db, () =>
     remove(
@@ -432,9 +463,9 @@ export function forgetConversations(db: Db, before: number): string[] {
       db
         .select()
         .from(t.masterConversations)
-        .where(lt(t.masterConversations.activeAt, before))
+        .where(lt(t.masterConversations.activeAt, now - keep.ms))
         .all()
-        .filter((r) => r.id !== current?.id && usedAt(r) < before),
+        .filter((r) => r.id !== current?.id && deleteAt(r, keep) < now),
     ),
   );
 }
