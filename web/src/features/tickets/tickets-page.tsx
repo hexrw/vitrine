@@ -16,7 +16,14 @@ import {
   SquareTerminal,
   Ticket,
 } from 'lucide-react';
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { ApiError } from '@/api/client';
 import { ticketBoardQuery } from '@/api/ticket-board';
 import { BACK_LOOK, BackFace } from '@/components/bar-back';
@@ -50,6 +57,8 @@ import { ticketSeed } from '@/lib/new-session';
 import type { TicketsSearch, TicketView } from '@/lib/route-search';
 import {
   arrowWay,
+  besideIn,
+  COLUMN_LEAST,
   cardColumns,
   columnsOf,
   cutWords,
@@ -57,7 +66,6 @@ import {
   openTickets,
   problemWords,
   shownOf,
-  sideBySide,
   sourceShown,
   stepTicket,
   ticketModes,
@@ -72,6 +80,11 @@ import { type Reading, useReading } from './use-reading';
 /** The narrowest card and the room between two, as Everything has them. */
 const CARD_MIN = CARD_SIZE.comfortable.min;
 const CARD_GAP = 8;
+/** Hears the window's width change. */
+const onResize = (listener: () => void) => {
+  window.addEventListener('resize', listener);
+  return () => window.removeEventListener('resize', listener);
+};
 /** As Everything's layout switch (features/board/board-toolbar.tsx). */
 const SEGMENTED = 'segmented grid h-8 auto-cols-fr grid-flow-col';
 const SEGMENT = 'h-full px-3.5';
@@ -242,7 +255,9 @@ function Board({
   /** The ticket that had the focus last: the arrows go on from it once it is lost. */
   const last = useRef<string | null>(null);
   const width = useWidth(box);
-  const min = CARD_MIN * useRootScale();
+  const scale = useRootScale();
+  const min = CARD_MIN * scale;
+  const windowWidth = useSyncExternalStore(onResize, () => window.innerWidth);
   const state = useColumnState();
   const menu = useRowMenu<BoardTicket>((a, b) => a.ref === b.ref);
   const [starting, setStarting] = useState<{
@@ -252,10 +267,14 @@ function Board({
   const [startOpen, setStartOpen] = useState(false);
 
   const typed = search.q ?? '';
-  // Whether the columns fit is told from all the tickets: what is typed never turns them to a list.
+  // How the columns stand is told from all the tickets: what is typed never turns them to a list.
   const all = columnsOf(data, source, '');
-  const fits = width > 0 && sideBySide(ticketModes(all, state.opened), width, min);
-  const { view, side } = viewShown(search.view, fits);
+  const room = { box: width, window: windowWidth, card: min, least: COLUMN_LEAST * scale };
+  const { view, beside } = viewShown(
+    search.view,
+    width > 0 ? besideIn(ticketModes(all, state.opened), room) : null,
+  );
+  const side = beside !== null;
   const columns = typed.trim() ? columnsOf(data, source, typed) : all;
   const modes = ticketModes(columns, state.opened);
   const cols = view === 'list' ? 1 : cardColumns(width, min, CARD_GAP);
@@ -407,7 +426,7 @@ function Board({
             columns={columns}
             modes={modes}
             view={view}
-            side={side}
+            beside={beside}
             cols={cols}
             state={state}
             now={now}
