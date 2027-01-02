@@ -13,6 +13,9 @@ export const HELPER_TEXT = {
   newConversation: 'New conversation',
   earlier: 'Earlier conversations',
   noEarlier: 'No earlier conversations yet.',
+  /** Under the list: helperKeepDays. */
+  earlierKept: (days: number) =>
+    `Kept for ${days === 1 ? '1 day' : `${days} days`} without use, then deleted.`,
   earlierItem: (title: string, when: string) => `${title || 'Untitled'} · ${when}`,
   continue: 'Continue it',
   keepThis: 'Keep this one',
