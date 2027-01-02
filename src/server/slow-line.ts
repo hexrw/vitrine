@@ -4,6 +4,7 @@
 // the reader of a large answer: there the socket says nothing until a third of its buffer, up to
 // 1.3 MB, is free again, where a Mac's says so all along and each word starts the time over.
 import type { Answer } from './errors.ts';
+import { isRead } from './owner-table.ts';
 
 /** Seconds for everything with no reason for more: Bun's own. */
 export const QUIET_S = 10;
@@ -41,8 +42,9 @@ export function sendsFile({ headers }: Response): boolean {
   );
 }
 
-/** Whether a request brings so much that a slow line needs longer for it. */
-export function bringsMuch({ headers }: Request): boolean {
+/** Whether a request brings so much that a slow line needs longer for it. A read brings nothing. */
+export function bringsMuch({ method, headers }: Request): boolean {
+  if (isRead(method)) return false;
   return Number(headers.get('content-length')) > UPLOAD_FROM || headers.has('transfer-encoding');
 }
 
