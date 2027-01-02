@@ -4,6 +4,7 @@ import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { type ModuleGraph, PIECES, pieceFinder, REST, SHAREABLE } from './bundle/pieces.ts';
 import { COMPUTER_WORD_FILES, computerWord, sayComputerInSource } from '../src/shared/computer-word.ts';
 
 const here = import.meta.dirname;
@@ -129,6 +130,8 @@ function computerWords(): Plugin {
   };
 }
 
+const pieceOf = pieceFinder(resolve(here, 'src'));
+
 export default defineConfig({
   define: { __VITRINE_BUILD__: JSON.stringify(BUILD) },
   plugins: [
@@ -172,21 +175,31 @@ export default defineConfig({
       output: {
         codeSplitting: {
           // Everything the entry imports statically goes into one chunk: the first load stays two
-          // files whatever later pages share with it, and gzips as one.
+          // files whatever later pages share with it, and gzips as one. What several later pages
+          // share goes into a few files by the pages that need it (bundle/pieces.ts): an icon, a
+          // part of a dialog or a page's words would each be a request of its own, most of them
+          // under 1 kB, and in one file every page would fetch what any page needs. The priorities
+          // keep the order: a group also takes what its modules import, unless one before it did.
           groups: [
-            { name: 'first-load', tags: ['$initial'] },
-            // What several later pages share, in one file too: an icon, a part of a dialog or a
-            // page's words would each be a request of its own, most of them under 1 kB.
-            {
-              name: 'shared',
-              test: /[\\/](node_modules[\\/](lucide-react|@radix-ui|radix-ui|@floating-ui)|web[\\/]src[\\/](components|lib|api|hooks))[\\/]/,
+            { name: 'first-load', tags: ['$initial'], priority: PIECES.length + 1 },
+            ...PIECES.map((piece, i) => ({
+              name: (id: string, graph: ModuleGraph) =>
+                pieceOf(id, graph) === piece.name ? piece.name : null,
+              debugName: piece.name,
+              // Never the bundler's own helpers, whose names begin with a null character.
+              test: /^[^\0]/,
               minShareCount: 2,
-            },
+              priority: PIECES.length - i,
+            })),
+            // The rest is later pages' own. What two of them share stays a file of those two.
+            { name: REST, test: SHAREABLE, minShareCount: 3, priority: 0 },
           ],
         },
       },
     },
     outDir: 'dist',
+    // Which file holds which page, for bundle/page-weight.ts: dist/.vite/manifest.json.
+    manifest: true,
     emptyOutDir: true,
     sourcemap: false,
     reportCompressedSize: true,

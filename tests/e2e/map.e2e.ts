@@ -246,7 +246,7 @@ test('a click chooses, a right click opens the row’s menu, and a session’s m
   const loading = new Promise<void>((resolve) => {
     load = resolve;
   });
-  await page.route(/\/assets\/terminals-page-[^/]+\.js$/, async (route) => {
+  await page.route(/\/assets\/sessions-host-[^/]+\.js$/, async (route) => {
     await loading;
     await route.continue();
   });

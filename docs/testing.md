@@ -7,7 +7,7 @@
 | Job | Runs |
 |---|---|
 | `server` | `ansible/check-vault.sh` (the vault is encrypted), Playwright's Chromium and ffmpeg (for `tests/capture-video.test.ts`), `bunx biome check src tests`, `bunx tsc --noEmit -p .`, `bun test tests`, `scripts/build-bin "$RUNNER_TEMP/vitrine"` (fails unless the binary says the pinned Bun built it) |
-| `web` | `bun run typecheck` (`tsconfig.app.json`, then `tsconfig.node.json`), `bun test src/lib`, `bun run build`, then the board's first load measured as `CLAUDE.md` does (fails above 200 kB) |
+| `web` | `bun run typecheck` (`tsconfig.app.json`, then `tsconfig.node.json`), `bun test src/lib`, `bun run build`, then the first load and the most used pages weighed (`web/bundle/page-weight.ts --check`, fails for one over its limit) |
 | `e2e` | ffmpeg (the seeded store's recording, poster and length), `bunx tsc --noEmit -p tests/e2e`, the UI build, `bunx playwright test --project=chromium --workers=1`. On failure the Playwright report and traces are kept as the `playwright-report` artifact for 14 days |
 
 In CI a failed e2e test runs once more (`retries` in `playwright.config.ts`; none locally). One that passes on its second try is reported as flaky, counted and named at the end of the list reporter's output, and does not fail the job; one that fails twice does. A flaky test in a CI report is a bug to fix like a failure: find its cause and add it, with the fix, to "Known causes of flaky tests" below.

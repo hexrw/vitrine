@@ -687,9 +687,10 @@ Each row, the terminal's bar, the board's cards and the session page show the se
 | `context-meter.tsx`, `web/src/lib/context.ts`, `web/src/lib/glossary-context.ts` | How full the context is: the figure, its colour step and words; `tests/e2e/context.e2e.ts` |
 | `state-mark.tsx` | The state's dot in the terminal's bar |
 | `web/src/components/cache-mark.tsx`, `web/src/lib/cache.ts` | The cache mark (also on the board's cards and the session page), its state, words and order |
+| `late-terminal.tsx` | The terminal as the pages draw it: its code is fetched when one first shows |
 | `terminal-view.tsx`, `terminal.css` | xterm.js on the WebSocket, the terminal bar, full window, copy and paste |
 | `copy-panel.tsx`, `clipboard.ts` | The Copy panel; putting text on the clipboard from a key or a click |
-| `new-session-dialog.tsx`, `dialog-parts.tsx`, `github-source.tsx`, `new-session-button.tsx` | The New session dialog and the buttons that open it in place |
+| `late-new-session.tsx`, `new-session-dialog.tsx`, `dialog-parts.tsx`, `github-source.tsx`, `new-session-button.tsx` | The New session dialog and the buttons that open it in place |
 | `herdr-dialog.tsx` | The herdr import |
 | `use-wake-on-open.ts`, `done-dialog.tsx`, `web/src/api/lifecycle.ts`, `web/src/lib/lifecycle.ts` | Wake on open, the Done dialog, their calls and logic (see "Life cycle"); `tests/e2e/lifecycle.e2e.ts` |
 | `notifier.tsx`, `notify-host.tsx`, `notify-store.ts` | Browser notifications |

@@ -5,7 +5,7 @@
 | Job | Runs | Often fails with |
 |---|---|---|
 | `server` | the vault check, Biome on `src tests`, `tsc -p .`, `bun test tests`, the binary | formatting, a type error in a test, a route nobody decided on (`gate.test.ts`) |
-| `web` | `tsc` twice (the app, then the tests without DOM or JSX), `bun test src/lib`, the build, the first load's size | an unused import, TS6142 (a `lib` test that reaches a `.tsx`), over 200 kB |
+| `web` | `tsc` twice (the app, then the tests without DOM or JSX), `bun test src/lib`, the build, the weight of the first load and the most used pages | an unused import, TS6142 (a `lib` test that reaches a `.tsx`), a page over its limit (`web/bundle/page-weight.ts`) |
 | `e2e` | `tsc` on the specs, the UI build, every spec in Chromium | a label a spec looks for, a page slower than its spec |
 
 `server` and `web` go on after a failed check, so one run lists every failure; `e2e` stops at its first failing step.
