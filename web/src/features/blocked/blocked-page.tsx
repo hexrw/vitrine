@@ -39,6 +39,8 @@ export function BlockedPage({ by, session }: BlockedSearch) {
     () => new Map((first?.sessions ?? []).map((s) => [s.id, s.title])),
     [first],
   );
+  // The filter is of all that is listed: a blocker only its session told of has no refuser.
+  const blockers = (first?.blockers ?? []).filter((b) => !by || b.by === by);
   const hosted = new Map((first?.sessions ?? []).map((s) => [s.id, s.hostedId]));
   const show = (next: BlockedSearch) => void navigate({ search: next, replace: true });
   const counts = first?.by ?? {};
@@ -47,7 +49,7 @@ export function BlockedPage({ by, session }: BlockedSearch) {
     <PageFrame crumb={BLOCKED_PAGE} underBoard={false}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <p className={GROUP_NOTE}>{REFUSED.about}</p>
-        {(first?.blockers ?? []).map((b) => (
+        {blockers.map((b) => (
           <div key={b.id} className="grid gap-1">
             {!session && titles.get(b.sessionId) && (
               <p className={GROUP_NOTE}>{titles.get(b.sessionId)}</p>

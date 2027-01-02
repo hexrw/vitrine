@@ -64,6 +64,28 @@ export default function BlockerCard({
     b.madeBy === 'vitrine' ? BLOCKER.byVitrine : BLOCKER.bySession,
   ].filter(Boolean);
   const { say } = b;
+  const rest = (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className={cn(TOUCH, 'text-muted-foreground')}
+        data-blocker-dismiss=""
+        disabled={busy}
+        onClick={() => dismiss.mutate(b.id)}
+      >
+        {BLOCKER.dismiss}
+      </Button>
+      <Link
+        to="/blocked"
+        search={{ session: b.sessionId }}
+        className="text-link text-xs no-underline hover:underline"
+      >
+        {b.more ? `${BLOCKER.more(b.more)}, ${BLOCKER.list.toLowerCase()}` : BLOCKER.list}
+      </Link>
+    </>
+  );
   return (
     <CardFrame
       as="section"
@@ -83,7 +105,17 @@ export default function BlockerCard({
       {b.step && (
         <p data-blocker-step="" className="max-w-[75ch] whitespace-pre-wrap break-words">
           <span className="font-semibold">{BLOCKER.step}: </span>
-          {b.step}
+          {/* A command stands in backticks, as the session wrote it. */}
+          {b.step.split(/`([^`\n]+)`/).map((part, n) =>
+            n % 2 === 1 ? (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text
+              <code key={n} className="font-mono text-[0.9em]">
+                {part}
+              </code>
+            ) : (
+              part
+            ),
+          )}
         </p>
       )}
       <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs">
@@ -123,7 +155,7 @@ export default function BlockerCard({
                 variant="outline"
                 className={TOUCH}
                 data-blocker-say=""
-                title={say}
+                aria-describedby={`${field}-say`}
                 disabled={busy}
                 onClick={() => send(say)}
               >
@@ -131,30 +163,26 @@ export default function BlockerCard({
               </Button>
             )}
             <Steps b={b} />
+            {rest}
           </div>
+          {/* On screen, not in a tooltip: a phone has none, and these words are the owner's. */}
+          {say && (
+            <p
+              id={`${field}-say`}
+              data-blocker-says=""
+              className="max-w-[75ch] break-words text-muted-foreground text-xs"
+            >
+              {BLOCKER.says(BLOCKER.say[b.needs], say)}
+            </p>
+          )}
         </form>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {hostedId === null && <Steps b={b} />}
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className={cn(TOUCH, 'text-muted-foreground')}
-          data-blocker-dismiss=""
-          disabled={busy}
-          onClick={() => dismiss.mutate(b.id)}
-        >
-          {BLOCKER.dismiss}
-        </Button>
-        <Link
-          to="/blocked"
-          search={{ session: b.sessionId }}
-          className="text-link text-xs no-underline hover:underline"
-        >
-          {b.more ? `${BLOCKER.more(b.more)}, ${BLOCKER.list.toLowerCase()}` : BLOCKER.list}
-        </Link>
-      </div>
+      {hostedId === null && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Steps b={b} />
+          {rest}
+        </div>
+      )}
     </CardFrame>
   );
 }

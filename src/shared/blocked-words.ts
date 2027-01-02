@@ -4,6 +4,9 @@ import type { BlockedBy, BlockedEvent, Blocker, BlockerNeeds, SessionBlocker } f
 
 export const BLOCKED = 'Blocked';
 
+/** The page across sessions, where a menu leads to it. */
+export const REFUSED_LIST = 'Blocked: what was refused';
+
 export const BLOCKED_BY: readonly BlockedBy[] = [
   'auto',
   'rule',

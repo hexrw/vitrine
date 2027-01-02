@@ -51,6 +51,10 @@ export const covers = (ran: readonly string[], refused: readonly string[]): bool
 export const narrowed = (a: readonly string[], b: readonly string[]): string[] =>
   a.length <= b.length ? [...a] : [...b];
 
+/** Where a line goes first and the variables it sets, before what it runs. */
+const BEFORE =
+  /^(?:cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;)\s*|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s;&|"']*)\s+)+/;
+
 /** What was being done, as a row says it after "Blocked:". `target` is redacted already. */
 export function actionWords(tool: string, parts: readonly string[], target: string | null): string {
   for (const part of parts) {
@@ -64,7 +68,7 @@ export function actionWords(tool: string, parts: readonly string[], target: stri
   }
   const what = target ?? '';
   const file = what.replace(/^.*\//, '');
-  if (tool === 'Bash') return `running ${what}`;
+  if (tool === 'Bash') return `running ${what.replace(BEFORE, '') || what}`;
   if (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) return `changing ${file}`;
   if (tool === 'Read') return `reading ${file}`;
   if (tool === 'WebFetch') return `reading ${what}`;

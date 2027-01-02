@@ -10,7 +10,9 @@
 // that the open session is hidden, or (nothing matching) in the list itself. What is chosen is
 // remembered (the page keeps it in this browser, as the board keeps its own). On a touch screen every
 // control is 44 px tall.
+import { REFUSED_LIST } from '@shared/blocked-words';
 import type { HostedSession, TeamBrief } from '@shared/types';
+import { Link } from '@tanstack/react-router';
 import { Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import { Button } from '@/components/ui/button';
@@ -624,6 +626,12 @@ export function ListControls({
                     </DropdownMenuRadioGroup>
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild inset className={TOUCH_ITEM}>
+                  <Link to="/blocked" className="text-inherit no-underline">
+                    {REFUSED_LIST}
+                  </Link>
+                </DropdownMenuItem>
                 {filtering && (
                   <>
                     <DropdownMenuSeparator />

@@ -1,7 +1,7 @@
 // The words of what blocks a session and what was refused (docs/blocked.md): the band on a session's
 // page, its section there, the page across sessions. Who refused is said in @shared/blocked-words,
 // as the command says it. Loaded with those pages; the rows take their words from there too.
-import { BLOCKED } from '@shared/blocked-words';
+import { BLOCKED, REFUSED_LIST } from '@shared/blocked-words';
 import type { BlockerNeeds } from '@shared/types';
 
 export const BLOCKED_PAGE = BLOCKED;
@@ -24,13 +24,14 @@ export const BLOCKER = {
   answerLabel: 'Say what the session should do',
   placeholder: 'Say what the session should do',
   send: 'Send',
-  /** Sends the words that lift it as they are; the words themselves are the button's tooltip. */
+  /** Sends the words that lift it as they are; `says` shows them under the buttons. */
   say: {
     owner: 'Allow it',
     login: 'I signed in',
     setting: 'Go on',
     other: 'Try again',
   } satisfies Record<BlockerNeeds, string>,
+  says: (button: string, words: string) => `${button} tells the session: “${words}”`,
   sent: 'Told the session',
   failed: 'The session was not told',
   copy: 'Copy the command',
@@ -61,7 +62,7 @@ export const REFUSED = {
   older: 'Older',
   failed: 'What was refused could not be read',
   details: 'Each time',
-  palette: 'Blocked: what was refused',
+  palette: REFUSED_LIST,
   paletteWords:
     'blocker blockers refused denied permission safety check classifier auto mode never run why stuck',
 } as const;

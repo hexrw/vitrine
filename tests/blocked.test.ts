@@ -105,6 +105,16 @@ describe('the same action', () => {
     );
     expect(actionWords('Bash', ['git push origin main'], '')).toBe('pushing to origin main');
     expect(actionWords('Edit', [], '/Users/me/shop/a.ts')).toBe('changing a.ts');
+    // What is run comes first: a row on a phone shows some twenty characters.
+    for (const line of [
+      'cd /Users/me/shop && DEPLOY_ENV=production TF_LOG="" terraform apply -auto-approve',
+      'cd "/Users/me/my shop"; terraform apply -auto-approve',
+    ]) {
+      expect(actionWords('Bash', ['terraform apply'], line)).toBe(
+        'running terraform apply -auto-approve',
+      );
+    }
+    expect(actionWords('Bash', ['cd'], 'cd /Users/me/shop')).toBe('running cd /Users/me/shop');
     expect(actionWords('mcp__tracker__close_issue', [], 'PRJ-123')).toBe(
       'close issue with tracker',
     );

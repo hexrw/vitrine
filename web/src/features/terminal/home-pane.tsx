@@ -486,6 +486,12 @@ function NeedsLine({
           second={
             source.name === '' ? null : (
               <LongTitle long={long || null}>
+                {/* Said on screen too: this is the first thing read on a phone. */}
+                {card?.kind === 'blocker' && (
+                  <span aria-hidden="true" className="text-waiting-ink">
+                    {line.what} ·{' '}
+                  </span>
+                )}
                 {source.to === 'todo' ? (
                   <Link to="/todo" search={{ item: source.id }} className={SOURCE_LINK}>
                     {source.name}
