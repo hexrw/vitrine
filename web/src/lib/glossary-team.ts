@@ -232,7 +232,7 @@ export const TEAM_COST = {
   memberCost: (today: string, since: string) => `${today} today, ${since} in all`,
   budget: 'Budget for a day',
   budgetAbout:
-    'Once its sessions spend it by themselves, the team pauses until tomorrow. A prompt of yours is never held.',
+    'Once its sessions spend it by themselves, they pause until tomorrow. Your prompts still go.',
   budgetUnit: 'US dollars',
   budgetNone: 'No budget',
   budgetValue: (usd: string) => `${usd} a day`,

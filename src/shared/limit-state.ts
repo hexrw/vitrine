@@ -249,7 +249,7 @@ export function usableWords(
   const more = usable.length > NAMED ? usable.length - NAMED + 1 : 0;
   const names = usable
     .slice(0, usable.length - more)
-    .map((a) => `${a.name} (${Math.round(a.used)}%\u00a0used)`);
+    .map((a) => `${a.name}\u00a0(${Math.round(a.used)}%\u00a0used)`);
   const said =
     names.length > 0
       ? `Usable now: ${[...names, ...(more > 0 ? [`${more} more`] : [])].join(', ')}`

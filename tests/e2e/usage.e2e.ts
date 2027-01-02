@@ -565,7 +565,7 @@ test('every subscription on a phone: the active one first, its word and its rese
   );
   // Which one to use now and when the other is back stand first, by name.
   await expect(page.locator('[data-limits-usable] p')).toHaveText([
-    /^Usable now: be…\u2060@example\.com \(\d+%\sused\)$/,
+    /^Usable now: be…\u2060@example\.com\s\(\d+%\sused\)$/,
     /^an…\u2060@example\.com again from .*\d/,
   ]);
   const cards = page.locator('[data-limit-account]');

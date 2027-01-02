@@ -721,6 +721,17 @@ const DEFINITIONS: {
       'A notification on this computer when a session Vitrine runs needs you, or finishes a turn after working a while, with the session’s own icon and colour. A click opens the session.',
     default: true,
   },
+  desktopNotifications: {
+    group: 'notifications',
+    of: 'computer',
+    section: 'Where they show',
+    type: 'boolean',
+    label: 'Notifications from the desktop app',
+    description:
+      'While the desktop app runs, it shows them, with buttons to answer. Counts once the system lets the app send any, and only with System notifications on.',
+    default: true,
+    helper: 'never',
+  },
   notifyKinds: {
     group: 'notifications',
     of: 'computer',
@@ -2856,18 +2867,7 @@ const DEFINITIONS: {
     ],
     helper: 'never',
   },
-  // Who notifies, and what a notification may answer and show (docs/notifications.md).
-  desktopNotifications: {
-    group: 'notifications',
-    of: 'computer',
-    section: 'Where they show',
-    type: 'boolean',
-    label: 'Notifications from the desktop app',
-    description:
-      'While the desktop app runs, it shows them, with buttons to answer. Counts once the system lets the app send any, and only with System notifications on.',
-    default: true,
-    helper: 'never',
-  },
+  // What a notification may answer and show (docs/notifications.md).
   notificationAnswers: {
     group: 'notifications',
     of: 'computer',

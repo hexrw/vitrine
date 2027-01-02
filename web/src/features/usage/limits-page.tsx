@@ -191,12 +191,12 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
         <Link to="/settings" search={SETTINGS_SEARCH} data-touch="" className="text-link">
           {words.from.settings}
         </Link>
-        {' · '}
+        {'\u00a0·\u00a0'}
         <Link
           to="/guide"
           search={{ page: 'usage/plan-limits' }}
           data-touch=""
-          className="text-link"
+          className="whitespace-nowrap text-link"
         >
           {words.from.guide}
         </Link>

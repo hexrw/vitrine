@@ -284,9 +284,9 @@ describe('sectionsOf: a long group’s settings under titles', () => {
     const [first, ...rest] = sectionsOf(inGroup('notifications'));
     expect([first?.title, first?.defs.map((d) => d.key)]).toEqual([null, ['systemNotifications']]);
     expect(rest.map((s) => s.title)).toEqual([
+      'Where they show',
       'Notify me about',
       'How they come',
-      'Where they show',
     ]);
   });
 
