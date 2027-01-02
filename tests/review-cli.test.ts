@@ -135,8 +135,10 @@ test('the page’s Send types the owner’s comments once; asked again, it types
   expect(sent).toMatchObject({ draft: null, last: { id: draft, state: 'sent' } });
   const shown = await until(async () => {
     const text = await screen(shop);
-    return text.includes('Keep the number.') ? text : null;
-  }, 'the comments on the screen');
-  expect(shown.split('Keep the number.').length - 1).toBe(1);
+    return text.includes('reply: I read your changes') ? text : null;
+  }, 'the comments on the screen, and the answer');
+  // The fake's answer says the prompt again, so what was typed is counted by its own mark.
+  expect(shown.split('> I read your changes').length - 1).toBe(1);
+  expect(shown).toContain('Keep the number.');
   expect(told).toEqual([[id]]);
 });
