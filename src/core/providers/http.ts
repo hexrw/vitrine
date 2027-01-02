@@ -105,8 +105,40 @@ export interface ClientOptions {
   fetch?: FetchLike;
   limits?: RateLimits;
   timeoutMs?: number;
-  /** manual: a redirect is answered as it is (3xx with Location), so a login is never sent on. */
+  /**
+   * follow: a redirect within the same site is followed (a renamed repository), one to another is
+   * answered as it is (3xx with Location), so a login never leaves its host. manual: each is.
+   */
   redirect?: 'follow' | 'manual';
+}
+
+/** Redirects followed one after another. */
+const MAX_HOPS = 5;
+/** Far more than a page of any provider's answers. */
+const MAX_ANSWER = 20 * 1024 * 1024;
+
+/** Where an answer sends the request on, when that is the same site and the request stays the same. */
+function nextWithin(url: string, method: 'GET' | 'POST', res: Response): string | null {
+  const repeats = res.status === 307 || res.status === 308;
+  if (!repeats && !(method === 'GET' && (res.status === 301 || res.status === 302))) return null;
+  const from = new URL(url);
+  const to = URL.parse(res.headers.get('location') ?? '', url);
+  if (!to || to.host !== from.host) return null;
+  return to.protocol === from.protocol || to.protocol === 'https:' ? to.href : null;
+}
+
+/** An answer's text, given up when it is longer than any real one. */
+async function textOf(res: Response, host: string): Promise<string> {
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_ANSWER)
+      throw new HttpError(`${host} sent an answer too long to read`, 'network');
+    text += decoder.decode(chunk, { stream: true });
+  }
+  return text + decoder.decode();
 }
 
 /** Counts the calls it makes; every call is a GET, or a GraphQL query (never a mutation). */
@@ -180,16 +212,24 @@ export class HttpClient {
     if (body !== null) all['Content-Type'] = 'application/json';
     let res: Response;
     this.calls++;
+    const deadline = AbortSignal.timeout(this.#timeoutMs);
+    const init: RequestInit = {
+      method,
+      headers: all,
+      body,
+      redirect: 'manual',
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    };
     try {
-      res = await this.#fetch(url, {
-        method,
-        headers: all,
-        body,
-        redirect: this.#redirect,
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(this.#timeoutMs)])
-          : AbortSignal.timeout(this.#timeoutMs),
-      });
+      res = await this.#fetch(url, init);
+      let at = url;
+      for (let hop = 0; hop < MAX_HOPS && this.#redirect === 'follow'; hop++) {
+        const next = nextWithin(at, method, res);
+        if (!next) break;
+        await res.body?.cancel();
+        at = next;
+        res = await this.#fetch(at, init);
+      }
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       const timedOut = error instanceof Error && error.name === 'TimeoutError';
@@ -219,7 +259,7 @@ export class HttpClient {
     if (res.status === 304) {
       return { status: 304, notModified: true, etag, headers: res.headers, body: null };
     }
-    const text = await res.text();
+    const text = await textOf(res, host);
     let parsed: unknown = null;
     try {
       parsed = text ? JSON.parse(text) : null;

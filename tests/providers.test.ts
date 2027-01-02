@@ -516,3 +516,69 @@ describe('the HTTP client', () => {
     ).toBe('https://gitlab.com/api/v4/x?private_token=x&page=2');
   });
 });
+
+describe('a redirect', () => {
+  /** Answers each address as given, and keeps what was asked with which login. */
+  const site = (answers: Record<string, () => Response>) => {
+    const asked: [string, string | null][] = [];
+    const fetch: FetchLike = async (url, init) => {
+      const at = String(url);
+      // The client decides where a login goes, never the fetch under it.
+      expect(init?.redirect).toBe('manual');
+      asked.push([at, new Headers(init?.headers).get('private-token')]);
+      return answers[at]?.() ?? new Response('{}', { status: 404 });
+    };
+    return { asked, http: client(fetch) };
+  };
+  const to = (location: string, status = 301) =>
+    new Response(null, { status, headers: { Location: location } });
+  const login = { 'PRIVATE-TOKEN': 'glpat-example' };
+
+  test('within the same site is followed', async () => {
+    const { http, asked } = site({
+      'https://git.example.com/old': () => to('/new'),
+      'https://git.example.com/new': () => Response.json({ id: 1 }),
+    });
+    expect(await http.get('https://git.example.com/old', login)).toMatchObject({
+      status: 200,
+      body: { id: 1 },
+    });
+    expect(asked.map(([url]) => url)).toEqual([
+      'https://git.example.com/old',
+      'https://git.example.com/new',
+    ]);
+  });
+
+  test('to another site is answered as it is, and that site is not asked', async () => {
+    for (const location of ['https://other.example.com/new', '//other.example.com/new']) {
+      const { http, asked } = site({ 'https://git.example.com/old': () => to(location, 307) });
+      expect((await http.get('https://git.example.com/old', login)).status).toBe(307);
+      expect(asked).toHaveLength(1);
+    }
+  });
+
+  test('without an end is given up', async () => {
+    const { http, asked } = site({ 'https://git.example.com/a': () => to('/a', 302) });
+    expect((await http.get('https://git.example.com/a', login)).status).toBe(302);
+    expect(asked.length).toBeLessThan(10);
+  });
+});
+
+test('an answer longer than any real one is not read to its end', async () => {
+  const chunk = new Uint8Array(1024 * 1024).fill(32);
+  let sent = 0;
+  const http = client(
+    async () =>
+      new Response(
+        new ReadableStream({
+          pull: (out) => {
+            sent++;
+            if (sent > 200) out.close();
+            else out.enqueue(chunk);
+          },
+        }),
+      ),
+  );
+  await expect(http.get('https://api.github.com/x', {})).rejects.toThrow('too long to read');
+  expect(sent).toBeLessThan(50);
+});
