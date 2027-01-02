@@ -7,6 +7,7 @@ import {
   accountName,
   accountRows,
   accountsOf,
+  activeLine,
   askedLine,
   fromLine,
   heldNote,
@@ -19,6 +20,7 @@ import {
   subscriptionsOf,
   timeLeft,
   toneOf,
+  usableLines,
   windowLabel,
 } from './plan-limits';
 
@@ -113,27 +115,33 @@ describe('plan limits in words', () => {
     expect(accountRows({ windows: response().limits?.windows ?? [] }, 90, NOW, 'en-GB')).toEqual([
       {
         key: 'five_hour',
+        kind: 'five-hour',
         label: '5-hour window',
         percent: 42,
         tone: 'normal',
+        level: 'ok',
         reset: 'resets in 2 h 10 min (14:00)',
         even: null,
         forecast: null,
       },
       {
         key: 'seven_day',
+        kind: 'weekly',
         label: 'Weekly, all models',
         percent: 63,
         tone: 'normal',
+        level: 'ok',
         reset: 'resets in 3 d 21 h (Tue 09:00)',
         even: null,
         forecast: null,
       },
       {
         key: 'model:Fable',
+        kind: 'weekly-model',
         label: 'Weekly, Fable',
         percent: 91,
         tone: 'warning',
+        level: 'spent',
         reset: 'resets in 3 d 21 h (Tue 09:00)',
         even: null,
         forecast: null,
@@ -337,6 +345,39 @@ describe('several accounts', () => {
     const off = { ...r, reason: 'off' as const };
     expect([subscriptionsOf(off), overviewLine(off)]).toEqual([[], null]);
     expect(overviewLine(response({ limits: null }))).toBeNull();
+  });
+
+  test('which one Claude Code uses and how it stands, also while all can be used', () => {
+    const week = win({ key: 'seven_day', kind: 'weekly', usedPercent: 31 });
+    const r = response({
+      accounts: [
+        account({ windows: [week, win({ usedPercent: 42 })] }),
+        account({ key: 'grace@example.com', label: 'gr…@example.com', active: false }),
+      ],
+      activeReadAt: NOW - 3 * MINUTE,
+    });
+    expect(usableLines(r, 'en-GB')).toEqual([]);
+    expect(activeLine(r, 'en-GB')).toMatchObject({
+      title: 'Claude Code uses ad…@example.com',
+      stands: 'Fine: 5-hour window 42%, week 31%',
+      of: { key: 'ada@example.com', level: 'ok' },
+    });
+    // An hour on it may be logged in as another, and the figures are old.
+    const later = activeLine({ ...r, now: NOW + 2 * 60 * MINUTE }, 'en-GB');
+    expect(later?.title).toBe('Claude Code last used ad…@example.com');
+    expect(activeLine(response({ reason: 'off' }))).toBeNull();
+    expect(activeLine(response({ limits: null }))).toBeNull();
+  });
+
+  test('three steps of colour: within, close, nearly spent or over; none for an old reading', () => {
+    const level = (w: Partial<PlanLimitWindow>, readAt = NOW) =>
+      accountRows(account({ readAt, windows: [win(w)] }), 90, NOW, 'en-GB')[0]?.level;
+    const early = { even: 60, ahead: 20, says: 'runs-out' as const, emptyAt: NOW + MINUTE };
+    expect(level({ usedPercent: 40 })).toBe('ok');
+    expect(level({ usedPercent: 80, forecast: early })).toBe('near');
+    expect(level({ usedPercent: 93 })).toBe('spent');
+    expect(level({ usedPercent: 100 })).toBe('spent');
+    expect(level({ usedPercent: 40 }, NOW - 2 * 60 * MINUTE)).toBeNull();
   });
 
   test('the page’s clock moves on between two answers: old, then reset', () => {

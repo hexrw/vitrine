@@ -20,7 +20,9 @@
  * (menus, dialogs, toasts). One line divides them; only what floats casts a shadow. Buttons are
  * ink. Colour says a state: orange is waiting on you, green is working, red failed; the accent is
  * links, the focus ring, a selection and what is unread. The one colour besides is identity: a
- * session's icon, and its card in the Sessions list. Words are set in the system's sans face, what a
+ * session's icon, and its card in the Sessions list. Numbers are the exception: where use is drawn,
+ * colour says which model or project, how much and how a limit stands (--series-*, --amount-*,
+ * --level-*). Words are set in the system's sans face, what a
  * machine reads too (a path, a command, an id, code) in its mono one.
  * Light and dark follow the owner's theme setting (the class `dark` on <html>, set before first
  * paint by index.html); reduced motion and more contrast are honoured at the end of this file.
@@ -359,6 +361,71 @@
   --icon-slate: #a3b0c2;
 }
 
+/*
+ * The colours of use: the Usage pages, and wherever a session's use or a plan limit is drawn
+ * (docs/usage.md, "The colours"). Three jobs, each with colours of its own, named by the job:
+ *   --series-1 to -6   who: a model, a project, a kind, a subscription. Which one a thing has is
+ *                      answered by lib/usage-colour.ts and nowhere else. --series-other: the rest.
+ *   --amount-1 to -4   how much: the days of the heat map, more is further from the card.
+ *   --level-*          how a limit stands: well within, getting close, nearly spent or over. Each
+ *                      comes with its word and its mark. `-ink` is the word's, on a card and on the
+ *                      wash (--level-wash of the colour over the card).
+ * No orange: that waits on the owner. Any two of the six can stand side by side, for a person who
+ * sees red and green alike too; lib/usage-colour.test.ts holds all of it.
+ */
+:root {
+  --series-1: #077afa;
+  --series-2: #04a19b;
+  --series-3: #e73866;
+  --series-4: #bc8806;
+  --series-5: #b942cf;
+  --series-6: #2d7d08;
+  --series-other: #8e8e96;
+  --measure-cost: var(--series-1);
+  --measure-tokens: var(--series-2);
+  --measure-sessions: var(--series-3);
+  --measure-work: var(--series-4);
+  --amount-1: #84b6fb;
+  --amount-2: #4a93f5;
+  --amount-3: #1a6fdc;
+  --amount-4: #0b4ba3;
+  --amount-1-ink: #1d1d1f;
+  --amount-2-ink: #1d1d1f;
+  --amount-3-ink: #ffffff;
+  --amount-4-ink: #ffffff;
+  --level-ok: #12a574;
+  --level-near: #be870a;
+  --level-spent: #d90135;
+  --level-ok-ink: #0a6b47;
+  --level-near-ink: #7a5400;
+  --level-spent-ink: #b00a2c;
+  --level-wash: 12%;
+}
+:root.dark {
+  --series-1: #216ae0;
+  --series-2: #13b1b3;
+  --series-3: #f14476;
+  --series-4: #c19406;
+  --series-5: #b77af0;
+  --series-6: #418509;
+  --series-other: #7f7f88;
+  --amount-1: #2a5ba6;
+  --amount-2: #3a80dd;
+  --amount-3: #6aa5f2;
+  --amount-4: #a9ccfb;
+  --amount-1-ink: #ffffff;
+  --amount-2-ink: #0b0b0c;
+  --amount-3-ink: #0b0b0c;
+  --amount-4-ink: #0b0b0c;
+  --level-ok: #16b872;
+  --level-near: #c39308;
+  --level-spent: #db3445;
+  --level-ok-ink: #4fd99f;
+  --level-near-ink: #f0c250;
+  --level-spent-ink: #ff9aa4;
+  --level-wash: 20%;
+}
+
 /* The Glass setting from when bars and menus were translucent: every choice is opaque now. */
 :root[data-glass="reduced"],
 :root[data-glass="solid"] {
@@ -527,6 +594,9 @@
   --color-mark-busy: var(--mark-busy);
   --color-mark-waiting: var(--mark-waiting);
   --color-mark-quiet: var(--mark-quiet);
+  --color-level-ok-ink: var(--level-ok-ink);
+  --color-level-near-ink: var(--level-near-ink);
+  --color-level-spent-ink: var(--level-spent-ink);
 
   --shadow-card: var(--card-shadow);
   --shadow-lift: var(--lift-shadow);
@@ -2168,6 +2238,27 @@ html[data-phone] .page-table {
 }
 .page-table :is(tbody tr + tr, tfoot tr) > * {
   border-top: 1px solid var(--border);
+}
+
+/* A bar, a column or a meter's fill of the Usage pages grows in once, from where it begins; with
+   motion reduced it is there at once (the end of this file). */
+@keyframes grow-across {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes grow-up {
+  from {
+    transform: scaleY(0);
+  }
+}
+@utility grow-across {
+  transform-origin: left;
+  animation: grow-across 420ms var(--ease-out-soft) backwards;
+}
+@utility grow-up {
+  transform-origin: bottom;
+  animation: grow-up 420ms var(--ease-out-soft) backwards;
 }
 
 /* A card that is one link or one button: hovered, the grey of a hovered row over its own ground. */

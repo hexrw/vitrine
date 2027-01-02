@@ -64,7 +64,8 @@ export interface Bar {
   from: string;
   to: string;
   total: SpendTotals | null;
-  subagents: SpendTotals | null;
+  /** The days it covers that had any use. */
+  days: SpendDay[];
 }
 
 /** Ranges longer than this are shown a week a bar. */
@@ -86,14 +87,14 @@ export function barsOf(days: readonly SpendDay[], from: string, to: string): Bar
     const key = weekly ? weekStart(day) : day;
     let bar = bars.at(-1);
     if (!bar || bar.key !== key) {
-      bar = { key, from: day, to: day, total: null, subagents: null };
+      bar = { key, from: day, to: day, total: null, days: [] };
       bars.push(bar);
     }
     bar.to = day;
     const d = byDay.get(day);
     if (d) {
       bar.total = add(bar.total, d.total);
-      bar.subagents = add(bar.subagents, d.subagents);
+      bar.days.push(d);
     }
   }
   return bars;
