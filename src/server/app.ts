@@ -520,9 +520,9 @@ async function sendUi(c: Context, webRoot: string): Promise<Response> {
   if (!realpathSync(target).startsWith(root + sep)) return notFound();
   const immutable = path.startsWith('/assets/') && target !== resolve(root, 'index.html');
   const type = contentType(target);
-  // A built file goes out as bytes. Given the file itself, Bun 1.3.14 puts the server's own quiet
-  // time (10 s) in place of the one set for the request (serve.ts, route), and on Linux it then
-  // cuts off a large file whose reader is slow.
+  // A built file goes out as bytes: the time set for the request (serve.ts, route) counts for them,
+  // and a line that is to close does so at the end. Given the file itself, Bun 1.3.14 takes the
+  // server's own time and leaves such a line open until it is over (slow-line.ts).
   const body = immutable ? await Bun.file(target).bytes() : Bun.file(target);
   return new Response(body, {
     headers: {

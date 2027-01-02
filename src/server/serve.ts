@@ -135,6 +135,7 @@ import { Scheduler, testClock } from './scheduler.ts';
 import { SdkSessions } from './sdk-sessions.ts';
 import { SelfControl } from './self-control.ts';
 import { ServerSlot } from './slot-routes.ts';
+import { bringsMuch, FILE_QUIET_S, forSlowReader, QUIET_S, UPLOAD_QUIET_S } from './slow-line.ts';
 import { ownNames } from './system-routes.ts';
 import { TeamPost } from './team-post.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
@@ -915,7 +916,11 @@ export function serve({
     hostname: host,
     port,
     websocket: terminals.websocket,
+    // For an answer whose body is a file Bun takes this time and not the request's own. Every
+    // request is given the short one first, so the long one is the files' alone (slow-line.ts).
+    idleTimeout: FILE_QUIET_S,
     fetch(req, srv) {
+      srv.timeout(req, QUIET_S);
       // Every request meets the gate first, whatever it asks for (src/server/gate.ts); it keeps
       // who is asking for the routes behind it (callerOf).
       const peer = peerAddress(req, srv);
@@ -930,7 +935,8 @@ export function serve({
   function answerTo(req: Request, srv: typeof server) {
     const caller = verdictOf(req, () => null);
     // From outside, a write without the board access token goes no further, whatever its route.
-    const answer = errorsSaid(outsideRefusal(req, () => secret('boardToken')) ?? route(req, srv));
+    const said = errorsSaid(outsideRefusal(req, () => secret('boardToken')) ?? route(req, srv));
+    const answer = forSlowReader(srv, req, said);
     // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
     if (caller.kind === 'local' || answer === undefined) return answer;
     // Beyond this machine what is sent is made smaller first, so that forDevice still holds the
@@ -944,6 +950,8 @@ export function serve({
     // The event stream is quiet between changes; keep Bun from closing it.
     // A provider sync of every record can take a minute before it answers.
     const path = new URL(req.url).pathname;
+    // An upload over a slow line; the time a route sets below counts over this one.
+    if (bringsMuch(req)) srv.timeout(req, UPLOAD_QUIET_S);
     // Each answer is timed, but those that wait by design (the event streams, a sync of every
     // record, a model's read): a slow one is a line in the log (src/server/load-log.ts).
     if (isOpenRemotePath(path))
@@ -969,8 +977,7 @@ export function serve({
     else if (path === '/api/providers/sync') srv.timeout(req, 600);
     // A large file of the page over a slow line: its reader takes the next piece when it can, which
     // may be longer than Bun's 10 s after the last one, and a file cut off is a page that fails.
-    // It holds for bytes, not for a body that is a Bun.file (sendUi, app.ts).
-    else if (path.startsWith('/assets/')) srv.timeout(req, 120);
+    else if (path.startsWith('/assets/')) srv.timeout(req, FILE_QUIET_S);
     // A folder of many files is counted, and removed, slowly (worktree-routes.ts).
     else if (path.startsWith(`${WORKTREES_PATH}/`)) srv.timeout(req, 0);
     else if (path === WORKTREES_PATH) srv.timeout(req, 120);

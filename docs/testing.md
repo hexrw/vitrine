@@ -26,7 +26,7 @@ CI is the only place the full typecheck and the full suites run. `gh workflow ru
 
 `scripts/pinned-bun` runs the same Bun as CI. Plain `bun test` runs the machine's Bun, which may be one that hangs at startup (see the table of flaky tests below).
 
-The tests expect the words of a Mac ("this Mac"), which Vitrine says as "computer" elsewhere ([web.md](web.md#the-word-for-this-computer)); CI sets `VITRINE_COMPUTER_WORD=Mac` for all its jobs. Running them on Linux, set the same variable, for `bun run build:web` before an end-to-end spec too.
+The tests expect the words of a Mac ("this Mac"), which Vitrine says as "computer" elsewhere ([web.md](web.md#the-word-for-this-computer)); CI sets `VITRINE_COMPUTER_WORD=Mac` for all its jobs. Running them on Linux, set the same variable, for `bun run build:web` before an end-to-end spec too. What only Linux does, such as cutting a slow reader off, is judged there: [dev/linux.md](dev/linux.md) runs one file in a container.
 
 The e2e specs end in `.e2e.ts`, not `.spec.ts`, because `bun test tests` would pick up a `.spec.ts` as a Bun test.
 
