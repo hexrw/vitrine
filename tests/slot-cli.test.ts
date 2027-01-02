@@ -374,6 +374,7 @@ describe('installing the hooks', () => {
       'PreToolUse',
       'SessionStart',
       'Stop',
+      'SubagentStart',
       'UserPromptSubmit',
     ]);
     expect((off.hooks.PreToolUse as { matcher: string }[])[0]?.matcher).toBe(
