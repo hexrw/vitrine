@@ -10,6 +10,7 @@ import type {
   ReminderEntry,
   SettledBy,
   TodoAutomation,
+  TodoBlocker,
   TodoImprovements,
   TodoItem,
   TodoSession,
@@ -98,6 +99,9 @@ export interface TodoGroup {
 }
 
 /** The keys of the lines that are no item, as the address of To do names them (`?item=`). */
+/** A blocker's key on To do, which the address takes. */
+export const blockerKey = (b: TodoBlocker): string => `blocker-${b.blocker.id}`;
+
 export const automationKey = (a: Pick<TodoAutomation, 'key'>): string => `automation-${a.key}`;
 export const reminderKey = (e: Pick<ReminderEntry, 'id'>): string => `reminder-${e.id}`;
 export const improvementKey = (e: Pick<TodoImprovements, 'runId'>): string =>

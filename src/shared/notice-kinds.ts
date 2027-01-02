@@ -1,5 +1,5 @@
 // What the owner turns on and off of the system notifications, kind by kind (the setting
-// notifyKinds; docs/notifications.md). The first four groups are on until the owner says otherwise.
+// notifyKinds; docs/notifications.md). The first six groups are on until the owner says otherwise.
 // The others take what the Inbox gets and tell it on the system too, and are off. For the settings
 // registry, the server and the page; plain data only.
 import type { NoticeKind } from './types.ts';
@@ -26,6 +26,13 @@ export const NOTICE_GROUPS: readonly NoticeGroup[] = [
     label: 'Permission prompts',
     description: 'A session waits for you to allow or deny something.',
     on: true,
+  },
+  {
+    id: 'blocked',
+    label: 'Blocked sessions',
+    description: 'A session cannot go on with something, and what lifts it.',
+    on: true,
+    inbox: ['blocked'],
   },
   {
     id: 'finished',

@@ -74,7 +74,8 @@ export function linkedSessions(
       state: elsewhere ? 'elsewhere' : s.state,
       status,
       waitingFor: s.waitingFor ?? (elsewhere ? (card?.waitingFor ?? null) : null),
-      needsYou: status === 'waiting' || asksTrust(s) || asksInShell(s) || cardNeeds(card),
+      needsYou:
+        !!s.blocker || status === 'waiting' || asksTrust(s) || asksInShell(s) || cardNeeds(card),
       statusAt: s.statusAt ?? card?.statusAt ?? null,
       updatedAt: s.activeAt ?? s.updatedAt,
       cacheUntil: s.cache?.expiresAt ?? null,

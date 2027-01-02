@@ -56,12 +56,46 @@ async function neverRun(data: Data, command: string): Promise<string | null> {
       const db = open();
       const sessionId = data.session_id;
       const hostedId = hostedFor(db, sessionId)?.id ?? null;
-      tellNeverRun(db, { sessionId, hostedId, tool: 'Bash', input: { command } }, line);
+      const call = { sessionId, hostedId, tool: 'Bash', input: { command }, callId: callOf(data) };
+      tellNeverRun(db, call, line);
     }
   } catch (error) {
     logSlotError('never-run', error);
   }
   return denied(neverRunRefusal(line));
+}
+
+const callOf = (data: Data): string | null =>
+  typeof data.tool_use_id === 'string' ? data.tool_use_id : null;
+
+/**
+ * Keeps what one of Vitrine's guards refused (docs/blocked.md), by modules loaded only then; the
+ * answer to Claude Code is the same when that fails.
+ */
+async function keepRefusal(data: Data, command: string, guard: 'long' | 'slot', reason: string) {
+  const sessionId = data.session_id;
+  if (!usableId(sessionId)) return;
+  try {
+    const [{ open }, { hostedFor }, { tellBlocked }] = await Promise.all([
+      import('../core/db.ts'),
+      import('../core/answers.ts'),
+      import('../core/blocked-notices.ts'),
+    ]);
+    const db = open();
+    tellBlocked(db, {
+      sessionId,
+      hostedId: hostedFor(db, sessionId)?.id ?? null,
+      tool: 'Bash',
+      input: { command },
+      by: 'vitrine',
+      guard,
+      reason,
+      callId: callOf(data),
+      cwd: typeof data.cwd === 'string' ? data.cwd : null,
+    });
+  } catch (error) {
+    logSlotError('blocked', error);
+  }
 }
 
 /** What the hook prints for Claude Code (a PreToolUse hookSpecificOutput), or null for nothing. */
@@ -75,7 +109,10 @@ export async function preTool(data: Data): Promise<string | null> {
   if (never) return never;
   // Whether the slot is on or not: what a long-living session may not do with nobody there.
   const held = longGuard(data);
-  if (held) return refusal(held);
+  if (held) {
+    await keepRefusal(data, command, 'long', held);
+    return refusal(held);
+  }
   const config = readConfig();
   if (!config.enabled) return null;
   const cwd = typeof data.cwd === 'string' ? data.cwd : null;
@@ -94,7 +131,10 @@ export async function preTool(data: Data): Promise<string | null> {
     }
     const answer = slot.request(me, heavy, command);
     if (answer.outcome === 'held') return null;
-    if (answer.outcome !== 'granted') return denied(answer.text);
+    if (answer.outcome !== 'granted') {
+      await keepRefusal(data, command, 'slot', answer.text);
+      return denied(answer.text);
+    }
     const out = { hookEventName: 'PreToolUse', additionalContext: answer.text };
     return JSON.stringify({ hookSpecificOutput: out });
   } finally {

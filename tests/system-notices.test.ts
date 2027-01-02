@@ -411,6 +411,16 @@ describe('what comes into the Inbox', () => {
     ]);
   });
 
+  test('a blocker, which is on until the owner says otherwise, as one that holds a session up', async () => {
+    await later(0);
+    now += 1000;
+    raiseNotification(db, { kind: 'blocked', title: 'Blocked: merging', body: 'Say yes' }, { now });
+    await later(1000);
+    expect(sent.map((n) => [n.subtitle, n.title, n.body, n.urgent])).toEqual([
+      ['Blocked', 'Blocked: merging', 'Say yes', true],
+    ]);
+  });
+
   test('not when the owner keeps the kind quiet', async () => {
     setSettings(db, { notifyKinds: ['teams'], inboxQuiet: ['team-made'] });
     await later(0);

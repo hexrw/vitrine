@@ -101,6 +101,12 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   'auto_accepts.session_id': gone(),
   'auto_accepts.hosted_id': gone('hosted'),
   'auto_accept_changes.session_id': gone(),
+  // What it was refused, and what it could not go on without (src/core/blocked.ts).
+  'blockers.session_id': gone(),
+  'blockers.hosted_id': gone('hosted'),
+  'blocked_events.session_id': gone(),
+  'blocked_events.hosted_id': gone('hosted'),
+  'blocked_reads.session_id': gone(),
   'auto_accept_changes.hosted_id': gone('hosted'),
   'auto_accept_switches.hosted_id': gone('hosted'),
   // What was sent to it by command goes; what it sent to another session stays there, by its title.

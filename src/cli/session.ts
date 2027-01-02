@@ -5,6 +5,7 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { withArchivedFrom } from '../core/archived-from.ts';
 import { usd } from '../core/asks.ts';
+import { blockerOf } from '../core/blocked.ts';
 import { type Db, open } from '../core/db.ts';
 import { sessionDiff } from '../core/diff.ts';
 import {
@@ -90,6 +91,7 @@ import { branchSession } from '../server/branch.ts';
 import { resetClock } from '../server/limits.ts';
 import { readPlan } from '../server/plan-gate.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
+import { blockedLine } from '../shared/blocked-words.ts';
 import { CLAUDE_MISSING, COMMAND_NOT_FOUND } from '../shared/claude-missing.ts';
 import { keyName } from '../shared/session-sends.ts';
 import { cleanTitle } from '../shared/session-title.ts';
@@ -249,6 +251,11 @@ function endedLine(s: HostedSession): string {
 }
 
 function statusLine(s: HostedSession): string {
+  const state = stateLine(s);
+  return s.blocker ? `${blockedLine({ ...s.blocker, why: null })} (${state})` : state;
+}
+
+function stateLine(s: HostedSession): string {
   // Not running here while its Claude session runs in another process: where, as far as known.
   if (s.state !== 'running' && s.liveElsewhere) {
     return whereLine(s.liveWhere).replace(/^R/, 'r');
@@ -291,9 +298,15 @@ async function listCommand(input: Input): Promise<void> {
   sessions = withThreads(db, withArchivedFrom(db, sessions));
   // Which are long-living (docs/long-living.md): said of them, and the list may be of those alone.
   const living = longHosted(db);
+  // And which cannot go on with something (docs/blocked.md).
+  const blocked = blockerOf(
+    db,
+    sessions.flatMap((s) => s.claudeSessionId ?? []),
+  );
   sessions = sessions.map((s) => ({
     ...s,
     long: living.has(s.id) ? { mode: 'long' as const } : null,
+    blocker: (s.claudeSessionId && blocked.get(s.claudeSessionId)) || null,
   }));
   if (long || brief) sessions = sessions.filter((s) => (s.long !== null) === long);
   // By what they run in; the archived ones are then counted among those.

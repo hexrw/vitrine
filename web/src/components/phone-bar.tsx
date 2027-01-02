@@ -65,6 +65,7 @@ import { cn } from '@/lib/utils';
 // The column's own counts (their chunks load after the first paint): one count, one rule.
 const TodoBadge = quietLazy(() => import('@/features/todo/todo-badge'));
 const InboxBadge = quietLazy(() => import('@/features/inbox/inbox-badge'));
+const BlockedBadge = quietLazy(() => import('@/features/blocked/blocked-badge'));
 
 const BAR: Record<BarPlace, { label: string; icon: LucideIcon }> = {
   sessions: { label: SESSIONS_PAGE, icon: SquareTerminal },
@@ -334,6 +335,11 @@ export function PhoneBar(): ReactNode {
                       >
                         <Icon aria-hidden="true" className="size-5" />
                         {label}
+                        {key === 'blocked' && (
+                          <Suspense fallback={null}>
+                            <BlockedBadge className="ml-auto" />
+                          </Suspense>
+                        )}
                       </Button>
                     </li>
                   );

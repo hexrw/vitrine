@@ -96,6 +96,7 @@ const PAGE_PATH: Partial<Record<SidebarItem, string>> = {
   days: '/days',
   projects: '/projects',
   usage: '/usage',
+  blocked: '/blocked',
   data: '/data',
   storage: '/storage',
   trash: '/trash',

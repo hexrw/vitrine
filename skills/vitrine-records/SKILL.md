@@ -22,6 +22,7 @@ The `vitrine-practices` skill has five working habits built on these records (ch
 | Untracked change | The moment you change anything outside version control | `vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"` |
 | Question | Only the user can answer it; say what you do meanwhile, and the likely answers | `vitrine question "Keep the old coupon endpoint?" --default "keep it for one release" --option "Keep it" --option "Remove it"`; a note for a late answer: `vitrine question q1 remember "..."`; went on without it: `vitrine question q1 went-on "..."` |
 | Action item | You ask the user to do something outside this chat | `vitrine action "Post the review reply on PR 7" --kind comment --where URL --draft - < reply.md` |
+| Blocker | Something the task needs was refused or is missing, and you cannot go on without it; say the exact step that lifts it | `vitrine blocked "merging pull request 99" --why "<the refusal's words>" --needs owner --step "say: you may merge pull request 99"` |
 | Human action | The user tells you they did or decided something | `vitrine human "Approved dropping the old endpoint" --approved --asked --re q1` |
 
 ## Saying how you confirmed it
@@ -68,6 +69,7 @@ What you ask the user to do outside this chat goes on their To do list, with the
 - One item per thing. When it changes, change it: `vitrine action a1 --draft ...` (or give the same `--key` again). Never record a second item for the same thing; a new item lists the open ones so you can check.
 - When the user says it is done: `vitrine action a1 done` (or `vitrine human ... --re a1`, which also closes it). No longer needed: `dropped`.
 - Close what is settled yourself, wherever it was settled: the moment the user answers a question or says an item is done in the chat, record it (`vitrine human "<their words>" --asked --re q1`, which marks q1 answered or a1 done; the category flag may be left out with `--re`); when one no longer matters, drop it with why (`vitrine mark q1 dropped --why "..."`, `vitrine action a1 dropped --why "..."`). When the user writes to a session with open ones, a hook lists them; at the end of a turn it names those that look settled.
+- A blocker is no question and no action item, and one thing is one blocker. Record it at once (`--needs owner`, `setting`, `login` or `other`), say it as the first line of your next message to the user, and never get the refused action done another way. It clears when the action goes through; take back your own with `vitrine blocked --clear <id>`. What you were refused: `vitrine blocked --list`.
 - A hook tells you when the user closed or reopened one in To do, and when one is about to expire; at session start it lists those nobody changed for a week. Ask the user about each, then keep it (`vitrine action a1 open`), update it or close it. `vitrine action list` shows what is open.
 
 ## What the human did or decided

@@ -111,6 +111,7 @@ describe('help', () => {
         'verify',
         'untracked',
         'question',
+        'blocked',
         'human',
         'mark',
         'type',

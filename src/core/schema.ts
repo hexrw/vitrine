@@ -2937,3 +2937,88 @@ export const startTickets = sqliteTable('start_tickets', {
   createdAt: integer('created_at').notNull().default(0),
   givenAt: integer('given_at'),
 });
+
+/** What a session cannot go on without (src/core/blocked.ts, docs/blocked.md). */
+export const blockers = sqliteTable(
+  'blockers',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull().default(''),
+    hostedId: text('hosted_id'),
+    what: text('what').notNull().default(''),
+    /** The refuser's own words; redacted and clipped, as every text here. */
+    why: text('why'),
+    /** owner, setting, login or other: who or what can lift it. */
+    needs: text('needs').notNull().default('owner'),
+    /** The exact step that lifts it. */
+    step: text('step'),
+    /** Words the owner may send the session as they are; a command to copy; a setting's key. */
+    say: text('say'),
+    command: text('command'),
+    setting: text('setting'),
+    /** session or vitrine. */
+    madeBy: text('made_by').notNull().default('session'),
+    /** Who refused, as on blocked_events; null when the session did not say what refused it. */
+    refusedBy: text('refused_by'),
+    guard: text('guard'),
+    /** What was refused, a line per simple command: when all of it later runs, the blocker clears. */
+    action: text('action'),
+    /** The refused call as the event has it, which `say` and `command` are about; its `whole`. */
+    refused: text('refused'),
+    refusedWhole: integer('refused_whole').notNull().default(0),
+    count: integer('count').notNull().default(1),
+    createdAt: integer('created_at').notNull().default(0),
+    lastAt: integer('last_at').notNull().default(0),
+    clearedAt: integer('cleared_at'),
+    /** session, owner or vitrine (the action went through). */
+    clearedBy: text('cleared_by'),
+    /** What the owner told the session, when they answered it. */
+    answer: text('answer'),
+  },
+  (table) => [
+    index('blockers_session').on(table.sessionId, table.clearedAt),
+    index('blockers_open').on(table.clearedAt, table.lastAt),
+  ],
+);
+
+/** Each time something a session tried was refused (src/core/blocked.ts). */
+export const blockedEvents = sqliteTable(
+  'blocked_events',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull().default(''),
+    hostedId: text('hosted_id'),
+    at: integer('at').notNull().default(0),
+    tool: text('tool').notNull().default(''),
+    /** The command, the file, the address; clipped and redacted. */
+    target: text('target'),
+    /** 1: `target` is all that the call would do, and nothing in it is hidden or cut. */
+    whole: integer('whole').notNull().default(0),
+    action: text('action'),
+    /** Claude Code's id of the call, so that one refusal heard of twice is kept once. */
+    callId: text('call_id'),
+    /** auto, rule, owner, vitrine, hook or login. */
+    refusedBy: text('refused_by').notNull().default('vitrine'),
+    /** Which of Vitrine's own guards: never-run, away, slot, long, owner-only. */
+    guard: text('guard'),
+    reason: text('reason'),
+    /** When the same thing went through after all. */
+    liftedAt: integer('lifted_at'),
+    blockerId: text('blocker_id'),
+  },
+  (table) => [
+    index('blocked_events_session').on(table.sessionId, table.at),
+    index('blocked_events_at').on(table.at),
+    uniqueIndex('blocked_events_call')
+      .on(table.sessionId, table.callId)
+      .where(sql`call_id IS NOT NULL`),
+  ],
+);
+
+/** How far a session's transcript was read for refusals (src/hooks/blocked.ts). */
+export const blockedReads = sqliteTable('blocked_reads', {
+  sessionId: text('session_id').primaryKey(),
+  path: text('path').notNull().default(''),
+  /** The byte after the last whole line that was read. */
+  readTo: integer('read_to').notNull().default(0),
+});

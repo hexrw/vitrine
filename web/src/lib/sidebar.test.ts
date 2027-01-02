@@ -25,7 +25,7 @@ const MAIN: SidebarItem[] = [
   'projects',
   'usage',
 ];
-const SYSTEM: SidebarItem[] = ['data', 'storage', 'trash', 'guide'];
+const SYSTEM: SidebarItem[] = ['blocked', 'data', 'storage', 'trash', 'guide'];
 const FOOT: SidebarItem[] = ['settings'];
 
 describe('the sidebar order', () => {
@@ -92,7 +92,7 @@ describe('the sidebar order', () => {
       'skills',
       'projects',
     ]);
-    expect(layout.system).toEqual(['data', 'storage', 'guide']);
+    expect(layout.system).toEqual(['blocked', 'data', 'storage', 'guide']);
     expect(layout.foot).toEqual(['settings']);
     expect(sidebarLayout(null, MAIN).main).toEqual([]);
   });
@@ -113,6 +113,7 @@ describe('moving a page', () => {
     expect(moveBy(order, 'board', -1)).toEqual(order);
     expect(sidebarSections(moveBy(order, 'usage', 1)).main.at(-1)).toBe('usage');
     expect(sidebarSections(moveBy(order, 'data', 1)).system).toEqual([
+      'blocked',
       'storage',
       'data',
       'trash',

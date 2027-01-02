@@ -31,7 +31,7 @@ import { useNow } from '@/hooks/use-now';
 import { useStored } from '@/hooks/use-stored';
 import { NEW_SESSION, SWITCHER } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { hostedLook, rowTitle } from '@/lib/hosted';
+import { blockerNow, hostedLook, rowTitle } from '@/lib/hosted';
 import { rowFailed } from '@/lib/session-row';
 import {
   LIST_VIEW_KEY,
@@ -204,7 +204,14 @@ function SwitcherRow({
     >
       <CardFace
         mark={mark}
-        state={<StateMark state={stateOf(s)} failed={rowFailed(s, now)} label={look.label} />}
+        state={
+          <StateMark
+            state={stateOf(s)}
+            failed={rowFailed(s, now)}
+            blocked={blockerNow(s) !== null}
+            label={look.label}
+          />
+        }
         unread={unseen}
         second={second?.text}
         tone={second?.tone}

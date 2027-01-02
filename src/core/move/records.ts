@@ -124,6 +124,12 @@ export const MOVE_COLUMNS: Readonly<Record<string, MoveWord>> = {
   'auto_accepts.session_id': 'stays',
   'auto_accepts.hosted_id': 'stays',
   'auto_accept_changes.session_id': 'stays',
+  // What was refused here: another computer has its own permissions, guards and logins.
+  'blockers.session_id': 'stays',
+  'blockers.hosted_id': 'stays',
+  'blocked_events.session_id': 'stays',
+  'blocked_events.hosted_id': 'stays',
+  'blocked_reads.session_id': 'stays',
   'auto_accept_changes.hosted_id': 'stays',
   // Accepting prompts by itself is allowed for one computer: there the person allows it anew.
   'auto_accept_switches.hosted_id': 'stays',

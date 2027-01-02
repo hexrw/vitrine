@@ -17,7 +17,7 @@ import { useReadMarks } from '@/features/terminal/use-seen';
 import { stamp } from '@/lib/format';
 import { TEAM_PAGE } from '@/lib/glossary-team';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
+import { blockerNow, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { rowFailed } from '@/lib/session-row';
 import { sessionMark } from '@/lib/session-tint';
 import {
@@ -133,7 +133,14 @@ function MemberCard({
         >
           <CardFace
             mark={mark}
-            state={<StateMark state={stateOf(s)} failed={rowFailed(s, now)} label={look.label} />}
+            state={
+              <StateMark
+                state={stateOf(s)}
+                failed={rowFailed(s, now)}
+                blocked={blockerNow(s) !== null}
+                label={look.label}
+              />
+            }
             unread={unseen}
             second={second?.text}
             tone={second?.tone}

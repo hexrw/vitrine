@@ -57,6 +57,7 @@ export const PAGES = {
   // make a team by itself, so whoever meets one can look into it.
   '/team/$id': 'both',
   // All sessions at once.
+  '/blocked': 'both',
   '/map': 'both',
   '/sessions/{-$id}': 'both',
   // The old address of Sessions, which sends on to it.
@@ -112,6 +113,7 @@ export const COLUMN: Table<SidebarItem | ColumnPart> = {
   days: 'advanced',
   projects: 'advanced',
   usage: 'both',
+  blocked: 'both',
   data: 'mac',
   storage: 'advanced',
   trash: 'advanced',

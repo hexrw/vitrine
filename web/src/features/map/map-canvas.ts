@@ -110,6 +110,31 @@ function mark(ctx: Ctx, paint: Paint, shape: Shape, at: Point, size: number): vo
       ctx.fillStyle = paint.waiting;
       ctx.fill();
       return;
+    case 'blocked': {
+      // A stop sign: an octagon with a bar across it.
+      const [far, near] = [r * 1.2, r * 0.5];
+      const corners = [
+        [near, far],
+        [far, near],
+        [far, -near],
+        [near, -far],
+        [-near, -far],
+        [-far, -near],
+        [-far, near],
+        [-near, far],
+      ] as const;
+      for (const [x, y] of corners) ctx.lineTo(at.x + x, at.y + y);
+      ctx.closePath();
+      ctx.fillStyle = paint.waiting;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.lineWidth = Math.max(1, size * 0.2);
+      ctx.moveTo(at.x - r * 0.65, at.y);
+      ctx.lineTo(at.x + r * 0.65, at.y);
+      ctx.strokeStyle = paint.card;
+      ctx.stroke();
+      return;
+    }
     case 'working':
       ctx.arc(at.x, at.y, r, 0, Math.PI * 2);
       ctx.fillStyle = paint.busy;

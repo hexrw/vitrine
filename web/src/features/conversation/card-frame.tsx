@@ -22,6 +22,7 @@ export function CardFrame({
   as: Tag = 'div',
   tone = 'plain',
   title,
+  mark = 'waiting',
   children,
   className,
   ...rest
@@ -30,6 +31,8 @@ export function CardFrame({
   tone?: keyof typeof TONE;
   /** The card's first line. */
   title?: ReactNode;
+  /** The mark of a waiting one. */
+  mark?: 'waiting' | 'blocked';
   children?: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
   const head = useContext(Head);
@@ -46,7 +49,7 @@ export function CardFrame({
           data-card-mark=""
           className="absolute top-2.5 left-0 grid h-5 w-(--chat-gutter) place-items-center"
         >
-          <StateShape shape="waiting" />
+          <StateShape shape={mark} />
         </span>
       )}
       {head && heading ? createPortal(heading, head) : heading}

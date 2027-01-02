@@ -59,6 +59,7 @@ What Vitrine cannot know: a cache the provider evicted before its time; a lifeti
 | `session_work_items`, `session_pull_requests`, `work_item_pull_requests` | The same, plus the provider sync (issues a pull request closes, keys its title or branch names). Each link records its source | `src/core/work.ts`, `sync.ts` |
 | `project_ticket_sources` | What the owner set on a project's page for the Ticket field: GitHub, Jira, the site, the Jira project key, a JQL filter; a null is the automatic default | `src/core/ticket-sources.ts` |
 | `board_tickets`, `board_reads` | The open tickets of a project, and those finished in the last 14 days, as GitHub and Jira last answered, and how each source's last reading went. Read while somebody has the project's tickets open | `src/core/tickets/` ([tickets-board.md](tickets-board.md)) |
+| `blocked_events`, `blockers` | What sessions were refused, and what one cannot go on without ([blocked.md](blocked.md)). Written by the hooks, the guards and `vitrine blocked`; they stay on the computer where it happened |
 | `projects.issue_key_prefix` | Inferred once a project has at least two sessions naming both `KEY-N` and issue #N of its repository, for a prefix no Jira or Linear URL ever claimed; or set with `vitrine issue-keys`, which inference never undoes | `src/core/issue-keys.ts` |
 
 `browse.ts` reads the work model back for the API and `refs.ts` shapes the small references cards carry. The tables are one person's work, so membership is worked out in code from a few plain queries.

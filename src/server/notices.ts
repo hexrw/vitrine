@@ -155,6 +155,8 @@ export class SystemNotices {
   readonly #offered = new Map<string, { notice: SystemNotice; claimed: () => void }>();
   /** The newest Inbox notification looked at. */
   #inboxAt: number;
+  /** The last look at the Inbox, and since when each kind the owner chose then is told. */
+  #inboxLook: { at: number; from: ReadonlyMap<string, number> };
   #made = 0;
   #looking = false;
   /** All that a look reads, as the last one left it, and whether something still has to be told. */
@@ -167,6 +169,7 @@ export class SystemNotices {
     this.#options = options;
     this.#now = options.now ?? Date.now;
     this.#inboxAt = this.#now();
+    this.#inboxLook = { at: this.#inboxAt, from: new Map() };
   }
 
   start(everyMs = LOOK_MS): void {
@@ -400,6 +403,10 @@ export class SystemNotices {
     const chosen = getSettings(db).notifyKinds;
     const kinds = NOTICE_GROUPS.filter((g) => noticeOn(g.id, chosen)).flatMap((g) => g.inbox ?? []);
     const now = this.#now();
+    // A kind turned on since the last look is told from that look on, not what came before.
+    const { at: last, from } = this.#inboxLook;
+    const since = new Map(kinds.map((kind) => [kind, from.get(kind) ?? last]));
+    this.#inboxLook = { at: now, from: since };
     if (kinds.length === 0) {
       this.#inboxAt = now;
       return;
@@ -420,6 +427,10 @@ export class SystemNotices {
       .limit(PER_MINUTE)
       .all();
     for (const row of rows) {
+      if (row.latestAt <= (since.get(row.kind) ?? 0)) {
+        this.#inboxAt = row.latestAt;
+        continue;
+      }
       const kind = noticeKindOf(row.kind);
       const session = row.sessionId ? sessionNames(db, [row.sessionId])(row.sessionId) : null;
       // Each stands for itself: only the same one, raised again, takes its place.

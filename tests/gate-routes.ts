@@ -137,6 +137,7 @@ export const SESSION_READS: readonly string[] = [
   '/api/sessions/:id/icon.png',
   '/api/sessions/:id/work',
   '/api/sessions/:id/activity',
+  '/api/sessions/:id/blocked',
   '/api/sessions/:id/plan',
   '/api/sessions/:id/decisions',
   '/api/sessions/:id/report',
@@ -283,6 +284,8 @@ export const SESSION_READS: readonly string[] = [
 
 /** Every read a session is refused, by an owner row in src/server/owner-table.ts. */
 export const SESSION_NEVER_READS: readonly string[] = [
+  // What was refused across sessions: each reads its own, with vitrine blocked --list.
+  '/api/blocked',
   // The owner's conversations with the master and the helper, and what the master remembers.
   '/api/master',
   '/api/master/stream',
@@ -416,6 +419,8 @@ export const DEVICE_WRITES: readonly string[] = [
   `DELETE ${HOSTED}/chat/saved-prompts/:id`,
   `POST ${HOSTED}/chat/saved-prompts/:id/used`,
   `POST ${HOSTED}/read-marks`,
+  `POST ${HOSTED}/blockers/:id/answer`,
+  `POST ${HOSTED}/blockers/:id/dismiss`,
   `POST ${HOSTED}/answers`,
   `PATCH ${HOSTED}/answers/:question`,
   `DELETE ${HOSTED}/answers/:question`,

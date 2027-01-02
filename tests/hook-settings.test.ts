@@ -119,6 +119,7 @@ describe('the text edits', () => {
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
         'Bash(vitrine lesson *)',
+        'Bash(vitrine blocked *)',
         'Bash(vitrine next *)',
         'Bash(vitrine charter propose *)',
         'Bash(vitrine team)',
@@ -130,7 +131,7 @@ describe('the text edits', () => {
       ],
     });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)","Bash(vitrine lesson *)","Bash(vitrine next *)","Bash(vitrine charter propose *)","Bash(vitrine team)","Bash(vitrine team list *)","Bash(vitrine team on *)","Bash(vitrine team blocked *)","Bash(vitrine team done *)","Bash(vitrine system *)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)","Bash(vitrine lesson *)","Bash(vitrine blocked *)","Bash(vitrine next *)","Bash(vitrine charter propose *)","Bash(vitrine team)","Bash(vitrine team list *)","Bash(vitrine team on *)","Bash(vitrine team blocked *)","Bash(vitrine team done *)","Bash(vitrine system *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -141,6 +142,7 @@ describe('the text edits', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PermissionDenied',
       'PreCompact',
       'Stop',
     ]);
@@ -184,6 +186,7 @@ describe('the text edits', () => {
       'Bash(vitrine access *)',
       'Bash(vitrine presence *)',
       'Bash(vitrine lesson *)',
+      'Bash(vitrine blocked *)',
       'Bash(vitrine next *)',
       'Bash(vitrine charter propose *)',
       'Bash(vitrine team)',
@@ -216,6 +219,7 @@ describe('the text edits', () => {
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
         'Bash(vitrine lesson *)',
+        'Bash(vitrine blocked *)',
         'Bash(vitrine next *)',
         'Bash(vitrine charter propose *)',
         'Bash(vitrine team)',
@@ -241,7 +245,7 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN, ON);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)",\n      "Bash(vitrine lesson *)",\n      "Bash(vitrine next *)",\n      "Bash(vitrine charter propose *)",\n      "Bash(vitrine team)",\n      "Bash(vitrine team list *)",\n      "Bash(vitrine team on *)",\n      "Bash(vitrine team blocked *)",\n      "Bash(vitrine team done *)",\n      "Bash(vitrine system *)"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)",\n      "Bash(vitrine lesson *)",\n      "Bash(vitrine blocked *)",\n      "Bash(vitrine next *)",\n      "Bash(vitrine charter propose *)",\n      "Bash(vitrine team)",\n      "Bash(vitrine team list *)",\n      "Bash(vitrine team on *)",\n      "Bash(vitrine team blocked *)",\n      "Bash(vitrine team done *)",\n      "Bash(vitrine system *)"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
       allow: [
@@ -258,6 +262,7 @@ describe('the text edits', () => {
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
         'Bash(vitrine lesson *)',
+        'Bash(vitrine blocked *)',
         'Bash(vitrine next *)',
         'Bash(vitrine charter propose *)',
         'Bash(vitrine team)',
@@ -287,6 +292,7 @@ describe('the text edits', () => {
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
         'Bash(vitrine lesson *)',
+        'Bash(vitrine blocked *)',
         'Bash(vitrine next *)',
         'Bash(vitrine charter propose *)',
         'Bash(vitrine team)',
@@ -471,6 +477,7 @@ describe('the text edits', () => {
     expect(isVitrineCommand("'/Users/Jo Doe/bin/vitrine' hook prompt || true")).toBe(true);
     expect(isVitrineCommand('vitrine hook post-tool')).toBe(true);
     expect(isVitrineCommand('vitrine hook post-tool-failure || true')).toBe(true);
+    expect(isVitrineCommand('vitrine hook permission-denied || true')).toBe(true);
     expect(isVitrineCommand('myvitrine hook prompt')).toBe(false);
     expect(isVitrineCommand('vitrine add x')).toBe(false);
     expect(isVitrineCommand('vitrine hook stop || true')).toBe(true);
@@ -483,6 +490,7 @@ describe('the text edits', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PermissionDenied',
       'PreCompact',
       'Stop',
     ]);
@@ -507,6 +515,7 @@ describe('the heavy slot’s hooks', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PermissionDenied',
       'PreCompact',
       'Stop',
       'PreToolUse',
@@ -529,6 +538,7 @@ describe('the heavy slot’s hooks', () => {
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
+      'PermissionDenied',
       'PreCompact',
       'Stop',
     ]);
@@ -554,7 +564,7 @@ describe('vitrine hooks', () => {
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect((await cli.run(['hooks', 'show'])).out).toBe(
-      `installed in ${settings}: SessionStart, SubagentStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PreCompact, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
+      `installed in ${settings}: SessionStart, SubagentStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionDenied, PreCompact, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
     // Uninstalling also removes the copy the install made.
@@ -574,7 +584,7 @@ describe('vitrine hooks', () => {
     );
     expect(existsSync(fresh)).toBe(false);
     await cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
-    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(8);
+    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(9);
     await cli.run(['hooks', 'uninstall', '--settings', fresh]);
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
   });
@@ -615,7 +625,7 @@ describe('vitrine hooks', () => {
     symlinkSync(real, link);
     await cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(8);
+    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(9);
   });
 
   test('a broken file is left alone and the command says why', async () => {

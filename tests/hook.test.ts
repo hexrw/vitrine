@@ -92,7 +92,9 @@ describe('instructions and subagent-start', () => {
     const hosted = await start('told-hosted', 'some-terminal');
     expect(hosted).toMatchObject({ code: 0, err: '' });
     expect(hosted.context?.hookEventName).toBe('SessionStart');
-    expect(hosted.context?.additionalContext).toContain('What they ask of every session');
+    expect(hosted.context?.additionalContext).toContain(
+      "The owner reads this session's page there",
+    );
     expect((await start('told-hosted', 'some-terminal', 'resume')).out).toBe('');
     expect((await start('told-hosted', 'some-terminal', 'compact')).context).toEqual(
       hosted.context,
@@ -717,7 +719,7 @@ describe('prompt and the classifier', () => {
         shell: true,
       });
       expect(told.out).toContain('Vitrine, the owner');
-      expect(told.out).not.toContain('What they ask of every session');
+      expect(told.out).not.toContain("The owner reads this session's page there");
       expect((await inner('post-tool', bash('inner', "ssh web-9 'sudo reboot'"))).out).toBe('');
       // The outer session's own hook, through the same shell, still speaks.
       expect(

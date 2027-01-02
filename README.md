@@ -146,9 +146,10 @@ Hooks in `settings.json`. The command hooks run `~/.local/bin/vitrine hook <name
 | `SubagentStart` | Two sentences for a subagent: look in Vitrine before saying that something is missing |
 | `UserPromptSubmit` | Your answers waiting for the next prompt, the task-type classifier, compaction reminders |
 | `PostToolUse` | On Bash, file edits and MCP tools: reminders to record changes outside version control and how the work was confirmed, an icon, compaction reminders |
-| `PostToolUseFailure` | On Bash: the same command failing again and again ([docs/improvements.md](docs/improvements.md)) |
+| `PostToolUseFailure` | On Bash: the same command failing again and again ([docs/improvements.md](docs/improvements.md)), and a command that says a login is missing ([docs/blocked.md](docs/blocked.md)) |
+| `PermissionDenied` | What the check of auto mode refused the session, and why: kept in the list of what was refused, and shown to you when the session cannot go on ([docs/blocked.md](docs/blocked.md)). It says nothing to the session |
 | `PreCompact` | Before Claude Code compacts by itself: what the summary of a long-living session, or of a run of a routine that keeps a memory, must keep ([docs/long-living.md](docs/long-living.md#before-claude-code-compacts-by-itself)); nothing for any other session |
-| `Stop` | A compaction reminder that went unanswered ([Compaction and handoffs](guide/sessions/compaction-and-handoffs.md)) |
+| `Stop` | What was refused in the turn and whether it ended because of that ([docs/blocked.md](docs/blocked.md)); a compaction reminder that went unanswered ([Compaction and handoffs](guide/sessions/compaction-and-handoffs.md)) |
 | `MessageDisplay` | `http`: the chat view's lines ([docs/chat.md](docs/chat.md)) |
 | `PermissionRequest` | `http`: permission prompts answered from the board ([docs/chat.md](docs/chat.md)) |
 | `PreToolUse` | On `AskUserQuestion` while the question tool is on (the default); on Bash while the never-run list has a line (it does by default, [docs/chat.md](docs/chat.md#the-never-run-list)) or "Coordinate heavy commands" is on ([The heavy slot](guide/slot/the-heavy-slot.md)), or while a session is long-living, for what it may not do with nobody there ([docs/long-living.md](docs/long-living.md#the-guard)) |
@@ -174,6 +175,7 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `Bash(vitrine access *)` | Look for a login, a code, a token or a tool in Vitrine before saying it is missing ([docs/access.md](docs/access.md)) |
 | `Bash(vitrine presence *)` | Ask whether you are at this computer before it does something you would see; it reads and changes nothing ([docs/machine.md](docs/machine.md)) |
 | `Bash(vitrine lesson *)` | Write and tidy a long-living session's own lessons, which are notes and allow it nothing ([docs/long-living.md](docs/long-living.md)) |
+| `Bash(vitrine blocked *)` | Say what it cannot go on without, take its own back, and read what it was refused ([docs/blocked.md](docs/blocked.md)); it allows it nothing |
 | `Bash(vitrine next *)` | Keep a long-living session's own list of what is left to do, which allows it nothing ([docs/long-living.md](docs/long-living.md)) |
 | `Bash(vitrine charter propose *)` | Propose a change of its charter, which waits for your Keep or Drop; the rest of `vitrine charter` has no rule |
 | `Bash(vitrine team)` | Read who is in its team and what each does ([docs/teams.md](docs/teams.md)). Making a team or changing one has no rule |

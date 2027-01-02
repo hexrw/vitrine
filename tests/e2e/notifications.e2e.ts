@@ -67,7 +67,7 @@ test('each kind is turned on and off, and what only the Inbox had is off', async
       ).json()) as SettingsResponse;
       return settings.notifyKinds;
     })
-    .toEqual(['question', 'permission', 'finished', 'again', 'computer', 'routines']);
+    .toEqual(['question', 'permission', 'blocked', 'finished', 'again', 'computer', 'routines']);
   await kind('Routines').click();
   await expect(kind('Routines')).not.toBeChecked();
 });

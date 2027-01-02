@@ -40,6 +40,7 @@ Sessions use `vitrine` to put their work on their page, ask you things and arran
 | Command | Does |
 |---|---|
 | `vitrine question` | A question for you, on **To do** |
+| `vitrine blocked` | Something was refused or is missing and the session cannot go on: what, why, and the step that lifts it ([A blocked session](../sessions/blocked-sessions.md)). `--list` shows what was refused |
 | `vitrine action` | Something for you to do outside the chat, on **To do** |
 | `vitrine notify` | A line in your **Inbox** |
 | `vitrine remind` | A reminder for you |

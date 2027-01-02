@@ -13,9 +13,11 @@
 import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import { watchTurns } from '../core/agent/driver.ts';
+import { hostedFor } from '../core/answers.ts';
 import { sweepAttachments } from '../core/attachments.ts';
 import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
+import { tellBlocked } from '../core/blocked-notices.ts';
 import { linkedComputers } from '../core/computers.ts';
 import { tightenDataFolder } from '../core/data-folder.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
@@ -389,6 +391,10 @@ export function serve({
     // Prompts accepted by themselves, by the setting; each kept and told (src/core/auto-accept.ts).
     auto: (input) => allowedCall(db, input) ?? verdictFor(db, input),
     onAuto: accepted,
+    onDenied: (sessionId, { tool, input }, message) => {
+      const hostedId = hostedFor(db, sessionId)?.id ?? null;
+      tellBlocked(db, { sessionId, hostedId, tool, input, by: 'owner', reason: message });
+    },
   });
   // The sessions the daemon runs through the Agent SDK, read into the same live state.
   const sdkSessions = new SdkSessions({

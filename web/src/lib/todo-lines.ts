@@ -2,6 +2,7 @@
 // waits, in sections, each with its mark, its words and its second line; which one is current when
 // the keys move or the current one leaves; what the filter field keeps. docs/web.md, "To do, the
 // frame".
+import { BLOCKED, blockerLine } from '@shared/blocked-words';
 import { waitsOnOwner } from '@shared/late-answer';
 import { systemAct, systemTarget } from '@shared/system-words';
 import type {
@@ -12,6 +13,7 @@ import type {
   SessionCard,
   SystemAsk,
   TodoAutomation,
+  TodoBlocker,
   TodoDialog,
   TodoImprovements,
   TodoItem,
@@ -46,6 +48,7 @@ import { sessionMark } from './session-tint';
 import { systemDialog } from './system-asks';
 import {
   automationKey,
+  blockerKey,
   improvementKey,
   reminderKey,
   sessionEnded,
@@ -62,6 +65,8 @@ export type TodoLine =
   | { kind: 'dialog'; key: string; ask: Ask }
   /** A session that asks on its own screen before Claude has started. */
   | { kind: 'screen'; key: string; hosted: HostedSession }
+  /** What a session cannot go on without (docs/blocked.md). */
+  | { kind: 'blocker'; key: string; entry: TodoBlocker }
   /** What a session asks to have done on this computer (docs/desktop.md). */
   | { kind: 'system'; key: string; ask: SystemAsk }
   /** A routine, a wake-up or a carry-on that waits for a decision. */
@@ -101,6 +106,7 @@ const systemLine = (ask: SystemAsk): TodoLine => ({
 export interface TodoOpen {
   asks: readonly Ask[];
   screens: readonly HostedSession[];
+  blockers: readonly TodoBlocker[];
   system: readonly SystemAsk[];
   automation: readonly TodoAutomation[];
   reminders: readonly ReminderEntry[];
@@ -134,6 +140,11 @@ export function openSections(from: TodoOpen, now: number): TodoSection[] {
       gone: kind === 'left' ? (g.items[0]?.session.gone ?? 'archived') : null,
     }));
   const sections: TodoSection[] = [
+    {
+      key: 'blockers',
+      label: BLOCKED,
+      lines: from.blockers.map((entry) => ({ kind: 'blocker', key: blockerKey(entry), entry })),
+    },
     {
       key: 'asks',
       label: ANSWER.dialogs,
@@ -258,7 +269,7 @@ export function dialogWords(
 
 /** Whether its detail is a card that says the question, the call or what would be opened itself. */
 export const saidByCard = (line: TodoLine): boolean =>
-  line.kind === 'dialog' || line.kind === 'system';
+  line.kind === 'dialog' || line.kind === 'system' || line.kind === 'blocker';
 
 /** A line's first words. */
 export function lineText(line: TodoLine): string {
@@ -267,6 +278,8 @@ export function lineText(line: TodoLine): string {
       return dialogWords(line.ask.dialog, line.ask.request);
     case 'screen':
       return screenAsk(line.hosted);
+    case 'blocker':
+      return blockerLine(line.entry.blocker);
     case 'system':
       return `${systemAct(line.ask)}: ${systemTarget(line.ask)}`;
     case 'automation':
@@ -301,6 +314,8 @@ export function lineMark(line: TodoLine, marks: Marks): MarkOf | null {
       return of(line.ask.session);
     case 'screen':
       return sessionMark(line.hosted, rowTitle(line.hosted).name);
+    case 'blocker':
+      return of(line.entry.session);
     case 'system':
       return of(systemDialog(line.ask).session);
     case 'automation':
@@ -329,6 +344,8 @@ export function lineSessionId(line: TodoLine): string | null {
       return line.ask.session.id;
     case 'screen':
       return line.hosted.id;
+    case 'blocker':
+      return line.entry.session.id;
     case 'system':
       return systemDialog(line.ask).session.id;
     case 'automation':
@@ -386,7 +403,7 @@ export interface LineLook {
   /** The second line's ink (LineTone in components/line.tsx). */
   tone: 'plain' | 'waiting';
   /** Its mark (components/state-shape.tsx): a diamond while a session stands still for it. */
-  shape: 'waiting' | 'idle' | 'done' | 'asleep';
+  shape: 'waiting' | 'blocked' | 'idle' | 'done' | 'asleep';
   /** Its time (ms); null when nothing says. */
   at: number | null;
   /** It is put off: when it comes back, in place of its age. */
@@ -417,6 +434,13 @@ export function lineLook(line: TodoLine, now: number, named = true, open = false
         second: hostedTitle(line.hosted),
         shape: 'waiting',
         at: line.hosted.startedAt,
+      };
+    case 'blocker':
+      return {
+        ...ring,
+        second: sessionWords(line.entry.session),
+        shape: 'blocked',
+        at: line.entry.blocker.since,
       };
     case 'system':
       return {

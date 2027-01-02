@@ -300,7 +300,7 @@ test('the rail: the main pages with their word, the others as icons, More for wh
   expect(all.slice(0, kept.length)).toEqual(kept);
   await column(page).getByRole('button', { name: 'More pages', exact: true }).click();
   const more = page.getByRole('list', { name: 'More pages' });
-  await expect(more.getByRole('link')).toHaveCount(all.length - kept.length + 4);
+  await expect(more.getByRole('link')).toHaveCount(all.length - kept.length + 5);
 });
 
 test('the Guide: its pages, a search, a result opened, a link to another page', async ({

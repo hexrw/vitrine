@@ -15,6 +15,7 @@ import type {
   RecordAuthor,
   SessionStatus,
   TodoAutomation,
+  TodoBlocker,
   TodoCounts,
   TodoItem,
   TodoResponse,
@@ -25,6 +26,7 @@ import type {
 import { heldWords } from './after-sleep.ts';
 import { carryOnPayload, getCarryOn, heldCarryOns } from './after-sleep-store.ts';
 import { goneSessions, isHeld, undeliveredAnswers, waitingCounts } from './answers.ts';
+import { allOpenBlockers } from './blocked.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { refOf } from './card.ts';
 import { answerFixed } from './changed-answers.ts';
@@ -284,11 +286,24 @@ export function listTodo(db: Db, view: TodoView, now = Date.now()): TodoResponse
           reminders: dueReminders(db),
           improvements: todoImprovements(db),
           automation: automationWaiting(db, now),
+          blockers: todoBlockers(db, now),
         }
       : {}),
     ...times,
     now,
   };
+}
+
+/** What sessions cannot go on without, the one hit last first; not those archived or elsewhere. */
+export function todoBlockers(db: Db, now = Date.now()): TodoBlocker[] {
+  const open = allOpenBlockers(db);
+  if (open.length === 0) return [];
+  const elsewhere = notShown(db);
+  const sessions = sessionsOf(db, [...new Set(open.map((b) => b.sessionId))], now);
+  return open.flatMap((blocker) => {
+    const session = sessions.get(blocker.sessionId);
+    return session && !session.archived && !elsewhere.has(session.id) ? [{ blocker, session }] : [];
+  });
 }
 
 // ------------------------------------------------------------------ what Vitrine does by itself
@@ -481,6 +496,7 @@ export function todoCounts(db: Db, now = Date.now()): TodoCounts {
     reminders: dueReminders(db).length,
     automation: automationWaiting(db, now).length,
     improvements: todoImprovements(db).length,
+    blockers: todoBlockers(db, now).length,
     later: [...putOffs(db)].filter(
       ([id, off]) => off.until !== null && !elsewhere.has(off.sessionId) && !quiet.has(id),
     ).length,

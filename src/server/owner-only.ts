@@ -21,6 +21,7 @@ import { matchedRoutes } from 'hono/route';
 import {
   type FindSession,
   type PeerAddress,
+  type ProcessSession,
   sessionByProcess,
   traceUntold,
 } from '../core/vault/caller.ts';
@@ -120,6 +121,9 @@ export type OwnerGuard = (
   route: { method: string; path: string },
 ) => Promise<OwnerRefusal | null>;
 
+/** Told of a session's own request that was refused, as `POST /api/settings`, and why. */
+export type OnRefused = (from: ProcessSession, asked: string, why: string) => void;
+
 /**
  * The guard itself. The table is asked first, so what a session may do, a read and a paired device
  * cost no trace. `untold`: whether the trace of a caller failed (traceUntold).
@@ -127,6 +131,7 @@ export type OwnerGuard = (
 export function ownerGuard(
   findSession: FindSession = sessionByProcess,
   untold: (peer: PeerAddress) => boolean = traceUntold,
+  refused?: OnRefused,
 ): OwnerGuard {
   const remembered = rememberOwners(findSession, Date.now, untold);
   return async (req, server, { method, path }) => {
@@ -139,11 +144,14 @@ export function ownerGuard(
     if (strict && peer === null) return { error: NOT_TOLD, status: NOT_TOLD_STATUS };
     const eachTime = strict || (EACH_TIME.has(path) && (path === TERMINAL_PATH || !isRead(method)));
     const find = eachTime ? findSession : remembered;
+    /** The session the last look found behind the request. */
+    const behind: { session: ProcessSession | null } = { session: null };
     /** Who asks; `untold` when that failed: no answer, or one that says a caller still here is gone. */
     const look = async (at: PeerAddress | null) => {
       const seen: { said?: Awaited<ReturnType<FindSession>> } = {};
       const by = await tracedFrom(req, at, async (far) => {
         seen.said = await find(far);
+        if (seen.said && seen.said !== 'gone') behind.session = seen.said;
         return seen.said;
       });
       if (by !== null || at === null) return by;
@@ -164,7 +172,11 @@ export function ownerGuard(
       told.add(req);
       return null;
     }
-    return { error: fromPage(req) ? toPage(why) : why, status: 403 };
+    if (fromPage(req)) return { error: toPage(why), status: 403 };
+    // A page's may have been the owner's own click; a command's was the session's.
+    const { session } = behind;
+    if (session !== null && !isRead(method)) refused?.(session, `${method} ${path}`, why);
+    return { error: why, status: 403 };
   };
 }
 
@@ -182,5 +194,5 @@ export function guardRoutes(app: Hono, guard: OwnerGuard): void {
   });
 }
 
-export const ownerOnlyRoutes = (app: Hono, findSession?: FindSession): void =>
-  guardRoutes(app, ownerGuard(findSession));
+export const ownerOnlyRoutes = (app: Hono, findSession?: FindSession, refused?: OnRefused): void =>
+  guardRoutes(app, ownerGuard(findSession, undefined, refused));

@@ -24,6 +24,7 @@ import {
   Monitor,
   Moon,
   Network,
+  OctagonAlert,
   Repeat,
   Search,
   Settings,
@@ -103,6 +104,8 @@ import { oneTabStop } from './one-tab-stop';
 const TodoBadge = quietLazy(() => import('@/features/todo/todo-badge'));
 // How many notifications are unread in the Inbox: its own chunk too.
 const InboxBadge = quietLazy(() => import('@/features/inbox/inbox-badge'));
+// Drawn in More alone, so it loads as that opens.
+const BlockedBadge = quietLazy(() => import('@/features/blocked/blocked-badge'));
 // The plan's limit nearest to it, when one is near: its own chunk too.
 // This machine's load, only while it is strained or critical: its own chunk too.
 const LoadMark = quietLazy(() => import('@/features/storage/load-mark'));
@@ -134,6 +137,7 @@ export const ICON: Record<Page, LucideIcon> = {
   days: CalendarDays,
   projects: FolderKanban,
   usage: ChartColumn,
+  blocked: OctagonAlert,
   data: Database,
   storage: HardDrive,
   trash: Trash2,
@@ -159,6 +163,7 @@ export const NAME: Record<Page, string> = {
   days: COLUMN.days,
   projects: COLUMN.projects,
   usage: COLUMN.usage,
+  blocked: COLUMN.blocked,
   data: COLUMN.data,
   storage: COLUMN.storage,
   trash: COLUMN.trash,
@@ -264,6 +269,8 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/projects" {...bits} />;
     case 'usage':
       return <Link to="/usage" {...bits} />;
+    case 'blocked':
+      return <Link to="/blocked" {...bits} />;
     case 'data':
       return <Link to="/data" {...bits} />;
     case 'storage':
@@ -452,6 +459,11 @@ function More({
                 >
                   <Icon aria-hidden="true" />
                   <span className="flex-1">{NAME[page]}</span>
+                  {page === 'blocked' && (
+                    <Suspense fallback={null}>
+                      <BlockedBadge />
+                    </Suspense>
+                  )}
                   {KEYS[page] && hint(KEYS[page])}
                 </PageLink>
               </li>
@@ -527,6 +539,7 @@ export function AppSidebar({
     days: path === '/days',
     projects: path === '/projects' || path.startsWith('/p/'),
     usage: path === '/usage' || path === '/usage/limits',
+    blocked: path === '/blocked',
     data: path === '/data',
     storage: path === '/storage',
     trash: path === '/trash',

@@ -104,6 +104,7 @@ const LABELS = (() => {
     .map((f) => join(lib, f));
   files.push(join(ROOT, 'src/shared/worktree-words.ts')); // the page's and the command's
   files.push(join(ROOT, 'src/shared/limit-state.ts')); // the same, of the plan's limits
+  files.push(join(ROOT, 'src/shared/blocked-words.ts')); // the same, of who refused
   files.push(join(ROOT, 'ios/VitrineKit/Sources/VitrineKit/Words.swift'));
   const words = files.flatMap((f) => literals(readFileSync(f, 'utf8')));
   for (const def of SETTINGS) {

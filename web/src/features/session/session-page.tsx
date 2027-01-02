@@ -1,5 +1,7 @@
+import { BLOCKED } from '@shared/blocked-words';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { sessionBlockedQuery } from '@/api/blocked';
 import { ApiError } from '@/api/client';
 import { useMarkViewed } from '@/api/item-mutations';
 import { activityQuery } from '@/api/page-queries';
@@ -8,6 +10,7 @@ import { KindLine } from '@/components/kind-mark';
 import { LongMark } from '@/components/long-mark';
 import { PageFrame } from '@/components/page-frame';
 import { StartOptionsLine } from '@/components/start-badge';
+import { StateShape } from '@/components/state-shape';
 import { StatusDot } from '@/components/status-dot';
 import { ConversationSection } from '@/features/chat/conversation-section';
 import { PageError } from '@/features/errors/error-page';
@@ -36,6 +39,8 @@ import { noTerminal } from '@/lib/session-kind';
 import { todoPaletteEntries } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { PageSkeleton } from '@/routes/root';
+import { BlockedSection } from '../blocked/blocked-section';
+import { BlockerStrip } from '../blocked/blocker-strip';
 import { rememberVisit } from '../board/last-search';
 import { openFresh } from '../fresh/fresh-store';
 import { IconPickerHost } from '../icons/picker-host';
@@ -76,6 +81,8 @@ export function SessionPage({ id }: { id: string }) {
       isComing(hosted, isNotFound(state.error), state.errorUpdateCount) &&
       comingWait(state.errorUpdateCount),
   });
+  // A session Vitrine does not run is blocked the same, by what it recorded itself.
+  const standing = useQuery(sessionBlockedQuery(id)).data?.blockers;
   const activity = useQuery(activityQuery(id));
   // The board's card (always loaded) says what a waiting session needs and how far its plan is.
   const card = useQuery({
@@ -224,6 +231,13 @@ export function SessionPage({ id }: { id: string }) {
   const { session, items, work } = data;
   const title = displayTitle(session);
   const named = [title.ticket, title.name].filter(Boolean).join(' ');
+  const first = session.archived ? undefined : standing?.[0];
+  const blocker = first ? { ...first, more: (standing?.length ?? 1) - 1 } : null;
+  const mark = blocker ? (
+    <StateShape shape="blocked" label={BLOCKED} />
+  ) : (
+    <StatusDot status={session.status} />
+  );
   return (
     <PageFrame
       width="pane"
@@ -231,7 +245,7 @@ export function SessionPage({ id }: { id: string }) {
       // menu at the right.
       crumb={
         <>
-          <StatusDot status={session.status} className="mr-1.5 align-middle" />
+          <span className="mr-1.5 inline-flex align-middle">{mark}</span>
           {named}
           {/* At a desk its type stands at the right, where it is changed; here the menu changes it. */}
           {phone && data.long?.mode === 'long' && (
@@ -245,7 +259,7 @@ export function SessionPage({ id }: { id: string }) {
         title: named,
         icon: session.icon,
         seed: session.id,
-        mark: <StatusDot status={session.status} />,
+        mark,
       }}
       actions={
         <>
@@ -271,6 +285,7 @@ export function SessionPage({ id }: { id: string }) {
       }
     >
       <IconPickerHost />
+      <BlockerStrip blocker={blocker} hostedId={hosted?.id ?? null} className={STRIP} />
       <NoticeStrip sessionId={session.id} className={STRIP} />
       <HeavyNotice sessionId={session.id} heavy={session.heavy} className={STRIP} />
       {hosted && (
@@ -325,6 +340,7 @@ export function SessionPage({ id }: { id: string }) {
               wakeUps={data.wakeUps}
               carryOns={data.carryOns}
             />
+            <BlockedSection sessionId={session.id} />
             <ContextBlock hosted={hosted} compactions={data.compactions} />
           </>
         }

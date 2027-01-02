@@ -5,6 +5,7 @@ import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { getActivity, type IndexStatus } from '../core/activity.ts';
 import { carryOnViews } from '../core/after-sleep-store.ts';
 import { backupName, backupStream } from '../core/backup.ts';
+import { refusedRoute } from '../core/blocked-notices.ts';
 import { briefCard } from '../core/board-brief.ts';
 import * as browse from '../core/browse.ts';
 import { sessionCaches } from '../core/cache.ts';
@@ -148,6 +149,7 @@ import type {
   WorkItemResponse,
   WorkItemsResponse,
 } from '../shared/types.ts';
+import { blockedRoutes } from './blocked-routes.ts';
 import { callRoutes } from './call-routes.ts';
 import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
@@ -695,7 +697,9 @@ export function createApp({
   });
 
   // Before every route: what changes something here is the owner's, not a session's.
-  ownerOnlyRoutes(app, findSession);
+  ownerOnlyRoutes(app, findSession, (from, asked, why) =>
+    refusedRoute(db, from, asked, why, (ids) => hub.notify(ids)),
+  );
 
   // A session that has moved to another computer is read and changed there: each of its routes here
   // says where, and the way (docs/computers.md, "Moving a session").
@@ -991,6 +995,7 @@ export function createApp({
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
+  blockedRoutes(app, db); // what was refused, and what blocks (blocked-routes.ts)
   neverRunRoutes(app); // whether the never-run list's hook is in place (never-run-routes.ts)
   longRoutes(app, db, { notify: (sessions) => hub.notify(sessions) }); // a long-living session's memory
   usageRoutes(app, db, { indexer, ...(planLimits ? { limits: planLimits } : {}) });

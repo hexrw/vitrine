@@ -52,6 +52,7 @@ export type HookArg =
   | 'prompt'
   | 'post-tool'
   | 'post-tool-failure'
+  | 'permission-denied'
   | 'pre-compact'
   | 'stop'
   | 'pre-tool'
@@ -78,6 +79,8 @@ export const HOOKS: readonly HookSpec[] = [
   },
   // Improvements: the same command failing three times (src/hooks/improve.ts).
   { event: 'PostToolUseFailure', matcher: 'Bash', arg: 'post-tool-failure' },
+  // What auto mode's own check refused a session, and why (src/hooks/blocked.ts): of any tool.
+  { event: 'PermissionDenied', matcher: null, arg: 'permission-denied' },
   // Before Claude Code compacts a long-living session by itself: what its summary must keep
   // (beforeCompact in src/hooks/long.ts). Not before a /compact somebody asked for.
   { event: 'PreCompact', matcher: 'auto', arg: 'pre-compact' },
@@ -169,8 +172,8 @@ export const RETIRED_RULES: readonly string[] = ['Bash(vitrine vault *)'];
  * (each use recorded; not `vault run`: VAULT_RULES), `vitrine mail` reads a code, a link or a mail
  * from a mailbox the owner added (read-only, each read recorded), `vitrine access` looks for
  * what a session lacks before it says so, `vitrine presence` says whether the person is at the
- * computer (it reads, and takes nothing but --word and --json), `vitrine lesson` keeps a long-living
- * session's notes, `vitrine next` its list of steps, `vitrine charter propose` asks its owner for a
+ * computer (it reads, and takes nothing but --word and --json), `vitrine blocked` says what it
+ * cannot go on without, `vitrine lesson` keeps a long-living session's notes, `vitrine next` its list of steps, `vitrine charter propose` asks its owner for a
  * change of its charter, and `vitrine team` reads who is in its team and says how its own work goes: things a session must be able to do by itself (Claude Code asks before any unlisted command in Manual and accept-edits mode). The
  * question tool's rule is here for the same reason:
  * a session's question for the owner must not wait behind a permission prompt first. A rule
@@ -198,6 +201,9 @@ export const ALLOW_RULES: readonly string[] = [
   // its own folder only. None for the rest of `vitrine charter`, nor for `session memory export`,
   // which writes a file where it is told to.
   'Bash(vitrine lesson *)',
+  // What it cannot go on without (src/cli/blocked.ts): records and clears its own, never another
+  // session's nor one Vitrine recorded, and reads its own list. It allows it nothing.
+  'Bash(vitrine blocked *)',
   // What it has left to do: its own list, which allows it nothing (src/cli/next.ts).
   'Bash(vitrine next *)',
   'Bash(vitrine charter propose *)',
@@ -245,7 +251,7 @@ const TIMEOUT = 10;
 /** True for a command Vitrine installed: `<path>/vitrine hook <event>`. */
 export const isVitrineCommand = (command: unknown): boolean =>
   typeof command === 'string' &&
-  /(^|[/\s'"])vitrine['"]? hook (session-start|long-start|instructions|subagent-start|prompt|post-tool-failure|post-tool|pre-compact|stop|pre-tool|session-end)\b/.test(
+  /(^|[/\s'"])vitrine['"]? hook (session-start|long-start|instructions|subagent-start|prompt|post-tool-failure|post-tool|permission-denied|pre-compact|stop|pre-tool|session-end)\b/.test(
     command,
   );
 

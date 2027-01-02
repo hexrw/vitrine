@@ -393,6 +393,16 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     ownerMarks: true,
   },
   {
+    kind: 'blocked',
+    label: 'Blocked',
+    description:
+      'A session cannot go on with something: what, why, and the step that lifts it. Once per blocker; read by itself once it is lifted.',
+    severity: 'warning',
+    on: true,
+    from: 'vitrine',
+    ownerMarks: true,
+  },
+  {
     kind: 'unanswered',
     label: 'Still waiting for you',
     description:

@@ -58,6 +58,7 @@ describe('the bar', () => {
     expect(barPlace('/inbox')).toBe('inbox');
     expect(barPlace('/settings')).toBe('more');
     expect(barPlace('/search')).toBe('more');
+    expect(barPlace('/blocked')).toBe('more');
     expect(barPlace('/sessionsx')).toBe('more');
     expect(barPlace('/todos')).toBe('more');
   });
@@ -74,6 +75,7 @@ describe("More's sheet", () => {
       'settings',
       'map',
       'usage',
+      'blocked',
       'guide',
       'newSession',
       'helper',
@@ -101,8 +103,9 @@ describe("More's sheet", () => {
       expect(listed).toContain(page);
     }
   });
-  test('the Guide is there in both modes', () => {
-    for (const ctx of [SIMPLE, ADVANCED]) expect(ids(ctx)).toContain('guide');
+  test('the Guide and what was refused are there in both modes', () => {
+    for (const ctx of [SIMPLE, ADVANCED])
+      for (const page of ['guide', 'blocked']) expect(ids(ctx)).toContain(page);
   });
   test('the Master agent and the helper turned off are left out', () => {
     expect(ids(ADVANCED, { master: false, helper: false })).not.toContain('master');

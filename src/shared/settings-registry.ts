@@ -162,6 +162,7 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'days', label: 'Day by day' },
   { value: 'projects', label: 'Projects' },
   { value: 'usage', label: 'Usage' },
+  { value: 'blocked', label: 'Blocked' },
   { value: 'data', label: 'Data' },
   { value: 'storage', label: 'Storage and backup' },
   { value: 'trash', label: 'Trash' },

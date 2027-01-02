@@ -20,7 +20,8 @@ import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { listSessions } from '../../core/store.ts';
 import { listTeams, teamRules, teamView } from '../../core/teams.ts';
-import { listTodo } from '../../core/todo.ts';
+import { listTodo, todoBlockers } from '../../core/todo.ts';
+import { blockedLine } from '../../shared/blocked-words.ts';
 import type { ChatItem, ChatRequest, MasterCardKind, WorkRecord } from '../../shared/types.ts';
 import { type Found, knownSessions, resolveSession } from '../helper/tools.ts';
 import type { MasterContext, MasterTool } from './tools.ts';
@@ -328,6 +329,19 @@ async function runWaitingOnMe(ctx: MasterContext) {
       since: i.record.createdAt,
     });
   }
+  // What a session cannot go on without (docs/blocked.md): the owner answers it on its page.
+  for (const { blocker, session } of todoBlockers(ctx.db, ctx.now())) {
+    entries.push({
+      session: session.givenTitle ?? session.name ?? session.id,
+      id: session.hostedId ?? session.id,
+      ...kindOf(bySession.get(session.id) ?? null),
+      waitsOn: 'blocker',
+      card: null,
+      asks: line(blockedLine(blocker), ASKS_CHARS),
+      liftedBy: blocker.step ? line(blocker.step, ITEM_CHARS) : null,
+      since: blocker.since,
+    });
+  }
   // A session waiting on what the chat hooks do not hold (its folder trust dialog, a screen of
   // Claude Code's own): no card answers it; the owner does, in the session.
   for (const f of found) {
@@ -459,7 +473,7 @@ export function readTools(ctx: MasterContext): MasterTool[] {
     {
       name: 'waiting_on_me',
       summary: 'list everything sessions wait on you for, with each exact prompt',
-      description: `Everything that waits on the owner across sessions, oldest first (at most ${WAITING_MAX}, the rest counted): permission prompts, plans and question dialogs Vitrine holds (request: the id answer_permission, answer_plan or answer_question takes), recorded questions (question: the id answer_question takes), and dialogs only the session's own screen answers (card null). runs: sdk marks a session without a terminal. Each with its exact prompt as the session wrote it (at most ${ASKS_CHARS.toLocaleString('en-US')} characters). Answers stay cards the owner presses.`,
+      description: `Everything that waits on the owner across sessions, oldest first (at most ${WAITING_MAX}, the rest counted): permission prompts, plans and question dialogs Vitrine holds, blockers (what a session cannot go on without, with the step that lifts it in liftedBy; the owner answers it on the session’s page) (request: the id answer_permission, answer_plan or answer_question takes), recorded questions (question: the id answer_question takes), and dialogs only the session's own screen answers (card null). runs: sdk marks a session without a terminal. Each with its exact prompt as the session wrote it (at most ${ASKS_CHARS.toLocaleString('en-US')} characters). Answers stay cards the owner presses.`,
       readOnly: true,
       acts: false,
       input: {},
