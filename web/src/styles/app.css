@@ -2682,6 +2682,9 @@ html[data-phone] [data-card-line][data-variant][data-size] {
   padding-top: max(1rem, env(safe-area-inset-top));
   animation: first-wait 0.2s 0.5s both;
 }
+#root:not(:empty) ~ .first-wait {
+  display: none;
+}
 @keyframes first-wait {
   from {
     opacity: 0;

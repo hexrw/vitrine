@@ -338,7 +338,7 @@ test('a slow or broken line: what nothing waits for takes nothing with it, and a
   await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
   start();
   await expect(column(page)).toBeVisible();
-  await expect(page.locator('#root > .first-wait')).toHaveCount(0);
+  await expect(page.locator('body > .first-wait')).toBeHidden();
 
   // The Sessions list's file is on its way: its column says so, and has the list when it is here.
   let bring = () => {};
