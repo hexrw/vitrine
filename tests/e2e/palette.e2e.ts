@@ -10,6 +10,7 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { undoneAfterEachTest } from './after-test.ts';
+import { paletteButton } from './column.ts';
 import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';

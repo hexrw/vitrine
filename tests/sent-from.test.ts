@@ -377,7 +377,13 @@ describe('from a request to what is kept', () => {
   const routes = () => {
     const app = new Hono();
     blockerBridgeRoutes(app, db, { ...sender, notify: () => {} }, json);
-    answerRoutes(app, db, { sender, notify: () => {}, socket: join(root, 'none.sock') }, json);
+    const typed = { prompt: async () => {} };
+    answerRoutes(
+      app,
+      db,
+      { sender: typed, notify: () => {}, socket: join(root, 'none.sock') },
+      json,
+    );
     return app;
   };
   const ask = (path: string, body: unknown, claim: string) =>
