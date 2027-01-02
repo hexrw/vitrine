@@ -151,7 +151,12 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     const session = ((await started.json()) as HostedSessionResponse).session;
     remindedOf = { id: session.id, headers: { 'X-Vitrine-Token': token } };
     await page.goto('/sessions');
-    await page.getByText('Fix the cart').first().click({ button: 'right' });
+    // Its row in the list: the home pane beside it names another session, "Fix the cart total…",
+    // and may be drawn before the list is.
+    const inList = page
+      .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+      .locator(`[data-session-link][href$="/${session.id}"]`);
+    await inList.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Remind me…' }).click();
     await expect(dialog).toContainText('Linked to session Fix the cart');
