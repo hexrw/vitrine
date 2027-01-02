@@ -1,8 +1,9 @@
 // A file over a slow line (src/server/slow-line.ts): one route of each way a file is sent, each
 // with a reader that is quiet for longer than Bun lets a connection be, and who still gets all of
-// it; and a file sent up the same way. Only Linux cuts such a reader off, so a pass on a Mac says
-// nothing about the reading ones: docs/dev/linux.md has the run that does. The upload is cut on
-// both. Heavy: the real server on a store of its own.
+// it; a file sent up the same way; and the event streams, whose beat is slower than that. Only
+// Linux cuts a slow reader off, so a pass on a Mac says nothing about the reading ones:
+// docs/dev/linux.md has the run that does. The upload and a quiet stream are cut on both. Heavy:
+// the real server on a store of its own.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -51,6 +52,7 @@ const PICTURE = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), numbered(
 let running: Running;
 let hosted = '';
 let reads: Record<string, Promise<Got>> = {};
+let streams: Record<string, Promise<string>> = {};
 
 beforeAll(async () => {
   Object.assign(process.env, ENV);
@@ -115,6 +117,12 @@ beforeAll(async () => {
     picture: readSlowly(`/api/chat/attachments/${hosted}/${picture}`, here),
     'picture, phone': readSlowly(`/api/chat/attachments/${hosted}/${picture}`, away),
     backup: readSlowly('/api/backup', here),
+  };
+  streams = {
+    board: staysOpen('/api/events', here),
+    'board, phone': staysOpen('/api/events', away),
+    chat: staysOpen('/api/sessions/slow/chat/events', here),
+    'chat, phone': staysOpen('/api/sessions/slow/chat/events', away),
   };
 }, LIMIT);
 
@@ -203,6 +211,31 @@ function readSlowly(path: string, headers: string[]): Promise<Got> {
   });
 }
 
+/** What a stream's connection is after QUIET_MS: its answer's first line, or that it closed. */
+function staysOpen(path: string, headers: string[]): Promise<string> {
+  return new Promise((done) => {
+    let said = '';
+    void Bun.connect({
+      hostname: '127.0.0.1',
+      port: running.server.port ?? 0,
+      socket: {
+        open(socket) {
+          socket.write(`GET ${path} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`);
+          setTimeout(() => {
+            done(said.split('\r\n')[0] ?? '');
+            socket.end();
+          }, QUIET_MS);
+        },
+        data(_, piece) {
+          said += piece.toString();
+        },
+        error: () => done('closed'),
+        close: () => done('closed'),
+      },
+    });
+  });
+}
+
 const same = (got: Buffer, sent: Buffer) => Bun.hash(got) === Bun.hash(sent);
 
 test.each([
@@ -266,6 +299,14 @@ test(
     });
     expect(said.split('\r\n')[0]).toBe('HTTP/1.1 201 Created');
     expect(said).toContain(`"bytes":${text.length}`);
+  },
+  LIMIT,
+);
+
+test.each(['board', 'board, phone', 'chat', 'chat, phone'])(
+  'an event stream stays open between two beats: %s',
+  async (stream) => {
+    expect(await streams[stream]).toBe('HTTP/1.1 200 OK');
   },
   LIMIT,
 );
