@@ -71,6 +71,7 @@ import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
 import { systemAskCounts } from './system-requests.ts';
+import { giveStartTickets } from './tickets/start-ticket.ts';
 import { part } from './timed.ts';
 import { linkUrl, syncSession } from './work.ts';
 
@@ -199,6 +200,7 @@ export function ensureSession(
         .run();
     }
     syncSession(db, sessionId);
+    giveStartTickets(db, ts);
   });
 }
 

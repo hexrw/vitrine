@@ -302,10 +302,13 @@ describe('work that starts by itself', () => {
         resume: null,
         model: 'opus',
         backing: 'terminal',
+        ticket: { key: '#12', title: 'Coupons', url: 'https://github.com/example/shop/issues/12' },
       },
     });
+    const kept = () => db.sqlite.query('SELECT key, title, url FROM start_tickets').all();
     await tick(T0 + MINUTE);
     expect(daemon.created).toEqual([]);
+    expect(kept()).toEqual([]);
     expect(inbox().map((i) => i.title)).toEqual([
       'Not started yet, for your plan’s limits: Coupon form',
     ]);
@@ -320,6 +323,10 @@ describe('work that starts by itself', () => {
     expect(daemon.typed).toEqual([]);
     const sent = db.sqlite.query('SELECT sender, from_hosted_id FROM session_sends').all();
     expect(sent).toEqual([{ sender: 'session', from_hosted_id: asker.id }]);
+    // The ticket it was asked for waited with it, and is the started session's.
+    expect(kept()).toEqual([
+      { key: '#12', title: 'Coupons', url: 'https://github.com/example/shop/issues/12' },
+    ]);
     expect(getSchedule(db, w.id)?.state).toBe('done');
   });
 });

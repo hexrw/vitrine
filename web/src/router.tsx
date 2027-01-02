@@ -50,6 +50,7 @@ import {
   parseRoutinesSearch,
   parseSettingsSearch,
   parseTerminalsSearch,
+  parseTicketsSearch,
   parseTodoSearch,
   parseUsageSearch,
   parseVaultSearch,
@@ -398,6 +399,17 @@ const projectRoute = createRoute({
   ),
 });
 
+/** The project's tickets by status (docs/tickets-board.md): `/p/<id>/tickets`. */
+const ticketsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$id/tickets',
+  validateSearch: parseTicketsSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/tickets-route')),
+    'TicketsRoute',
+  ),
+});
+
 /**
  * A team, who is in it and what each works on: `/team/<id>`. It asks for the team itself, as the
  * Sessions page does for its list: what asks the bridge is no part of the first load.
@@ -552,6 +564,7 @@ const routeTree = rootRoute.addChildren([
   masterMemoryRoute,
   projectsRoute,
   projectRoute,
+  ticketsRoute,
   teamRoute,
   mapRoute,
   workItemRoute,

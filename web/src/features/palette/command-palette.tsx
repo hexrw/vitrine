@@ -145,6 +145,7 @@ import { ROUTINES } from '@/lib/glossary-routines';
 import { KEEP_MAC_AWAKE_PALETTE, NOTIFICATIONS_PALETTE } from '@/lib/glossary-settings';
 import { TEAM } from '@/lib/glossary-team';
 import { AFTER_SLEEP, LONG, LONG_PALETTE_WORDS, TERMINAL, WAKE_UP } from '@/lib/glossary-terminal';
+import { TICKET_BOARD } from '@/lib/glossary-ticket-board';
 import {
   ADD_MAILBOX,
   EXPORT_VAULT,
@@ -1106,6 +1107,13 @@ export default function CommandPalette({
       words: p.repoPath ?? '',
       icon: projectMark(p),
       run: then(() => void navigate({ to: '/p/$id', params: { id: p.id } })),
+    })),
+    ...projects.map((p) => ({
+      id: `tickets:${p.id}`,
+      label: TICKET_BOARD.of(p.name),
+      words: p.repoPath ?? '',
+      icon: projectMark(p),
+      run: then(() => void navigate({ to: '/p/$id/tickets', params: { id: p.id } })),
     })),
     // A session in each project that has a folder on this machine.
     ...projects

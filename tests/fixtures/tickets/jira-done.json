@@ -1,0 +1,33 @@
+{
+  "isLast": true,
+  "issues": [
+    {
+      "expand": "",
+      "id": "10027",
+      "self": "https://example.atlassian.net/rest/api/3/issue/10027",
+      "key": "PRJ-27",
+      "fields": {
+        "summary": "Slow basket",
+        "issuetype": {
+          "self": "https://example.atlassian.net/rest/api/3/issuetype/10002",
+          "id": "10002",
+          "name": "Bug",
+          "subtask": false
+        },
+        "updated": "2026-12-18T09:00:00.000+0100",
+        "status": {
+          "self": "https://example.atlassian.net/rest/api/3/status/10000",
+          "name": "Released",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://example.atlassian.net/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "blue-gray",
+            "name": "Done"
+          }
+        }
+      }
+    }
+  ]
+}

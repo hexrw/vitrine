@@ -226,7 +226,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
           {jira && <StateLine state={jira} settings={data.settings} />}
           {!jiraOff && sites.length > 0 && (
             <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,8rem)_minmax(0,1fr)]">
-              <div className="grid min-w-0 content-start gap-1.5">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-1.5">
                 <Label htmlFor={ids.site} className="text-sm">
                   {TICKET_SOURCES.site}
                 </Label>

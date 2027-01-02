@@ -12,7 +12,8 @@
 // under its own heading, All projects groups them by project and stays a Resume choice, and a
 // session whose worktree was removed resumes in the repository's checkout, saying so. Keys typed
 // right after choosing Resume, by a click or the arrow keys, go to its search; a session whose
-// Claude runs in another terminal is held back, and chosen, says to close it there.
+// Claude runs in another terminal is held back, and chosen, says to close it there. The project the
+// dialog opened on stays while sessions of other projects start.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -30,7 +31,7 @@ import type {
   WorkItemsResponse,
 } from '../../src/shared/types.ts';
 import { WORK_ITEMS } from './fixture.ts';
-import { openWhere, otherProcess } from './hosted.ts';
+import { hostedHeaders, openWhere, otherProcess } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
@@ -682,6 +683,35 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
     if (resumed) await page.request.delete(`/api/hosted-sessions/${resumed}`, { headers });
   }
   expect(problems).toEqual([]);
+});
+
+test('the project the dialog opened on stays when another project becomes the last used', async ({
+  page,
+}) => {
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  await page.goto('/sessions');
+  await page.locator('[data-new-session]:visible').first().click();
+  const project = page
+    .getByRole('dialog', { name: 'New session' })
+    .getByRole('combobox', { name: 'Project' });
+  await expect(project).toContainText(/shop|catalog/);
+  const on = (await project.textContent())?.includes('catalog') ? 'catalog' : 'shop';
+  const cwd = projects.find((p) => p.name === (on === 'shop' ? 'catalog' : 'shop'))?.roots[0]?.path;
+  if (!cwd) throw new Error('no folder for the other project');
+
+  // A session of the other project starts meanwhile, as sessions do by themselves all day.
+  const headers = await hostedHeaders(page);
+  const made = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd, title: 'Weigh the anchors', cols: 100, rows: 30 } satisfies HostedSessionCreate,
+  });
+  const { session } = (await made.json()) as HostedSessionResponse;
+  try {
+    await expect(page.getByText('Weigh the anchors').first()).toBeVisible();
+    await expect(project).toContainText(on);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
 });
 
 test('resuming: keys typed right after choosing Resume go to its search; a session running in another terminal says to close it there', async ({

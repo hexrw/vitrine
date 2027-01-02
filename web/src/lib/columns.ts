@@ -1,4 +1,5 @@
-// The columns layout: a column per status side by side, the quiet ones folded to rails.
+// The columns layout: a column per status side by side, the quiet ones folded to rails. A project's
+// tickets stand in columns by the same widths (ticket-board.ts).
 import type { SessionStatus } from '@shared/types';
 import { type BoardEntry, STATUSES } from './board';
 
@@ -37,23 +38,33 @@ export function columnModes(
 const RAIL = 52;
 const COLUMN_GAP = 20;
 
-/** The columns' widths side by side: rails are narrow, open columns share the rest evenly, empty ones are left out. */
-export function columnTemplate(modes: Record<SessionStatus, ColumnMode>): string {
-  return STATUSES.filter((status) => modes[status] !== 'empty')
-    .map((status) => (modes[status] === 'open' ? 'minmax(0,1fr)' : `${RAIL / 16}rem`))
+/** The widths side by side: rails are narrow, open columns share the rest evenly, empty ones are left out. */
+export const modesTemplate = (modes: readonly ColumnMode[]): string =>
+  modes
+    .filter((mode) => mode !== 'empty')
+    .map((mode) => (mode === 'open' ? 'minmax(0,1fr)' : `${RAIL / 16}rem`))
     .join(' ');
-}
 
 /**
  * Whether the columns stand side by side in `width` px with every open one at least a card
  * (`min` px) wide; when they do not, they stack and the page never scrolls sideways.
  */
-export function columnsFit(
+export function modesFit(modes: readonly ColumnMode[], width: number, min: number): boolean {
+  const open = modes.filter((mode) => mode === 'open').length;
+  const rails = modes.filter((mode) => mode === 'rail').length;
+  return open * min + rails * RAIL + Math.max(0, open + rails - 1) * COLUMN_GAP <= width;
+}
+
+/** The same for the board's columns, one per status. */
+export const columnTemplate = (modes: Record<SessionStatus, ColumnMode>): string =>
+  modesTemplate(STATUSES.map((status) => modes[status]));
+export const columnsFit = (
   modes: Record<SessionStatus, ColumnMode>,
   width: number,
   min: number,
-): boolean {
-  const open = STATUSES.filter((s) => modes[s] === 'open').length;
-  const rails = STATUSES.filter((s) => modes[s] === 'rail').length;
-  return open * min + rails * RAIL + Math.max(0, open + rails - 1) * COLUMN_GAP <= width;
-}
+): boolean =>
+  modesFit(
+    STATUSES.map((status) => modes[status]),
+    width,
+    min,
+  );

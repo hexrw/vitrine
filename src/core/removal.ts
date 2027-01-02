@@ -129,6 +129,8 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   'map_places.hosted_id': gone('hosted'),
   // The owner's comments on its changes (src/core/reviews.ts), and what they looked at (reviews/).
   'reviews.session_id': gone(),
+  // The ticket it was started for (src/core/tickets/start-ticket.ts).
+  'start_tickets.hosted_id': gone('hosted'),
   // What it was branched from. Its own branches keep its id as their parent (parent_id), which
   // then reads as a session Vitrine does not have.
   'session_links.session_id': gone(),

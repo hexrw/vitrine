@@ -40,6 +40,7 @@ export const LIVE_KEYS = [
   'computers',
   'system',
   'map',
+  'ticket-board',
   'review',
   'review-brief',
   'review-diff',
@@ -158,6 +159,7 @@ const LARGE_KEYS: readonly string[] = [
   'days',
   'todo',
   'team',
+  'ticket-board',
   // Small, but git is asked for them.
   'review',
   'review-diff',

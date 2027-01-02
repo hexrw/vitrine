@@ -116,6 +116,8 @@ export const MOVE_COLUMNS: Readonly<Record<string, MoveWord>> = {
   'map_places.hosted_id': 'stays',
   // Comments name versions of files kept on this computer (reviews/).
   'reviews.session_id': 'stays',
+  // Given to the session by now: its ticket goes along with its own row.
+  'start_tickets.hosted_id': 'stays',
   // What was done on this computer.
   'compact_reminders.session_id': 'stays',
   'compact_requests.session_id': 'stays',

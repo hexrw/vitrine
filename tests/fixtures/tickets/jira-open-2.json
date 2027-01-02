@@ -1,0 +1,61 @@
+{
+  "isLast": true,
+  "issues": [
+    {
+      "expand": "",
+      "id": "10022",
+      "self": "https://example.atlassian.net/rest/api/3/issue/10022",
+      "key": "PRJ-22",
+      "fields": {
+        "summary": "Gift cards",
+        "issuetype": {
+          "self": "https://example.atlassian.net/rest/api/3/issuetype/10002",
+          "id": "10002",
+          "name": "Epic",
+          "subtask": false
+        },
+        "updated": "2026-12-12T09:00:00.000+0100",
+        "status": {
+          "self": "https://example.atlassian.net/rest/api/3/status/10000",
+          "name": "Backlog",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        }
+      }
+    },
+    {
+      "expand": "",
+      "id": "10020",
+      "self": "https://example.atlassian.net/rest/api/3/issue/10020",
+      "key": "PRJ-20",
+      "fields": {
+        "summary": "Imported from the old tracker",
+        "issuetype": {
+          "self": "https://example.atlassian.net/rest/api/3/issuetype/10002",
+          "id": "10002",
+          "name": "Story",
+          "subtask": false
+        },
+        "updated": "2026-12-01T09:00:00.000+0100",
+        "status": {
+          "self": "https://example.atlassian.net/rest/api/3/status/10000",
+          "name": "Imported",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://example.atlassian.net/rest/api/3/statuscategory/1",
+            "id": 1,
+            "key": "undefined",
+            "colorName": "blue-gray",
+            "name": "No Category"
+          }
+        }
+      }
+    }
+  ]
+}

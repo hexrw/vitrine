@@ -31,6 +31,8 @@ New session's **Ticket**, the last row of the group under the first prompt, sear
 
 A line under each says what it searches, or why not. **Connect a Jira site** or **Connect GitHub** opens the connection form right there.
 
+The same sources fill the project's board, where its tickets stand by status: [See a project's tickets by status](tickets-board.md).
+
 ## A ticket's page
 
 Press a ticket's key, on a session's row, its page or a card. The ticket's page shows every session that worked on it, with what each produced, and **New session** there starts another one on the same ticket.

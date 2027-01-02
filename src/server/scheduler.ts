@@ -93,6 +93,7 @@ import { tellHeld } from '../core/start-held.ts';
 import { ensureSession, getSession } from '../core/store.ts';
 import { startedByTeam } from '../core/team-money.ts';
 import { joinStarter, teamHolds, teamRules } from '../core/teams.ts';
+import { keepStartTicket } from '../core/tickets/start-ticket.ts';
 import { timed } from '../core/timed.ts';
 import { copiedSpendUsd, freshSpend } from '../core/usage-tail.ts';
 import { openWait, resultWords, waitWords, wakeWords } from '../core/wake-when.ts';
@@ -1130,6 +1131,7 @@ export class Scheduler {
       ...(start.model ? { model: start.model } : {}),
       ...(start.backing === 'chat' ? { backing: start.backing } : {}),
     });
+    keepStartTicket(this.#db, made.id, start.ticket, this.#now());
     const target = getHosted(this.#db, made.id);
     if (target) {
       const sender = {

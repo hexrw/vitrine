@@ -22,6 +22,7 @@ import { PageError } from '@/features/errors/error-page';
 import { GoneWays } from '@/features/errors/gone-ways';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
 import { IconPickerHost, openIconPicker } from '@/features/icons/picker-host';
+import { TicketsLine } from '@/features/tickets/tickets-line';
 import { WorktreeGroup } from '@/features/worktrees/worktree-group';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -288,9 +289,7 @@ export function ProjectPage({ id }: { id: string }) {
 
       <div className="mt-6 grid items-start gap-x-8 gap-y-6 xl:grid-cols-2">
         <section aria-labelledby="project-tickets" className="min-w-0">
-          <h2 id="project-tickets" className={GROUP_HEADING}>
-            Tickets <span className="fact font-normal">{data.workItems.length}</span>
-          </h2>
+          <TicketsLine project={project.id} known={data.workItems.length} />
           {data.workItems.length > 0 ? (
             <Capped
               list={data.workItems}

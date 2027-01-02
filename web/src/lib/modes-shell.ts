@@ -82,6 +82,8 @@ export const PAGES = {
   '/days': 'advanced',
   '/projects': 'advanced',
   '/p/$id': 'advanced',
+  // A project's tickets, by status.
+  '/p/$id/tickets': 'mac',
   '/skills/{-$id}': 'advanced',
   '/skills/plugins/{-$plugin}': 'advanced',
   '/data': 'mac',

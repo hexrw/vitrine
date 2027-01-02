@@ -2855,3 +2855,85 @@ export const reviewComments = sqliteTable(
   },
   (table) => [index('review_comments_review').on(table.reviewId, table.createdAt)],
 );
+
+// --------------------------------------------------------- a project's tickets
+
+/**
+ * A ticket of a project's board as its tracker last answered (src/core/tickets/;
+ * docs/tickets-board.md). No work item is made for it: one exists once a session has the ticket,
+ * and `ref` is then the same as work_items.ref.
+ */
+export const boardTickets = sqliteTable(
+  'board_tickets',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** github or jira: which source's reading brought it. */
+    source: text('source').notNull(),
+    /** Its identity, as work_items.ref: PRJ-12, github.com/example/shop#12. */
+    ref: text('ref').notNull(),
+    key: text('key').notNull(),
+    title: text('title'),
+    url: text('url'),
+    /** Bug, Story, Issue. */
+    kind: text('kind'),
+    /** The tracker's own word: In Progress, open. */
+    state: text('state'),
+    /** todo, in_progress, done or null. */
+    stateCategory: text('state_category'),
+    /** Its labels' names, as JSON; null when the source gives none. */
+    labels: text('labels'),
+    /** Its place in the tracker's answer, the last changed first. */
+    place: integer('place').notNull().default(0),
+    /** When it last changed and was closed at the tracker. */
+    updatedAt: integer('updated_at'),
+    closedAt: integer('closed_at'),
+    /** When a reading last had it. */
+    readAt: integer('read_at').notNull().default(0),
+    /** When a full answer first came without it; null while it is on the board. */
+    goneAt: integer('gone_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.source, table.ref] }),
+    index('board_tickets_ref').on(table.ref),
+  ],
+);
+
+/** How the last reading of one source of a project's board went. */
+export const boardReads = sqliteTable(
+  'board_reads',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    source: text('source').notNull(),
+    /** What was asked (the repository, the key or the filter and its site): another one starts anew. */
+    scope: text('scope'),
+    /** The last answer, and the last try. */
+    readAt: integer('read_at'),
+    triedAt: integer('tried_at').notNull().default(0),
+    /** Why the last try failed, in words; null when it worked. */
+    problem: text('problem'),
+    /** How many open tickets the tracker says there are; null when it does not say. */
+    total: integer('total'),
+    /** 1: there were more open tickets than are read. */
+    cut: integer('cut').notNull().default(0),
+    /** The names of its statuses in the order they were first seen, as JSON: its columns keep their places. */
+    statuses: text('statuses'),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.source] })],
+);
+
+/**
+ * The ticket a session was started for (src/core/tickets/start-ticket.ts): given to its Claude
+ * session as its own once that is known, and not again, so what the owner sets after stays.
+ */
+export const startTickets = sqliteTable('start_tickets', {
+  hostedId: text('hosted_id').primaryKey(),
+  key: text('key').notNull(),
+  title: text('title'),
+  url: text('url'),
+  createdAt: integer('created_at').notNull().default(0),
+  givenAt: integer('given_at'),
+});

@@ -15,7 +15,7 @@ const obj = (v: unknown): Json | null =>
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
 const HITS = 20;
-const FIELDS = 'summary,status,issuetype,updated';
+export const JIRA_FIELDS = 'summary,status,issuetype,updated';
 
 /** Why Jira could not be searched, in words. */
 export class JiraSearchProblem extends Error {}
@@ -73,15 +73,21 @@ export function jiraWords(text: string): string {
 
 const quoted = (value: string) => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-/** The JQL a search sends: the scope, the words (or its unfinished issues), the newest first. */
-export function jiraJql(scope: JiraScope, text: string): string {
+/** The issues of the scope (its filter, else its project, else the whole site) that fit `rule`. */
+export function jiraIn(scope: JiraScope, rule: string): string {
   const parts: string[] = [];
   const filter = scope.jql?.replace(/\s+order\s+by\s[\s\S]*$/i, '').trim();
   if (filter) parts.push(`(${filter})`);
   else if (scope.project) parts.push(`project = ${quoted(scope.project)}`);
+  return `${[...parts, rule].join(' AND ')} ORDER BY updated DESC`;
+}
+
+export const JIRA_UNFINISHED = 'statusCategory != Done';
+
+/** The JQL a search sends: the scope, the words (or its unfinished issues), the newest first. */
+export function jiraJql(scope: JiraScope, text: string): string {
   const words = jiraWords(text);
-  parts.push(words ? `text ~ ${quoted(words)}` : 'statusCategory != Done');
-  return `${parts.join(' AND ')} ORDER BY updated DESC`;
+  return jiraIn(scope, words ? `text ~ ${quoted(words)}` : JIRA_UNFINISHED);
 }
 
 /** Jira's own words from a refused answer (errorMessages, errors), short. */
@@ -97,7 +103,7 @@ function jiraSays(result: HttpResult): string | null {
 }
 
 /** Why an answer is no result, in words; null when it is one. */
-function problemOf(site: JiraCredential, result: HttpResult): string | null {
+export function jiraProblem(site: JiraCredential, result: HttpResult): string | null {
   if (result.status === 200) return null;
   if (result.status === 401) {
     return `Jira did not accept the login for ${site.host} (HTTP 401): test the connection in Settings.`;
@@ -112,7 +118,8 @@ function problemOf(site: JiraCredential, result: HttpResult): string | null {
   return `Jira at ${site.host} answered HTTP ${result.status}${jiraSays(result) ? `: ${jiraSays(result)}` : '.'}`;
 }
 
-async function send(
+/** One GET of the site's API with its login; a failure to reach it in words. */
+export async function sendJira(
   http: HttpClient,
   site: JiraCredential,
   path: string,
@@ -142,14 +149,14 @@ export async function getJira(
   key: string,
   signal?: AbortSignal,
 ): Promise<TicketHit | null> {
-  const result = await send(
+  const result = await sendJira(
     http,
     site,
-    `/rest/api/3/issue/${encodeURIComponent(key)}?fields=${FIELDS}`,
+    `/rest/api/3/issue/${encodeURIComponent(key)}?fields=${JIRA_FIELDS}`,
     signal,
   );
   if (result.status === 404) return null;
-  const problem = problemOf(site, result);
+  const problem = jiraProblem(site, result);
   if (problem) throw new JiraSearchProblem(problem);
   const issue = obj(result.body);
   return issue ? jiraHit(site.base, issue) : null;
@@ -170,11 +177,11 @@ export async function searchJira(
   }
   const params = new URLSearchParams({
     jql: jiraJql(scope, text),
-    fields: FIELDS,
+    fields: JIRA_FIELDS,
     maxResults: String(HITS),
   });
-  const result = await send(http, site, `/rest/api/3/search/jql?${params}`, signal);
-  const problem = problemOf(site, result);
+  const result = await sendJira(http, site, `/rest/api/3/search/jql?${params}`, signal);
+  const problem = jiraProblem(site, result);
   if (problem) throw new JiraSearchProblem(problem);
   const issues = obj(result.body)?.issues;
   return (Array.isArray(issues) ? issues : [])

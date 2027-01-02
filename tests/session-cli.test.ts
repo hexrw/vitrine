@@ -28,6 +28,7 @@ import { recordLink } from '../src/core/session-links.ts';
 import { sendsOf } from '../src/core/session-sends.ts';
 import { readLive } from '../src/core/sessions.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
+import { startTicketsOf } from '../src/core/tickets/start-ticket.ts';
 import { PROTOCOL, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
 import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
 import type { HostedSession, SdkState } from '../src/shared/types.ts';
@@ -173,8 +174,10 @@ describe('vitrine session', () => {
     await started('ticket-typed', '--ticket', 'CLI-7', '-p', 'only this');
     expect(argsIn('ticket-typed')).toContain('only this');
     expect(argsIn('ticket-typed').join('\n')).not.toContain('Start work');
-    await started('ticket-waits', '--ticket', 'CLI-7', '--no-start');
+    const waits = await started('ticket-waits', '--ticket', 'CLI-7', '--no-start');
     expect(argsIn('ticket-waits').join('\n')).not.toContain('CLI-7');
+    // It is the session's ticket all the same.
+    expect(startTicketsOf(db, [waits.id]).get(waits.id)?.key).toBe('CLI-7');
   });
 
   test('new refuses a folder that does not exist', async () => {
@@ -237,7 +240,7 @@ describe('vitrine session', () => {
       const before = listHosted(db).length;
       const held = await vitrine(
         box,
-        ['session', 'new', folder('coupon'), '-t', 'Coupon', '-p', 'Build it'],
+        ['session', 'new', folder('coupon'), '-t', 'Coupon', '-p', 'Build it', '--ticket', 'CLI-8'],
         { env },
       );
       expect(held.code).toBe(3);
@@ -250,7 +253,7 @@ describe('vitrine session', () => {
         .get(from.id) as { payload: string };
       expect(JSON.parse(entry.payload)).toMatchObject({
         as: 'start',
-        start: { title: 'Coupon', prompt: 'Build it' },
+        start: { title: 'Coupon', prompt: 'Build it', ticket: { key: 'CLI-8' } },
       });
       // The owner's own start never waits.
       await started('by hand');

@@ -6,7 +6,7 @@
 // (tests/e2e/helper-sdk.ts, tests/e2e/master-sdk.ts, tests/e2e/audit-sdk.ts).
 import { startFakeComposio } from '../composio-stub.ts';
 import { stubCredentials, stubGitHub } from '../github-stub.ts';
-import { COMPOSIO_KEY, GITHUB, TICKET_SEARCH } from './fixture.ts';
+import { COMPOSIO_KEY, GITHUB, TICKET_BOARD_SEED, TICKET_SEARCH } from './fixture.ts';
 
 const gh = process.env.VITRINE_E2E_GH;
 if (!gh) throw new Error('VITRINE_E2E_GH is not set: server.ts starts this');
@@ -18,6 +18,26 @@ const github = stubGitHub({
   others: [...GITHUB.others],
   issues: [...TICKET_SEARCH.github],
 });
+// The tickets board reads a repository's issues by their state, and finds more of them than the
+// Ticket field's search does.
+const boardLabels: Record<number, readonly string[] | undefined> = TICKET_BOARD_SEED.labels;
+const boardIssues = stubGitHub({
+  login: GITHUB.login,
+  repositories: [],
+  others: [...GITHUB.others],
+  issues: [
+    ...TICKET_SEARCH.github.map((issue) => ({
+      ...issue,
+      labels: [...(boardLabels[issue.number] ?? [])],
+    })),
+    ...TICKET_BOARD_SEED.github.map((issue) => ({
+      ...issue,
+      labels: 'labels' in issue ? [...issue.labels] : [],
+    })),
+  ],
+});
+const githubFetch: typeof github.fetch = (url, init) =>
+  (/\bissues\(states:/.test(String(init?.body ?? '')) ? boardIssues : github).fetch(url, init);
 // Composio, faked (tests/composio-stub.ts): its client is pointed here. The setting stays off and
 // no key is kept until a spec adds one (tests/e2e/composio.e2e.ts); nothing reaches Composio. It
 // keeps its connections in memory, so it lives and goes with this process.
@@ -39,7 +59,7 @@ while (!(await hello())) {
 }
 
 const running = serve({
-  github: { credentials: stubCredentials(), fetch: github.fetch, gh: () => gh },
+  github: { credentials: stubCredentials(), fetch: githubFetch, gh: () => gh },
   // The helper's model is a few rules (tests/e2e/helper-sdk.ts); no claude runs for it.
   helper: {
     sdk: async () => fakeHelperSdk,

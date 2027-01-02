@@ -1016,6 +1016,24 @@ export const MIGRATIONS: readonly Migration[] = [
      text TEXT NOT NULL DEFAULT '',
      created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX IF NOT EXISTS review_comments_review ON review_comments (review_id, created_at);`,
+  // The board of a project's tickets (src/core/tickets/; docs/tickets-board.md): each ticket as its
+  // tracker last answered, how each source's last reading went, and the ticket a session was
+  // started for, kept until its Claude session is known.
+  `CREATE TABLE IF NOT EXISTS board_tickets (
+     project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+     source TEXT NOT NULL, ref TEXT NOT NULL, key TEXT NOT NULL, title TEXT, url TEXT, kind TEXT,
+     state TEXT, state_category TEXT, labels TEXT, place INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER, closed_at INTEGER, read_at INTEGER NOT NULL DEFAULT 0, gone_at INTEGER,
+     PRIMARY KEY (project_id, source, ref));
+   CREATE INDEX IF NOT EXISTS board_tickets_ref ON board_tickets (ref);
+   CREATE TABLE IF NOT EXISTS board_reads (
+     project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+     source TEXT NOT NULL, scope TEXT, read_at INTEGER, tried_at INTEGER NOT NULL DEFAULT 0,
+     problem TEXT, total INTEGER, cut INTEGER NOT NULL DEFAULT 0, statuses TEXT,
+     PRIMARY KEY (project_id, source));
+   CREATE TABLE IF NOT EXISTS start_tickets (
+     hosted_id TEXT PRIMARY KEY, key TEXT NOT NULL, title TEXT, url TEXT,
+     created_at INTEGER NOT NULL DEFAULT 0, given_at INTEGER);`,
 ];
 
 /** sessions.sdk_at, added when missing, and set for the sessions that run through the Agent SDK. */

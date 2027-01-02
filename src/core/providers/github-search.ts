@@ -80,13 +80,17 @@ export function githubNumber(text: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-async function ask(
+/**
+ * One query's data, or why there is none. `whole`: an answer that names an error beside its data
+ * (GraphQL gives what it can) is none either, for who must not take a part for everything.
+ */
+export async function askGitHub(
   http: HttpClient,
   host: string,
   credential: Credential,
   document: string,
   variables: object,
-  signal?: AbortSignal,
+  { signal, whole = false }: { signal?: AbortSignal; whole?: boolean } = {},
 ): Promise<Json> {
   let result: Awaited<ReturnType<HttpClient['graphql']>>;
   try {
@@ -118,8 +122,11 @@ async function ask(
   }
   const errors = Array.isArray(body.errors) ? body.errors.map(obj).filter((e) => e !== null) : [];
   const data = obj(body.data);
-  if (!data && errors.length > 0) {
-    throw new SearchProblem(`GitHub refused the search: ${str(errors[0]?.message) ?? 'unknown'}.`);
+  if (errors.length > 0 && (!data || whole)) {
+    const why = (str(errors[0]?.message) ?? 'unknown').slice(0, 240).replace(/\.$/, '');
+    throw new SearchProblem(
+      whole ? `GitHub did not give all of it: ${why}.` : `GitHub refused the search: ${why}.`,
+    );
   }
   return data ?? {};
 }
@@ -138,13 +145,13 @@ export async function searchGitHub(
     const hit = await getGitHub(http, host, credential, repo, number, signal);
     return hit ? [hit] : [];
   }
-  const data = await ask(
+  const data = await askGitHub(
     http,
     host,
     credential,
     SEARCH,
     { q: githubQuery(repo, text), first: HITS },
-    signal,
+    { signal },
   );
   const nodes = obj(data.search)?.nodes;
   return (Array.isArray(nodes) ? nodes : [])
@@ -165,7 +172,7 @@ export async function getGitHub(
 ): Promise<TicketHit | null> {
   const [owner, name] = repo.split('/');
   if (!owner || !name) return null;
-  const data = await ask(http, host, credential, ONE, { owner, name, number }, signal);
+  const data = await askGitHub(http, host, credential, ONE, { owner, name, number }, { signal });
   const node = obj(obj(data.repository)?.issueOrPullRequest);
   return node ? githubHit(node) : null;
 }

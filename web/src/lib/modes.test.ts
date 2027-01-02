@@ -123,6 +123,7 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   improvementMenu: 'improvement',
   changeMenu: 'change',
   memoryMenu: 'memory',
+  ticketMenu: 'ticket',
 };
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -748,8 +749,8 @@ describe('on a paired device', () => {
   test('a paired computer in Advanced mode has every page but the Mac’s own', () => {
     const ctx = modeContext('advanced', true, true);
     const macs = (Object.keys(PAGES) as (keyof typeof PAGES)[]).filter((p) => !pageShows(p, ctx));
-    expect(macs).toEqual(['/vault', '/data']);
-    expect(macs.map(macPage)).toEqual([true, true]);
+    expect(macs).toEqual(['/vault', '/p/$id/tickets', '/data']);
+    expect(macs.map(macPage)).toEqual([true, true, true]);
     expect([macPage('/projects'), macPage('/nowhere'), macPage(undefined)]).toEqual([
       false,
       false,
@@ -766,6 +767,7 @@ describe('on a paired device', () => {
       'master-check-in',
       'improve-apply-all',
       'improve-prune-now',
+      'tickets:',
     ]);
     expect(keyAnswers('goData', ctx)).toBe(false);
     expect(keyAnswers('goVault', ctx)).toBe(false);

@@ -15,7 +15,7 @@ import { macPage, pageShows } from '@/lib/modes-shell';
 export function HiddenPageLine(): ReactNode {
   const routeId = useMatches({ select: (matches) => matches.at(-1)?.routeId });
   const { ctx, phone, turn } = useMode();
-  // The vault's page and Data say themselves that they open only on the Mac.
+  // The vault's page, Data and a project's tickets say themselves that they open only on the Mac.
   const shown = !pageShows(routeId, ctx) && !(macPage(routeId) && isPairedDevice());
   const line = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {

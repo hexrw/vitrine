@@ -72,6 +72,11 @@ export function wakePayload(row: Pick<ScheduleRow, 'payload'>): WakePayload {
   const start =
     p.start && typeof p.start === 'object' ? (p.start as Record<string, unknown>) : null;
   const cwd = str(start?.cwd);
+  const ticket =
+    start?.ticket && typeof start.ticket === 'object'
+      ? (start.ticket as Record<string, unknown>)
+      : null;
+  const key = str(ticket?.key);
   return {
     as: isWakeAs(p.as) ? p.as : start && cwd ? 'start' : 'same',
     by: p.by === 'session' ? 'session' : 'rule',
@@ -96,6 +101,7 @@ export function wakePayload(row: Pick<ScheduleRow, 'payload'>): WakePayload {
             model: str(start.model),
             backing: start.backing === 'chat' ? ('chat' as const) : ('terminal' as const),
             team: start.team === 'own' || start.team === 'none' ? start.team : null,
+            ...(key ? { ticket: { key, title: str(ticket?.title), url: str(ticket?.url) } } : {}),
           },
         }
       : {}),

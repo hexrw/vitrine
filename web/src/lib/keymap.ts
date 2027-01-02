@@ -4,6 +4,7 @@
 export type ShortcutScope =
   | 'everywhere'
   | 'board'
+  | 'tickets'
   | 'session'
   | 'terminals'
   | 'map'
@@ -64,6 +65,10 @@ export type ShortcutId =
   | 'board.group'
   | 'board.hide'
   | 'board.pin'
+  | 'tickets.move'
+  | 'tickets.open'
+  | 'tickets.start'
+  | 'tickets.filter'
   | 'session.nextRow'
   | 'session.prevRow'
   | 'session.toggleRow'
@@ -237,6 +242,7 @@ export interface KeyBinding {
 export const SCOPES: readonly ShortcutScope[] = [
   'everywhere',
   'board',
+  'tickets',
   'session',
   'terminals',
   'map',
@@ -305,6 +311,14 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'board.group', keys: ['g t'] },
     { id: 'board.hide', keys: ['h'] },
     { id: 'board.pin', keys: ['p'] },
+  ],
+  // A project's tickets (features/tickets/).
+  tickets: [
+    { id: 'tickets.move', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] },
+    // The title in focus is a link, which answers it.
+    { id: 'tickets.open', keys: ['Enter'], listed: true },
+    { id: 'tickets.start', keys: ['s'] },
+    { id: 'tickets.filter', keys: ['/'] },
   ],
   session: [
     { id: 'session.nextRow', keys: ['j', ']'] },
