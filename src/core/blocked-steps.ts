@@ -1,8 +1,8 @@
 // What lifts each kind of refusal (docs/blocked.md, "The step"): who can, the exact step, the words
 // the owner may send the session as they are, the command to copy and the setting to open. For a
-// blocker Vitrine makes itself; a session says its own.
+// blocker Vitrine makes itself; a session says its own step. Words that let a session do something
+// name all of it, so there are none for a call that one line does not show whole.
 import type { BlockedBy, BlockerNeeds } from '../shared/types.ts';
-import { clip } from './redact.ts';
 
 export interface StepWords {
   needs: BlockerNeeds;
@@ -14,12 +14,8 @@ export interface StepWords {
 
 const NO_VERDICT = /^(?:Auto mode could not evaluate|Classifier unavailable)/i;
 
-const may = (target: string | null): string =>
-  target
-    ? `You may do this: ${clip(target, 200)}. Do it now and go on.`
-    : 'You may do that. Go on.';
-const again = (target: string | null): string =>
-  target ? `Try this again now: ${clip(target, 200)}` : 'Try that again now.';
+const may = (all: string | null) => all && `You may do this now, then go on: ${all}`;
+const again = (all: string | null) => all && `Try this again now: ${all}`;
 
 /** A tool that says plainly that nobody is signed in, and what signs in. */
 export interface LoginSign {
@@ -79,34 +75,42 @@ export function missingLogin(parts: readonly string[], output: string): LoginSig
   );
 }
 
-const SIGNED_IN = 'I have signed in. Try it again and go on.';
+/** Tells what the owner did, and lets the session do nothing it was refused. */
+const signedIn = (name: string | undefined) =>
+  `I have signed in${name ? ` to ${name}` : ''}. Go on.`;
 
-/** The step of a refusal, by who refused. */
+/**
+ * The step of a refusal, by who refused. `whole`: `target` is all that the call would do
+ * (wholeCall in src/core/blocked.ts). Else it is offered neither as words to send nor to copy.
+ */
 export function blockerWords({
   by,
   guard,
   reason,
   target,
+  whole,
 }: {
   by: BlockedBy;
   guard: string | null;
   reason: string | null;
   target: string | null;
+  whole: boolean;
 }): StepWords {
   const none = { say: null, command: null, setting: null };
+  const all = whole ? target : null;
   if (by === 'auto') {
     return NO_VERDICT.test(reason ?? '')
       ? {
           ...none,
           needs: 'other',
           step: 'The safety check gave no answer this time. Tell the session to try again in a minute.',
-          say: again(target),
+          say: again(all),
         }
       : {
           ...none,
           needs: 'owner',
           step: 'Tell the session that it may do this: the safety check reads your words.',
-          say: may(target),
+          say: may(all),
         };
   }
   if (by === 'rule') {
@@ -114,7 +118,7 @@ export function blockerWords({
       ...none,
       needs: 'setting',
       step: 'A rule in Claude Code’s permissions refuses it. Type /permissions in the session to see and change its deny rules, or do this yourself.',
-      command: target,
+      command: all,
     };
   }
   if (by === 'hook') {
@@ -122,7 +126,7 @@ export function blockerWords({
       ...none,
       needs: 'setting',
       step: 'A hook in Claude Code’s settings refused it. Type /hooks in the session to see it, or do this yourself.',
-      command: target,
+      command: all,
     };
   }
   if (by === 'login') {
@@ -133,7 +137,7 @@ export function blockerWords({
       step: sign
         ? `Sign in to ${sign.name} in a terminal, then tell the session.`
         : 'Sign in, then tell the session.',
-      say: SIGNED_IN,
+      say: signedIn(sign?.name),
       command: sign?.command ?? null,
     };
   }
@@ -143,7 +147,7 @@ export function blockerWords({
         ...none,
         needs: 'setting',
         step: 'It is on your never-run list. Take the line off the list, or run the command yourself.',
-        command: target,
+        command: all,
         setting: 'neverRun',
       };
     case 'away':
@@ -151,22 +155,22 @@ export function blockerWords({
         ...none,
         needs: 'owner',
         step: 'Nobody was there to allow it. Tell the session to try again, then answer its prompt.',
-        say: again(target),
+        say: again(all),
       };
     case 'long':
       return {
         ...none,
         needs: 'owner',
         step: 'Tell the session that it may: for 30 minutes after you write, it is let do this. To allow it always, tick it on the session’s page.',
-        say: may(target),
+        say: may(all),
       };
     case 'owner-only':
       return {
         ...none,
         needs: 'owner',
         step: 'Only you do this. Do it yourself, then tell the session.',
-        say: 'I have done that myself. Go on.',
-        command: target?.startsWith('vitrine ') ? target : null,
+        say: all && `I have done this myself, so go on: ${all}`,
+        command: all?.startsWith('vitrine ') ? all : null,
       };
     default:
       return { ...none, needs: 'owner', step: 'Tell the session what to do in its place.' };

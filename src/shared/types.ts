@@ -14064,7 +14064,15 @@ export interface Blocker {
   needs: BlockerNeeds;
   /** The exact step that lifts it. */
   step: string | null;
-  /** Words that lift it, which the owner may send the session as they are. */
+  /**
+   * The call that was refused, as the refuser saw it; null when Vitrine saw none. `whole`: it is all
+   * that the call would do. Cut, or with something hidden or unseen in it, it is not.
+   */
+  refused: { text: string; whole: boolean } | null;
+  /**
+   * Words that lift it, which the owner may send the session as they are: the page shows them before
+   * it offers to. They name all of `refused`, so there are none when it is not whole.
+   */
   say: string | null;
   /** A command that lifts it, for the owner to copy and run themselves. */
   command: string | null;

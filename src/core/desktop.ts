@@ -5,6 +5,7 @@
 // (src/shared/needs-you.ts). Asked every few seconds all day, so it reads what the rule needs and
 // builds no board card.
 import { asc, inArray } from 'drizzle-orm';
+import { WHOLE_INPUT } from '../shared/blocked-action.ts';
 import { askingCards, asksInShell, asksOnScreen, needsYou } from '../shared/needs-you.ts';
 import { sessionTitle, titleGiven } from '../shared/session-title.ts';
 import { CAPTURE_SHORTCUT } from '../shared/shortcut.ts';
@@ -147,15 +148,6 @@ const onScreen = (s: HostedSession): DesktopAsking => ({
 
 /** The most of a command, an address or a file's path that a notification shows whole. */
 const WHOLE = 120;
-/**
- * What a request's target is, for the tools whose target is all there is to allow. None that edits
- * or writes a file, whose change the line would not show, and none not known here.
- */
-const WHOLE_INPUT: Readonly<Record<string, string>> = {
-  Bash: 'command',
-  WebFetch: 'url',
-  Read: 'file_path',
-};
 /** The owner's settings behind the app's notifications. */
 const notifyOf = (s: AppSettings): DesktopNotify => ({
   on: s.systemNotifications !== false && s.desktopNotifications !== false,

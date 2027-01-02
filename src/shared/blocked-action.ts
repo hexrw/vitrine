@@ -10,6 +10,15 @@ const ASIDE = new Set(
     ' ',
   ),
 );
+/**
+ * What a call's target is, for the tools whose target is all there is to allow. None that edits or
+ * writes a file, whose change the line would not show, and none not known here.
+ */
+export const WHOLE_INPUT: Readonly<Record<string, string>> = {
+  Bash: 'command',
+  WebFetch: 'url',
+  Read: 'file_path',
+};
 const WORDS_MAX = 5;
 const PARTS_MAX = 6;
 
@@ -47,20 +56,20 @@ export const sameAction = (a: readonly string[], b: readonly string[]): boolean 
 export const covers = (ran: readonly string[], refused: readonly string[]): boolean =>
   holds(ran, refused);
 
-/** What two refusals of one action have in common: the narrower of them is what is refused. */
-export const narrowed = (a: readonly string[], b: readonly string[]): string[] =>
-  a.length <= b.length ? [...a] : [...b];
-
-/** What was being done, as a row says it after "Blocked:". `target` is redacted already. */
+/**
+ * What was being done, as a row says it after "Blocked:". `target` is redacted already. A merge or a
+ * push speaks for its line, which may do more than that.
+ */
 export function actionWords(tool: string, parts: readonly string[], target: string | null): string {
+  const more = parts.length > 1 ? ', and more' : '';
   for (const part of parts) {
     const merge = /^(?:gh pr|glab mr) merge(?: (\S+))?/.exec(part);
     if (merge) {
       const number = /(\d+)\/?$/.exec(merge[1] ?? '')?.[1];
-      return number ? `merging pull request ${number}` : 'merging a pull request';
+      return `${number ? `merging pull request ${number}` : 'merging a pull request'}${more}`;
     }
     const push = /^git push(?: (.+))?$/.exec(part);
-    if (push) return push[1] ? `pushing to ${push[1]}` : 'pushing';
+    if (push) return `${push[1] ? `pushing to ${push[1]}` : 'pushing'}${more}`;
   }
   const what = target ?? '';
   const file = what.replace(/^.*\//, '');
