@@ -20,7 +20,7 @@ import { useMarks } from '@/hooks/use-marks';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { EMPTY } from '@/lib/glossary';
-import { groupHits, hitTarget, KIND_TITLE } from '@/lib/hits';
+import { groupHits, hitKind, hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hitMark, type MarkOf } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { Chips } from '../session/insights/parts';
@@ -152,6 +152,9 @@ function HitRow({
               (hit.title ?? 'Untitled')
             )}
           </span>
+          {hit.recordKind && (
+            <span className="shrink-0 text-muted-foreground text-xs">{hitKind(hit)}</span>
+          )}
           <HitWork hit={hit} workItems={workItems} cards={cards} />
           {mark && card && <StatusDot status={card.status} />}
           {hit.at && <time className="fact shrink-0">{ago(hit.at, now)}</time>}

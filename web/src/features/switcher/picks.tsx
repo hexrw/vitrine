@@ -30,7 +30,10 @@ export function PickIcon({ children }: { children: ReactNode }) {
   );
 }
 
-/** A card's title, with where the session is at the line's end. */
+/**
+ * A card's title, with where the session is at the line's end. In a narrow box the title comes
+ * first: where there is no room for both, the place wraps out of sight and the title has the line.
+ */
 export function PickTitle({
   ticket,
   place,
@@ -44,20 +47,22 @@ export function PickTitle({
   children: ReactNode;
 }) {
   return (
-    <span className="flex min-w-0 items-baseline gap-2">
-      <span className="min-w-0 flex-1 truncate">
-        {ticket && (
-          <>
-            <span className="font-normal text-muted-foreground">{ticket}</span>{' '}
-          </>
-        )}
-        {children}
-      </span>
-      {long && (
-        <span className="self-center">
-          <LongMark long={long} />
+    <span className="flex min-w-0 items-baseline gap-2 max-sm:h-lh max-sm:flex-wrap max-sm:overflow-hidden">
+      <span className="flex min-w-0 flex-1 items-baseline gap-2 max-sm:flex-auto">
+        <span className="min-w-0 flex-1 truncate">
+          {ticket && (
+            <>
+              <span className="font-normal text-muted-foreground">{ticket}</span>{' '}
+            </>
+          )}
+          {children}
         </span>
-      )}
+        {long && (
+          <span className="self-center">
+            <LongMark long={long} />
+          </span>
+        )}
+      </span>
       {place && (
         <span className="max-w-[40%] shrink-0 truncate font-normal text-muted-foreground text-xs">
           {place}

@@ -60,7 +60,7 @@ Hidden pages keep working: opened by their address, such a page says "This page 
 
 ## Finding your way
 
-- The palette (⌘K) lists what needs you, the sessions you used last, and every page and action; type a few letters. Enter opens the line highlighted, ⌘Enter opens a session in a new tab.
+- The palette (⌘K) lists what needs you, the sessions you used last, and every page and action; type a few letters. It also finds words in everything Vitrine keeps; **Search everything**, under what it found, opens the Search page with them. Enter opens the line highlighted, ⌘Enter opens a session in a new tab.
 - ? shows the **Keyboard shortcuts** ([all of them](keyboard-shortcuts.md)). In a chat's message box a key is text: press Esc first, with nothing written, and the keys work on the page. I goes back to the box.
 - G then a letter goes to a page: G C Sessions, G I To do, G N the Inbox, G Y Usage, G S Settings. **More pages** shows each page's keys beside its name.
 - ⌘B hides and shows the list of sessions; the pages beside it stay. While it is hidden, **Switch session** in the header (⌘O) lists the sessions.

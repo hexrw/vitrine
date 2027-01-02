@@ -19,14 +19,14 @@ import { Database } from 'bun:sqlite';
 import { closeSync, openSync, readSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isNull } from 'drizzle-orm';
-import type { SearchHit, SearchKind } from '../shared/types.ts';
+import type { RecordKind, SearchHit, SearchKind } from '../shared/types.ts';
 import { type Db, dataVersion } from './db.ts';
 import { givenTitles } from './given-titles.ts';
 import * as t from './schema.ts';
 import { objectPath } from './store.ts';
 
 /** Bump when documents change shape: the index is rebuilt. */
-const SEARCH_VERSION = 1;
+const SEARCH_VERSION = 2;
 export const FILE_BYTES = 64 << 10;
 const BODY_CHARS = 100_000;
 const SYNC_EVERY_MS = 2000;
@@ -95,6 +95,8 @@ interface Doc {
   sessionId: string | null;
   itemId: number | null;
   recordId: string | null;
+  /** A work record's kind: said beside its words, never searched. */
+  recordKind: RecordKind | null;
   workItemId: string | null;
   /** Shown with the hit. */
   title: string | null;
@@ -127,8 +129,9 @@ function readHead(key: string): string {
   }
 }
 
-function recordBody(text: string, data: string | null): string {
-  const parts = [text];
+/** The words in a record's own fields (why, how, what was rejected), beside its line of text. */
+function fieldWords(data: string | null): string {
+  const parts: string[] = [];
   if (data) {
     try {
       const value: unknown = JSON.parse(data);
@@ -149,9 +152,18 @@ function collect(db: Db): Doc[] {
   const plain = (
     d: Omit<
       Doc,
-      'fingerprint' | 'body' | 'titled' | 'sessionId' | 'itemId' | 'recordId' | 'workItemId'
+      | 'fingerprint'
+      | 'body'
+      | 'titled'
+      | 'sessionId'
+      | 'itemId'
+      | 'recordId'
+      | 'recordKind'
+      | 'workItemId'
     > &
-      Partial<Pick<Doc, 'titled' | 'sessionId' | 'itemId' | 'recordId' | 'workItemId'>>,
+      Partial<
+        Pick<Doc, 'titled' | 'sessionId' | 'itemId' | 'recordId' | 'recordKind' | 'workItemId'>
+      >,
     body: string,
   ) => {
     const text = body.length > BODY_CHARS ? body.slice(0, BODY_CHARS) : body;
@@ -159,6 +171,7 @@ function collect(db: Db): Doc[] {
       sessionId: null,
       itemId: null,
       recordId: null,
+      recordKind: null,
       workItemId: null,
       titled: true,
       ...d,
@@ -247,6 +260,7 @@ function collect(db: Db): Doc[] {
         key: `file:${i.id}`,
         kind: 'file',
         recordId: null,
+        recordKind: null,
         workItemId: null,
         titled: false,
         // Stored objects never change: the key is the fingerprint.
@@ -262,10 +276,11 @@ function collect(db: Db): Doc[] {
         kind: 'record',
         sessionId: r.sessionId,
         recordId: r.id,
-        title: r.kind,
+        recordKind: r.kind as RecordKind,
+        title: r.text,
         at: r.updatedAt,
       },
-      recordBody(r.text, r.data),
+      fieldWords(r.data),
     );
   }
   return docs;
@@ -343,6 +358,7 @@ interface DocRow {
   session_id: string | null;
   item_id: number | null;
   record_id: string | null;
+  record_kind: string | null;
   work_item_id: string | null;
   heading: string | null;
   title: string | null;
@@ -360,6 +376,7 @@ function toHit(row: DocRow, score: number, marked: string, titleMarked: string |
     sessionId: row.session_id,
     itemId: row.item_id,
     recordId: row.record_id,
+    recordKind: row.record_kind as RecordKind | null,
     workItemId: row.work_item_id,
     title: row.heading,
     snippet: shown.snippet,
@@ -405,8 +422,8 @@ class SqliteSearch implements SearchEngine {
       DROP TABLE IF EXISTS fts; DROP TABLE IF EXISTS docs;
       CREATE TABLE docs (
         id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, session_id TEXT,
-        item_id INTEGER, record_id TEXT, work_item_id TEXT, heading TEXT, title TEXT,
-        body TEXT NOT NULL, at INTEGER, fp TEXT NOT NULL);`);
+        item_id INTEGER, record_id TEXT, record_kind TEXT, work_item_id TEXT, heading TEXT,
+        title TEXT, body TEXT NOT NULL, at INTEGER, fp TEXT NOT NULL);`);
     if (this.engine === 'fts5') {
       sqlite.exec(`
         CREATE VIRTUAL TABLE fts USING fts5(title, body, content='docs', content_rowid='id',
@@ -435,8 +452,8 @@ class SqliteSearch implements SearchEngine {
     let removed = 0;
     const drop = this.#index.query('DELETE FROM docs WHERE key = ?');
     const insert = this.#index.query(
-      `INSERT INTO docs (key, kind, session_id, item_id, record_id, work_item_id, heading, title,
-         body, at, fp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO docs (key, kind, session_id, item_id, record_id, record_kind, work_item_id,
+         heading, title, body, at, fp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     this.#index.transaction(() => {
       for (const d of docs) {
@@ -450,6 +467,7 @@ class SqliteSearch implements SearchEngine {
           d.sessionId,
           d.itemId,
           d.recordId,
+          d.recordKind,
           d.workItemId,
           d.title,
           title,

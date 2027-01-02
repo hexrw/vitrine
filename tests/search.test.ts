@@ -125,8 +125,24 @@ describe('full-text search', () => {
     expect(engine.search('otters')[0]).toMatchObject({ kind: 'session', sessionId: BLOG });
     expect(engine.search('pelican')[0]).toMatchObject({ kind: 'item', title: 'Staging' });
     expect(engine.search('zeppelin')[0]).toMatchObject({ kind: 'file', itemId: fileId });
-    expect(engine.search('penny drift')[0]).toMatchObject({ kind: 'record', title: 'decision' });
     expect(engine.search('VAT')[0]).toMatchObject({ kind: 'note', itemId: noteId });
+  });
+
+  test('a work record is named by its own words, its kind beside them and never searched', () => {
+    const [byField] = engine.search('penny drift');
+    expect(byField).toMatchObject({
+      kind: 'record',
+      recordKind: 'decision',
+      title: 'Round once at checkout',
+      inTitle: false,
+    });
+    expect(new Set(marked(byField!))).toEqual(new Set(['penny', 'drift']));
+    // Found by its words: they are shown once, marked.
+    const byWords = engine.search('round once').find((h) => h.kind === 'record')!;
+    expect(byWords).toMatchObject({ inTitle: true, snippet: 'Round once at checkout' });
+    expect(engine.search('decision')).toEqual([]);
+    // Anything else says no record's kind.
+    expect(engine.search('zeppelin')[0]?.recordKind).toBeNull();
   });
 
   test('work item keys, prefixes, accents; every word must match', () => {

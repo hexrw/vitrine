@@ -1669,8 +1669,10 @@ export interface SearchHit {
   sessionId: string | null;
   itemId: number | null;
   recordId: string | null;
+  /** A work record's kind, which its title does not say. Absent from an older server. */
+  recordKind?: RecordKind | null;
   workItemId: string | null;
-  /** A heading for the hit: the session's name, the item's title, "PRJ-12 Title"... */
+  /** A heading for the hit: the session's name, the item's title, a record's words, "PRJ-12 Title"... */
   title: string | null;
   /** Plain text around the match, at most about 200 characters. */
   snippet: string;
