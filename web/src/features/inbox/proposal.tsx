@@ -24,12 +24,15 @@ export function Proposal({ routine }: { routine: RoutineView }) {
   return (
     <div data-inbox-proposal={routine.id} className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {routine.check && (
-        <CodeBlock
-          code={routine.check.command}
-          language={null}
-          label={ROUTINE_DETAIL.check}
-          copies={ROUTINE_DETAIL.copiesCheck}
-        />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
+          <CodeBlock
+            code={routine.check.command}
+            language={null}
+            label={ROUTINE_DETAIL.check}
+            copies={ROUTINE_DETAIL.copiesCheck}
+          />
+          <p className="text-muted-foreground text-xs">{ROUTINE_DETAIL.checkFiles}</p>
+        </div>
       )}
       <CodeBlock
         code={(command ? routine.command : routine.prompt) ?? ''}

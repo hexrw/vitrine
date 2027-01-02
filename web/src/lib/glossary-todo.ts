@@ -415,6 +415,9 @@ export const AUTOMATION = {
   reading: 'Reading the whole of it',
   /** Over a proposed routine's check. */
   check: 'Its check: runs first, with your rights',
+  /** Under it. */
+  checkFiles:
+    'A file this check names can still change after you accept: each run takes it as it is then.',
   notRead: 'The whole of it could not be read, so it cannot be accepted here.',
   failed: (act: string) => `${act} did not work`,
 } as const;

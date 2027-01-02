@@ -563,6 +563,7 @@ test('acting in place: Y runs a missed routine and the notice is read and settle
           action: 'start',
           prompt: 'Write the report of the week from the merged pull requests.',
           command: null,
+          check: { command: './scripts/ready.sh' },
           cwd: '/Users/me/Work/shop',
           whenText: 'Every Monday at 09:00',
         },
@@ -585,6 +586,8 @@ test('acting in place: Y runs a missed routine and the notice is read and settle
   await expect(proposal).toContainText('Write the report of the week');
   await expect(proposal).toContainText('/Users/me/Work/shop');
   await expect(proposal).toContainText('Every Monday at 09:00');
+  await expect(proposal).toContainText('./scripts/ready.sh');
+  await expect(proposal).toContainText('A file this check names can still change after you accept');
   await page.keyboard.press('y');
   await page.waitForTimeout(300);
   expect(calls).toHaveLength(1);

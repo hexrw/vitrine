@@ -16,6 +16,7 @@ export type FailureCause =
   | 'machine'
   | 'folder'
   | 'missing'
+  | 'barred'
   | 'login'
   | 'model';
 
@@ -26,7 +27,7 @@ export interface FailureFacts {
   step: FailureStep;
   /** What is told of it. */
   words: string;
-  /** A word that names the cause: Vitrine's own (`folder`, `unread`, `held`, `daemon`) or Claude Code's for a request. */
+  /** A word that names the cause: Vitrine's own (`folder`, `unread`, `barred`, `held`, `daemon`) or Claude Code's for a request. */
   code?: string | null;
   /** The exit of the check or the command. */
   exit?: number | null;
@@ -43,6 +44,7 @@ const KINDS: Record<FailureCause, FailureKind> = {
   machine: 'passes',
   folder: 'lasts',
   missing: 'lasts',
+  barred: 'lasts',
   login: 'lasts',
   model: 'lasts',
 };
@@ -51,6 +53,7 @@ const KINDS: Record<FailureCause, FailureKind> = {
 const CODES: Record<string, FailureCause> = {
   folder: 'folder',
   unread: 'missing',
+  barred: 'barred',
   held: 'machine',
   daemon: 'machine',
   connection_failed: 'network',

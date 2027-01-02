@@ -40,8 +40,9 @@ import {
 import type { Ran, RunOptions } from '../src/core/run.ts';
 import { MINUTE } from '../src/core/schedule.ts';
 import * as schema from '../src/core/schema.ts';
-import { setSettings } from '../src/core/settings.ts';
+import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { sessionAbove } from '../src/core/vault/caller.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { LongKeeper } from '../src/server/long/keeper.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
@@ -197,6 +198,7 @@ beforeEach(() => {
   answer = {};
   ran = [];
   clock.now = T0;
+  resetSettings(db, ['autoAcceptNever', 'neverRun']);
   setSettings(db, { schedulerRuns: true });
 });
 
@@ -240,6 +242,12 @@ describe('a check as it is saved', () => {
       'never-run list',
     );
     expect(checkProblem({ command: '$('.repeat(50) })).toContain('nested too deep');
+  });
+  test('and what the owner never has accepted by itself', () => {
+    setSettings(db, { autoAcceptNever: ['gh pr list'] });
+    expect(checkProblem({ command: CHECK }, FOLDER, ['gh pr list'])).toContain('gh pr list');
+    const r = createRoutine(db, daily({ check: null }), T0);
+    expect(editRoutine(db, r.id, { check: { command: CHECK } }, T0)).toMatchObject({ status: 400 });
   });
   test('only a routine that starts a session has one', () => {
     const command = daily({ action: 'run', command: 'true', prompt: null });
@@ -316,6 +324,65 @@ describe('a run with a check', () => {
     await ends(s);
     const view = runView(newest(r.id) as never);
     expect(view).toMatchObject({ outcome: 'done', check: { exit: 0, output: 'PR 12 Add a cart' } });
+  });
+
+  test('one a session proposed runs as that session’s own, until it has ended', async () => {
+    const proposer = createHosted(db, {
+      cwd: FOLDER,
+      title: 'Shop',
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: 'claude-1',
+    });
+    const r = createRoutine(
+      db,
+      daily({ createdBy: 'session', createdByRef: 'claude-1', state: 'proposed' }),
+      T0,
+    );
+    expect(acceptProposal(db, r.id, T0, CHECK)).toHaveProperty('routine');
+    // A process id no process of a test's has.
+    const PID = 2 ** 30;
+    const above = () => sessionAbove(PID, async () => 1, []);
+    const asked: unknown[] = [];
+    answer = async () => {
+      ran.at(-1)?.options.onStart?.(PID);
+      asked.push(await above());
+      return {};
+    };
+    await until(scheduler(), NINE);
+    expect(ran[0]?.options.env).toMatchObject({
+      CLAUDE_CODE_SESSION_ID: 'claude-1',
+      VITRINE_TERMINAL: proposer.id,
+      VITRINE_ROUTINE: r.id,
+    });
+    expect(asked).toMatchObject([{ sessionId: 'claude-1', pid: PID }]);
+    expect(await above()).toBeNull();
+    expect(daemon.created).toHaveLength(1);
+  });
+
+  test('a command barred since it was saved is not run: paused at once, and told once', async () => {
+    const barred = createRoutine(db, daily(), T0);
+    const never = createRoutine(
+      db,
+      daily({ name: 'Nightly', check: { command: 'make lint' } }),
+      T0,
+    );
+    setSettings(db, { autoAcceptNever: ['gh pr list'], neverRun: ['make lint'] });
+    const s = scheduler();
+    await until(s, NINE);
+    await until(s, NINE + DAY);
+    expect(ran).toEqual([]);
+    expect(daemon.created).toEqual([]);
+    for (const r of [barred, never]) {
+      expect(getRoutine(db, r.id)).toMatchObject({ state: 'paused', pausedWhy: 'blocked' });
+      expect(runsOf(db, r.id)).toHaveLength(1);
+    }
+    expect(newest(barred.id)?.why).toContain('gh pr list');
+    expect(newest(never.id)?.why).toContain('never-run list (“make lint”)');
+    expect(told().sort()).toEqual([
+      'routine-paused: Daily review paused itself',
+      'routine-paused: Nightly paused itself',
+    ]);
   });
 
   test('nothing to do: no session, no failure, nothing told, and no run of the day', async () => {

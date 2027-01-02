@@ -1,16 +1,18 @@
 // What a wake-up waits for in place of a time, as plain functions (src/core/wake-when.ts,
 // wake-forge.ts, wake-look.ts): the words, the stored form, how often it is looked at, what a look
 // changes, what gh and glab are asked and how their answers read, a file, another session's state,
-// a check command's environment and exit; and what may not be a check (src/cli/wake-when.ts).
+// a check command's environment and exit; and what may not be a check (src/core/wake-check.ts).
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Input } from '../src/cli/args.ts';
-import { askedWait, checkRefusal, lastMoment } from '../src/cli/wake-when.ts';
+import { WAKE } from '../src/cli/wake.ts';
+import { askedWait, lastMoment } from '../src/cli/wake-when.ts';
 import type { HostedRow } from '../src/core/hosted.ts';
 import type { Ran } from '../src/core/run.ts';
 import { sessionAbove, startedFor } from '../src/core/vault/caller.ts';
+import { checkRefusal } from '../src/core/wake-check.ts';
 import { type ForgeAsk, forgeArgs, isBranch, isNumber, readForge } from '../src/core/wake-forge.ts';
 import {
   checkEnv,
@@ -38,7 +40,9 @@ import {
   waitWords,
   wakeWords,
 } from '../src/core/wake-when.ts';
+import { noteOwner, writeGuard } from '../src/hooks/long-guard.ts';
 import { ALLOW_RULES } from '../src/hooks/settings.ts';
+import { textsOf } from '../src/shared/shell-line.ts';
 import type { HostedSession } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-wake-when-'));
@@ -419,16 +423,47 @@ describe('what may not be a check', () => {
     'claude -p "is it done?"',
     'cd app && /usr/local/bin/claude -p hi',
   ])('%s', (command) => {
-    expect(checkRefusal(command, HOME, [])).toBeString();
+    expect(checkRefusal(command, HOME, [], null)).toBeString();
   });
   test('the owner’s own list counts; a plain look is fine', () => {
-    expect(checkRefusal('kubectl get pods', HOME, ['kubectl'])).toContain('kubectl');
+    expect(checkRefusal('kubectl get pods', HOME, ['kubectl'], null)).toContain('kubectl');
     // The list no session may run anything of, whatever its permission mode.
-    expect(checkRefusal('csrutil disable', HOME, [])).toContain('never-run list');
-    expect(checkRefusal('$('.repeat(50), HOME, [])).toContain('nested too deep');
-    expect(checkRefusal('curl -fsS https://example.com/health', HOME, [])).toBeNull();
-    expect(checkRefusal('grep -q claude notes.md', HOME, [])).toBeNull();
+    expect(checkRefusal('csrutil disable', HOME, [], null)).toContain('never-run list');
+    expect(checkRefusal('$('.repeat(50), HOME, [], null)).toContain('nested too deep');
+    expect(checkRefusal('curl -fsS https://example.com/health', HOME, [], null)).toBeNull();
+    expect(checkRefusal('grep -q claude notes.md', HOME, [], null)).toBeNull();
   });
+
+  test('nor what a long-living session may not do with nobody there, until it is ticked', () => {
+    const LONG = 'long-1';
+    const refused = (command: string, sid = LONG) => checkRefusal(command, HOME, [], sid);
+    writeGuard({ sessions: { [LONG]: { may: [], deploy: [] } } });
+    expect(refused('gh pr merge 12 --squash')).toContain('merge a pull request');
+    expect(refused('gh pr comment 12 --body "Done" && false')).toContain('write to people');
+    expect(refused('vitrine hook prompt < note.json')).toContain('hooks');
+    expect(refused('gh pr view 12 --json state')).toBeNull();
+    // It runs later, when its owner may be gone again.
+    noteOwner(LONG);
+    expect(refused('gh pr merge 12 --squash')).toContain('merge a pull request');
+    expect(refused('gh pr merge 12 --squash', 'another')).toBeNull();
+    writeGuard({ sessions: { [LONG]: { may: ['merge'], deploy: [] } } });
+    expect(refused('gh pr merge 12 --squash')).toBeNull();
+    writeGuard({ sessions: {} });
+  });
+});
+
+test('the command line of a check is found behind every option there is', () => {
+  const spec = WAKE.find((c) => c.name === 'wake-check');
+  const line = 'gh pr merge 12';
+  const read = (...words: string[]) => textsOf(['vitrine', 'wake-check', ...words]);
+  expect(read(line, 'Merge it with npm publish')).toEqual([line]);
+  expect(read('--', line, 'Go on')).toEqual([line]);
+  for (const { name, type } of [...(spec?.options ?? []), { name: 'session', type: 'string' }]) {
+    const given = type === 'boolean' ? [`--${name}`] : [`--${name}`, '6h'];
+    expect([name, read(...given, line, 'Go on')]).toEqual([name, [line]]);
+    expect([name, read(given.join('='), line, 'Go on')]).toEqual([name, [line]]);
+  }
+  expect(textsOf(['vitrine', 'wake', '--in', '2h', 'gh pr merge 12'])).toEqual([]);
 });
 
 test('no allow rule covers a check command: Claude Code asks for it as for any command', () => {

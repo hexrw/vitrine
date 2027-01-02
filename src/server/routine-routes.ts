@@ -297,7 +297,7 @@ export function routineRoutes(
       createdBy: 'owner',
       createdVia: 'page',
     };
-    const problem = routineProblem(input, at);
+    const problem = routineProblem(input, at, getSettings(db).autoAcceptNever);
     if (problem) return c.json({ error: problem }, 400);
     return answer(c, { routine: createRoutine(db, input, at) }, 201);
   });
@@ -310,7 +310,8 @@ export function routineRoutes(
     const check = checkGiven(b?.check);
     if (!b || !check) return c.json({ error: 'expected { check: { command }, cwd }' }, 400);
     const cwd = str(b.cwd)?.trim() ?? '';
-    const problem = checkProblem(check, cwd || null) ?? folderProblem(cwd);
+    const never = getSettings(db).autoAcceptNever;
+    const problem = checkProblem(check, cwd || null, never) ?? folderProblem(cwd);
     if (problem) return c.json({ error: problem }, 400);
     const tried = await scheduler.routines.tryCheck(
       { ...check, seconds: check.seconds ?? CHECK_SECONDS },

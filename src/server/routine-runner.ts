@@ -11,7 +11,8 @@
 //   ended is a failure.
 // - Its check, when it has one, runs first (src/core/routine-check.ts), with no model: exit 0 starts
 //   the session, with what the check printed as data; under 100 there is nothing to do and nothing
-//   starts; 100 and more, a deadline or a start that failed is a failed run.
+//   starts; 100 and more, a deadline or a start that failed is a failed run. What bars a command from
+//   being one is asked again before each run, and one a session proposed stays that session's own.
 // - A script routine (action run) runs its command line in its folder through runCommand: /bin/sh
 //   with no profile, a clean environment, a deadline that stops it and its process group; its exit
 //   code and its output's last lines (redacted) stay on the run. No agent, no spend.
@@ -30,7 +31,7 @@ import { and, asc, eq, lte } from 'drizzle-orm';
 import { AFTER_GAP_MS } from '../core/after-sleep.ts';
 import { asleepSince } from '../core/after-sleep-store.ts';
 import type { Db } from '../core/db.ts';
-import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
+import { getHosted, hasTerminal, hostedIdsOf, liveRecordOf } from '../core/hosted.ts';
 import { type AboutRef, raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { markSlept } from '../core/lifecycle.ts';
@@ -40,7 +41,7 @@ import { ensureRoutineMemory } from '../core/long/memory.ts';
 import { heldWhy } from '../core/plan-share.ts';
 import { timePrefs } from '../core/reminders.ts';
 import { hostedReplies } from '../core/replies.ts';
-import { checkKept, runCheck } from '../core/routine-check.ts';
+import { checkKept, checkProblem, runCheck } from '../core/routine-check.ts';
 import {
   afterFailure,
   causeOf,
@@ -49,7 +50,7 @@ import {
   failureKind,
 } from '../core/routine-failure.ts';
 import { checkOf, checkUnread, endOf, keepsMemory } from '../core/routine-options.ts';
-import { scriptArgv, scriptEnv } from '../core/routine-script.ts';
+import { scriptArgv, scriptEnv, sessionMarks } from '../core/routine-script.ts';
 import {
   addRoutineRun,
   dayStart,
@@ -109,6 +110,7 @@ import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { getSession } from '../core/store.ts';
 import { teamHolds } from '../core/teams.ts';
+import { startedFor } from '../core/vault/caller.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
 import { defaultsRefusal, startOptionsRefusal } from '../daemon/protocol.ts';
@@ -160,6 +162,9 @@ export interface RoutineRunnerOptions {
     daySpent: (now: number) => number;
   };
 }
+
+/** Whose a check is when a session proposed its routine. */
+type CheckOwner = { sessionId: string; terminal: string | null };
 
 /** Said of a run that waited for this machine to have room. */
 const LATE_BY_LOAD = 'late: this machine was under load';
@@ -587,7 +592,13 @@ export class RoutineRunner {
       return;
     }
     if (!check) return this.#session(r, run, byId, null);
-    const did = await this.#check(check, r.cwd, r.id, run.id);
+    // As when it was saved: its owner may have barred the command since.
+    const barred = checkProblem(check, r.cwd, getSettings(this.#db).autoAcceptNever);
+    if (barred) {
+      this.#fail(r, run, { step: 'check', code: 'barred', words: barred.replace(/\.$/, '') });
+      return;
+    }
+    const did = await this.#check(check, r.cwd, r.id, run.id, { by: this.#proposer(r) });
     noteRunData(this.#db, run.id, { check: checkKept(did) });
     const fresh = getRoutineRun(this.#db, run.id) ?? run;
     if (did.verdict === 'failed') {
@@ -618,21 +629,33 @@ export class RoutineRunner {
     return this.#session(r, fresh, now, did.output);
   }
 
+  /**
+   * The session that proposed a routine, whose own its check then stays; null for the owner's. The
+   * owner read the command line and not what the files it names will hold, so nothing it asks of
+   * Vitrine is their asking.
+   */
+  #proposer(r: RoutineRow): CheckOwner | null {
+    if (r.createdBy !== 'session') return null;
+    const sessionId = r.createdByRef ?? r.id;
+    return { sessionId, terminal: hostedIdsOf(this.#db, sessionId)[0] ?? null };
+  }
+
   #check(
     check: RoutineCheck & { seconds: number },
     cwd: string,
     routineId: string,
     runId: string,
-    signal?: AbortSignal,
+    { by = null, signal }: { by?: CheckOwner | null; signal?: AbortSignal | undefined } = {},
   ): Promise<RoutineCheckTried> {
     return runCheck(check, {
       run: this.#run,
       cwd,
-      env: scriptEnv(this.#env, routineId, runId),
+      env: { ...scriptEnv(this.#env, routineId, runId), ...(by ? sessionMarks(by) : {}) },
       now: this.#now,
       secondMs: this.#minuteMs / 60,
       graceMs: this.#graceMs,
       ...(signal ? { signal } : {}),
+      ...(by ? { started: (pid) => startedFor(pid, { sessionId: by.sessionId, cwd }) } : {}),
     });
   }
 
@@ -648,7 +671,7 @@ export class RoutineRunner {
     if (this.#trying) return null;
     this.#trying = true;
     try {
-      return await this.#check(check, cwd, 'try', 'try', signal);
+      return await this.#check(check, cwd, 'try', 'try', { signal });
     } finally {
       this.#trying = false;
     }

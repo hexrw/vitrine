@@ -729,13 +729,26 @@ const TEXT_OPTION = new Set(['flock', 'npx', 'runuser', 'script', 'su']);
 /** What tmux runs or types a line with; to its other commands one is a name or a message. */
 const TMUX_RUNS =
   /^(send(-keys)?|new(-session|-window)?|neww|split(-window|w)|respawn(-pane|-window|p|w)|run(-shell)?|(display-)?popup|if(-shell)?|pipe(-pane|p))$/;
+/** The options of `vitrine wake-check` that take no value (src/cli/wake.ts). */
+const WAKE_CHECK_FLAGS = new Set(['--remind-owner', '--help', '-h']);
+/** The command line `vitrine wake-check` has Vitrine run: its first word that is no option's. */
+function wakeCheckLine(words: readonly string[]): string | undefined {
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i] ?? '';
+    if (word === '--') return words[i + 1];
+    if (!word.startsWith('-')) return word;
+    if (!word.includes('=') && !WAKE_CHECK_FLAGS.has(word)) i++;
+  }
+  return undefined;
+}
+
 /** Wrappers looked at before a command: nobody writes more. */
 const MAX_WRAPPERS = 64;
 
 /**
  * The command lines the program of a simple command, or a wrapper before it, is given as one word:
- * `flock x.lock -c './deploy'`, `tmux send-keys -t 1 'npm ci' Enter`, `env -S 'A=1 npm ci'`. What a
- * shell itself is given is `shellRun`'s.
+ * `flock x.lock -c './deploy'`, `tmux send-keys -t 1 'npm ci' Enter`, `env -S 'A=1 npm ci'`,
+ * `vitrine wake-check 'test -s out' 'Read it'`. What a shell itself is given is `shellRun`'s.
  */
 export function textsOf(words: readonly string[]): string[] {
   const program = Math.min(words.length - dropLeading(words).length, MAX_WRAPPERS);
@@ -743,6 +756,10 @@ export function textsOf(words: readonly string[]): string[] {
     const word = words[i] ?? '';
     if (/^\w+=/.test(word)) continue;
     const name = nameOf(word);
+    if (name === 'vitrine' && words[i + 1] === 'wake-check') {
+      const line = wakeCheckLine(words.slice(i + 2));
+      return line === undefined ? [] : [line];
+    }
     if (name !== 'env' && !RUNS_TEXT.has(name) && !TEXT_OPTION.has(name)) continue;
     const rest = words.slice(i + 1);
     if (name === 'tmux' && !rest.some((w) => TMUX_RUNS.test(w))) return [];

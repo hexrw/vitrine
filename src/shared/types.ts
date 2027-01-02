@@ -9464,7 +9464,8 @@ export interface ChatPromptItem extends ChatItemBase {
   images: number;
   /**
    * The session that sent it by command (docs/sessions.md, "Sent by command"); absent for the
-   * owner's own, the page's, a wake-up's and the master's, and from an older server.
+   * owner's own, the page's, a wake-up's and the master's (but the first of a session the master
+   * started at once), and from an older server.
    */
   sentBy?: SessionSender;
 }

@@ -38,6 +38,7 @@ function Whole({ routine: r, now }: { routine: RoutineView; now: number }) {
           <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-(--code-bg) px-3 py-2 font-mono text-sm">
             {r.check.command}
           </pre>
+          <p className="text-muted-foreground text-xs">{AUTOMATION.checkFiles}</p>
         </div>
       )}
       {/* As written, never cut: it scrolls. */}
