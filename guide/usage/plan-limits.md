@@ -10,7 +10,9 @@ keywords: [plan limits, limits, limits screen, limits page, subscriptions, which
 
 Open it from **Usage** (the line **Plan limits** under the spend), from the palette ("Plan limits", "subscriptions"), from the percent in the sidebar when it shows, or from the Inbox's warning. On a phone: **More**, **Usage**, **Plan limits**.
 
-While one of several cannot be used, the page begins with those you can use now, the one with the most room first, and the one that comes back first: "Usable now: st…@shop.example (26% used)", "an…@example.com again from 15:00". The line under them takes them all together: "week 43% together · next reset 15:00". Under it is a card for each, the one Claude Code is logged in as first and marked **active now**.
+The page begins with the subscription Claude Code uses and how it stands: "Claude Code uses an…@example.com", "Fine: 5-hour window 42%, week 31%". While one of several cannot be used, the next lines name those you can use now, the one with the most room first, and the one that comes back first: "Usable now: st…@shop.example (26% used)", "an…@example.com again from 15:00". The line under them takes them all together: "week 43% together · next reset 15:00". Under it is a card for each in a colour of its own, the one Claude Code is logged in as first, marked **active now** and with an edge in its colour.
+
+A bar is green while there is room, gold when it runs out before its reset or is ahead of pace, red when it is nearly spent or used up, and grey when the reading is too old to say. The word beside it says the same.
 
 ## What the word on a card means
 
@@ -30,7 +32,7 @@ When two windows disagree, the worse one counts, and the line under the word nam
 
 ## When a limit runs out
 
-The mark on each bar shows where an even use would stand by now: a bar past its mark runs ahead. Under it stands what the window comes to at this rate: "At this rate spent at 14:20, 50 min before it resets", or that it lasts to the reset. For the week it also says how many points you are ahead of or behind an even pace. Nothing is said early in a window, or from a reading more than an hour old (a day for the week).
+The mark on each bar shows where an even use would stand by now: a bar past its mark runs ahead, and the part past it is darker. Under it stands what the window comes to at this rate: "At this rate spent at 14:20, 50 min before it resets", or that it lasts to the reset. For the week it also says how many points you are ahead of or behind an even pace. Nothing is said early in a window, or from a reading more than an hour old (a day for the week).
 
 With more than one subscription, a line under the cards says the same for all of them together. The percent in the sidebar shows the percent once a window is near its limit, or once half of it is used and it runs out before its reset.
 
