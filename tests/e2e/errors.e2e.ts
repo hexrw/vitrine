@@ -325,6 +325,21 @@ test('the error page at 390 px: nothing wider than the screen, every way out in 
 test('a slow or broken line: what nothing waits for takes nothing with it, and a wait is never an empty page', async ({
   page,
 }) => {
+  // The program itself is on its way: the page says so, and is drawn when it is here.
+  let start = () => {};
+  const coming = new Promise<void>((done) => {
+    start = done;
+  });
+  await page.route('**/assets/index-*.js', async (route) => {
+    await coming;
+    await route.continue();
+  });
+  await page.goto('/everything', { waitUntil: 'commit' });
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
+  start();
+  await expect(column(page)).toBeVisible();
+  await expect(page.locator('.first-wait')).toHaveCount(0);
+
   // The toasts' file breaks off once. The page stays as it is, and the toasts come a moment later.
   let asked = 0;
   await page.route('**/assets/sonner-*.js', (route) => {

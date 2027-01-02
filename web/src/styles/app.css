@@ -2666,3 +2666,17 @@ html:not([data-phone]) [data-reading] {
 html[data-phone] [data-card-line][data-variant][data-size] {
   border-radius: 1rem;
 }
+
+/*
+ * What index.html shows until the program is here. Late, so that a page which opens at once shows
+ * nothing in between; under the notch of a phone it keeps clear of it.
+ */
+.first-wait {
+  padding-top: max(1rem, env(safe-area-inset-top));
+  animation: first-wait 0.2s 0.5s both;
+}
+@keyframes first-wait {
+  from {
+    opacity: 0;
+  }
+}

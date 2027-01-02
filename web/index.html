@@ -43,7 +43,13 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Until the program is here, seconds on a slow connection; main.tsx draws in its place. -->
+      <div role="status" aria-label="Loading" class="first-wait grid gap-3 p-4">
+        <div class="h-7 w-[min(20rem,60%)] rounded-md bg-accent"></div>
+        <div class="h-4 w-[min(28rem,80%)] rounded-md bg-accent"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
