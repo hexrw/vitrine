@@ -1012,7 +1012,8 @@
   transition: none;
 }
 [data-slot="sidebar"][data-mobile="true"] {
-  --sidebar: var(--glass-sheet);
+  /* The frame's grey, as beside the page: its bar, its list and the rail are one. */
+  --sidebar: var(--glass);
   width: min(22.5rem, calc(100vw - 3rem));
 }
 

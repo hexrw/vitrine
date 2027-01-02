@@ -53,6 +53,8 @@ export default function LazyPopoverBody({
       <PopoverContent
         ref={focusLate}
         align={align}
+        // Off the window's edges, where it is as wide as a phone.
+        collisionPadding={8}
         className={className}
         onInteractOutside={(event) => {
           const target = event.target;
