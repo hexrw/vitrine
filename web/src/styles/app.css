@@ -1118,7 +1118,7 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   opacity: 0.8;
 }
 [data-slot="tabs-content"]:focus-visible,
-[data-slot="resizable-handle"]:focus-visible {
+[data-slot="list-divider"]:focus-visible {
   outline: 2px solid var(--ring);
 }
 .truncate > a:focus-visible {
