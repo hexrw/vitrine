@@ -27,6 +27,7 @@ import {
 } from '@/lib/usage';
 import { cn } from '@/lib/utils';
 import { Chips } from '../session/insights/parts';
+import { ShareBar } from './share-bar';
 
 /** The longest range the table answers (the roll-up's limit). */
 export const TIME_TABLE_DAYS = 31;
@@ -136,13 +137,25 @@ function SortHeader({
   );
 }
 
-const NUM = 'px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap';
+const NUM = 'px-3 text-right tabular-nums whitespace-nowrap';
 
-function Cells({ row }: { row: UsageRow }) {
+/** `most`: the longest working time of the rows, which its small bar is measured by; none in the total. */
+function Cells({ row, most }: { row: UsageRow; most?: number }) {
   return (
     <>
       <td className={NUM}>{row.sessions}</td>
-      <td className={NUM}>{duration(row.workMs)}</td>
+      <td className={NUM}>
+        <span className="flex items-center justify-end gap-3">
+          {most !== undefined && (
+            <ShareBar
+              share={most > 0 ? row.workMs / most : 0}
+              ink="var(--measure-work)"
+              className="w-16"
+            />
+          )}
+          <span className="min-w-14">{duration(row.workMs)}</span>
+        </span>
+      </td>
       <td className={cn(NUM, 'text-muted-foreground')}>{duration(row.agentMs ?? row.workMs)}</td>
       <td className={NUM}>{row.turns.toLocaleString('en-US')}</td>
       <td className={NUM}>{row.prompts.toLocaleString('en-US')}</td>
@@ -206,6 +219,7 @@ export function TimeSection({
   const asked = search.page ?? 0;
   const page = data ? clampPage(asked, sorted.length, PAGE_SIZE) : asked;
   const pages = pageCount(sorted.length, PAGE_SIZE);
+  const most = Math.max(0, ...rows.map((r) => r.workMs));
   const shown = sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   useEffect(() => {
     if (page !== asked) set({ page: page || undefined });
@@ -290,7 +304,7 @@ export function TimeSection({
                       <th scope="row" className="max-w-0 truncate pr-3 text-left font-normal">
                         {rowName(row, by)}
                       </th>
-                      <Cells row={row} />
+                      <Cells row={row} most={most} />
                     </tr>
                   ))}
                 </tbody>

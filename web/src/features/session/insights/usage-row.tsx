@@ -4,6 +4,8 @@ import { sessionUsageQuery } from '@/api/page-queries';
 import { shortDay } from '@/lib/days';
 import { duration } from '@/lib/timeline';
 import { cacheShare, inputTokens, modelName, percent, tokens } from '@/lib/usage';
+import { inksOf } from '../../usage/colours';
+import { Key } from '../../usage/share-bar';
 import { RowError, RowLoading } from './parts';
 
 const NUM = 'px-3 py-2 text-right tabular-nums whitespace-nowrap';
@@ -31,11 +33,14 @@ function Totals({ usage }: { usage: SessionUsageResponse }) {
   );
 }
 
-function ModelRow({ name, t }: { name: string; t: UsageTotals }) {
+function ModelRow({ name, ink, t }: { name: string; ink: string; t: UsageTotals }) {
   return (
     <tr className="border-t">
       <th scope="row" className="py-2 pr-3 text-left font-semibold">
-        {name}
+        <span className="flex items-center gap-2">
+          <Key ink={ink} />
+          {name}
+        </span>
       </th>
       <td className={NUM}>{t.replies.toLocaleString('en-US')}</td>
       <td className={NUM} title={t.output.toLocaleString('en-US')}>
@@ -72,7 +77,7 @@ function Days({ usage }: { usage: SessionUsageResponse }) {
             <span className="text-muted-foreground tabular-nums">{shortDay(d.day)}</span>
             <span className="h-2 rounded-full bg-fill">
               <span
-                className="block h-full rounded-full bg-(--chart-1)"
+                className="grow-across block h-full rounded-full bg-(--measure-tokens)"
                 style={{ width: `${(d.total.output / max) * 100}%` }}
               />
             </span>
@@ -107,6 +112,11 @@ export function UsageBody({ sessionId }: { sessionId: string }) {
     );
   }
   const sub = data.bySubagents;
+  // The colours the Usage page has for the same models.
+  const ink = inksOf(
+    'model',
+    data.models.map((m) => m.model),
+  );
   return (
     <div className="grid gap-5">
       <Totals usage={data} />
@@ -140,7 +150,7 @@ export function UsageBody({ sessionId }: { sessionId: string }) {
           </thead>
           <tbody>
             {data.models.map((m) => (
-              <ModelRow key={m.model} name={modelName(m.model)} t={m} />
+              <ModelRow key={m.model} name={modelName(m.model)} ink={ink(m.model)} t={m} />
             ))}
           </tbody>
         </table>

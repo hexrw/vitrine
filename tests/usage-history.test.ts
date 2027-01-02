@@ -12,7 +12,14 @@ import { forgetCutoff, pruneHistory } from '../src/core/history.ts';
 import { encodeCwd, indexSession } from '../src/core/indexer.ts';
 import * as t from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
-import { dayCosts, readSessionSpend, usageHistory } from '../src/core/spend.ts';
+import {
+  addRow,
+  dayCosts,
+  noSpendTotals,
+  readSessionSpend,
+  tokensOf,
+  usageHistory,
+} from '../src/core/spend.ts';
 import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../src/shared/types.ts';
@@ -393,6 +400,32 @@ describe('what the API answers', () => {
   });
 });
 
+describe('what a row costs', () => {
+  const row = (model: string) => {
+    const total = noSpendTotals();
+    const none = { cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, cacheRewrite: 0, webSearch: 0 };
+    addRow(total, {
+      model,
+      rate: '',
+      replies: 1,
+      input: 1000,
+      output: 2000,
+      toolCalls: 0,
+      workMs: 0,
+      ...none,
+    });
+    return total;
+  };
+
+  test('a model with a price costs something; one without is unpriced, never free', () => {
+    // 1,000 in and 2,000 out: 0.004 + 0.04 and 0.002 + 0.02.
+    expect(row('claude-opus-5-6')).toMatchObject({ unpriced: 0 });
+    expect(row('claude-opus-5-6').cost).toBeCloseTo(0.044, 9);
+    expect(row('claude-sonnet-5-6').cost).toBeCloseTo(0.022, 9);
+    expect(row('claude-opus-9')).toMatchObject({ cost: 0, unpriced: 3000, output: 2000 });
+  });
+});
+
 describe('nothing used', () => {
   test('a new store says so; a quiet range of a used one does not', () => {
     const fresh = open(join(HOME, 'unused.db'));
@@ -411,8 +444,33 @@ describe('retention', () => {
     expect(dayCosts(db, from, to, now)).toEqual(new Map(days.map((d) => [d.day, d.total.cost])));
   };
 
+  /** What each day went to adds up: to the day's total, and over the days to each split's rows. */
+  const partsMatch = (from: string, to: string, now: number) => {
+    const u = usageHistory(db, from, to, now);
+    expect(u.days.length).toBeGreaterThan(0);
+    for (const [split, groups] of [
+      ['project', u.byProject],
+      ['model', u.byModel],
+      ['kind', u.byKind],
+    ] as const) {
+      for (const d of u.days) {
+        const parts = d.parts?.[split] ?? [];
+        expect(parts.reduce((sum, p) => sum + p.cost, 0)).toBeCloseTo(d.total.cost, 9);
+        expect(parts.reduce((sum, p) => sum + p.tokens, 0)).toBe(tokensOf(d.total));
+        // Most first, and none that used nothing.
+        expect(parts.map((p) => p.cost)).toEqual(parts.map((p) => p.cost).sort((a, b) => b - a));
+        expect(parts.every((p) => p.cost > 0 || p.tokens > 0)).toBe(true);
+      }
+      for (const g of groups) {
+        const over = u.days.flatMap((d) => d.parts?.[split].filter((p) => p.key === g.key) ?? []);
+        expect(over.reduce((sum, p) => sum + p.cost, 0)).toBeCloseTo(g.total.cost, 9);
+      }
+    }
+  };
+
   test('per-session rows go after usageSessionKeepDays; the day totals stay', () => {
     costsMatch(DAY0, nextDay(nextDay(DAY0)), T0 + 3 * 86_400_000);
+    partsMatch(DAY0, nextDay(nextDay(DAY0)), T0 + 3 * 86_400_000);
     const totals = daily();
     setSettings(db, { usageSessionKeepDays: 30 });
     forgetCutoff();
@@ -427,5 +485,6 @@ describe('retention', () => {
     expect(u.sessions).toBeNull();
     expect(u.topSessions).toEqual([]);
     costsMatch(DAY0, nextDay(nextDay(DAY0)), later);
+    partsMatch(DAY0, nextDay(nextDay(DAY0)), later);
   });
 });

@@ -3,6 +3,7 @@
 // only; the words come from glossary-usage.ts.
 
 import {
+  activeNow,
   activeWord,
   fullestNow,
   HOW_TO_READ,
@@ -88,12 +89,31 @@ export function resetText(at: number | null, now: number, locale?: string): stri
   return USAGE.limits.resetsIn(timeLeft(at - now), resetTime(at, now, locale));
 }
 
+/**
+ * The three steps a limit's colour has (`--level-*` in app.css): well within, getting close, nearly
+ * spent or over. Null where its last reading says nothing certain about now: no colour then.
+ */
+export type Level = 'ok' | 'near' | 'spent';
+
+const LEVELS: Record<LimitStateName, Level | null> = {
+  fine: 'ok',
+  reset: 'ok',
+  ahead: 'near',
+  nearly: 'spent',
+  spent: 'spent',
+  old: null,
+  never: null,
+};
+
 /** A window as its card shows it. */
 export interface LimitRow {
   key: string;
+  kind: PlanLimitWindow['kind'];
   label: string;
   percent: number;
   tone: PlanLimitSeverity;
+  /** The step its meter is coloured by: the state the window would give its card alone. */
+  level: Level | null;
   reset: string | null;
   /** Where an even use would stand on the bar, percent; null when not known. */
   even: number | null;
@@ -190,14 +210,17 @@ const MARK_FROM = 50;
  */
 export function limitsMark(
   r: PlanLimitsResponse | undefined,
-): { percent: number; tone: PlanLimitSeverity; text: string } | null {
+): { percent: number; tone: PlanLimitSeverity; level: Level; text: string } | null {
   if (!r || r.reason === 'off') return null;
   const windows = r.accounts?.find((a) => a.active)?.windows ?? r.limits?.windows ?? [];
   const lines = new Map(windows.map((w) => [windowLabel(w), forecastLine(w, r.now)]));
   const near = limitsSummary(r);
   const text = (label: string, summary: string) =>
     [summary, lines.get(label)].filter(Boolean).join('. ');
-  if (near) return { percent: near.percent, tone: near.tone, text: text(near.label, near.text) };
+  if (near) {
+    const { percent, tone } = near;
+    return { percent, tone, level: 'spent', text: text(near.label, near.text) };
+  }
   const early = windows
     .filter((w) => w.forecast?.says === 'runs-out' && w.usedPercent >= MARK_FROM)
     .filter((w) => !hasReset(w, r.now))
@@ -205,7 +228,12 @@ export function limitsMark(
   if (!early) return null;
   const percent = Math.round(early.usedPercent);
   const label = windowLabel(early);
-  return { percent, tone: 'warning', text: text(label, USAGE.limits.summary(label, percent)) };
+  return {
+    percent,
+    tone: 'warning',
+    level: 'near',
+    text: text(label, USAGE.limits.summary(label, percent)),
+  };
 }
 
 // ------------------------------------------------------------ several accounts
@@ -239,7 +267,7 @@ export const accountName = (a: Pick<PlanLimitsAccount, 'label'>): string =>
  * since it was read", never its old share (the server says so too; the page's clock moves on).
  */
 export function accountRows(
-  a: Pick<PlanLimitsAccount, 'windows'>,
+  a: Pick<PlanLimitsAccount, 'windows'> & Partial<Pick<PlanLimitsAccount, 'readAt'>>,
   warnAt: number,
   now: number,
   locale?: string,
@@ -247,11 +275,14 @@ export function accountRows(
   return a.windows.map((w) => {
     const reset = hasReset(w, now);
     const shown = { usedPercent: usedNow(w, now), severity: reset ? null : (w.severity ?? null) };
+    const state = limitStateOf({ readAt: a.readAt ?? now, windows: [w] }, { warnAt, now });
     return {
       key: w.key,
+      kind: w.kind,
       label: windowLabel(w),
       percent: Math.round(shown.usedPercent),
       tone: toneOf(shown, warnAt),
+      level: LEVELS[state.name],
       reset: resetText(w.resetsAt, now, locale),
       even: w.forecast && !reset ? Math.round(w.forecast.even) : null,
       forecast: forecastLine(w, now, locale),
@@ -276,6 +307,8 @@ export interface Subscription {
   why: string | null;
   shape: Shape;
   tone: PlanLimitSeverity;
+  /** The step its word and mark are coloured by. */
+  level: Level | null;
   rows: LimitRow[];
   /** How much of its fullest window is used, percent: the one with the most room is named first. */
   used: number;
@@ -313,6 +346,7 @@ function stateShown(state: LimitState, now: number, locale?: string) {
     why: why ? capital(why) : null,
     shape: SHAPES[state.name],
     tone: TONES[state.name] ?? ('normal' as const),
+    level: LEVELS[state.name],
   };
 }
 
@@ -356,6 +390,33 @@ export function subscriptionsOf(r: PlanLimitsResponse, locale?: string): Subscri
       forgettable: false,
     })),
   ];
+}
+
+/** The windows a subscription is judged by, as its meters in a line show them: the week last. */
+export const mainRows = (s: Pick<Subscription, 'rows'>): LimitRow[] =>
+  (['five-hour', 'weekly'] as const).flatMap((kind) => s.rows.find((r) => r.kind === kind) ?? []);
+
+/**
+ * Which subscription Claude Code uses and how it stands, first on the screen whatever the others
+ * do: "Claude Code uses ad…@example.com", "Fine: 5-hour window 42%, week 31%". Null while that is
+ * not known.
+ */
+export function activeLine(
+  r: PlanLimitsResponse,
+  locale?: string,
+): { of: Subscription; title: string; stands: string } | null {
+  const of = subscriptionsOf(r, locale).find((s) => s.active !== null);
+  if (!of) return null;
+  const words = USAGE.limits.inUse;
+  const now = activeNow(r.activeReadAt ?? r.limits?.readAt, r.now);
+  const shares = mainRows(of).map((row) =>
+    row.kind === 'five-hour' ? words.fiveHour(row.percent) : words.week(row.percent),
+  );
+  return {
+    of,
+    title: now ? words.now(of.name) : words.before(of.name),
+    stands: shares.length > 0 ? `${of.word}: ${shares.join(', ')}` : of.word,
+  };
 }
 
 /**

@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import type { SessionSpendResponse, SpendTotals } from '@shared/types';
+import { USAGE } from './glossary-usage';
 import { parseUsageSearch } from './route-search';
 import { stateGroups } from './session-state';
 import {
   barsOf,
   changeOf,
   driversOf,
+  figure,
   heavyLabel,
   heavyText,
   money,
@@ -13,6 +15,7 @@ import {
   noticeOf,
   rangeOf,
   tokensShort,
+  unpricedModels,
   usageBrief,
   usageSessionName,
 } from './usage-history';
@@ -91,6 +94,9 @@ describe('comparisons', () => {
     expect(changeOf(5, 10)).toMatchObject({ direction: 'down', text: '50% less' });
     expect(changeOf(10.2, 10)).toMatchObject({ direction: 'same', text: 'about the same' });
     expect(changeOf(3, 0)).toMatchObject({ direction: 'new', ratio: null, text: 'nothing before' });
+    // Past ten times, hundreds of percent say nothing.
+    expect(changeOf(109, 10)).toMatchObject({ direction: 'up', text: '990% more' });
+    expect(changeOf(905, 10)).toMatchObject({ direction: 'up', text: '89x more' });
   });
 
   test('nothing against nothing is no comparison', () => {
@@ -306,6 +312,40 @@ describe('the heavy-use mark and notice', () => {
     expect(context).toMatchObject({ key: 'context', aside: '6x usual', items: brief.items });
     expect(stateGroups(state, { now: 1, cut: false })).toEqual([]);
     expect(usageBrief(spend(null), false).items[0]?.value).toBe('0 tokens');
+  });
+});
+
+describe('a model without a price', () => {
+  const unknown = totals(0, { output: 9000, unpriced: 9000 });
+  const group = (key: string, total: SpendTotals) => ({ key, label: null, total, sessions: 1 });
+
+  test('a figure says that no price is known, never $0.00', () => {
+    expect(figure(unknown, true)).toBe('no price known');
+    expect(figure(unknown, false)).toBe('9 k tokens');
+    // A part of it is known: the figure is that part, and the line under it names the rest.
+    expect(figure(totals(3, { unpriced: 10 }), true)).toBe('$3.00');
+    expect(figure(totals(0), true)).toBe('$0.00');
+    const one = { total: unknown, main: unknown, agents: [], heavy: null };
+    expect(usageBrief(one as unknown as SessionSpendResponse, true).items[0]?.value).toBe(
+      'no price known · 9 k tokens',
+    );
+  });
+
+  test('the line names the models, the one with the most tokens first', () => {
+    const few = totals(0, { output: 20, unpriced: 20 });
+    const groups = [
+      group('claude-opus-5-5', totals(4)),
+      group('claude-3-5-haiku-20241022', few),
+      group('claude-opus-9', unknown),
+    ];
+    expect(unpricedModels(groups)).toEqual(['Opus 9', 'Haiku 3.5']);
+    expect(unpricedModels(groups.slice(0, 1))).toEqual([]);
+    expect(USAGE.noPriceFor(['Opus 9'])).toBe(
+      'No price known for Opus 9: its cost is not counted.',
+    );
+    expect(USAGE.noPriceFor(['Opus 9', 'Haiku 3.5', 'my-model'])).toBe(
+      'No price known for Opus 9, Haiku 3.5 and my-model: their cost is not counted.',
+    );
   });
 });
 
