@@ -11,6 +11,7 @@ import { StateShape } from '@/components/state-shape';
 import { cardTint } from '@/features/terminal/session-card';
 import { loadMapPreview } from '@/lazy';
 import { MAP } from '@/lib/glossary-map';
+import { withoutState } from '@/lib/map/phone';
 import { type MapNode, relationsInWords, type Scene } from '@/lib/map/scene';
 import { kindOffer } from '@/lib/session-kind';
 import { shortAgo } from '@/lib/terminal-list';
@@ -183,7 +184,8 @@ export const MapCard = memo(function MapCard({
           : { WebkitLineClamp: Math.max(2, Math.floor((high - (roomy ? 58 : 76)) / 16)) }
       }
     >
-      {said.text}
+      {/* Its mark says that it waits or works: these are for what it asks or does. */}
+      {withoutState(said.text, node.word) || said.text}
     </p>
   );
   return (
@@ -289,8 +291,10 @@ export const MapCard = memo(function MapCard({
             '-mx-2 shrink-0 cursor-text rounded-md px-2 text-left text-muted-foreground text-xs hover:bg-fill',
             // Its words on the card's last line, where the others have them.
             chosen && !picking ? 'flex h-(--map-box,2rem) items-end' : '-my-1 h-6',
-            (chosen || picking) && 'invisible',
-            // In a hand the box is away, and the card as the others are.
+            // While the pointer is on the card, as its buttons: on each of them it was noise. In a
+            // hand the box is away, and the line is back.
+            'invisible',
+            !picking && !chosen && 'group-hover/map:visible',
             !picking && 'group-data-[map-held=node]/map:visible',
           )}
         >

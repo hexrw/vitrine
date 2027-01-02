@@ -1,4 +1,4 @@
-// What the Map's bar says and does (map-page.tsx): how many run and wait, or how many are chosen for
+// What the Map's bar says and does (map-page.tsx): how many work and wait, or how many are chosen for
 // one message; the search, the zoom, Fit, and Show with the lines, Tidy up and the way to the list. A phone's
 // bar holds the half of it: what waits as its mark and a number, each button as its icon, and
 // while several are chosen nothing but what is done with them.
@@ -73,7 +73,7 @@ export function MapCount({
       {/* On a narrow bar what waits is what one needs to see. */}
       {!phone && (
         <span className={cn(scene.waiting > 0 && '@max-md/pane:hidden')}>
-          {MAP.running(scene.running)}
+          {MAP.working(scene.working)}
         </span>
       )}
       {scene.waiting > 0 && (

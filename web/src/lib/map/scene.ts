@@ -101,8 +101,8 @@ export interface Scene {
   /** The cells behind them, and the regions whole: what arranging works on (arrange.ts). */
   places: MapPlaces;
   bounds: Rect | null;
-  /** How many run, and how many wait for the person. */
-  running: number;
+  /** How many work, and how many wait for the person. */
+  working: number;
   waiting: number;
 }
 
@@ -257,7 +257,7 @@ export function sceneOf({ list, computers, map, now }: SceneFrom): Scene {
     places: { regions: placed.regions, nodes: placed.nodes },
     lines: [...startedLines(node, map?.starters ?? {}), ...fileLines(nodes)],
     bounds: boundsOf(regions.map((r) => r.rect)),
-    running: nodes.filter((n) => !n.faint && n.shape !== 'failed').length,
+    working: nodes.filter((n) => n.shape === 'working').length,
     waiting: nodes.filter((n) => n.waits).length,
   };
 }

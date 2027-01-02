@@ -1,7 +1,7 @@
 // The map's colours for its canvas, which knows no CSS variable: each is read once from the tokens
 // in styles/app.css through an element of the page, and again when the theme or the contrast
 // changes. A tile's colour is its session's own, as on its card, a little stronger: it is all that a
-// tile shows besides its state.
+// tile shows besides its state, which it must not outshine.
 import { ICON_COLORS } from '@shared/icons';
 
 export interface Paint {
@@ -74,7 +74,7 @@ export function readPaint(at: HTMLElement): Paint {
     // The colour alone of what the app's floating things cast.
     shadow: /^rgba?\([^)]*\)/.exec(style.boxShadow)?.[0] ?? 'transparent',
     icon: each((name) => `var(--icon-${name})`),
-    tile: each((name) => `color-mix(in srgb, var(--icon-${name}) 24%, var(--session-card))`),
+    tile: each((name) => `color-mix(in srgb, var(--icon-${name}) 12%, var(--session-card))`),
     tint: each(
       (name) =>
         `color-mix(in srgb, var(--icon-${name}) var(--session-tint-rest), var(--session-card))`,

@@ -19,7 +19,8 @@ const SMALL = {
   '--text-xs': '0.6875rem',
   '--prose-code': '0.6875rem',
   '--chat-leading': '1.0625rem',
-  '--chat-gutter': '1rem',
+  // What is said begins under the card's title, as what it asks does.
+  '--chat-gutter': 'calc(var(--session-icon) + 0.375rem)',
 } as CSSProperties;
 
 /** What Claude did is quieter here than what it says. */

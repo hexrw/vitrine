@@ -16,13 +16,13 @@ To find one session on it, open its menu in the Sessions list and choose **Open 
 
 ## Look around
 
-- From far each session is a tile in its icon's colour. An orange diamond waits for you, and the arrows in the corner count those that wait beyond the window's edges.
+- From far each session is a tile in its icon's colour. An orange diamond and an orange edge say that it waits for you.
 - Closer each is a card with its title and what it asks or does. From near you see what it is doing right now.
 - Move with two fingers or by dragging. Zoom with a pinch or the mouse wheel. **Fit** shows the whole map again.
 - Click a session to choose it, click it twice to go to it, and once more twice to open it. Back brings you to where you were.
 - A right click opens the same menu as in the Sessions list.
 - Click a team's or a project's name to fill the window with it.
-- While the window shows only a part, a small map in the corner shows where you are. Press in it to go there, or drag its frame.
+- While the window shows only a part, a small map in the corner shows where you are, with an orange dot for each that waits. Press in it to go there, or drag its frame. In a narrow window arrows count those that wait beyond its edges instead, and a press goes to the nearest.
 
 ## Arrange it
 
@@ -91,7 +91,7 @@ The number of sessions that need you, in the bar, goes to the next one at each p
 
 Tap **More**, then **Map**. It opens on the team or project that needs you, or else on the one that did something last. Move it with one finger, zoom with two; **Fit** shows everything.
 
-- Tap a session: a sheet shows its chat or its terminal as it goes on, with the message box, **Open** and, when it asks you something, **Answer…**. Swipe the sheet down to close it, or press the three dots at its top for the session's menu.
+- Tap a session: a sheet shows its chat or its terminal as it goes on, with the message box, **Open session** and, when it asks you something, **Answer…**. Swipe the sheet down to close it, or press the three dots at its top for the session's menu.
 - While everything shows, the tiles are too small for a finger: a tap goes to that team or project first.
 - Hold a session for a moment to open its menu.
 

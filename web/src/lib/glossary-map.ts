@@ -17,7 +17,7 @@ function names(files: readonly string[], all: number): string {
 
 export const MAP = {
   region: { team: 'Team', project: 'Project', computer: 'Computer' },
-  running: (n: number) => `${n} running`,
+  working: (n: number) => (n === 0 ? 'None working' : `${n} working`),
   waiting: (n: number) => TERMINAL.needCount(n),
   nextWaiting: 'Go to the next one (W)',
 
@@ -71,6 +71,8 @@ export const MAP = {
   },
 
   open: 'Open',
+  /** On a phone's sheet, where no title stands beside the button. */
+  openSession: 'Open session',
   /** From near: what a card shows, and the line that becomes the message box. */
   toChat: 'Show the chat',
   toTerminal: 'Show the terminal',

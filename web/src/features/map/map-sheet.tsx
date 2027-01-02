@@ -226,7 +226,7 @@ export default function MapSheet({
             {requests && !request && (
               <div className="flex shrink-0 gap-2 px-4">
                 <Button className={WIDE} onClick={onOpen}>
-                  {MAP.open}
+                  {MAP.openSession}
                 </Button>
               </div>
             )}
@@ -260,7 +260,7 @@ export default function MapSheet({
             {session && (takes || writing) && (
               <section
                 aria-label={MAP.messageTo(node.title)}
-                className="shrink-0 px-3"
+                className="shrink-0 px-4"
                 onFocus={() => setWriting(true)}
                 onBlur={(event) => {
                   if (!event.currentTarget.contains(event.relatedTarget)) setWriting(false);
@@ -278,7 +278,7 @@ export default function MapSheet({
                     className={WIDE}
                     onClick={onOpen}
                   >
-                    {MAP.open}
+                    {MAP.openSession}
                     {node.linked && <ArrowUpRight aria-hidden="true" />}
                   </Button>
                 )}

@@ -5,6 +5,8 @@ import type { Point, Size } from '../zoom';
 
 /** About as wide as it is high, like the map, which the layout lets grow to both sides alike. */
 export const SMALL_MAP = { width: 136, height: 120 } as const;
+/** In a window narrower than this it would hide too much of the map itself. */
+export const SMALL_FROM = 640;
 const PAD = 6;
 /** So far from the window's corner it stands, and its own edge, in px (map-minimap.tsx). */
 const FROM_CORNER = 8;
