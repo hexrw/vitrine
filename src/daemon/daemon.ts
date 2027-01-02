@@ -71,6 +71,7 @@ import {
   startDefaults,
   startOptionsRecord,
 } from '../shared/start-options.ts';
+import { typedWords } from '../shared/typed-words.ts';
 import type {
   HostedBacking,
   HostedSession,
@@ -1172,7 +1173,9 @@ export class SessionDaemon {
     return typed;
   }
 
-  async #type(id: string, text: string, force: boolean): Promise<HostedSession> {
+  async #type(id: string, prompt: string, force: boolean): Promise<HostedSession> {
+    const text = typedWords(prompt);
+    if (!text.trim()) throw new HostedError('the prompt is empty');
     let row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
     if (row.state !== 'running') {
@@ -1196,7 +1199,7 @@ export class SessionDaemon {
     }
     const multiline = text.includes('\n');
     if (multiline && term.bracketedPaste) term.write(`\x1b[200~${text}\x1b[201~`);
-    else term.write(multiline ? text.replace(/\r?\n/g, ' ') : text);
+    else term.write(text.replace(/[\n\t]/g, ' '));
     await Bun.sleep(Math.min(1500, 150 + Math.floor(text.length / 50)));
     updateHosted(this.db, id, { promptedAt: Date.now() });
     term.write('\r');
