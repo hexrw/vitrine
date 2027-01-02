@@ -76,7 +76,7 @@ type Settings = Record<string, unknown> & {
 const parsed = (text: string) => JSON.parse(text) as Settings;
 
 describe('the text edits', () => {
-  test('adds the four hooks and keeps everything else, in place', () => {
+  test('adds the hooks and keeps everything else, in place', () => {
     const out = installHooks(USERS, BIN);
     const s = parsed(out);
     expect(s.model).toBe('opus');
@@ -137,6 +137,7 @@ describe('the text edits', () => {
     );
     expect(installedHooks(out)).toEqual([
       'SessionStart',
+      'SubagentStart',
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
@@ -502,6 +503,7 @@ describe('the heavy slot’s hooks', () => {
     const on = installHooks(MINE, BIN, { slot: true });
     expect(installedHooks(on)).toEqual([
       'SessionStart',
+      'SubagentStart',
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
@@ -523,6 +525,7 @@ describe('the heavy slot’s hooks', () => {
     const off = installHooks(on, BIN);
     expect(installedHooks(off)).toEqual([
       'SessionStart',
+      'SubagentStart',
       'UserPromptSubmit',
       'PostToolUse',
       'PostToolUseFailure',
@@ -551,7 +554,7 @@ describe('vitrine hooks', () => {
     expect(readFileSync(`${settings}.vitrine-backup`, 'utf8')).toBe(USERS);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect((await cli.run(['hooks', 'show'])).out).toBe(
-      `installed in ${settings}: SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PreCompact, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
+      `installed in ${settings}: SessionStart, SubagentStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PreCompact, Stop, PreToolUse, MessageDisplay (chat), PermissionRequest (chat)\n`,
     );
     expect((await hooks('install')).out).toBe(`unchanged: ${settings}\n`);
     // Uninstalling also removes the copy the install made.
@@ -571,7 +574,7 @@ describe('vitrine hooks', () => {
     );
     expect(existsSync(fresh)).toBe(false);
     await cli.run(['hooks', 'install', '--settings', fresh, '--bin', BIN]);
-    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(7);
+    expect(installedHooks(readFileSync(fresh, 'utf8'))).toHaveLength(8);
     await cli.run(['hooks', 'uninstall', '--settings', fresh]);
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
   });
@@ -612,7 +615,7 @@ describe('vitrine hooks', () => {
     symlinkSync(real, link);
     await cli.run(['hooks', 'install', '--settings', link, '--bin', BIN]);
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(7);
+    expect(installedHooks(readFileSync(real, 'utf8'))).toHaveLength(8);
   });
 
   test('a broken file is left alone and the command says why', async () => {
