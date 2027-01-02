@@ -27,7 +27,7 @@ export function LateTerminal({ ref, ...props }: TerminalViewProps): ReactNode {
   useEffect(() => {
     askedRef.current = false;
   }, [props.sessionId]);
-  useImperativeHandle(ref, () => {
+  useImperativeHandle(ref, (): TerminalViewHandle => {
     /** Asked for before the terminal is here: it takes the focus once it has attached. */
     const later = () => {
       askedRef.current = true;
