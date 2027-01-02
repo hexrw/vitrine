@@ -33,8 +33,14 @@ export async function choosePage(page: Page, name: string): Promise<Locator> {
     .getByRole('link', { name, exact: true })
     .and(page.locator('[data-column-icon]'));
   if ((await onRail.count()) > 0) {
-    await onRail.click();
-    return onRail;
+    try {
+      await onRail.click({ timeout: 2000 });
+      return onRail;
+    } catch (error) {
+      // The rail's foot (the slot, the load) comes a moment after its icons and may take the room
+      // of the last ones, which are in More then. An icon that stands and takes no click is a fault.
+      if ((await onRail.count()) > 0) throw error;
+    }
   }
   await (await openMore(page)).getByRole('link', { name: new RegExp(`^${name}`) }).click();
   return column(page).getByRole('button', { name: 'More pages', exact: true });
