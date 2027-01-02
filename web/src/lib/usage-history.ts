@@ -45,7 +45,11 @@ export function changeOf(now: number, before: number): Change | null {
   if (Math.abs(ratio) < 0.03) return { ratio, direction: 'same', text: USAGE.same };
   const pct = Math.round(Math.abs(ratio) * 100);
   return ratio > 0
-    ? { ratio, direction: 'up', text: USAGE.more(pct) }
+    ? {
+        ratio,
+        direction: 'up',
+        text: pct < 1000 ? USAGE.more(pct) : USAGE.times(Math.floor(pct / 100)),
+      }
     : { ratio, direction: 'down', text: USAGE.less(pct) };
 }
 

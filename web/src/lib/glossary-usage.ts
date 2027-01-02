@@ -22,6 +22,8 @@ export const USAGE = {
   workNote: 'Working time, sessions and subagents added up',
   vsBefore: (days: number) => (days === 1 ? 'than the day before' : `than the ${days} days before`),
   more: (pct: number) => `${pct}% more`,
+  /** From ten times on, where a percent would have four figures. */
+  times: (n: number) => `${n}x more`,
   less: (pct: number) => `${pct}% less`,
   same: 'about the same',
   nothingBefore: 'nothing before',
@@ -200,7 +202,7 @@ export const USAGE = {
     /** The mark on a window's bar. */
     even: (pct: number) => `an even use would stand at ${pct}%`,
     /** What the mark is, said once over the cards. */
-    evenKey: 'where an even use would stand now',
+    evenKey: 'Where an even use would stand now',
     /** Over everything: the subscription Claude Code is logged in as, and how it stands. */
     inUse: {
       now: (name: string) => `Claude Code uses ${name}`,

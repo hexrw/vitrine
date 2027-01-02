@@ -13,7 +13,6 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { settingsQuery, usageHistoryQuery } from '@/api/queries';
 import { DatePicker } from '@/components/date-picker';
-import { EmptyLine } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { GROUP, GROUP_HEADING, PAGE_ROW } from '@/components/page-group';
@@ -60,6 +59,9 @@ const NOTHING = 'card px-3 py-2.5 text-muted-foreground text-sm';
 /** A figure at a line's right edge. */
 const FIGURE = 'shrink-0 text-right font-semibold tabular-nums';
 
+/** A session's or a subagent's line; two lines of words where it is narrow. */
+const SPEND_ROW = 'gap-2 @max-[36rem]:py-1.5';
+
 /** Two blocks side by side where the page is wide enough for both, else one under the other. */
 const TWO = 'grid items-start gap-x-4 gap-y-3 @min-[60rem]/usage:grid-cols-2';
 
@@ -70,6 +72,34 @@ const longDay = (day: string) =>
 function useShowCost(): boolean {
   return (
     useQuery({ ...settingsQuery, select: (r) => r.settings.usageShowCost ?? true }).data ?? true
+  );
+}
+
+/** Before anything was used: the chart's own frame, its lines and its days, and what comes there. */
+function EmptyChart({ from, to }: { from: string; to: string }) {
+  return (
+    <div className="card p-3 @min-[40rem]/usage:p-4">
+      <div className="relative grid h-44 place-items-center border-b px-3">
+        {[0, 1, 2].map((i) => (
+          <span
+            key={i}
+            aria-hidden="true"
+            className="absolute inset-x-0 border-t opacity-60"
+            style={{ top: `${i * 33.3}%` }}
+          />
+        ))}
+        <p className="relative bg-card px-3 text-balance text-center text-muted-foreground text-sm">
+          {USAGE.nothingYet}
+        </p>
+      </div>
+      <p
+        aria-hidden="true"
+        className="flex justify-between pt-2 text-muted-foreground text-xs tabular-nums"
+      >
+        <span>{from}</span>
+        <span>{to}</span>
+      </p>
+    </div>
   );
 }
 
@@ -209,18 +239,20 @@ function SpendLine({
   const parts = (
     <>
       <Key ink={ink} />
-      <span className="min-w-0 truncate" data-removed-session={removed}>
-        {name}
-      </span>
-      {after && (
-        // Where there is no room for it whole, the name has the line: a letter of it says nothing.
-        <span className="min-w-0 shrink-[4] truncate text-muted-foreground text-xs @max-[26rem]:hidden">
-          {after}
+      {/* Side by side, or where it belongs under the name where both would be cut. */}
+      <span className="flex min-w-0 flex-1 flex-col @min-[36rem]:flex-row @min-[36rem]:items-baseline @min-[36rem]:gap-2">
+        <span className="min-w-0 truncate" data-removed-session={removed}>
+          {name}
         </span>
-      )}
-      <span className="ml-auto flex shrink-0 items-center gap-3 @max-[26rem]:[&>.fact]:hidden">
+        {after && (
+          <span className="min-w-0 truncate text-muted-foreground text-xs @min-[36rem]:max-w-[40%] @min-[36rem]:shrink-0">
+            {after}
+          </span>
+        )}
+      </span>
+      <span className="flex shrink-0 items-center gap-3 @max-[26rem]:[&>.fact]:hidden">
         {children}
-        <ShareBar share={share} ink={ink} className="w-20 @max-[34rem]:hidden" />
+        <ShareBar share={share} ink={ink} className="w-20 @min-[38rem]:w-24 @max-[30rem]:hidden" />
         <span className={cn(FIGURE, 'min-w-14')}>{figure}</span>
       </span>
     </>
@@ -228,7 +260,7 @@ function SpendLine({
   if (!session) {
     return (
       <span
-        className={cn(PAGE_ROW, 'gap-2 text-muted-foreground hover:bg-transparent')}
+        className={cn(PAGE_ROW, SPEND_ROW, 'text-muted-foreground hover:bg-transparent')}
         title={USAGE.removedNote}
       >
         {parts}
@@ -240,7 +272,7 @@ function SpendLine({
       from="/usage"
       to="/usage"
       search={(prev) => ({ ...prev, session })}
-      className={cn(PAGE_ROW, 'gap-2')}
+      className={cn(PAGE_ROW, SPEND_ROW)}
     >
       {parts}
     </Link>
@@ -450,7 +482,10 @@ export function UsagePage() {
             </div>
           )
         ) : data.nothingYet ? (
-          <EmptyLine>{USAGE.nothingYet}</EmptyLine>
+          <EmptyChart
+            from={range.days > 1 ? shortDay(range.from) : ''}
+            to={range.to === today ? USAGE.today : shortDay(range.to)}
+          />
         ) : (
           <>
             <ReportCard
@@ -485,7 +520,7 @@ export function UsagePage() {
               {cost && <Drivers data={data} />}
               <CalendarCard data={data} cost={cost} format={format} />
             </div>
-            <div className="grid max-w-3xl gap-1 px-3 text-muted-foreground text-xs">
+            <div className="grid max-w-3xl gap-1 text-pretty px-3 text-muted-foreground text-xs">
               {cost ? <p>{USAGE.listPriceNote(data.prices.checked)}</p> : <p>{USAGE.tokensOnly}</p>}
               {range.from < data.sessionsFrom && <p>{USAGE.keptFrom(data.sessionsFrom)}</p>}
               {data.total.unpriced > 0 && cost && (

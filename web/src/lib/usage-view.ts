@@ -151,3 +151,12 @@ export function calendarOf(
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
   return { weeks, most };
 }
+
+/** The chart's axis: round steps from nothing to just past the most, four of them at the most. */
+export function ticksUpTo(most: number): number[] {
+  if (!(most > 0)) return [0];
+  const rough = most / 4;
+  const unit = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5].map((n) => n * unit).find((s) => s >= rough) ?? 10 * unit;
+  return Array.from({ length: Math.ceil(most / step) + 1 }, (_, i) => i * step);
+}

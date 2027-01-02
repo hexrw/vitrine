@@ -32,7 +32,7 @@ When two windows disagree, the worse one counts, and the line under the word nam
 
 ## When a limit runs out
 
-The mark on each bar shows where an even use would stand by now: a bar past its mark runs ahead, and the part past it is darker. Under it stands what the window comes to at this rate: "At this rate spent at 14:20, 50 min before it resets", or that it lasts to the reset. For the week it also says how many points you are ahead of or behind an even pace. Nothing is said early in a window, or from a reading more than an hour old (a day for the week).
+The mark on each bar shows where an even use would stand by now: a bar past its mark runs ahead, and the part past it is striped. Under it stands what the window comes to at this rate: "At this rate spent at 14:20, 50 min before it resets", or that it lasts to the reset. For the week it also says how many points you are ahead of or behind an even pace. Nothing is said early in a window, or from a reading more than an hour old (a day for the week).
 
 With more than one subscription, a line under the cards says the same for all of them together. The percent in the sidebar shows the percent once a window is near its limit, or once half of it is used and it runs out before its reset.
 

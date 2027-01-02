@@ -61,14 +61,14 @@ export function CalendarCard({
           'outline-none ring-foreground/50 hover:ring-2 focus-visible:ring-2 focus-visible:ring-ring',
           month
             ? 'grid h-9 place-items-center rounded-md text-xs tabular-nums no-underline phone:h-11'
-            : 'size-3.5 rounded-[3px]',
+            : 'h-4 w-full rounded-[4px]',
         )}
         style={ground(d.step)}
       >
         {month && Number(d.day.slice(8))}
       </Link>
     ) : (
-      <span key={`none-${i}`} className={month ? 'h-9 phone:h-11' : 'size-3.5'} />
+      <span key={`none-${i}`} className={month ? 'h-9 phone:h-11' : 'h-4'} />
     );
   return (
     <section aria-labelledby="usage-calendar" className="card min-w-0 p-3 @min-[40rem]/usage:p-4">
@@ -86,10 +86,17 @@ export function CalendarCard({
         </div>
       ) : (
         <div ref={strip} className="mt-3 overflow-x-auto p-0.5">
-          <div className="flex w-max gap-[3px]">
+          {/* As wide as the card; a year's weeks keep a width to press, and scroll. */}
+          <div
+            className="grid w-full min-w-max gap-[3px]"
+            style={{ gridTemplateColumns: `repeat(${weeks}, minmax(0.875rem, 1fr))` }}
+          >
             {calendar.weeks.map((week, i) => {
               const first = week.find((d) => d !== null);
-              const begins = week.find((d) => d?.day.endsWith('-01')) ?? (i === 0 ? first : null);
+              // The first month's name only where the next one's leaves it the room.
+              const next = calendar.weeks[1]?.some((d) => d?.day.endsWith('-01'));
+              const begins =
+                week.find((d) => d?.day.endsWith('-01')) ?? (i === 0 && !next ? first : null);
               return (
                 <div key={first?.day} className="relative grid gap-[3px] pt-5">
                   {begins && (

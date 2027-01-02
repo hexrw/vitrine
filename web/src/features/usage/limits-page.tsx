@@ -174,21 +174,19 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
             ))}
           </div>
         )}
-        {overview && (
-          <p
-            data-limits-overview=""
-            className={
-              active || usable.length > 0
-                ? 'text-muted-foreground text-sm'
-                : 'font-semibold text-base'
-            }
-          >
-            {overview}
-          </p>
-        )}
         {missing && <p className="text-sm">{missing}</p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs">
-          {asked && <p id="limits-asked">{asked}</p>}
+          {overview && (
+            <p
+              data-limits-overview=""
+              className={cn(
+                'first-letter:uppercase',
+                !active && usable.length === 0 && 'font-semibold text-base text-foreground',
+              )}
+            >
+              {overview}
+            </p>
+          )}
           {marked && (
             <p data-limits-key="" className="flex items-center gap-1.5">
               <span aria-hidden="true" className="h-3.5 w-[3px] rounded-full bg-foreground" />
@@ -212,21 +210,24 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
           {held}
         </p>
       )}
-      <p className={cn(GROUP_NOTE, 'max-w-3xl break-words')} data-limits-from="">
-        {from && `${from} `}
-        <Link to="/settings" search={SETTINGS_SEARCH} data-touch="" className="text-link">
-          {words.from.settings}
-        </Link>
-        {'\u00a0·\u00a0'}
-        <Link
-          to="/guide"
-          search={{ page: 'usage/plan-limits' }}
-          data-touch=""
-          className="whitespace-nowrap text-link"
-        >
-          {words.from.guide}
-        </Link>
-      </p>
+      <div className={cn(GROUP_NOTE, 'grid max-w-3xl gap-1 text-pretty break-words')}>
+        {asked && <p id="limits-asked">{asked}</p>}
+        <p data-limits-from="">
+          {from && `${from} `}
+          <Link to="/settings" search={SETTINGS_SEARCH} data-touch="" className="text-link">
+            {words.from.settings}
+          </Link>
+          {'\u00a0·\u00a0'}
+          <Link
+            to="/guide"
+            search={{ page: 'usage/plan-limits' }}
+            data-touch=""
+            className="whitespace-nowrap text-link"
+          >
+            {words.from.guide}
+          </Link>
+        </p>
+      </div>
     </div>
   );
 }
@@ -258,9 +259,22 @@ function Cards({
   };
   return (
     <>
-      <ul className="grid gap-3 @min-[44rem]/limits:grid-cols-2 @min-[44rem]/limits:gap-4">
+      <ul
+        className={cn(
+          'grid gap-3 @min-[38rem]/limits:grid-cols-2 @min-[56rem]/limits:gap-4',
+          all.length % 3 === 0 && '@min-[60rem]/limits:grid-cols-3',
+        )}
+      >
         {all.map((s) => (
-          <li key={s.key} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
+          <li
+            key={s.key}
+            className={cn(
+              'grid min-w-0 grid-cols-[minmax(0,1fr)]',
+              // No hole beside an odd last card: it takes the row, its windows side by side.
+              '@min-[38rem]/limits:last:odd:col-span-2',
+              all.length % 3 === 0 && '@min-[60rem]/limits:last:odd:col-span-1',
+            )}
+          >
             <Card
               of={s}
               ink={ink(s.key)}
@@ -302,7 +316,7 @@ function Badge({ name, ink }: { name: string; ink: string }) {
   return (
     <span
       aria-hidden="true"
-      className="grid size-8 shrink-0 place-items-center rounded-lg font-semibold text-base"
+      className="row-span-2 grid size-10 place-items-center rounded-[10px] font-semibold text-lg"
       style={{
         background: `color-mix(in oklab, ${ink} 20%, var(--card))`,
         // The letter in the page's ink with a part of the colour: it holds on its own wash.
@@ -329,6 +343,8 @@ function Card({
   const id = useId();
   const main = s.rows.filter((r) => r.kind !== 'weekly-model');
   const models = s.rows.filter((r) => r.kind === 'weekly-model');
+  // A window's own line says what is the matter with it: said over the bars only where none does.
+  const said = s.level !== null && main.some((r) => r.key === s.state.window?.key);
   return (
     <section
       aria-labelledby={id}
@@ -336,27 +352,40 @@ function Card({
       data-active={s.active ? 'true' : undefined}
       data-state={s.state.name}
       // Two side by side are of one height, each with its source at the foot.
-      className="card flex flex-col gap-3 p-3 @min-[44rem]/limits:p-4"
+      className="card @container/card flex flex-col gap-3 p-3 @min-[56rem]/limits:p-4"
       // The one in use wears its own colour.
       style={s.active ? { borderColor: ink, boxShadow: `inset 0 0 0 1px ${ink}` } : undefined}
     >
-      <div className="flex min-w-0 items-center gap-2.5">
+      {/* The name has the whole line: its state stands under it, beside its plan. */}
+      <div className="mb-1 grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5">
         <Badge name={s.name} ink={ink} />
-        <div className="grid min-w-0">
-          <h2 id={id} className="min-w-0 truncate font-semibold text-sm" title={s.name}>
-            {s.name}
-          </h2>
-          <p className="truncate text-muted-foreground text-xs">
-            {[s.plan, s.active].filter(Boolean).join(' · ')}
-          </p>
-        </div>
-        <LevelWord data-limit-state="" level={s.level} shape={s.shape} className="ml-auto">
+        <h2
+          id={id}
+          className="col-span-2 min-w-0 truncate font-semibold text-sm @min-[28rem]/card:col-span-1"
+          title={s.name}
+        >
+          {s.name}
+        </h2>
+        <p className="truncate text-muted-foreground text-xs">
+          {[s.plan, s.active].filter(Boolean).join(' · ')}
+        </p>
+        <LevelWord
+          data-limit-state=""
+          level={s.level}
+          shape={s.shape}
+          className="@min-[28rem]/card:col-start-3 @min-[28rem]/card:row-span-2 @min-[28rem]/card:row-start-1"
+        >
           {s.word}
         </LevelWord>
       </div>
-      {s.why && <p className="text-muted-foreground text-sm">{s.why}</p>}
+      {s.why && !said && <p className="text-muted-foreground text-sm">{s.why}</p>}
       {main.length > 0 && (
-        <ul className="grid gap-3">
+        <ul
+          className={cn(
+            'grid gap-3',
+            main.length > 1 && '@min-[36rem]/card:grid-cols-2 @min-[36rem]/card:gap-x-8',
+          )}
+        >
           {main.map((row) => (
             <Window key={row.key} row={row} />
           ))}
@@ -414,7 +443,7 @@ function Share({ row: r, className }: { row: LimitRow; className?: string }) {
 function Window({ row: r }: { row: LimitRow }) {
   const words = USAGE.limits;
   return (
-    <li data-limit-window={r.key} data-tone={r.tone} className="grid gap-0.5">
+    <li data-limit-window={r.key} data-tone={r.tone} className="grid content-start gap-0.5">
       <div className="flex items-baseline gap-2 text-sm">
         <span className="min-w-0 break-words">{r.label}</span>
         <Share row={r} className="ml-auto text-lg leading-6" />
@@ -427,8 +456,8 @@ function Window({ row: r }: { row: LimitRow }) {
         evenLabel={r.even === null ? undefined : words.even(r.even)}
       />
       {(r.reset || r.forecast) && (
-        <p className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
-          {r.reset && <span className="whitespace-nowrap">{r.reset}</span>}
+        <p className="grid text-pretty text-muted-foreground text-xs">
+          {r.reset && <span className="block first-letter:uppercase">{r.reset}</span>}
           {r.forecast && <span data-limit-forecast="">{r.forecast}</span>}
         </p>
       )}

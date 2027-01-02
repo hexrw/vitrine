@@ -246,7 +246,7 @@ export function ReportCard({
   }
   const average = only.size === 0 ? averageOf(bars, cost) : null;
   const tick = (n: number) =>
-    cost ? (n === 0 ? '$0' : `$${n >= 10 ? Math.round(n) : n.toFixed(1)}`) : tokensShort(n);
+    cost ? `$${Number.isInteger(n) ? n : n.toFixed(n < 0.1 ? 3 : 2)}` : tokensShort(n);
   const day = bars.length === 1;
   const what = `${cost ? USAGE.cost : USAGE.tokensTotal}${day ? '' : ` ${(weekly ? USAGE.perWeek : USAGE.perDay).toLowerCase()}`}`;
   return (
@@ -276,7 +276,7 @@ export function ReportCard({
           </Button>
         ) : (
           average !== null && (
-            <p className="ml-auto flex items-center gap-2 text-muted-foreground text-xs">
+            <p className="flex items-center gap-2 text-muted-foreground text-xs @min-[30rem]/report:ml-auto">
               <span
                 aria-hidden="true"
                 className="w-5 border-foreground/55 border-t border-dashed"

@@ -114,6 +114,15 @@ describe('the colours of use, in both themes', () => {
     expect(below).toEqual([]);
   });
 
+  test('a tile’s name holds 4.5:1 on a card, in the colour of its columns', () => {
+    const below = themes.flatMap(([name, t]) =>
+      ['cost', 'tokens', 'sessions', 'work']
+        .filter((of) => contrast(rgb(t, `--measure-${of}-ink`), rgb(t, '--session-card')) < 4.5)
+        .map((of) => `${name} ${of}`),
+    );
+    expect(below).toEqual([]);
+  });
+
   test('any two stay apart, for a person who sees red and green alike too', () => {
     // How far apart two colours look, as OKLab has it (×100), seen in full and with the red or the
     // green cones missing (Machado, Oliveira and Fernandes 2009, severity 1).

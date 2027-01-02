@@ -1,6 +1,6 @@
 // How a plan limit stands, drawn (docs/usage.md, "The colours"): a thick bar in the colour of its
 // step, well within, getting close, nearly spent or over, with a mark where an even use would stand
-// now and the part past it darker, so that being ahead is seen and not only said. Its word and its
+// now and the part past it striped, so that being ahead is seen and not only said. Its word and its
 // mark stand beside it: the colour is never alone. Without a step (an old reading) it is grey.
 import type { CSSProperties, ReactNode } from 'react';
 import { type Shape, StateShape } from '@/components/state-shape';
@@ -39,7 +39,8 @@ export function Meter({
 }) {
   const full = Math.max(0, Math.min(100, percent));
   const ink = levelInk(level);
-  const ahead = even !== null && full > even;
+  // What is used past an even pace is striped; a spent one is one colour to its end.
+  const ahead = even !== null && full > even && full < 100;
   return (
     <span className={cn('relative flex items-center', thin ? 'h-3' : 'h-5', className)}>
       <span
@@ -55,15 +56,17 @@ export function Meter({
         {full > 0 && (
           <span
             className="grow-across relative block h-full overflow-hidden rounded-full"
-            style={{ width: `${Math.max(2, full)}%`, background: ink }}
+            style={{
+              width: `${Math.max(2, full)}%`,
+              background: ink,
+            }}
           >
             {ahead && (
-              // What is used past an even pace: the same colour, darker.
               <span
                 className="absolute inset-y-0 right-0"
                 style={{
                   left: `${(even / full) * 100}%`,
-                  background: `color-mix(in oklab, ${ink} 72%, black)`,
+                  background: `repeating-linear-gradient(135deg, ${ink} 0 5px, color-mix(in oklab, ${ink} 60%, var(--card)) 5px 8px)`,
                 }}
               />
             )}

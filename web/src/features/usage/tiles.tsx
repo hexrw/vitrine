@@ -37,6 +37,12 @@ const INK: Record<Measure, string> = {
   sessions: 'var(--measure-sessions)',
   work: 'var(--measure-work)',
 };
+const WORD_INK: Record<Measure, string> = {
+  cost: 'var(--measure-cost-ink)',
+  tokens: 'var(--measure-tokens-ink)',
+  sessions: 'var(--measure-sessions-ink)',
+  work: 'var(--measure-work-ink)',
+};
 const ICON: Record<Measure, LucideIcon> = {
   cost: Coins,
   tokens: Layers,
@@ -46,11 +52,18 @@ const ICON: Record<Measure, LucideIcon> = {
 
 const GRID = 'grid gap-3 @min-[56rem]/usage:gap-4';
 const COLUMNS = {
-  3: 'grid-cols-3 @min-[56rem]/usage:grid-cols-[minmax(0,5fr)_repeat(3,minmax(0,3fr))]',
-  2: 'grid-cols-2 @min-[56rem]/usage:grid-cols-[minmax(0,5fr)_repeat(2,minmax(0,3fr))]',
+  3: '@min-[30rem]/usage:grid-cols-3 @min-[56rem]/usage:grid-cols-[minmax(0,5fr)_repeat(3,minmax(0,3fr))]',
+  2: '@min-[30rem]/usage:grid-cols-2 @min-[56rem]/usage:grid-cols-[minmax(0,5fr)_repeat(2,minmax(0,3fr))]',
 } as const;
 const LEAD = 'col-span-full @min-[56rem]/usage:col-span-1';
-const TILE = 'card flex min-w-0 flex-col p-3 @min-[40rem]/usage:p-4';
+const LEAD_TILE = `card flex min-w-0 flex-col p-3 @min-[40rem]/usage:p-4 ${LEAD}`;
+/** The small tiles: lines of one card where the page is narrow, a card each where three fit. */
+const SMALL = 'card grid @min-[30rem]/usage:contents';
+const TILE = [
+  'flex min-w-0 items-center gap-3 px-3 py-2 @max-[30rem]/usage:not-last:border-b',
+  '@min-[30rem]/usage:card @min-[30rem]/usage:flex-col @min-[30rem]/usage:items-stretch',
+  '@min-[30rem]/usage:gap-0 @min-[30rem]/usage:p-3 @min-[40rem]/usage:p-4',
+].join(' ');
 
 /** The range against the one before it: "12% more than the 7 days before"; short in a small tile. */
 function ChangeLine({
@@ -81,8 +94,12 @@ function ChangeLine({
 function Name({ of, children, title }: { of: Measure; children: ReactNode; title?: string }) {
   const Icon = ICON[of];
   return (
-    <p className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs" title={title}>
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" style={{ color: INK[of] }} />
+    <p
+      className="flex min-w-0 items-center gap-1.5 font-medium text-xs"
+      style={{ color: WORD_INK[of] }}
+      title={title}
+    >
+      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="truncate">{children}</span>
     </p>
   );
@@ -109,14 +126,24 @@ function Tile({
   const spark = sparkOf(bars, of);
   return (
     <div data-usage-tile={of} className={TILE}>
-      <Name of={of} title={note}>
-        {name}
-      </Name>
-      <p className="mt-1 whitespace-nowrap font-semibold text-lg tabular-nums leading-7 @min-[40rem]/usage:text-2xl @min-[40rem]/usage:leading-8">
-        {figure}
-      </p>
-      <ChangeLine change={change} days={days} short />
-      {spark && <Spark values={spark} ink={INK[of]} className="mt-auto h-9 pt-3" />}
+      <div className="w-28 shrink-0 @min-[30rem]/usage:w-auto">
+        <Name of={of} title={note}>
+          {name}
+        </Name>
+      </div>
+      <div className="order-3 ml-auto grid justify-items-end @min-[30rem]/usage:order-none @min-[30rem]/usage:ml-0 @min-[30rem]/usage:justify-items-start">
+        <p className="whitespace-nowrap font-semibold text-base tabular-nums leading-6 @min-[30rem]/usage:mt-1 @min-[30rem]/usage:text-xl @min-[40rem]/usage:text-2xl @min-[40rem]/usage:leading-8">
+          {figure}
+        </p>
+        <ChangeLine change={change} days={days} short />
+      </div>
+      {spark && (
+        <Spark
+          values={spark}
+          ink={INK[of]}
+          className="order-2 h-8 min-w-0 flex-1 @min-[30rem]/usage:mt-auto @min-[30rem]/usage:h-12 @min-[30rem]/usage:flex-none @min-[30rem]/usage:pt-3"
+        />
+      )}
     </div>
   );
 }
@@ -172,7 +199,7 @@ export function Tiles({
   const spark = sparkOf(bars, of);
   return (
     <div data-usage-answer="" className={cn(GRID, COLUMNS[cost ? 3 : 2])}>
-      <div data-usage-tile={of} className={cn(TILE, LEAD)}>
+      <div data-usage-tile={of} className={LEAD_TILE}>
         <div className="flex items-end gap-4">
           <div className="min-w-0 shrink-0">
             <Name of={of}>{cost ? USAGE.cost : USAGE.tokensTotal}</Name>
@@ -188,29 +215,31 @@ export function Tiles({
         </div>
         <Models data={data} cost={cost} />
       </div>
-      {cost && <Tile of="tokens" name={USAGE.tokensTotal} days={days} bars={bars} {...tokens} />}
-      <Tile
-        of="sessions"
-        name={USAGE.sessionsTotal}
-        figure={data.sessions === null ? '–' : data.sessions.toLocaleString('en-US')}
-        change={
-          data.sessions === null || before.sessions === null
-            ? null
-            : changeOf(data.sessions, before.sessions)
-        }
-        days={days}
-        bars={bars}
-        note={data.sessions === null ? USAGE.keptFrom(data.sessionsFrom) : undefined}
-      />
-      <Tile
-        of="work"
-        name={USAGE.workTotal}
-        figure={duration(data.total.workMs)}
-        change={changeOf(data.total.workMs, before.total.workMs)}
-        days={days}
-        bars={bars}
-        note={USAGE.workNote}
-      />
+      <div className={SMALL}>
+        {cost && <Tile of="tokens" name={USAGE.tokensTotal} days={days} bars={bars} {...tokens} />}
+        <Tile
+          of="sessions"
+          name={USAGE.sessionsTotal}
+          figure={data.sessions === null ? '–' : data.sessions.toLocaleString('en-US')}
+          change={
+            data.sessions === null || before.sessions === null
+              ? null
+              : changeOf(data.sessions, before.sessions)
+          }
+          days={days}
+          bars={bars}
+          note={data.sessions === null ? USAGE.keptFrom(data.sessionsFrom) : undefined}
+        />
+        <Tile
+          of="work"
+          name={USAGE.workTotal}
+          figure={duration(data.total.workMs)}
+          change={changeOf(data.total.workMs, before.total.workMs)}
+          days={days}
+          bars={bars}
+          note={USAGE.workNote}
+        />
+      </div>
     </div>
   );
 }
@@ -226,18 +255,22 @@ export function TilesLoading({ cost }: { cost: boolean }) {
   };
   return (
     <div className={cn(GRID, COLUMNS[cost ? 3 : 2])}>
-      <div className={cn(TILE, LEAD, 'min-h-36')}>
+      <div className={cn(LEAD_TILE, 'min-h-36')}>
         <Name of={cost ? 'cost' : 'tokens'}>{names[cost ? 'cost' : 'tokens']}</Name>
         <Skeleton className="mt-2 h-8 w-32" />
         <Skeleton className="mt-auto h-2.5 w-full rounded-full" />
       </div>
-      {small.map((of) => (
-        <div key={of} className={TILE}>
-          <Name of={of}>{names[of]}</Name>
-          <Skeleton className="mt-2 h-6 w-16 max-w-full" />
-          <Skeleton className="mt-auto h-6 w-full" />
-        </div>
-      ))}
+      <div className={SMALL}>
+        {small.map((of) => (
+          <div key={of} className={cn(TILE, 'min-h-14')}>
+            <div className="w-28 shrink-0 @min-[30rem]/usage:w-auto">
+              <Name of={of}>{names[of]}</Name>
+            </div>
+            <Skeleton className="order-3 h-6 w-16 max-w-full @min-[30rem]/usage:order-none @min-[30rem]/usage:mt-2" />
+            <Skeleton className="order-2 h-6 min-w-0 flex-1 @min-[30rem]/usage:mt-auto @min-[30rem]/usage:flex-none" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

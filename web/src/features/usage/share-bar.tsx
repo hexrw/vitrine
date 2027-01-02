@@ -103,7 +103,7 @@ export function Spark({
           style={{
             height: most > 0 && value > 0 ? `${Math.max(4, (value / most) * 100)}%` : 0,
             background:
-              i === values.length - 1 ? ink : `color-mix(in oklab, ${ink} 42%, var(--card))`,
+              i === values.length - 1 ? ink : `color-mix(in oklab, ${ink} 50%, var(--card))`,
           }}
         />
       ))}

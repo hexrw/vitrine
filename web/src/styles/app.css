@@ -366,6 +366,8 @@
  * (docs/usage.md, "The colours"). Three jobs, each with colours of its own, named by the job:
  *   --series-1 to -6   who: a model, a project, a kind, a subscription. Which one a thing has is
  *                      answered by lib/usage-colour.ts and nowhere else. --series-other: the rest.
+ *   --measure-*        what is counted, on the first tiles: cost, tokens, sessions, working time.
+ *                      `-ink` is its name's, on a card.
  *   --amount-1 to -4   how much: the days of the heat map, more is further from the card.
  *   --level-*          how a limit stands: well within, getting close, nearly spent or over. Each
  *                      comes with its word and its mark. `-ink` is the word's, on a card and on the
@@ -384,7 +386,11 @@
   --measure-cost: var(--series-1);
   --measure-tokens: var(--series-2);
   --measure-sessions: var(--series-3);
-  --measure-work: var(--series-4);
+  --measure-work: var(--series-5);
+  --measure-cost-ink: #0b5fc4;
+  --measure-tokens-ink: #0a716d;
+  --measure-sessions-ink: #b8244b;
+  --measure-work-ink: #8f2fa3;
   --amount-1: #84b6fb;
   --amount-2: #4a93f5;
   --amount-3: #1a6fdc;
@@ -409,6 +415,10 @@
   --series-5: #b77af0;
   --series-6: #418509;
   --series-other: #7f7f88;
+  --measure-cost-ink: #7fb5ff;
+  --measure-tokens-ink: #4fd6d3;
+  --measure-sessions-ink: #ff8fab;
+  --measure-work-ink: #d0a6f8;
   --amount-1: #2a5ba6;
   --amount-2: #3a80dd;
   --amount-3: #6aa5f2;

@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { Bar, BarChart, BarStack, CartesianGrid, ReferenceLine, XAxis, YAxis } from 'recharts';
 import { ChartContainer, ChartTooltip } from '@/components/ui/chart';
 import { USAGE } from '@/lib/glossary-usage';
-import type { Stack } from '@/lib/usage-view';
+import { type Stack, ticksUpTo } from '@/lib/usage-view';
 import { Key } from './share-bar';
 
 export interface SpendBar extends Stack {
@@ -89,6 +89,9 @@ export default function SpendChart({
   /** The id of the chart's heading: its name, where its axis labels would be read otherwise. */
   labelledBy: string;
 }): ReactNode {
+  const ticks = ticksUpTo(
+    Math.max(0, ...bars.map((bar) => series.reduce((sum, s) => sum + drawn(bar, s.at), 0))),
+  );
   return (
     // The chart takes the keys (the arrows move along the days): its focus shows, as everywhere.
     <ChartContainer
@@ -99,7 +102,7 @@ export default function SpendChart({
         aria-labelledby={labelledBy}
         data={[...bars]}
         margin={{ top: 8, right: 4, bottom: 0, left: 0 }}
-        barCategoryGap="18%"
+        barCategoryGap="20%"
       >
         <CartesianGrid vertical={false} strokeOpacity={0.9} />
         <XAxis
@@ -117,7 +120,9 @@ export default function SpendChart({
           tickLine={false}
           axisLine={false}
           tickMargin={6}
-          tickCount={5}
+          ticks={ticks}
+          domain={[0, ticks.at(-1) ?? 0]}
+          interval={0}
           tickFormatter={(value: number) => tick(value)}
         />
         <ChartTooltip
@@ -127,7 +132,7 @@ export default function SpendChart({
             return active && isBar(bar) ? <Tip bar={bar} series={series} format={format} /> : null;
           }}
         />
-        <BarStack radius={[4, 4, 0, 0]}>
+        <BarStack radius={[5, 5, 0, 0]}>
           {series.map((s) => (
             <Bar
               key={s.key}
@@ -135,8 +140,8 @@ export default function SpendChart({
               dataKey={(bar: SpendBar) => drawn(bar, s.at)}
               fill={s.ink}
               stroke="var(--card)"
-              strokeWidth={1.5}
-              maxBarSize={44}
+              strokeWidth={1}
+              maxBarSize={60}
               isAnimationActive={grows()}
               animationDuration={420}
             />

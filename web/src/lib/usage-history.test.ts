@@ -91,6 +91,9 @@ describe('comparisons', () => {
     expect(changeOf(5, 10)).toMatchObject({ direction: 'down', text: '50% less' });
     expect(changeOf(10.2, 10)).toMatchObject({ direction: 'same', text: 'about the same' });
     expect(changeOf(3, 0)).toMatchObject({ direction: 'new', ratio: null, text: 'nothing before' });
+    // Past ten times, hundreds of percent say nothing.
+    expect(changeOf(109, 10)).toMatchObject({ direction: 'up', text: '990% more' });
+    expect(changeOf(905, 10)).toMatchObject({ direction: 'up', text: '89x more' });
   });
 
   test('nothing against nothing is no comparison', () => {

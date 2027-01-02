@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { SpendDay, SpendGroup, SpendPart, SpendTotals } from '@shared/types';
 import { barsOf } from './usage-history';
-import { averageOf, calendarOf, partsOf, sparkOf, stacksOf, together } from './usage-view';
+import {
+  averageOf,
+  calendarOf,
+  partsOf,
+  sparkOf,
+  stacksOf,
+  ticksUpTo,
+  together,
+} from './usage-view';
 
 const totals = (cost: number, output = cost * 1000): SpendTotals => ({
   replies: 1,
@@ -137,5 +145,16 @@ describe('the calendar', () => {
   test('none for a short range, nor for one with nothing used', () => {
     expect(calendarOf({ from: '2026-12-01', to: '2026-12-07', days }, true, 1)).toBeNull();
     expect(calendarOf({ from: '2026-12-01', to: '2026-12-30', days: [] }, true, 1)).toBeNull();
+  });
+});
+
+describe('the axis of the chart', () => {
+  test('round steps to just past the most, four at the most', () => {
+    expect(ticksUpTo(81.66)).toEqual([0, 25, 50, 75, 100]);
+    expect(ticksUpTo(247)).toEqual([0, 100, 200, 300]);
+    expect(ticksUpTo(63)).toEqual([0, 20, 40, 60, 80]);
+    expect(ticksUpTo(0.82)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(ticksUpTo(4_000_000)).toEqual([0, 1e6, 2e6, 3e6, 4e6]);
+    expect(ticksUpTo(0)).toEqual([0]);
   });
 });
