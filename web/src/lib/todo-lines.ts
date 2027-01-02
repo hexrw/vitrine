@@ -41,6 +41,7 @@ import { wentOnWords } from './late-answer';
 import { displayTitle } from './names';
 import { checkStateWords } from './owners-word';
 import type { Ask } from './panel';
+import { asksNow } from './session-row';
 import { sessionMark } from './session-tint';
 import { systemDialog } from './system-asks';
 import {
@@ -232,25 +233,32 @@ export const countLines = (sections: readonly TodoSection[]): number =>
 
 // ------------------------------------------------------------------ a line's words
 
-/** Tools whose call is a file: its path is named by its end, a folder and the file. */
-const ON_FILE = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read']);
-const fileEnd = (path: string): string => path.split('/').slice(-2).join('/');
-
 /**
- * What a dialog asks, in one line: its question, its plan, the call it wants allowed, or what it
- * waits for. A request held here (`request`) knows its questions before To do's list does.
+ * What a dialog asks, in one line: its question, its plan, the call it wants allowed as the
+ * session's row in the Sessions list asks it ("Run git push?"), or what it waits for. A request
+ * held here (`request`) knows its questions and its call before To do's list does, which until then
+ * has only Claude Code's "permission to run Bash".
  */
 export function dialogWords(
   d: TodoDialog,
-  request: Pick<ChatRequest, 'kind' | 'questions'> | null = null,
+  request: Pick<ChatRequest, 'kind' | 'questions' | 'tool' | 'target'> | null = null,
 ): string {
   if (request?.kind === 'plan' || d.tool === 'ExitPlanMode') return CARD.plan;
   const question = request?.questions?.[0]?.question ?? d.asking?.questions[0]?.question;
-  if (d.kind === 'question') return question ?? d.waitingFor ?? ANSWER.otherWait;
-  const what = d.action && d.tool && ON_FILE.has(d.tool) ? fileEnd(d.action) : d.action;
-  const call = [d.tool, what].filter(Boolean).join(': ');
-  return call || d.waitingFor || (d.kind === 'permission' ? ANSWER.permission : ANSWER.otherWait);
+  // A held permission is one whatever Claude Code calls its wait.
+  const held = request?.kind === 'permission' ? request : null;
+  if (d.kind === 'question' && !held) return question ?? d.waitingFor ?? ANSWER.otherWait;
+  if (d.kind === 'permission' || held) {
+    const tool = held?.tool ?? d.tool;
+    const asks = asksNow({ ...d, kind: 'permission', tool, action: held?.target ?? d.action });
+    return asks ?? (tool ? CARD.asks(tool) : d.waitingFor || ANSWER.permission);
+  }
+  return [d.tool, d.action].filter(Boolean).join(': ') || d.waitingFor || ANSWER.otherWait;
 }
+
+/** Whether its detail is a card that says the question, the call or what would be opened itself. */
+export const saidByCard = (line: TodoLine): boolean =>
+  line.kind === 'dialog' || line.kind === 'system';
 
 /** A line's first words. */
 export function lineText(line: TodoLine): string {
@@ -344,8 +352,9 @@ const waitsNow = (item: TodoItem, now: number): boolean =>
 /**
  * An item's second line. Its session, unless the heading over it says it (`named` false): then
  * what the heading leaves out, the wait or the default of a question, what an action asks for.
+ * `open`: its detail stands under it and says the default, so the line says what it is instead.
  */
-function itemSecond(item: TodoItem, now: number, named: boolean): string {
+function itemSecond(item: TodoItem, now: number, named: boolean, open: boolean): string {
   const r = item.record;
   if (r.state !== 'open') {
     return [settledText(r)?.label, sessionWords(item.session)].filter(Boolean).join(' · ');
@@ -357,7 +366,7 @@ function itemSecond(item: TodoItem, now: number, named: boolean): string {
       ? `${LATE.row}: ${wentOn}`
       : named
         ? null
-        : r.kind === 'question' && r.defaultAction
+        : r.kind === 'question' && r.defaultAction && !open
           ? `${QUESTION_CARD.meanwhile}: ${r.defaultAction}`
           : itemKind(item);
   return [
@@ -384,8 +393,11 @@ export interface LineLook {
   until?: number;
 }
 
-/** How a line is drawn. `named`: it says its session, which no heading over it does. */
-export function lineLook(line: TodoLine, now: number, named = true): LineLook {
+/**
+ * How a line is drawn. `named`: it says its session, which no heading over it does. `open`: its
+ * detail stands right under it, so its second line leaves out what that says.
+ */
+export function lineLook(line: TodoLine, now: number, named = true, open = false): LineLook {
   const text = lineText(line);
   const ring = { text, tone: 'plain', shape: 'idle' } as const;
   switch (line.kind) {
@@ -419,7 +431,9 @@ export function lineLook(line: TodoLine, now: number, named = true): LineLook {
       const still = entry.kind === 'wake-held' || entry.kind === 'carry-on';
       return {
         ...ring,
-        second: [AUTOMATION.kinds[entry.kind].what, entry.why].filter(Boolean).join(' · '),
+        second: [AUTOMATION.kinds[entry.kind].what, open ? null : entry.why]
+          .filter(Boolean)
+          .join(' · '),
         tone: still ? 'waiting' : 'plain',
         shape: still ? 'waiting' : 'idle',
         at: entry.at,
@@ -436,7 +450,7 @@ export function lineLook(line: TodoLine, now: number, named = true): LineLook {
     case 'item': {
       const { item } = line;
       const r = item.record;
-      const second = itemSecond(item, now, named);
+      const second = itemSecond(item, now, named, open);
       if (r.state !== 'open') {
         const settled = r.state === 'done' || r.state === 'answered';
         return { ...ring, second, shape: settled ? 'done' : 'asleep', at: r.closedAt };

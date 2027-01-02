@@ -256,6 +256,16 @@ describe('a line’s mark and second line', () => {
     expect(second('3 pictures, PR #12')).toBe('3 pictures, PR #12');
     expect(second(null)).toBe('Done');
   });
+
+  test('with its text open under it, finished work says its kind: the words stand there in full', () => {
+    const done = note('Fix the cart finished, 34 min', 0, {
+      kind: 'work-finished',
+      body: 'The total is right again.',
+    });
+    expect(noticeSecond(done, 'Finished work', true)).toBe('Finished work');
+    const about = { type: 'session' as const, id: 'c1', label: 'Fix the cart', path: '/s/c1' };
+    expect(noticeSecond(note('CI is red', 0, { about }), 'Problem', true)).toBe('Fix the cart');
+  });
 });
 
 describe('finished work, read without opening the session', () => {

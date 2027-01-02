@@ -2,7 +2,7 @@
 // marked (lib/todo-lines.ts says what each line holds). At a row's left is the mark of the session
 // it comes from, at its right the state's and its time. In a narrow pane at a desk the current
 // line's detail is drawn under it. A line's own controls stand over its right edge on hover, always
-// on a touch screen.
+// on a touch screen but a phone, where the line opens a page that has its menu.
 import type { TodoView } from '@shared/types';
 import { Bell, Check, Lightbulb, type LucideIcon, Repeat, X } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -12,7 +12,10 @@ import {
   GROUP_SECTION,
   KindSign,
   LIST_HEADING,
+  MORE_ON_PAGE,
+  PAST_MORE,
   ROW_MORE,
+  ROW_WHOLE,
   rowTint,
 } from '@/components/group-list';
 import { oneTabStop } from '@/components/one-tab-stop';
@@ -34,6 +37,7 @@ import {
   lineLook,
   lineMark,
   lineSessionId,
+  saidByCard,
   type TodoLine,
   type TodoSection,
 } from '@/lib/todo-lines';
@@ -118,10 +122,11 @@ function LineRow({
   marks: Marks;
 }) {
   const { view, now, acts, menu } = look;
-  const { text, second, tone, shape, at, until } = lineLook(line, now, named);
+  const current = look.current === line.key;
+  const under = current ? look.under : null;
+  const { text, second, tone, shape, at, until } = lineLook(line, now, named, under !== null);
   const mark = lineMark(line, marks);
   const sign = SIGN[line.kind];
-  const current = look.current === line.key;
   const item = line.kind === 'item' ? line : null;
   const choice = item !== null && view === 'open';
   const chosen = choice && look.selected.has(line.key);
@@ -169,7 +174,8 @@ function LineRow({
             cardLink(second !== ''),
             'w-full',
             // Beside a line's menu, and as far from the edge without one: the times share an edge.
-            'pointer-coarse:pr-12',
+            PAST_MORE,
+            under !== null && !saidByCard(line) && ROW_WHOLE,
             // The box takes the mark's place, as on a session's card.
             choice && 'pointer-fine:group-hover/row:**:data-session-icon:invisible',
             choosing && '**:data-session-icon:invisible',
@@ -216,11 +222,11 @@ function LineRow({
             name={text}
             expanded={menu.isOpenFor(line)}
             onOpen={(button) => menu.openAt(line, button, 'button')}
-            className={ROW_MORE}
+            className={cn(ROW_MORE, MORE_ON_PAGE)}
           />
         )}
       </div>
-      {current && look.under}
+      {under}
     </li>
   );
 }

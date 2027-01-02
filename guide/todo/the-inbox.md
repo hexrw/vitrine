@@ -15,8 +15,8 @@ The **Inbox** (G N, its unread count beside it) holds what happened and is worth
 - What can be settled is settled there: **Run now** for a routine that missed its time or failed, **Resume** for one that paused itself, **Wake now with its note**, **Carry on**. A proposed routine shows its whole prompt, folder and times over **Accept** and **Decline**. Once nothing is left to do, the line says Settled.
 - The icon at the left is that of the session or the project it is about; a bell is Vitrine's own. The mark beside the time says what it is: a cross for a failure, a diamond for a warning, a tick for finished work, a ring for the rest. An unread title is bold.
 - **Dismiss** one, or **Dismiss read** for every read one. **Mark all read** marks read every one the filters list. Each offers **Undo** for a few seconds, or press z.
-- On a phone, swipe a line to the left to dismiss it, or use its menu.
-- **Keep quiet** a kind you do not want counted: new ones arrive read, and a warning still counts. **Mute** a kind so it no longer comes in. **Kinds of notification** in Settings, **Inbox** has the choice for each: **Counted**, **Quiet** or **Off**.
+- On a phone, swipe a line to the left to dismiss it. Hold a finger on it for its menu, which is also at the top of the page it opens.
+- The menu beside a line's buttons (the three dots) has what you do less often. **Keep quiet** a kind you do not want counted: new ones arrive read, and a warning still counts. **Mute** a kind so it no longer comes in. **Kinds of notification** in Settings, **Inbox** has the choice for each: **Counted**, **Quiet** or **Off**.
 - Look for one you saw before with the search (/): it reads dismissed ones too. **Dismissed** lists those alone, and **Bring back** returns one as it was.
 - **Mute this session** hushes one talkative session: its notices arrive read, and its warnings still count. **Muted sessions** in Settings, **Inbox** lists them.
 - **Group** in **Filters** puts a heading over each session's, **By session**, with **Dismiss these**.

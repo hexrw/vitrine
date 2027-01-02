@@ -4,30 +4,30 @@
 import type { InboxAct, InboxNotification } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import {
-  BellOff,
-  Mail,
-  MailOpen,
-  MessageSquareOff,
-  SquareArrowOutUpRight,
-  Undo2,
-  Users,
-  VolumeX,
-  X,
-} from 'lucide-react';
+import { Mail, MailOpen, SquareArrowOutUpRight, Undo2, Users, X } from 'lucide-react';
 import { Fragment, type ReactNode, useId } from 'react';
 import { routineQuery } from '@/api/routines';
-import { UNDER_ROW } from '@/components/group-list';
+import { MORE_ON_PAGE, UNDER_ROW } from '@/components/group-list';
+import { MoreButton, type RowMenuControl } from '@/components/row-menu';
+import { TextParts } from '@/components/text-parts';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isPairedDevice } from '@/features/remote/caller';
 import { stamp } from '@/lib/format';
 import { INBOX, kindLabel } from '@/lib/glossary-inbox';
 import { TEAM } from '@/lib/glossary-team';
-import { appPath, type InboxLine, kindsOf, namedLines, senderOfNotice } from '@/lib/inbox';
+import {
+  appPath,
+  type InboxLine,
+  kindsOf,
+  namedLines,
+  noticeSecond,
+  senderOfNotice,
+} from '@/lib/inbox';
 import { ACTS, actsOf, keyAct, proposalOf, settled, teamOfNotice } from '@/lib/inbox-acts';
-import { canDismiss, canMute } from '@/lib/inbox-menu';
+import { canDismiss, openWords } from '@/lib/inbox-menu';
 import type { ShortcutId } from '@/lib/keymap';
+import { textParts } from '@/lib/overview';
 import { keyHint } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
 import { Finished } from './finished';
@@ -48,14 +48,6 @@ export interface DetailActions {
   dismiss: (n: InboxNotification) => void;
   /** Brings a dismissed one back. */
   restore: (n: InboxNotification) => void;
-  /** Keeps its kind quiet, or counts it again; absent where the server knows no quiet kinds. */
-  quiet?: (n: InboxNotification) => void;
-  isQuiet: (n: InboxNotification) => boolean;
-  mute: (n: InboxNotification) => void;
-  /** Mutes its session, or counts it again. */
-  muteSession: (n: InboxNotification) => void;
-  /** Whether its session is muted; undefined where it has none, or the server cannot mute one. */
-  sessionMuted: (n: InboxNotification) => boolean | undefined;
 }
 
 /** A label with its key, as a tooltip: "Dismiss (E)". */
@@ -137,6 +129,17 @@ const TITLE = 'break-words font-semibold text-base';
 const FACTS = 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground text-xs';
 const TEXT = 'max-w-[70ch] whitespace-pre-wrap break-words text-base';
 
+/** A text somebody wrote, its points as a list. */
+function Words({ text }: { text: string }) {
+  const parts = textParts(text);
+  if (!parts.some((part) => part.kind === 'list')) return <p className={TEXT}>{text}</p>;
+  return (
+    <div className={cn(TEXT, '[&>*+*]:mt-2')}>
+      <TextParts parts={parts} />
+    </div>
+  );
+}
+
 /** A notice's text; one that several folded into names each, with a link to its own page. */
 function Body({ n, actions }: { n: InboxNotification; actions: DetailActions }) {
   const lines = namedLines(n);
@@ -148,10 +151,10 @@ function Body({ n, actions }: { n: InboxNotification; actions: DetailActions }) 
   if (n.kind === 'long-digest' && digestOf) {
     return <LongDigestDetail n={n} sessionId={digestOf} />;
   }
-  if (!lines) return n.body && <p className={TEXT}>{n.body}</p>;
+  if (!lines) return n.body && <Words text={n.body} />;
   return (
     <div className={TEXT}>
-      <ul data-inbox-members="">
+      <ul data-inbox-members="" className="list-disc pl-5">
         {lines.named.map(({ title, path: to }, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: two may share a title; the order is the server's
           <li key={i}>
@@ -175,19 +178,22 @@ export function NoticeDetail({
   now,
   inline,
   actions,
+  menu,
 }: {
   n: InboxNotification;
   now: number;
   inline: boolean;
   actions: DetailActions;
+  /** The line's menu, which its "more" button opens too. */
+  menu: RowMenuControl<InboxNotification>;
 }) {
   const titleId = useId();
   const path = appPath(n.about?.path);
   const sender = senderOfNotice(n);
   const kind = kindLabel(n.kind);
-  const quietLabel = actions.isQuiet(n) ? INBOX.loud(kind) : INBOX.quiet(kind);
-  const sessionMuted = actions.sessionMuted(n);
-  const sessionLabel = sessionMuted ? INBOX.unmuteSession : INBOX.muteSession;
+  // Right under its line, which says the title whole and whose it is, neither is said again.
+  const saysKind = !inline || noticeSecond(n, kind, true) !== kind;
+  const about = inline && path ? null : n.about;
   const gone = !!n.dismissedAt;
   const acts = actsOf(n);
   const main = keyAct(n);
@@ -242,11 +248,11 @@ export function NoticeDetail({
               size="sm"
               variant={gone || acts.length > 0 ? 'outline' : 'default'}
               className={TOUCH}
-              title={withKey(INBOX.goTo(n.about.label), 'inbox.go')}
+              title={withKey(openWords(n.about), 'inbox.go')}
               onClick={() => actions.go(n)}
             >
               <SquareArrowOutUpRight aria-hidden="true" />
-              <span className="max-w-[16rem] truncate">{INBOX.goTo(n.about.label)}</span>
+              <span className="max-w-[16rem] truncate">{openWords(n.about)}</span>
             </Button>
           )}
           {!gone && canDismiss(n.kind, isPairedDevice()) && (
@@ -273,68 +279,48 @@ export function NoticeDetail({
               {n.readAt ? INBOX.markUnread : INBOX.markRead}
             </Button>
           )}
-          {canMute(n.kind) && actions.quiet && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className={TOUCH}
-              title={withKey(quietLabel, 'inbox.quiet')}
-              onClick={() => actions.quiet?.(n)}
-            >
-              <VolumeX aria-hidden="true" />
-              {actions.isQuiet(n) ? quietLabel : INBOX.quietName}
-            </Button>
-          )}
-          {canMute(n.kind) && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className={TOUCH}
-              title={withKey(INBOX.mute(kind), 'inbox.mute')}
-              onClick={() => actions.mute(n)}
-            >
-              <BellOff aria-hidden="true" />
-              {INBOX.mute(kind)}
-            </Button>
-          )}
-          {sessionMuted !== undefined && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className={TOUCH}
-              title={withKey(sessionLabel, 'inbox.muteSession')}
-              onClick={() => actions.muteSession(n)}
-            >
-              <MessageSquareOff aria-hidden="true" />
-              {sessionLabel}
-            </Button>
-          )}
+          {/* The rest of the line's menu, the mutes among it; on a phone the bar has it. */}
+          <MoreButton
+            name={n.title}
+            expanded={menu.isOpenFor(n)}
+            onOpen={(button) => menu.openAt(n, button, 'button')}
+            className={cn('pointer-coarse:size-11', MORE_ON_PAGE)}
+          />
         </>
       }
     >
-      <header className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
-        <p className={FACTS}>
-          <span>{kind}</span>
-          {n.about && (
-            <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
-              <span className="shrink-0">{INBOX.about}</span>
-              {path ? (
-                // The words alone are cut, not the area a finger hits.
-                <PageLink path={path} go={() => actions.go(n)} className="min-w-0">
-                  <span className="block truncate">{n.about.label}</span>
-                </PageLink>
-              ) : (
-                <span className="min-w-0 truncate">
-                  {n.about.label} ({INBOX.gone})
-                </span>
-              )}
-            </span>
-          )}
-        </p>
-        <h2 id={titleId} className={TITLE}>
+      {inline && (
+        <h2 id={titleId} className="sr-only">
           {n.title}
         </h2>
-      </header>
+      )}
+      {(saysKind || about) && (
+        <header className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
+          <p className={FACTS}>
+            {saysKind && <span>{kind}</span>}
+            {about && (
+              <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
+                <span className="shrink-0">{INBOX.about}</span>
+                {path ? (
+                  // The words alone are cut, not the area a finger hits.
+                  <PageLink path={path} go={() => actions.go(n)} className="min-w-0">
+                    <span className="block truncate">{about.label}</span>
+                  </PageLink>
+                ) : (
+                  <span className="min-w-0 truncate">
+                    {about.label} ({INBOX.gone})
+                  </span>
+                )}
+              </span>
+            )}
+          </p>
+          {!inline && (
+            <h2 id={titleId} className={TITLE}>
+              {n.title}
+            </h2>
+          )}
+        </header>
+      )}
       <Body n={n} actions={actions} />
       {proposed &&
         (proposal.data ? (
@@ -354,8 +340,9 @@ export function NoticeDetail({
         )}
         {settled(n) && <span>{INBOX.settled}</span>}
         <span>
-          {INBOX.lastAt(stamp(n.latestAt, now))}
-          {n.count > 1 && `, ${INBOX.firstAt(stamp(n.createdAt, now))}, ${INBOX.times(n.count)}`}
+          {n.count > 1
+            ? `${INBOX.lastAt(stamp(n.latestAt, now))}, ${INBOX.firstAt(stamp(n.createdAt, now))}, ${INBOX.times(n.count)}`
+            : stamp(n.latestAt, now)}
         </span>
         {sender && (
           <PageLink path={sender.path} go={() => actions.goTo(n, sender.path)}>

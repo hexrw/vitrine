@@ -72,6 +72,8 @@ export const INBOX = {
   fromOutside: 'Sent from outside a session',
   about: 'About',
   goTo: (what: string) => `Open ${what}`,
+  /** Where it is about a session, which the line or the title names already. */
+  openSession: 'Open the session',
   /** The row's own text, opened in place (Enter), or closed again. */
   readHere: 'Read it here',
   closeIt: 'Close it',

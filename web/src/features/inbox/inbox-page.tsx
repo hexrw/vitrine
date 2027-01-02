@@ -112,14 +112,23 @@ const lineOf = (id: string) =>
 const placeNow = () =>
   document.querySelector('[data-list-detail]')?.getAttribute('data-list-detail') ?? null;
 
+/** What the menu and the keys do; the detail's buttons are some of them. */
 interface PageActions extends DetailActions, Pick<LineActions, 'pick'> {
   /** Its text shows, open already or not. */
   show: (id: string) => void;
+  /** Keeps its kind quiet, or counts it again; absent where the server knows no quiet kinds. */
+  quiet?: (n: InboxNotification) => void;
+  isQuiet: (n: InboxNotification) => boolean;
+  mute: (n: InboxNotification) => void;
+  /** Mutes its session, or counts it again. */
+  muteSession: (n: InboxNotification) => void;
+  /** Whether its session is muted; undefined where it has none, or the server cannot mute one. */
+  sessionMuted: (n: InboxNotification) => boolean | undefined;
 }
 
 /**
  * The Inbox's menu, for the line it opened on (a right-click, the menu key, Shift+F10, a long
- * press or the line's "more" button): what its keys and buttons do, by the same names.
+ * press, the line's "more" button or its detail's): what its keys and buttons do, by the same names.
  */
 function InboxRowMenu({
   menu,
@@ -814,7 +823,9 @@ export function InboxPage() {
       );
     }
     const n = byId(id);
-    return n && <NoticeDetail key={n.id} n={n} now={now} inline={inline} actions={actions} />;
+    return (
+      n && <NoticeDetail key={n.id} n={n} now={now} inline={inline} actions={actions} menu={menu} />
+    );
   };
 
   const views = (className: string) => (

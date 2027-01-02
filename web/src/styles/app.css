@@ -1133,6 +1133,10 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 .dark :is(.card, .grouped) {
   --muted: var(--fill);
 }
+/* So does the ground of a text to copy, of a command and of code: in a group it is a nested card's. */
+.dark .grouped {
+  --code-bg: var(--group-nested);
+}
 
 /*
  * A card inside a card: its own fill, which in dark is what tells them apart (its edge stays the
@@ -2079,6 +2083,13 @@ html[data-phone] [data-overview] [data-card-tone="waiting"] {
       opacity: 0;
     }
   }
+  /* The detail under an open row is not filled, so the row after it keeps its hairline. */
+  :root:not([data-phone])
+    :is(.grouped-inset, .grouped-inset .grouped-rows)
+    > :has(> .tinted-row[data-active="true"] + :is(section, div))
+    + :not(:hover)::before {
+    opacity: 1;
+  }
 }
 /* A row that is a button fills the group from edge to edge. */
 .grouped-row[data-variant][data-size] {
@@ -2313,14 +2324,15 @@ html[data-phone] [data-settings] [data-slot="input"] {
 [data-group-partial] [data-group-card] > :not([data-match], :has([data-match]), p) {
   display: none;
 }
-/* The permission, question and plan cards span the width, their buttons at least 44 px tall. */
+/* The permission, question and plan cards span the width, their buttons at least 44 px tall, a link
+   drawn as one too: in one row they are one height. */
 html[data-phone] :is([data-card], [data-answer-box], [data-question-card]) {
   justify-self: stretch;
   width: 100%;
 }
 html[data-phone]
   :is([data-card], [data-answer-box], [data-question-card])
-  button:not([role="radio"], [role="checkbox"], [role="switch"]) {
+  :is(button, a[data-slot="button"]):not([role="radio"], [role="checkbox"], [role="switch"]) {
   min-height: 44px;
 }
 /* With the bar hidden (the keyboard up, the message box focused) the page keeps clear of the home

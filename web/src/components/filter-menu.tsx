@@ -63,7 +63,7 @@ export function FilterMenu({
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent align="start" collisionPadding={8} className="w-64">
         {switches.map((s) => (
           <DropdownMenuCheckboxItem
             key={s.label}

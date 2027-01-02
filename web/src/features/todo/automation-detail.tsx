@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { whenLabel } from '@/lib/format-when';
 import { AUTOMATION } from '@/lib/glossary-todo';
-import { ActButton, OpenSessionButton } from './todo-parts';
+import { ACT_ROW, ActButton, OpenSessionButton } from './todo-parts';
 import { useAutomationActs } from './use-automation';
 
 /** What the routine is, whole: its check, its prompt or command, its folder, its times, how it runs. */
@@ -81,7 +81,7 @@ export function AutomationParts({ entry: a, now }: { entry: TodoAutomation; now:
         ) : (
           <Skeleton role="status" aria-label={AUTOMATION.reading} className="h-24 rounded-md" />
         ))}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className={ACT_ROW}>
         <ActButton
           act="main"
           label={words.main}

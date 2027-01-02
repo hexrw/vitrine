@@ -79,6 +79,16 @@ test('the list starts in the first 80 px, a line is 56 px, the first one is curr
   await expect(
     page.locator('[data-todo-line]:has([aria-current="true"]) [data-todo-detail]'),
   ).toHaveCount(1);
+  // The line says the title whole, so the detail has it for a screen reader alone; what the session
+  // does meanwhile stands in the detail, and the line says what it is.
+  const asked = todoLine(page, OPEN_QUESTION);
+  const under = await openLine(page, asked);
+  const title = under.getByRole('heading', { name: OPEN_QUESTION });
+  expect((await title.boundingBox())?.width).toBe(1);
+  await expect(asked.locator('[data-line-words]')).toHaveCSS('white-space', 'normal');
+  await expect(asked.locator('[data-line-second]')).toContainText('Question');
+  await expect(asked.locator('[data-line-second]')).not.toContainText('Keep it for one release');
+  await expect(under).toContainText('Keep it for one release');
 
   // On a phone's width the first line is in the first screen too.
   await page.setViewportSize({ width: 393, height: 852 });

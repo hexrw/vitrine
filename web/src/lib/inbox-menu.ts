@@ -1,5 +1,5 @@
 // What the Inbox offers for a notification (docs/inbox.md, "The page"), as plain data: the same
-// entries in its row's context menu and its "more" button, each with its key.
+// entries in its row's context menu, its row's "more" button and its detail's, each with its key.
 import { OWNER_KINDS } from '@shared/inbox-kinds';
 import type { InboxNotification } from '@shared/types';
 import { INBOX } from './glossary-inbox';
@@ -46,6 +46,10 @@ export const canMute = (kind: string): boolean => !OWNER_KINDS.includes(kind);
 export const canDismiss = (kind: string, away: boolean): boolean =>
   !away || !OWNER_KINDS.includes(kind);
 
+/** What opening the page it is about is called, on the detail's button and in the menu. */
+export const openWords = (about: NonNullable<InboxNotification['about']>): string =>
+  about.type === 'session' ? INBOX.openSession : INBOX.goTo(about.label);
+
 export function inboxMenu(
   n: Pick<InboxNotification, 'readAt' | 'about' | 'kind' | 'acts' | 'dismissedAt'>,
   ctx: InboxMenuContext,
@@ -74,7 +78,7 @@ export function inboxMenu(
     ctx.path && n.about
       ? {
           id: 'go',
-          label: INBOX.goTo(n.about.label),
+          label: openWords(n.about),
           name: INBOX.goTo('').trim(),
           group: 'open',
           shortcut: 'inbox.go',
