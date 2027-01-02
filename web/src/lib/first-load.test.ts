@@ -195,6 +195,10 @@ describe('which file takes what several pages share', () => {
     expect(piece('node_modules/@radix-ui/react-tabs/index.js')).toBeNull();
   });
 
+  test('what the tooltip has in common with Select stays out of Select’s piece', () => {
+    expect(piece('node_modules/@radix-ui/react-visually-hidden/index.js')).toBe('shared');
+  });
+
   test('a file a piece names that is not in the build stops it', () => {
     const lost = pieceFinder('/w', [{ name: 'lost', of: ['gone.tsx'] }]);
     expect(() => lost('/w/row.tsx', graph)).toThrow('/w/gone.tsx, which is not in the build');

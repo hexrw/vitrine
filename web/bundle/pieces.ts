@@ -66,6 +66,12 @@ export const SHAREABLE =
 const ICON = /[\\/]node_modules[\\/]lucide-react[\\/]/;
 
 /**
+ * Half a kilobyte that the tooltip, which every page fetches, has in common with Select alone: in
+ * Select's piece it brought all of that piece to every page.
+ */
+const OF_THE_TOOLTIP = /[\\/]node_modules[\\/]@radix-ui[\\/]react-visually-hidden[\\/]/;
+
+/**
  * Packages that name all their parts in one file. Walking through it would say that whoever takes
  * one icon takes all of them; the build leaves out what nobody names.
  */
@@ -120,7 +126,7 @@ export function pieceFinder(
       };
     });
     // An icon is a few lines, and the column alone draws most of them: all in the first piece.
-    if (ICON.test(id)) return pieces[0]?.name ?? null;
+    if (ICON.test(id) || OF_THE_TOOLTIP.test(id)) return pieces[0]?.name ?? null;
     const shareable = takenAlong(id, graph, along);
     return wants.find((piece) => (piece.any || shareable) && piece.has(id))?.name ?? null;
   };

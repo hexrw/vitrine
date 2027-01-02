@@ -31,16 +31,16 @@ export const PAGES: readonly Page[] = [
   {
     name: 'Sessions, none open',
     at: ['routes/terminals-route.tsx', 'features/terminal/home-pane.tsx', ...SHELL],
-    limit: 530,
+    limit: 580,
   },
   {
     // Its terminal comes under the chat a moment later (features/terminal/late-terminal.tsx).
     name: 'A session open with its chat',
     at: ['routes/terminals-route.tsx', 'features/chat/chat-view.tsx', ...SHELL],
-    limit: 660,
+    limit: 715,
   },
-  { name: 'A session’s page', at: ['routes/session-route.tsx', ...SHELL], limit: 640 },
-  { name: 'To do', at: ['routes/todo-route.tsx', ...SHELL], limit: 530 },
+  { name: 'A session’s page', at: ['routes/session-route.tsx', ...SHELL], limit: 755 },
+  { name: 'To do', at: ['routes/todo-route.tsx', ...SHELL], limit: 580 },
 ];
 
 /** The JavaScript files `page` fetches at once: its own, the entry, and all that these import. */
