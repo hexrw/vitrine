@@ -293,6 +293,8 @@ export interface SessionListProps {
   onRenamingGroup?: (id: string | null) => void;
   /** Opens a project's page (its heading's menu), by project id. */
   openProject?: (id: string) => void;
+  /** Opens a project's tickets by status, the same way. */
+  openTickets?: (id: string) => void;
 }
 
 /** What the owner's groups do from their headings' menus. */
@@ -408,6 +410,8 @@ export function SessionList({ groups, ...props }: SessionListProps) {
       else if (id === 'newGroup') actions.newGroup([], h.group.key);
       else if (id === 'openProject' && h.group.key.startsWith('p:')) {
         props.openProject?.(h.group.key.slice(2));
+      } else if (id === 'openTickets' && h.group.key.startsWith('p:')) {
+        props.openTickets?.(h.group.key.slice(2));
       } else if (id === 'changeIcon') {
         const project = h.group.key.startsWith('p:') ? h.group.sessions[0]?.project : null;
         // The focus goes back to the heading the menu was opened from.
@@ -1122,6 +1126,7 @@ function Rows({
   | 'renamingGroup'
   | 'onRenamingGroup'
   | 'openProject'
+  | 'openTickets'
 > & {
   sessions: readonly HostedSession[];
   label: string;

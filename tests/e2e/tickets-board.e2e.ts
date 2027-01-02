@@ -2,11 +2,16 @@
 // and the fake Jira: the columns of both, those that are over folded; a source that fails says why
 // over its last tickets; Start opens New session filled in and starts nothing; the keys; the list on
 // a phone, where nothing scrolls sideways and a finger has 44 px; the line on the project's page, the
-// palette's entry, and a project none of whose trackers is read.
+// palette's entry, the project's heading in the Sessions list, and a project none of whose trackers is read.
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import type { ProjectsResponse, TicketSourceSettings } from '../../src/shared/types.ts';
+import type {
+  HostedSessionResponse,
+  ProjectsResponse,
+  TicketSourceSettings,
+} from '../../src/shared/types.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { PULL_REQUESTS, SESSIONS, TICKET_BOARD_SEED, WORK_ITEMS } from './fixture.ts';
+import { hostedHeaders } from './hosted.ts';
 import { setJira } from './jira.ts';
 import { keysReady } from './keys.ts';
 import { resetState } from './reset.ts';
@@ -284,6 +289,27 @@ test('the project’s page says how its tickets stand and leads to the board, as
   await page.keyboard.type('Tickets of shop');
   await page.getByRole('option', { name: 'Tickets of shop' }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${id}/tickets$`));
+});
+
+test('the project’s heading in the Sessions list leads to the board', async ({ page }) => {
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const project = projects.find((p) => p.name === 'shop');
+  const headers = await hostedHeaders(page);
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: project?.roots[0]?.path, title: 'Receipts', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  try {
+    await page.goto('/sessions');
+    await page.locator(`[data-group-heading="p:${project?.id}"]`).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open its tickets' }).click();
+    await expect(page).toHaveURL(new RegExp(`/p/${project?.id}/tickets$`));
+    await expect(ticket(page, RECEIPTS)).toBeVisible();
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
 });
 
 test('a paired device keeps the heading without a link, and the board says where it opens', async ({

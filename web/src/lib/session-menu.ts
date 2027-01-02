@@ -977,6 +977,7 @@ export type HeadingAction =
   | 'newHere'
   | 'newGroup'
   | 'openProject'
+  | 'openTickets'
   | 'changeIcon'
   | 'rename'
   | 'moveUp'
@@ -1017,7 +1018,7 @@ export type HeadingMenuTarget =
 
 /**
  * A heading's menu (its right-click, the menu key, its "more" button). A project's: fold it, a new
- * session in it, a new group in it, its page, and a known project's icon (a folder keeps none). A
+ * session in it, a new group in it, its page, its tickets, and a known project's icon (a folder keeps none). A
  * group's: fold it, rename it, move it among its project's groups, a team of its sessions, and Remove
  * last (its sessions go back to the project). A team's: fold it, its page, writing to it, Pause or Go on,
  * a new session in it, its name, and End team last (its sessions stay; the toast has Undo).
@@ -1034,6 +1035,7 @@ export function headingMenu(h: HeadingMenuTarget): MenuEntry<HeadingAction>[] {
     const entries: (MenuEntry<HeadingAction> | null)[] = [
       fold,
       h.project ? { id: 'openProject', label: ROW_MENU.openProject, group: 'open' } : null,
+      h.project ? { id: 'openTickets', label: ROW_MENU.openTickets, group: 'open' } : null,
       { id: 'newHere', label: TERMINAL.newIn(h.label), group: 'organise' },
       h.groups ? { id: 'newGroup', label: GROUPS.newGroup, group: 'organise' } : null,
       h.project ? { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' } : null,

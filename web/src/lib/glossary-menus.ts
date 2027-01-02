@@ -21,6 +21,8 @@ export const ROW_MENU = {
   /** A session's own notices, in the Inbox (docs/inbox.md). */
   notices: (n: number) => `Its notifications, ${n} unread`,
   openProject: 'Open the project',
+  /** A project's tickets by status (features/tickets/), from its heading. */
+  openTickets: 'Open its tickets',
   /** The icon picker, for a session or a project (features/icons/icon-picker.tsx). */
   changeIcon: 'Change icon…',
   changeIconFor: (name: string) => `Change icon: ${name}`,

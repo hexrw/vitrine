@@ -1385,6 +1385,7 @@ export function TerminalsPage({
     renamingGroup,
     onRenamingGroup: setRenamingGroup,
     openProject: (project) => void navigate({ to: '/p/$id', params: { id: project } }),
+    openTickets: (project) => void navigate({ to: '/p/$id/tickets', params: { id: project } }),
     pageList: !listOnly,
   };
   const nav = (

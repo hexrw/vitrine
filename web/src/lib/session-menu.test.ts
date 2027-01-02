@@ -948,7 +948,7 @@ describe('teams', () => {
 });
 
 describe('a heading’s menu', () => {
-  test('a project’s: fold it, its page, a new session in it, a new group in it, its icon', () => {
+  test('a project’s: fold it, its page, its tickets, a new session in it, a new group in it, its icon', () => {
     const menu = headingMenu({
       kind: 'project',
       label: 'shop',
@@ -959,6 +959,7 @@ describe('a heading’s menu', () => {
     expect(menu.map((e) => [e.id, e.label])).toEqual([
       ['fold', 'Collapse'],
       ['openProject', 'Open the project'],
+      ['openTickets', 'Open its tickets'],
       ['newHere', 'New session in shop'],
       ['newGroup', 'New group…'],
       ['changeIcon', 'Change icon…'],

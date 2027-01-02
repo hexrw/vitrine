@@ -12,7 +12,8 @@ The board shows what is open, who works on it and what waits for you. It only re
 ## Open it
 
 1. Open the project's page (**Projects**, in Advanced mode) and press **Tickets**. That line says how many are to do, in work and in review, and how many wait for you.
-2. Or press ⌘K and type "tickets" and the project's name.
+2. Or right-click the project's name in the Sessions list and choose **Open its tickets** (in Advanced mode, with the list by project).
+3. Or press ⌘K and type "tickets" and the project's name.
 
 GitHub and Jira are asked as the page opens, and every two minutes while you look at it. **Refresh** asks now. The line under the buttons says when they were last read.
 

@@ -293,6 +293,7 @@ export const MENUS: {
     newHere: 'both',
     newGroup: 'advanced',
     openProject: 'advanced',
+    openTickets: 'mac',
     changeIcon: 'both',
     rename: 'both',
     moveUp: 'advanced',
