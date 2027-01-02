@@ -355,20 +355,21 @@ test('a row is 44 px, 56 with a second line, which is cut and never wrapped; its
 }) => {
   const s = await api(page);
   const made = await s.start('Status in full');
-  // A context past the compaction reminder: the one warning before its age.
+  // First a context past the compaction reminder, the one warning before its age; then it works. One
+  // route for both: taken away while an answer is on its way, that answer has nobody to end it.
+  let works = false;
   await page.route('**/api/hosted-sessions', async (route) => {
     const res = await wholeAnswer(route);
     const body = (await res.json()) as HostedSessionsResponse;
     for (const one of body.sessions) {
-      if (one.id === made.id) {
-        const context = { tokens: 900_000, window: 1_000_000, at: Date.now() };
-        Object.assign(one, { context, status: 'idle' });
-      }
+      if (one.id !== made.id) continue;
+      const context = { tokens: 900_000, window: 1_000_000, at: Date.now() };
+      Object.assign(one, works ? { status: 'busy' } : { context, status: 'idle' });
     }
     await route.fulfill({ response: res, json: body });
   });
   afterTest(async () => {
-    await page.unroute('**/api/hosted-sessions');
+    await page.unrouteAll({ behavior: 'wait' });
     await s.remove(made.id);
   });
   await page.setViewportSize({ width: 393, height: 852 });
@@ -380,13 +381,7 @@ test('a row is 44 px, 56 with a second line, which is cut and never wrapped; its
   await expect.poll(height).toBe(50);
 
   // Working, it says what it does on a second line.
-  await page.unroute('**/api/hosted-sessions');
-  await page.route('**/api/hosted-sessions', async (route) => {
-    const res = await wholeAnswer(route);
-    const body = (await res.json()) as HostedSessionsResponse;
-    for (const one of body.sessions) if (one.id === made.id) one.status = 'busy';
-    await route.fulfill({ response: res, json: body });
-  });
+  works = true;
   await page.reload();
   await expect.poll(height).toBe(66);
   const state = row.locator('[data-row-state]');
