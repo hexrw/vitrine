@@ -122,7 +122,7 @@ export class MapStills {
   }
 
   async #still(row: HostedRow, as: 'chat' | 'screen', now: number): Promise<Shown | null> {
-    const kept = this.#kept.get(row.id) ?? {
+    const kept: Kept = this.#kept.get(row.id) ?? {
       askedAt: now,
       chat: null,
       screen: null,

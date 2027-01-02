@@ -9,8 +9,8 @@ import { seenOf } from '@/lib/map/camera';
 import { liveIn, MOST_LIVE, previewsPath } from '@/lib/map/live';
 import type { MapNode, Scene } from '@/lib/map/scene';
 import { liveAround } from '@/lib/map/screens';
+import type { Stills } from '@/lib/map/stills-held';
 import type { MapCamera } from './map-camera';
-import type { Stills } from './use-stills';
 
 export type Preview = Extract<MapPreviewEvent, { t: 'chat' | 'screen' }>;
 

@@ -28,7 +28,6 @@ import {
   scrolledAs,
   wholeGrid,
 } from '@/lib/map/screens';
-import type { Size } from '@/lib/zoom';
 import { type MapCamera, still } from './map-camera';
 
 const FADE_MS = 180;
@@ -121,7 +120,7 @@ export function useScreens({ camera, map, phone, hits, focus, home }: From): All
       fade();
       return;
     }
-    const size = camera.size as Size;
+    const { size } = camera;
     camera.keepTo((cam, size) => heldIn(screens, cam, size));
     if (!was) {
       camera.move(again.current ?? wholeGrid(screens));

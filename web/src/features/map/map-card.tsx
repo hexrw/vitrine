@@ -14,13 +14,14 @@ import { MAP } from '@/lib/glossary-map';
 import { withoutState } from '@/lib/map/phone';
 import { type MapNode, relationsInWords, type Scene } from '@/lib/map/scene';
 import { lettersFor, type Shown } from '@/lib/map/still';
+import type { Stills } from '@/lib/map/stills-held';
 import { kindOffer } from '@/lib/session-kind';
 import { shortAgo } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { MapStill } from './map-still';
 import { type Preview, type Previews, usePreview } from './use-previews';
 import type { Said } from './use-said';
-import { type Stills, useStill } from './use-stills';
+import { useStill } from './use-stills';
 
 const MapPreview = lazy(loadMapPreview);
 
@@ -188,28 +189,30 @@ export const MapCard = memo(function MapCard({
       {title}
     </span>
   );
-  const words = said && (two || asks) && (!screen || waits || said.tone === 'failed') && (
-    <p
-      className={cn(
-        'text-xs leading-4',
-        screen ? cn('min-w-0 flex-1', small ? 'line-clamp-1' : 'line-clamp-2') : '',
-        !screen && (near ? 'line-clamp-4' : two ? 'line-clamp-2' : 'line-clamp-1 break-all'),
-        // Under the title, not under the icon.
-        roomy && !screen && 'pl-[calc(var(--session-icon)+0.375rem)]',
-        TONE[said.tone],
-      )}
-      // As many lines as the card has room for under a title of two.
-      style={
-        near || !two || screen
-          ? undefined
-          : { WebkitLineClamp: Math.max(2, Math.floor((high - (roomy ? 58 : 76)) / 16)) }
-      }
-    >
-      {/* Its mark says that it waits or works: these are for what it asks or does. */}
-      {/* Blocked is said in the word too: a shape alone would be passed over. */}
-      {(node.shape !== 'blocked' && withoutState(said.text, node.word)) || said.text}
-    </p>
-  );
+  const words = said &&
+    (two || asks) &&
+    (!screen || waits || said.tone === 'failed' || (!live && said.tone === 'blocked')) && (
+      <p
+        className={cn(
+          'text-xs leading-4',
+          screen ? cn('min-w-0 flex-1', small ? 'line-clamp-1' : 'line-clamp-2') : '',
+          !screen && (near ? 'line-clamp-4' : two ? 'line-clamp-2' : 'line-clamp-1 break-all'),
+          // Under the title, not under the icon.
+          roomy && !screen && 'pl-[calc(var(--session-icon)+0.375rem)]',
+          TONE[said.tone],
+        )}
+        // As many lines as the card has room for under a title of two.
+        style={
+          near || !two || screen
+            ? undefined
+            : { WebkitLineClamp: Math.max(2, Math.floor((high - (roomy ? 58 : 76)) / 16)) }
+        }
+      >
+        {/* Its mark says that it waits or works: these are for what it asks or does. */}
+        {/* Blocked is said in the word too: a shape alone would be passed over. */}
+        {(node.shape !== 'blocked' && withoutState(said.text, node.word)) || said.text}
+      </p>
+    );
   return (
     <div
       data-map-card={node.key}
