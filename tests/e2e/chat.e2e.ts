@@ -1848,45 +1848,42 @@ test('the end of a conversation stays in view while the message box grows; read 
   page,
 }) => {
   const hosted = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 30, 4));
+  afterTest(() => hosted.remove());
   const six = 'one\ntwo\nthree\nfour\nfive\nsix';
-  try {
-    for (const width of [720, 393]) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/sessions/${hosted.session.id}?pane=chat`);
-      const chat = page.locator('[data-chat-view]');
-      await expect(chat.locator('[data-chat-rows]')).toContainText('spelt-0030', {
-        timeout: 20_000,
+  for (const width of [720, 393]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}?pane=chat`);
+    const chat = page.locator('[data-chat-view]');
+    await expect(chat.locator('[data-chat-rows]')).toContainText('spelt-0030', {
+      timeout: 20_000,
+    });
+    await chatAtRest(chat);
+    const view = chat.locator(':scope > div').first();
+    const tall = () => view.evaluate((el) => el.clientHeight);
+    /** Two frames on, before anything else draws the chat again: what is under the view, and where it is. */
+    const soon = () =>
+      view.evaluate(async (el) => {
+        for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+        return {
+          below: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+          top: Math.round(el.scrollTop),
+        };
       });
-      await chatAtRest(chat);
-      const view = chat.locator(':scope > div').first();
-      const tall = () => view.evaluate((el) => el.clientHeight);
-      /** Two frames on, before anything else draws the chat again: what is under the view, and where it is. */
-      const soon = () =>
-        view.evaluate(async (el) => {
-          for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
-          return {
-            below: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
-            top: Math.round(el.scrollTop),
-          };
-        });
-      const before = await tall();
-      const box = chat.locator('[data-chat-input]');
-      await box.fill(six);
-      expect((await soon()).below, `${width} px wide`).toBeLessThan(2);
-      expect(await tall()).toBeLessThan(before - 60);
-      await box.fill('');
-      await expect.poll(tall).toBe(before);
-      await chatAtRest(chat);
-      // Read further up, what is read stays where it is as the box grows.
-      await view.evaluate((el) => el.scrollBy(0, -400));
-      const read = await soon();
-      expect(read.below).toBeGreaterThan(300);
-      await box.fill(six);
-      expect(Math.abs((await soon()).top - read.top)).toBeLessThanOrEqual(1);
-      await box.fill('');
-    }
-  } finally {
-    await hosted.remove();
+    const before = await tall();
+    const box = chat.locator('[data-chat-input]');
+    await box.fill(six);
+    expect((await soon()).below, `${width} px wide`).toBeLessThan(2);
+    expect(await tall()).toBeLessThan(before - 60);
+    await box.fill('');
+    await expect.poll(tall).toBe(before);
+    await chatAtRest(chat);
+    // Read further up, what is read stays where it is as the box grows.
+    await view.evaluate((el) => el.scrollBy(0, -400));
+    const read = await soon();
+    expect(read.below).toBeGreaterThan(300);
+    await box.fill(six);
+    expect(Math.abs((await soon()).top - read.top)).toBeLessThanOrEqual(1);
+    await box.fill('');
   }
 });
 
@@ -1903,38 +1900,35 @@ test.describe('on a phone', () => {
     page,
   }) => {
     const hosted = await hostedWith(page, 'Rye', (base) => commands(base, 'rye', 30, 4));
-    try {
-      await page.goto(`/sessions/${hosted.session.id}?pane=chat`);
-      const chat = page.locator('[data-chat-view]');
-      await expect(chat.locator('[data-chat-rows]')).toContainText('rye-0030', { timeout: 20_000 });
-      await chatAtRest(chat);
-      const view = chat.locator(':scope > div').first();
-      // The focus takes the bar away and the text makes the box taller, both in one moment.
-      await chat.locator('[data-chat-input]').fill('one\ntwo\nthree\nfour\nfive\nsix');
-      const below = () =>
-        view.evaluate(async (el) => {
-          for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
-          return Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
-        });
-      expect(await below()).toBeLessThan(2);
-      await expect(page.locator('html')).toHaveAttribute('data-phone-bar', 'hidden');
-      // Nor does it go as the whole text is replaced by another of as many lines.
-      await page.waitForTimeout(500);
-      await chat.locator('[data-chat-input]').fill('six\nfive\nfour\nthree\ntwo\none');
-      await page.waitForTimeout(500);
-      expect(await below()).toBeLessThan(2);
-      await expect(chat.getByRole('button', { name: 'Jump to the end' })).toHaveCount(0);
-      // The button stands under the text, wholly drawn and pressed where it stands.
-      const met = await chat.getByRole('button', { name: /^Speak/ }).evaluate((el) => {
-        const r = el.getBoundingClientRect();
-        return [0.2, 0.5, 0.8].map((at) =>
-          el.contains(document.elementFromPoint(r.left + r.width * at, r.top + r.height * at)),
-        );
+    afterTest(() => hosted.remove());
+    await page.goto(`/sessions/${hosted.session.id}?pane=chat`);
+    const chat = page.locator('[data-chat-view]');
+    await expect(chat.locator('[data-chat-rows]')).toContainText('rye-0030', { timeout: 20_000 });
+    await chatAtRest(chat);
+    const view = chat.locator(':scope > div').first();
+    // The focus takes the bar away and the text makes the box taller, both in one moment.
+    await chat.locator('[data-chat-input]').fill('one\ntwo\nthree\nfour\nfive\nsix');
+    const below = () =>
+      view.evaluate(async (el) => {
+        for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+        return Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
       });
-      expect(met).toEqual([true, true, true]);
-    } finally {
-      await hosted.remove();
-    }
+    expect(await below()).toBeLessThan(2);
+    await expect(page.locator('html')).toHaveAttribute('data-phone-bar', 'hidden');
+    // Nor does it go as the whole text is replaced by another of as many lines.
+    await page.waitForTimeout(500);
+    await chat.locator('[data-chat-input]').fill('six\nfive\nfour\nthree\ntwo\none');
+    await page.waitForTimeout(500);
+    expect(await below()).toBeLessThan(2);
+    await expect(chat.getByRole('button', { name: 'Jump to the end' })).toHaveCount(0);
+    // The button stands under the text, wholly drawn and pressed where it stands.
+    const met = await chat.getByRole('button', { name: /^Speak/ }).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [0.2, 0.5, 0.8].map((at) =>
+        el.contains(document.elementFromPoint(r.left + r.width * at, r.top + r.height * at)),
+      );
+    });
+    expect(met).toEqual([true, true, true]);
   });
 });
 

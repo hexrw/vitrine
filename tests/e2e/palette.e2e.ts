@@ -9,11 +9,13 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 const TWIN = 'Lanterns along the quay';
 
@@ -79,31 +81,26 @@ test('a session Vitrine runs is its card in the Sessions list, and opens there',
   });
   expect(made.status()).toBe(201);
   const { session } = (await made.json()) as HostedSessionResponse;
-  try {
-    // The board knows it too, by its Claude session.
-    const claudeId = async () => {
-      const res = await page.request.get('/api/hosted-sessions', { headers });
-      const { sessions } = (await res.json()) as HostedSessionsResponse;
-      return sessions.find((s) => s.id === session.id)?.claudeSessionId ?? null;
-    };
-    await expect.poll(claudeId).not.toBeNull();
-    const id = await claudeId();
-    await expect
-      .poll(async () => (await page.request.get(`/api/sessions/${id}`)).status())
-      .toBe(200);
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  // The board knows it too, by its Claude session.
+  const claudeId = async () => {
+    const res = await page.request.get('/api/hosted-sessions', { headers });
+    const { sessions } = (await res.json()) as HostedSessionsResponse;
+    return sessions.find((s) => s.id === session.id)?.claudeSessionId ?? null;
+  };
+  await expect.poll(claudeId).not.toBeNull();
+  const id = await claudeId();
+  await expect.poll(async () => (await page.request.get(`/api/sessions/${id}`)).status()).toBe(200);
 
-    await page.goto('/usage');
-    const palette = await openByKey(page);
-    await page.keyboard.type(TWIN);
-    await expect(searchLine(palette, TWIN)).toBeVisible();
-    const line = palette.locator('[data-pick]', { hasText: TWIN });
-    await expect(line).toHaveCount(1);
-    await expect(line).toHaveAttribute('data-href', `/sessions/${session.id}`);
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}`));
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  await page.goto('/usage');
+  const palette = await openByKey(page);
+  await page.keyboard.type(TWIN);
+  await expect(searchLine(palette, TWIN)).toBeVisible();
+  const line = palette.locator('[data-pick]', { hasText: TWIN });
+  await expect(line).toHaveCount(1);
+  await expect(line).toHaveAttribute('data-href', `/sessions/${session.id}`);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}`));
 });
 
 test('a check found goes by its own words, its kind beside them, in the palette and on Search', async ({
