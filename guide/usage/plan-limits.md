@@ -10,7 +10,7 @@ keywords: [plan limits, limits, subscriptions, subscription status, usable now, 
 
 Open it from **Usage** (the line **Plan limits** under the spend), from the palette ("Plan limits", "subscriptions"), from the percent in the sidebar when it shows, or from the Inbox's warning. On a phone: **More**, **Usage**, **Plan limits**.
 
-While one of several cannot be used, the page begins with those you can use now, the one with the most room first, and the one that comes back first: "Usable now: st…@shop.example", "an…@example.com again from 15:00". The line under them takes them all together: "week 43% together · next reset 15:00". Under it is a card for each, the one Claude Code is logged in as first and marked **active now**.
+While one of several cannot be used, the page begins with those you can use now, the one with the most room first, and the one that comes back first: "Usable now: st…@shop.example (26% used)", "an…@example.com again from 15:00". The line under them takes them all together: "week 43% together · next reset 15:00". Under it is a card for each, the one Claude Code is logged in as first and marked **active now**.
 
 ## What the word on a card means
 

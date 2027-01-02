@@ -1092,7 +1092,12 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 }
 /* Tabs in a box are a segmented control: its track and its thumb. */
 [data-slot="tabs-list"][data-variant="default"] {
+  padding: 2px;
+  border-radius: 0.5rem;
   background: var(--segment);
+}
+[data-slot="tabs-list"][data-variant="default"] [data-slot="tabs-trigger"] {
+  border-radius: 0.375rem;
 }
 [data-slot="tabs-list"][data-variant="default"] [data-slot="tabs-trigger"][data-state="active"] {
   border-color: transparent;
@@ -2017,7 +2022,8 @@ html[data-phone] [data-overview] [data-card-tone="waiting"] {
   }
 }
 /* A row that is a button fills the group from edge to edge. */
-.grouped-row[data-variant][data-size] {
+.grouped-row[data-variant][data-size],
+.grouped-rows [data-variant][data-size].rounded-none {
   border-radius: 0;
 }
 /* The Overview's groups hold reading, so their padding is a step wider than a form's. */

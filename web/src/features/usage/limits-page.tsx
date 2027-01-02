@@ -304,7 +304,7 @@ function Card({
           ))}
         </ul>
       )}
-      <div className="mt-auto flex items-center gap-x-3">
+      <div className={cn('flex items-center gap-x-3', s.rows.length > 0 && 'mt-auto')}>
         <p className="min-w-0 grow text-muted-foreground text-xs" data-limit-source="">
           {s.source}
         </p>
@@ -335,7 +335,8 @@ function Window({ row: r }: { row: LimitRow }) {
   return (
     <li data-limit-window={r.key} data-tone={r.tone} className="grid gap-1">
       <div className="flex items-baseline gap-2 text-sm">
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        {/* On a phone the reset is always under the name: by its length it stood beside some. */}
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 phone:flex-col">
           <span className="min-w-0 break-words">{r.label}</span>
           {r.reset && (
             <span className="whitespace-nowrap text-muted-foreground text-xs">{r.reset}</span>

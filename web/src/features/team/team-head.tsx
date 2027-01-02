@@ -103,8 +103,13 @@ export function TeamHead({
           data-team-facts=""
           className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs"
         >
-          {head && <span>{TEAM_PAGE.working(head.working, head.shown)}</span>}
-          {head && head.blocked > 0 && <span>{TEAM.blocked(head.blocked)}</span>}
+          {/* How it goes is what one comes for: in ink, before who made it. */}
+          {head && (
+            <span className="text-foreground">{TEAM_PAGE.working(head.working, head.shown)}</span>
+          )}
+          {head && head.blocked > 0 && (
+            <span className="text-foreground">{TEAM.blocked(head.blocked)}</span>
+          )}
           <span>{madeWords(team)}</span>
         </p>
         {children}

@@ -63,7 +63,7 @@ function Message({ row, now }: { row: MessageRow; now: number }) {
       className="grid grid-cols-[var(--session-icon)_minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 px-[calc(var(--session-pad)-var(--group-inset))] py-2 text-sm"
     >
       <span className="grid h-5 place-items-center">
-        <StateShape shape={row.shape} />
+        {row.shape && <StateShape shape={row.shape} />}
       </span>
       <h3 className="min-w-0 break-words text-muted-foreground">
         <span className="font-medium text-foreground">{row.from}</span>{' '}

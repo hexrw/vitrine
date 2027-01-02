@@ -129,7 +129,7 @@ describe('the rows', () => {
       ['all', 'message', 'You', 'all 3'],
     ]);
     expect(rows[1]?.outcomes).toEqual(['Delivered']);
-    expect(rows[1]?.shape).toBe('done');
+    expect(rows[1]?.shape).toBeNull();
   });
 
   test('what differs between those it went to is said by name, and leads its mark', () => {

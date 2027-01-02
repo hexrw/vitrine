@@ -163,7 +163,7 @@ function SectionEntries({
     <ul
       aria-label={SETTINGS.sectionsLabel(group.label)}
       data-section-links=""
-      className="mb-1 ml-3 grid border-l pl-1"
+      className="mb-1 ml-3 grid grid-cols-[minmax(0,1fr)] border-l pl-1"
     >
       {sections.map((title) => {
         const anchor = sectionAnchor(group.id, title);

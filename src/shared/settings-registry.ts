@@ -715,7 +715,6 @@ const DEFINITIONS: {
   systemNotifications: {
     group: 'notifications',
     of: 'computer',
-    section: 'Where they show',
     type: 'boolean',
     label: 'System notifications',
     description:
@@ -859,7 +858,7 @@ const DEFINITIONS: {
     type: 'boolean',
     label: 'Keep this Mac awake on battery too',
     description:
-      'Without this, it is kept awake only while it is plugged in. On battery it costs charge, down to the floor below.',
+      'Without this, it is kept awake only while it is plugged in. On battery it costs charge.',
     default: false,
     helper: 'never',
   },

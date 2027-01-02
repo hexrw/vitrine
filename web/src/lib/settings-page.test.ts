@@ -256,7 +256,9 @@ describe('sectionsOf: a long group’s settings under titles', () => {
     for (const group of sectioned) {
       const defs = inGroup(group.id);
       const sections = sectionsOf(defs);
-      expect(sections.map((s) => s.title)).not.toContain(null);
+      // But for one switch over all of them, which has no title and comes first.
+      expect(sections.slice(1).map((s) => s.title)).not.toContain(null);
+      if (sections[0]?.title === null) expect(sections[0].defs).toHaveLength(1);
       const drawn = sections.flatMap((s) => s.defs.map((d) => d.key));
       expect([...drawn].sort()).toEqual(defs.map((d) => d.key).sort());
       // A heading over most of the group would say nothing.
@@ -278,14 +280,24 @@ describe('sectionsOf: a long group’s settings under titles', () => {
     ]);
   });
 
+  test('the switch for every notification stands over what it switches', () => {
+    const [first, ...rest] = sectionsOf(inGroup('notifications'));
+    expect([first?.title, first?.defs.map((d) => d.key)]).toEqual([null, ['systemNotifications']]);
+    expect(rest.map((s) => s.title)).toEqual([
+      'Notify me about',
+      'How they come',
+      'Where they show',
+    ]);
+  });
+
   test('a setting with no section among some with one comes last, under no title', () => {
     const [a, b] = inGroup('appearance');
     if (!a || !b) throw new Error('two settings of appearance');
     expect(sectionsOf([a, b])).toEqual([]);
-    expect(sectionsOf([a, { ...b, section: 'Colour' }])).toEqual([
-      { title: 'Colour', defs: [{ ...b, section: 'Colour' }] },
-      { title: null, defs: [a] },
-    ]);
+    const coloured = { ...b, section: 'Colour' };
+    const colour = { title: 'Colour', defs: [coloured] };
+    expect(sectionsOf([coloured, a])).toEqual([colour, { title: null, defs: [a] }]);
+    expect(sectionsOf([a, coloured])).toEqual([{ title: null, defs: [a] }, colour]);
   });
 
   test('a section’s place is its words, plain', () => {

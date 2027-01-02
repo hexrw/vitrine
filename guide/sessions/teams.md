@@ -48,7 +48,7 @@ You can also ask the Master to pause a team, interrupt what works in it or archi
 The page says what the team cost today and since it began, at list price, and its part of what all your sessions used in the last seven days. Two limits can be set there, on the computer itself:
 
 - **Budget for a day**, for turns you did not start. When it is used the team pauses, your Inbox says so, and it goes on the next day, or once you raise it;
-- **Started sessions at once**: how many that its sessions started run at the same time.
+- **Running at once**: how many of the sessions that its members start run at the same time.
 
 ## Change it
 

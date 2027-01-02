@@ -29,7 +29,8 @@ export interface MessageRow {
   text: string;
   at: number;
   /** Its mark in the gutter: it got there, is still on its way, did not, or is given no more. */
-  shape: Shape;
+  /** Null once all of it is delivered: a tick would read as the task being done. */
+  shape: Shape | null;
   /** What became of it: a line for all it went to, or one for each that differs. */
   outcomes: string[];
 }
@@ -66,8 +67,8 @@ const SHAPES: readonly [Shape, readonly TeamMessage['state'][]][] = [
   ['asleep', ['dropped']],
 ];
 
-const shapeOf = (messages: readonly TeamMessage[]): Shape =>
-  SHAPES.find(([, states]) => messages.some((m) => states.includes(m.state)))?.[0] ?? 'done';
+const shapeOf = (messages: readonly TeamMessage[]): Shape | null =>
+  SHAPES.find(([, states]) => messages.some((m) => states.includes(m.state)))?.[0] ?? null;
 
 const named = (title: string | null): string => (title ? shortName(title) : TEAM_MESSAGE.aSession);
 

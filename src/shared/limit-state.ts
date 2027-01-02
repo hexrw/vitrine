@@ -232,9 +232,10 @@ export function stateWhy(s: LimitState): string | null {
 const NAMED = 3;
 
 /**
- * Which of several can be used now, the one with the most room first, and which comes back first, by
- * name, a line each: "Usable now: st…@shop.example", "an…@example.com again from 15:00". None with fewer than two, when all of them
- * can be used, and when nothing is known of any: the overview then says all there is.
+ * Which of several can be used now, the one with the most room first, each with its fullest window,
+ * and which comes back first, a line each: "Usable now: st…@shop.example (26% used)",
+ * "an…@example.com again from 15:00". None with fewer than two, when all of them can be used, and when
+ * nothing is known of any: the overview then says all there is.
  */
 export function usableWords(
   all: readonly { name: string; state: LimitState; used: number }[],
@@ -246,7 +247,9 @@ export function usableWords(
     return [];
   }
   const more = usable.length > NAMED ? usable.length - NAMED + 1 : 0;
-  const names = usable.slice(0, usable.length - more).map((a) => a.name);
+  const names = usable
+    .slice(0, usable.length - more)
+    .map((a) => `${a.name} (${Math.round(a.used)}%\u00a0used)`);
   const said =
     names.length > 0
       ? `Usable now: ${[...names, ...(more > 0 ? [`${more} more`] : [])].join(', ')}`

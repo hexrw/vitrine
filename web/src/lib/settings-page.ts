@@ -222,7 +222,8 @@ export interface PageSection {
 
 /**
  * A group's settings in its sections, each section where the registry first names it and its
- * settings in the registry's order. None for a group with no sections: one card holds it.
+ * settings in the registry's order. None for a group with no sections: one card holds it. What the
+ * registry names first and in no section, such as a switch for all of the others, stands over them.
  */
 export function sectionsOf(defs: readonly SettingDefinition[]): PageSection[] {
   const named = new Map<string, SettingDefinition[]>();
@@ -233,7 +234,9 @@ export function sectionsOf(defs: readonly SettingDefinition[]): PageSection[] {
   }
   if (named.size === 0) return [];
   const sections: PageSection[] = [...named].map(([title, of]) => ({ title, defs: of }));
-  return rest.length > 0 ? [...sections, { title: null, defs: rest }] : sections;
+  if (rest.length === 0) return sections;
+  const untitled = { title: null, defs: rest };
+  return defs[0]?.section ? [...sections, untitled] : [untitled, ...sections];
 }
 
 /** The names of a group's sections, in order, for the index; none for a group with one card. */

@@ -369,12 +369,18 @@ export function overviewLine(r: PlanLimitsResponse, locale?: string, named = fal
     now: r.now,
   });
   if (overview.subscriptions === 0) return null;
-  return overviewWords(overview, timeAt(r.now, locale), named) || null;
+  // On a phone a line ends between two of its parts, never within one.
+  const words = overviewWords(overview, timeAt(r.now, locale), named).split(' · ');
+  return words.map((part) => part.replaceAll(' ', '\u00a0')).join(' · ') || null;
 }
 
 /** Which of them can be used now and which comes back first, by name; none when overviewLine says it all. */
 export const usableLines = (r: PlanLimitsResponse, locale?: string): string[] =>
-  usableWords(subscriptionsOf(r, locale), timeAt(r.now, locale));
+  usableWords(
+    // A shortened address is one word: a line may break after its ellipsis else.
+    subscriptionsOf(r, locale).map((s) => ({ ...s, name: s.name.replace('…@', '…\u2060@') })),
+    timeAt(r.now, locale),
+  );
 
 /**
  * What stands over the cards when something is missing: the last read failed, or why the account
