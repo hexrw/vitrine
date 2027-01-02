@@ -874,7 +874,11 @@ async function prompt(data: Data): Promise<string | null> {
   await quietly('long', () => noteWritten(sid, str(data.prompt) ?? '', said));
   // A No at a prompt ends the turn with no Stop hook: read from the transcript now.
   const transcript = str(data.transcript_path);
-  if (transcript) await quietly('blocked', async () => readRefusals(open(), sid, transcript));
+  if (transcript) {
+    await quietly('blocked', async () => {
+      readRefusals(open(), sid, transcript);
+    });
+  }
   const first = joined(
     byTeam ? teamSendNews(byTeam) : masterNews(said),
     answersNews(sid, str(data.prompt) ?? ''),

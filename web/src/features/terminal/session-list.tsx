@@ -13,7 +13,6 @@
 // line of their own that counts them; the cards themselves are the same. The owner's teams
 // (docs/teams.md) stand first, each under a heading of its own; a row dragged onto one goes in, once
 // they say so. On a touch screen every control is 44px tall.
-
 import {
   closestCenter,
   DndContext,
@@ -1594,7 +1593,7 @@ function Row({
                 <StateMark
                   state={state}
                   failed={failed}
-                  blocked={blockerNow(s) !== null}
+                  blocked={blockerNow(session) !== null}
                   label={look.label}
                 />
               }
@@ -1622,7 +1621,7 @@ function Row({
               about={details.join('\n')}
               part={isLead(session) && <LeadWord />}
               warning={
-                (warning || session.blockedToday) && (
+                (warning || (session.blockedToday ?? 0) > 0) && (
                   <span className="flex items-center gap-1.5">
                     <RefusedToday count={session.blockedToday ?? 0} />
                     {warning && <Warning kind={warning} session={session} />}

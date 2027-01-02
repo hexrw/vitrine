@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BlockedBy, HostedSession } from '../src/shared/types.ts';
+import type { BlockedBy, BlockedResponse, HostedSession } from '../src/shared/types.ts';
 import { lines, T0 } from './transcript-lines.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-blocked-'));
@@ -611,10 +611,11 @@ describe('the owner’s side', () => {
     refuse(db, { command: 'npm publish' }, START + MIN, { by: 'rule' });
     refuse(db, MERGE, START + 2 * MIN, { sessionId: 'mail' });
     const { routes } = app(db);
-    const get = async (query: string) => (await routes.request(`/api/blocked${query}`)).json();
+    const get = async (query: string) =>
+      (await (await routes.request(`/api/blocked${query}`)).json()) as BlockedResponse;
     const all = await get('');
     expect(all).toMatchObject({ total: 3, by: { auto: 2, rule: 1 }, next: null });
-    expect(all.sessions.map((s: { id: string; count: number }) => [s.id, s.count])).toEqual([
+    expect(all.sessions.map((s) => [s.id, s.count])).toEqual([
       ['mail', 1],
       ['cart', 2],
     ]);
