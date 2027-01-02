@@ -33,6 +33,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - A session's Overview and Activity are groups of rows on a grey ground; the index beside the Overview reads as a sidebar, with the chosen entry filled.
 - The command palette and the session switcher show a session as its card, with the icon and colour it has in the Sessions list.
 - New session: Enter in the prompt starts the session, Shift+Enter adds a line. Under the prompt stand the project, where, the model, the permissions and the ticket, a row for each with what is set at its right; what a choice needs opens under its row.
+- New session stays on the project it opened on. It went over to another one when a session of that project started or worked meanwhile, and what you were writing would have started there.
 - Settings shows one group at a time, with a search over its index and a list of what you changed. Its settings stand in cards on a grey page, as in the system's own settings.
 - The message box is one rounded field with its buttons inside it, and the chat is read at a larger size.
 - In a window half a screen wide the message box gives its whole width to what you write: its buttons stand in a row under the text, and the model's name shortens there. The Activity panel opens over the chat where the two would not fit side by side. The sessions list starts folded there until you unfold it yourself; its dropdown leads to every session.

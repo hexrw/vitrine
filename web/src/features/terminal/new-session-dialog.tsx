@@ -355,20 +355,31 @@ interface FormProps {
   onCancel: () => void;
 }
 
-/** The projects a session can start in here, and the one the dialog opens on. */
+/**
+ * The projects a session can start in here, and the one the dialog opens on. That one stays: which
+ * project was used last changes while the dialog is open, as sessions of others start and work, and
+ * what is being written would start in another folder.
+ */
 function useProjects(seed: NewSessionSeed, context: NewSessionContext) {
   const board = useQuery(boardQuery).data;
   const host = board?.host ?? null;
-  const hosted = useQuery(hostedSessionsQuery).data?.sessions ?? [];
+  const hostedRead = useQuery(hostedSessionsQuery);
+  const hosted = hostedRead.data?.sessions ?? [];
   const projectsData = useQuery(projectsQuery).data;
   const projects = startableProjects(projectsData?.projects ?? [], hosted, host);
-  const seedProject = defaultProject({
+  const first = defaultProject({
     seed,
     current: context.current,
     filterKeys: context.filterKeys,
     projects,
     host,
   });
+  const [openedOn, setOpenedOn] = useState<string | null>(null);
+  // Both lists say which was used last: kept once both are read.
+  if (openedOn === null && first !== null && projectsData && hostedRead.isFetched) {
+    setOpenedOn(first);
+  }
+  const seedProject = projects.some((p) => p.id === openedOn) ? openedOn : first;
   return { board, host, hosted, projectsData, projects, seedProject };
 }
 
@@ -1018,7 +1029,7 @@ function NewTab({
     >
       {/* What Claude starts on comes first, with the focus. */}
       {mode !== 'github' && !opening && (
-        <div className="grid min-w-0 gap-1.5">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
           <div className="relative">
             <Textarea
               ref={promptBox}
