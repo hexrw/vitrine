@@ -59,10 +59,15 @@ export const heavyFiles = (root = ROOT): string[] =>
     .filter((path) => heavyReason(join(root, path), root))
     .sort();
 
+/** Files that are no tests and heavy to run: a release, and a demo store with its videos. */
+export const SCRIPTS = ['scripts/release.ts', 'tests/e2e/seed.ts'];
+
 export const listText = (files: readonly string[]): string =>
   `# Test files that start a process or open a port: a run of one takes the heavy slot (docs/slot.md).
 # Written by scripts/pinned-bun tests/heavy.ts --write; tests/heavy-tests.test.ts keeps it true.
 ${files.join('\n')}
+# Scripts as heavy as those.
+${SCRIPTS.join('\n')}
 `;
 
 type Env = Record<string, string | undefined>;
@@ -86,10 +91,15 @@ export function slotFolder(env: Env): string | null {
   return null;
 }
 
-/** Whether the owner's slot is on and counts test runs. */
+/** Whether the owner's slot is on and counts test runs. One that is not JSON is off to Vitrine too. */
 function guards(folder: string): boolean {
-  const config = JSON.parse(readFileSync(join(folder, 'config.json'), 'utf8'));
-  return config?.enabled === true && config.kinds?.tests?.on !== false;
+  const text = readFileSync(join(folder, 'config.json'), 'utf8');
+  try {
+    const config = JSON.parse(text);
+    return config?.enabled === true && config.kinds?.tests?.on !== false;
+  } catch {
+    return false;
+  }
 }
 
 /** Whether `session` holds a slot. Opened to read only: a checkout never upgrades a live file. */
@@ -98,7 +108,7 @@ function holds(folder: string, session: string): boolean {
   if (!existsSync(path)) return false;
   const db = new Database(path, { readonly: true });
   try {
-    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec('PRAGMA busy_timeout = 1000');
     return db.query('SELECT 1 FROM holds WHERE session = ?').get(session) !== null;
   } finally {
     db.close();
@@ -109,31 +119,64 @@ function holds(folder: string, session: string): boolean {
 const whoOf = (env: Env, shell: number) =>
   env.VITRINE_SESSION || env.CLAUDE_CODE_SESSION_ID || `manual-${shell}`;
 
+/** Whether heavy test files may run here. */
+export interface Answer {
+  run: boolean;
+  /** Why the slot could not be read, after every try; then they may not. */
+  unreadable?: string;
+}
+
+/** How often the slot is read before it counts as unreadable, and the wait between two tries. */
+export const TRIES = 5;
+const PAUSE_MS = 400;
+
 /**
- * Whether heavy test files may run here: in CI, where a person said so, where no slot is installed
- * or it is off, and where this session holds it. A slot that cannot be read lets them run, as the
- * slot's hook does.
+ * Heavy test files may run in CI, where a person said so, where no slot is installed or it is off,
+ * and where this session holds it. A slot that is there and cannot be read (locked, half written, no
+ * permission) is most often in use at that moment: it is read again for a few seconds, and then they
+ * may not. What it would have said is not known, and another session may be at its heavy work.
  */
-export function mayRunHeavy(env: Env = process.env, shell = process.ppid): boolean {
-  if (env.CI && !/^(0|false)$/i.test(env.CI)) return true;
-  if (/^(light|off|0)$/.test(env.VITRINE_SLOT ?? '')) return true;
-  try {
-    const folder = slotFolder(env);
-    if (!folder || !guards(folder)) return true;
-    return holds(folder, whoOf(env, shell));
-  } catch (error) {
-    console.error(`The heavy slot could not be read (${(error as Error).message}): not checked.`);
-    return true;
+export function askSlot(
+  env: Env = process.env,
+  shell = process.ppid,
+  pause: (ms: number) => void = Bun.sleepSync,
+): Answer {
+  if (env.CI && !/^(0|false)$/i.test(env.CI)) return { run: true };
+  if (/^(light|off|0)$/.test(env.VITRINE_SLOT ?? '')) return { run: true };
+  for (let tries = 1; ; tries++) {
+    try {
+      const folder = slotFolder(env);
+      return { run: !folder || !guards(folder) || holds(folder, whoOf(env, shell)) };
+    } catch (error) {
+      if (tries >= TRIES) return { run: false, unreadable: (error as Error).message };
+      pause(PAUSE_MS);
+    }
   }
 }
 
+export const mayRunHeavy = (env: Env = process.env, shell = process.ppid): boolean =>
+  askSlot(env, shell).run;
+
 /** What a person or an agent reads in place of the run. */
-export const refusal = (file: string, { call, file: where }: Reason): string =>
-  `${file} was not run. This test file starts processes or opens a port (${call} in ${where}), so it needs this machine's heavy slot, which this session does not hold.
+export const refusal = (
+  file: string,
+  { call, file: where }: Reason,
+  unreadable?: string,
+): string => {
+  const needs = `${file} was not run. This test file starts processes or opens a port (${call} in ${where}), so it needs this machine's heavy slot`;
+  if (unreadable !== undefined) {
+    return `${needs}, and whether this session holds it could not be read, in ${TRIES} tries: ${unreadable}
+  See what the slot says, which also sets a broken file aside:  vitrine slot status
+  Then take the slot and run the file again:                    vitrine slot acquire
+  Or leave the file to CI, and say that it was not run here.
+VITRINE_SLOT=light runs it without the slot; that is for the machine's owner to decide.`;
+  }
+  return `${needs}, which this session does not hold.
   Take the slot, then run the file again:  vitrine slot acquire
   Give it back when the last one is done:  vitrine slot release
   Or leave the file to CI, and say that it was not run here.
 VITRINE_SLOT=light runs it without the slot; that is for the machine's owner to decide.`;
+};
 
 if (import.meta.main) {
   const text = listText(heavyFiles());

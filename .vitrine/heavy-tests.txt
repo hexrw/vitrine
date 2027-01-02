@@ -124,7 +124,6 @@ tests/slot-cli.test.ts
 tests/slot-count-cli.test.ts
 tests/slot-count.test.ts
 tests/slot-server.test.ts
-tests/slot.test.ts
 tests/slow-reader.test.ts
 tests/start-options-daemon.test.ts
 tests/start-options-routes.test.ts
@@ -152,3 +151,6 @@ tests/what-follows.test.ts
 tests/whole-output.test.ts
 tests/worktrees-command.test.ts
 tests/worktrees-git.test.ts
+# Scripts as heavy as those.
+scripts/release.ts
+tests/e2e/seed.ts

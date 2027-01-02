@@ -90,7 +90,10 @@ function readInto(line: string, marks: boolean): PlacedCommand[] {
 export const simpleCommands = (line: string): SimpleCommand[] =>
   readInto(line, false).map(({ words, input }) => ({ words, input }));
 
-/** The same with each command's place in the line, and with what was quoted marked (`unmark`). */
+/** The same with each command's place in the line. */
+export const placedCommands = (line: string): PlacedCommand[] => readInto(line, false);
+
+/** And with what was quoted marked (`unmark`). */
 export const readLine = (line: string): PlacedCommand[] => readInto(line, true);
 
 /** Past the parentheses that open at `at + 1`, without reading what they hold. */
@@ -266,6 +269,8 @@ class Reader {
         this.endCommand();
         this.piped = ch === '|' && after !== '|';
         i += after === ch || (ch === '|' && after === '&') ? 2 : 1;
+      } else if (ch === '(' && !this.quoted && /^\w+\+?=$/.test(this.word ?? '')) {
+        i = this.array(i);
       } else if (ch === '(') {
         this.endCommand();
         parens++;
@@ -285,6 +290,22 @@ class Reader {
     }
     this.endCommand();
     return src.length;
+  }
+
+  /**
+   * The words of `NAME=(a b)` from its parenthesis at `at`: data, no command, but for their
+   * substitutions. They stand in the word with a space between them. Gives where they end.
+   */
+  private array(at: number): number {
+    const inner: Sink = { list: [], marks: this.out.marks, scopes: this.out.scopes };
+    const end = new Reader(this.src, this.depth + 1, inner, this.scope).read(at + 1, true);
+    this.out.scopes = inner.scopes;
+    const run = new Set(inner.list.flatMap((command) => command.within));
+    this.out.list.push(...inner.list.filter((command) => run.has(command)));
+    this.within.push(...run);
+    const words = inner.list.filter((command) => !run.has(command)).flatMap((c) => c.words);
+    this.add(words.join(' '));
+    return end;
   }
 
   private add(text: string, quoted = false): void {
@@ -399,6 +420,58 @@ const WRAPPERS = new Set([
   '--',
 ]);
 
+/** Less common ones. Each is a program of its own when no command follows: `arch`, `script`. */
+const MORE_WRAPPERS = new Set(
+  (
+    'arch builtin chronic chrt coproc cross-env dotenv entr flock ionice nocorrect noglob parallel ' +
+    'rlwrap screen script setsid stdbuf taskpolicy taskset unbuffer watch xcrun xvfb-run'
+  ).split(' '),
+);
+
+/** Programs that run a command with one of these words first: `uv run pytest`, `mise exec -- x`. */
+const RUNS = new Map<string, readonly string[]>([
+  ['asdf', ['exec']],
+  ['aws-vault', ['exec']],
+  ['bundle', ['exec']],
+  ['conda', ['run']],
+  ['direnv', ['exec']],
+  ['doppler', ['run']],
+  ['dotenvx', ['run']],
+  ['fnm', ['exec']],
+  ['hatch', ['run']],
+  ['mise', ['exec', 'x']],
+  ['nvm', ['exec', 'run']],
+  ['op', ['run']],
+  ['pdm', ['run']],
+  ['pipenv', ['run']],
+  ['poetry', ['run']],
+  ['pyenv', ['exec']],
+  ['rbenv', ['exec']],
+  ['rye', ['run']],
+  ['tmux', ['new-session', 'new', 'new-window', 'neww', 'split-window', 'splitw', 'respawn-pane']],
+  ['uv', ['run']],
+  ['volta', ['run']],
+]);
+
+/** With one of these a wrapper only says where a program is, and runs none: `command -v make`. */
+const ONLY_ASKS = new Map<string, readonly string[]>([
+  ['command', ['-v', '-V']],
+  ['xcrun', ['-f', '--find', '--show-sdk-path', '--show-sdk-version']],
+]);
+
+/** Those whose command comes after a `--` when there is one: what stands before it is their own. */
+const AFTER_DASHES = new Set(['aws-vault', 'doppler', 'dotenv', 'dotenvx', 'mise', 'op']);
+
+/** How many words of their own, past their options, some take first: `flock FILE`, `chrt PRIO`. */
+const OWN_WORDS = new Map<string, number>([
+  ['aws-vault', 1],
+  ['chrt', 1],
+  ['direnv', 1],
+  ['flock', 1],
+  ['script', 1],
+  ['taskset', 1],
+]);
+
 /** Reserved words the shell reads before a command: `if ./x; then ./y; fi`, `{ ./x; }`, `! ./x`. */
 const RESERVED = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{']);
 
@@ -418,32 +491,105 @@ const VALUED = new Map<string, readonly string[]>([
   ['bunx', ['-p', '--package']],
   ['pnpx', ['-p', '--package']],
   ['doas', ['-u', '-C']],
+  ['conda', ['-n', '--name', '-p', '--prefix', '--cwd']],
+  ['dotenv', ['-e', '-v', '-p', '-c']],
+  ['flock', ['-w', '--timeout', '--wait', '-E', '--conflict-exit-code']],
+  ['ionice', ['-c', '--class', '-n', '--classdata']],
+  ['parallel', ['-j', '--jobs', '-P', '-I', '-a', '--colsep', '-C', '-N', '--joblog']],
+  ['screen', ['-S', '-dmS', '-t', '-c', '-p', '-s', '-T', '-h']],
+  ['script', ['-t', '-T']],
+  ['stdbuf', ['-i', '-o', '-e']],
+  ['taskpolicy', ['-c', '-d', '-g', '-l', '-t']],
+  ['tmux', ['-s', '-n', '-t', '-c', '-x', '-y', '-e', '-F', '-l', '-p']],
+  [
+    'uv',
+    '--with --with-requirements -p --python --extra --group --env-file --project --directory'.split(
+      ' ',
+    ),
+  ],
+  ['watch', ['-n', '--interval']],
+  ['xcrun', ['-sdk', '--sdk', '-toolchain', '--toolchain']],
   [
     'sudo',
     ['-u', '--user', '-g', '--group', '-C', '-D', '--chdir', '-p', '--prompt', '-r', '-t', '-U'],
   ],
 ]);
 
+const nameOf = (word: string | undefined): string => (word ?? '').replace(/^.*\//, '');
+
 /**
- * Leading `VAR=value` words, reserved words, wrappers (by name or by path: `/usr/bin/env`), their
- * options and those options' values, `timeout 600`'s duration.
+ * Drops what stands before the command that runs: leading `VAR=value` words, reserved words,
+ * `function name`, wrappers (by name or by path: `/usr/bin/env`), their options and those options'
+ * values, and the words of their own some take first (`timeout 600`, `flock /tmp/x.lock`). Nothing
+ * is left of one that only asks where a program is.
  */
 export function dropLeading(words: readonly string[]): string[] {
   let wrapper = '';
+  let own = 0;
   let i = 0;
+  const wraps = (name: string, at: number) => {
+    wrapper = name;
+    own = OWN_WORDS.get(name) ?? 0;
+    i = at;
+    const dashes = AFTER_DASHES.has(name) ? words.indexOf('--', at) : -1;
+    if (dashes > 0 && dashes + 1 < words.length) {
+      i = dashes + 1;
+      own = 0;
+    }
+  };
   while (i < words.length) {
     const first = words[i] ?? '';
-    const name = first.replace(/^.*\//, '');
+    const name = nameOf(first);
+    const more = i + 1 < words.length;
     if (/^\w+=/.test(first) || RESERVED.has(first)) i++;
-    else if (WRAPPERS.has(name)) {
-      wrapper = name;
+    else if (first === 'function' && more) i += 2;
+    else if (WRAPPERS.has(name)) wraps(name, i + 1);
+    else if (ONLY_ASKS.get(wrapper)?.includes(first)) return [];
+    else if (first.startsWith('-')) i += VALUED.get(wrapper)?.includes(first) ? 2 : 1;
+    else if (own > 0 && more) {
+      own--;
       i++;
-    } else if (first.startsWith('-')) i += VALUED.get(wrapper)?.includes(first) ? 2 : 1;
-    else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && i + 1 < words.length)
-      i++; // timeout 600 ...
+    } else if (more && MORE_WRAPPERS.has(name)) wraps(name, i + 1);
+    else if (i + 2 < words.length && RUNS.get(name)?.includes(words[i + 1] ?? ''))
+      wraps(name, i + 2);
+    // `timeout 600 ...`, `nvm exec v20.1 ...`
+    else if (more && /^v?\d+(\.\d+)*[smhd]?$/.test(first)) i++;
     else break;
   }
   return words.slice(i);
+}
+
+/** Programs that have a shell run a command line given as one word: `watch 'npm run build'`. */
+const RUNS_TEXT = new Set(
+  'concurrently entr flock hyperfine parallel runuser screen script su tmux watch'.split(' '),
+);
+/** Those of them, and npx, whose `-c` is followed by one. */
+const TEXT_OPTION = new Set(['flock', 'npx', 'runuser', 'script', 'su']);
+
+/**
+ * The command lines the program of a simple command, or a wrapper before it, is given as one word:
+ * `flock x.lock -c './deploy'`, `tmux send-keys -t 1 'npm ci' Enter`, `env -S 'A=1 npm ci'`. What a
+ * shell itself is given is `shellRun`'s.
+ */
+export function textsOf(words: readonly string[]): string[] {
+  const program = words.length - dropLeading(words).length;
+  for (let i = 0; i <= program && i < words.length; i++) {
+    const word = words[i] ?? '';
+    if (/^\w+=/.test(word)) continue;
+    const name = nameOf(word);
+    const rest = words.slice(i + 1);
+    if (name === 'env') {
+      const at = rest.findIndex((w) => /^(-S|--split-string)/.test(w));
+      if (at < 0) continue;
+      const own = (rest[at] ?? '').replace(/^(-S|--split-string=?)/, '');
+      return [[own, ...rest.slice(at + 1)].join(' ').trim()];
+    }
+    const after = TEXT_OPTION.has(name) ? rest.findIndex((w) => /^(-c|--command)$/.test(w)) : -1;
+    const option = after < 0 ? undefined : rest[after + 1];
+    if (RUNS_TEXT.has(name)) return rest.filter((w) => /\s/.test(w) || w === option);
+    if (option !== undefined) return [option];
+  }
+  return [];
 }
 
 /** A shell's name, its folder dropped. */

@@ -52,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/hexrw/vitrine/main/get.sh | sh
    scripts/release
    vitrine slot release
    ```
-   In a Claude Code session, `bun run build:release` is the same under the name the slot's hook knows. It builds the page twice ("Mac" and "computer", [web.md](web.md)) and a program for each platform, one after the other, and packs them into `dist/release/<version>/` with `SHA256SUMS` and `notes.md`. Nothing of an install that runs from the same checkout is touched.
+   `bun run build:release` is the same. It builds the page twice ("Mac" and "computer", [web.md](web.md)) and a program for each platform, one after the other, and packs them into `dist/release/<version>/` with `SHA256SUMS` and `notes.md`. Nothing of an install that runs from the same checkout is touched.
 3. Look at what it made: `codesign --verify --strict` on the unpacked macOS program says nothing when all is well, and `VITRINE_RELEASES` points `get.sh` at a folder laid out as the releases page is (`latest/download/SHA256SUMS`, `download/v<version>/<files>`).
 4. Run the line `scripts/release` printed, in your own terminal. It is a `gh release create v<version> ...` that uploads the files and puts the tag on the commit. The script itself runs no `gh`, pushes nothing and makes no tag.
 5. Try it as somebody new: on another macOS account and on a fresh Linux machine, neither with Bun or git, run the line; open the page, start a session, run the line again, `vitrine uninstall`, and look at what is left.

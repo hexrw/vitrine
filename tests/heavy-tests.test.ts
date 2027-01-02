@@ -8,7 +8,17 @@ import { dirname, join } from 'node:path';
 import { preTool } from '../src/cli/slot-hook.ts';
 import { openSlotDb } from '../src/core/slot.ts';
 import { classify, compile, defaultConfig } from '../src/core/slot-config.ts';
-import { heavyFiles, heavyReason, LIST, listText, mayRunHeavy, ROOT, refusal } from './heavy.ts';
+import {
+  askSlot,
+  heavyFiles,
+  heavyReason,
+  LIST,
+  listText,
+  mayRunHeavy,
+  ROOT,
+  refusal,
+  TRIES,
+} from './heavy.ts';
 
 const TEMP = mkdtempSync(join(tmpdir(), 'vitrine-heavy-'));
 afterAll(() => rmSync(TEMP, { recursive: true, force: true }));
@@ -144,6 +154,52 @@ describe('who may run a heavy test file', () => {
     config({ enabled: true });
   });
 
+  test('a slot that cannot be read: tried again, run once it says so, else refused with why', () => {
+    const db = join(data, 'slot/slot.db');
+    const clean = () => {
+      for (const end of ['', '-wal', '-shm']) rmSync(`${db}${end}`, { force: true });
+    };
+    const broken = () => {
+      clean();
+      writeFileSync(db, 'this is no database, but it is long enough to be read as one'.repeat(20));
+    };
+    let pauses = 0;
+    broken();
+    const never = askSlot(env, 1, () => pauses++);
+    expect([never.run, pauses]).toEqual([false, TRIES - 1]);
+    expect(never.unreadable).toContain('not a database');
+    // Readable again at the third try, held by this session or by another.
+    for (const [session, run] of [
+      ['mine', true],
+      ['another', false],
+    ] as const) {
+      broken();
+      pauses = 0;
+      const answer = askSlot(env, 1, () => {
+        if (++pauses < 2) return;
+        clean();
+        hold(session);
+      });
+      expect([answer, pauses]).toEqual([{ run }, 2]);
+    }
+    // Where nobody asks for the slot, it is not looked at.
+    broken();
+    expect(askSlot({ ...env, CI: 'true' }, 1, () => pauses++)).toEqual({ run: true });
+    expect(askSlot({ ...env, VITRINE_SLOT: 'light' }, 1, () => pauses++)).toEqual({ run: true });
+    expect(pauses).toBe(2);
+    clean();
+  });
+
+  test('a configuration that cannot be read is not one that is off', () => {
+    const bad = join(TEMP, 'bad');
+    mkdirSync(join(bad, 'slot/config.json'), { recursive: true });
+    const answer = askSlot({ ...env, VITRINE_HOME: bad }, 1, () => {});
+    expect(answer.run).toBe(false);
+    const said = refusal('tests/a.test.ts', { call: 'x()', file: 'tests/a.test.ts' }, 'locked');
+    expect(said).toContain(`could not be read, in ${TRIES} tries: locked`);
+    expect(said).toContain('vitrine slot status');
+  });
+
   test('the refusal names the file, why, the slot, CI and the way round it', () => {
     const said = refusal('tests/a.test.ts', { call: call('Bun.serve'), file: 'tests/b.ts' });
     for (const part of [
@@ -207,7 +263,9 @@ describe('the slot’s hook and a repository’s heavy tests', () => {
     expect(kind(`cd ${repo} && bun test tests/gate.test.ts`, null)).toBe('tests');
     expect(kind(`bun --cwd ${repo} test tests/gate.test.ts`, elsewhere)).toBe('tests');
     expect(kind(`cd ${elsewhere} && bun test tests/gate.test.ts`)).toBeNull();
-    expect(kind('cd "$UNKNOWN" && bun test tests/gate.test.ts')).toBeNull();
+    // A folder the line does not say: the list of the folder before holds, when there is one.
+    expect(kind('cd "$UNKNOWN" && bun test tests/gate.test.ts')).toBe('tests');
+    expect(kind('cd "$UNKNOWN" && bun test tests/gate.test.ts', elsewhere)).toBeNull();
   });
 
   test('light: another file, a part with no listed file, a value, a name only read', () => {

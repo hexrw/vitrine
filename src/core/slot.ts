@@ -769,17 +769,54 @@ export interface Released {
 export type Which = { session: string; orOnly?: boolean } | { all: true } | null;
 
 /**
- * Whether a shell Claude Code started for a heavy command is that command: its command line
- * holds the command as Claude Code passes it (`eval '<command>'`, single quotes escaped) or as
- * it is.
+ * A text as macOS's ps prints it under LC_ALL=C: a line's end is `\012`, a tab `\011`, a byte
+ * past ASCII `M-b` or `M-^@` (vis(3)). Printable ASCII stands as it is.
+ */
+function asPsPrints(text: string): string {
+  if (/^[\x20-\x7e]*$/.test(text)) return text;
+  let out = '';
+  for (const byte of Buffer.from(text)) {
+    const low = byte & 0x7f;
+    if (byte >= 0x20 && byte < 0x7f) out += String.fromCharCode(byte);
+    else if (byte === 9 || byte === 10 || low === 0x20) {
+      out += `\\${byte.toString(8).padStart(3, '0')}`;
+    } else {
+      if (byte > 0x7f) out += 'M';
+      if (low === 0x7f) out += '^?';
+      else if (low < 0x20) out += `^${String.fromCharCode(low + 0x40)}`;
+      else out += `-${String.fromCharCode(low)}`;
+    }
+  }
+  return out;
+}
+
+/** Whether `line` holds `text` as Linux's ps prints it: any one character for each such byte. */
+function holdsMasked(line: string, text: string): boolean {
+  const bytes = Buffer.from(text).toString('latin1');
+  const parts = [...bytes.matchAll(/[\x20-\x7e]+/g)];
+  const [first] = parts;
+  if (!first || parts.length === 1) return false;
+  for (let at = line.indexOf(first[0]); at >= 0; at = line.indexOf(first[0], at + 1)) {
+    if (parts.every((part) => line.startsWith(part[0], at + part.index - first.index))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a shell Claude Code started for a heavy command is that command: its command line, as ps
+ * prints it, holds the command as Claude Code passes it (`eval '<command>'`, single quotes escaped)
+ * or ends with it as it is. A command of several lines or with a letter past ASCII is printed in
+ * other characters than it was written in.
  */
 export function holdsCommand(commandLine: string, command: string): boolean {
-  if (!command) return false;
-  const quoted = `'${command.replaceAll("'", `'"'"'`)}'`;
-  const quoted2 = `'${command.replaceAll("'", `'\\''`)}'`;
-  return (
-    commandLine.includes(quoted) || commandLine.includes(quoted2) || commandLine.includes(command)
-  );
+  const text = command.trim();
+  if (!text) return false;
+  const line = commandLine.trimEnd();
+  if (line.endsWith(` ${asPsPrints(text)}`)) return true;
+  return [`'"'"'`, `'\\''`].some((quote) => {
+    const quoted = `'${text.replaceAll("'", quote)}'`;
+    return line.includes(asPsPrints(quoted)) || holdsMasked(line, quoted);
+  });
 }
 
 /**
@@ -1115,7 +1152,7 @@ export class Slot {
       if (mine) {
         this.#record(mine.slot, heavy, command);
         this.db
-          .query('UPDATE holds SET last_active = ?, pid = COALESCE(pid, ?) WHERE slot = ?')
+          .query('UPDATE holds SET last_active = ?, pid = COALESCE(?, pid) WHERE slot = ?')
           .run(this.deps.now(), me.pid, mine.slot);
         return { outcome: 'held' };
       }
@@ -1342,9 +1379,11 @@ export class Slot {
           continue;
         let activity: Activity | null = null;
         if (procs) {
-          const live = this.#adopt(hold, procs, taken);
+          const { live, ended } = this.#adopt(hold, procs, taken);
           const servers = live.filter((r) => r.kind === 'server');
-          let busy = live.some((r) => r.kind !== 'server');
+          // One that ended since the last pass ran until some moment before this one: the hold's
+          // minutes with nothing running count from now.
+          let busy = ended || live.some((r) => r.kind !== 'server');
           if (servers.length > 0) {
             const pids = new Set(servers.flatMap((r) => r.members.map((m) => m.pid)));
             const cpu = procs.filter((p) => pids.has(p.pid)).reduce((n, p) => n + p.cpu, 0);
@@ -1388,30 +1427,37 @@ export class Slot {
 
   /**
    * Finds and refreshes the groups of a hold's heavy commands from a process list, and drops the
-   * runs that are over; returns the runs with live processes. `taken`: the groups already
-   * recorded for any hold, which no other run adopts. Inside a transaction.
+   * runs that are over; returns the runs with live processes, and whether one other than a server
+   * ended since the last pass. `taken`: the groups already recorded for any hold, which no other
+   * run adopts. Inside a transaction.
+   *
+   * While the session's claude process is not known, whose a shell with the command is cannot be
+   * told from its parent: it keeps the hold, and is not recorded, so nothing of it is stopped.
    */
-  #adopt(hold: Hold, procs: readonly Proc[], taken: Set<number>): Run[] {
+  #adopt(hold: Hold, procs: readonly Proc[], taken: Set<number>): { live: Run[]; ended: boolean } {
     const now = this.deps.now();
     const runs = this.#runs(hold.slot);
     const byGroup = new Map<number, Proc[]>();
     for (const p of procs) byGroup.set(p.pgid, [...(byGroup.get(p.pgid) ?? []), p]);
     const live: Run[] = [];
+    let ended = false;
     for (const run of runs) {
       if (run.pgid === null) {
-        const leader =
-          hold.pid === null
-            ? undefined
-            : procs
-                .filter(
-                  (p) =>
-                    p.ppid === hold.pid &&
-                    p.pgid === p.pid &&
-                    !taken.has(p.pid) &&
-                    p.start >= Math.floor(run.at / 1000) * 1000 - 1000 &&
-                    holdsCommand(p.command, run.command),
-                )
-                .sort((a, b) => a.start - b.start)[0];
+        const leader = procs
+          .filter(
+            (p) =>
+              (hold.pid === null || p.ppid === hold.pid) &&
+              p.pgid === p.pid &&
+              !taken.has(p.pid) &&
+              p.start >= Math.floor(run.at / 1000) * 1000 - 1000 &&
+              holdsCommand(p.command, run.command),
+          )
+          .sort((a, b) => a.start - b.start)[0];
+        if (leader && hold.pid === null) {
+          const members = byGroup.get(leader.pid) ?? [];
+          live.push({ ...run, members: members.map((p) => ({ pid: p.pid, start: p.start })) });
+          continue;
+        }
         if (leader) {
           taken.add(leader.pid);
           run.pgid = leader.pid;
@@ -1424,7 +1470,10 @@ export class Slot {
       } else {
         const group = byGroup.get(run.pgid) ?? [];
         run.members = proven(run, group) ? group.map((p) => ({ pid: p.pid, start: p.start })) : [];
-        if (run.members.length === 0) run.settled = true;
+        if (run.members.length === 0) {
+          run.settled = true;
+          ended ||= run.kind !== 'server';
+        }
       }
       if (run.settled) {
         this.db.query('DELETE FROM hold_runs WHERE id = ?').run(run.id);
@@ -1435,7 +1484,7 @@ export class Slot {
         .run(run.pgid, run.leaderStart, JSON.stringify(run.members), run.id);
       if (run.members.length > 0) live.push(run);
     }
-    return live;
+    return { live, ended };
   }
 
   /**
