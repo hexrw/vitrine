@@ -415,6 +415,13 @@ function systemRecords(rec: Obj, out: TranscriptRecord[]): void {
   }
 }
 
+/**
+ * What Claude Code writes in a reply's place when a session resumes after a turn that was cut off:
+ * no model said it, and it answers nothing.
+ */
+export const isFiller = (model: string | null | undefined, text: string): boolean =>
+  model === '<synthetic>' && text.trim() === 'No response requested.';
+
 /** Reads one transcript line. Null when it is not a JSON object. */
 export function parseLine(text: string): Line | null {
   let raw: unknown;
