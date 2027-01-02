@@ -22,6 +22,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 
 - start one: [Start](../sessions/start-a-session.md)
 - start one on a ticket: [On a ticket](../sessions/start-a-session.md#on-a-ticket)
+- see which tickets are open, and who works on them: [Tickets by status](../projects/tickets-board.md)
 - run one in the chat, with no terminal: [Without a terminal](../sessions/run-without-a-terminal.md)
 - go on with an old one: [Resume](../sessions/resume-a-session.md)
 - write to one, attach a file, speak: [Send a message](../chat/send-a-message.md)

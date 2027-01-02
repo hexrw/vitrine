@@ -1,6 +1,6 @@
 // The search params of the pages the router validates. Kept apart from the pages' own logic,
 // so the first load carries only these few lines.
-import type { SearchKind, UsageGroupBy } from '@shared/types';
+import type { SearchKind, TicketSourceName, UsageGroupBy } from '@shared/types';
 import { addDays } from './days';
 
 /** Where a hit can be found, in the order the search page lists them. */
@@ -73,6 +73,27 @@ export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
   if (search.group === 'session') out.group = 'session';
   if (typeof search.open === 'string' && INBOX_ID.test(search.open)) out.open = search.open;
   return out;
+}
+
+/** How a project's tickets are laid out: columns, or one list by status. */
+export type TicketView = 'board' | 'list';
+
+/** The address of a project's tickets board (lib/ticket-board.ts). */
+export interface TicketsSearch {
+  source?: TicketSourceName;
+  /** Absent: columns where there is room for them, else the list. */
+  view?: TicketView;
+  /** The filter's words. */
+  q?: string;
+}
+
+export function parseTicketsSearch(raw: Record<string, unknown>): TicketsSearch {
+  const q = typeof raw.q === 'number' ? String(raw.q) : raw.q;
+  return {
+    ...(raw.source === 'github' || raw.source === 'jira' ? { source: raw.source } : {}),
+    ...(raw.view === 'board' || raw.view === 'list' ? { view: raw.view } : {}),
+    ...(typeof q === 'string' && q.trim() ? { q: q.slice(0, 100) } : {}),
+  };
 }
 
 /** The Map's address: where one looks (lib/map/camera.ts), and a session to go to once. */

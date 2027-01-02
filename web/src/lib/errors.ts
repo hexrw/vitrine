@@ -89,6 +89,7 @@ const ROUTE_THING: Readonly<Record<string, Thing>> = {
   '/t/$ticket': 'ticket',
   '/w/$id': 'work',
   '/p/$id': 'project',
+  '/p/$id/tickets': 'project',
   '/team/$id': 'team',
 };
 

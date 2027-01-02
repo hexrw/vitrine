@@ -25,6 +25,7 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 - Change skills, plugins, a project's sections, the heavy slot's setup or the logins in Connections. It shows them, except Composio's.
 - Apply approved improvements or undo them, open their rules, or have the master check in now.
 - Let a session accept permission prompts by itself.
+- Show [a project's tickets by status](../projects/tickets-board.md).
 - Remove a session or a ticket for good, delete an item from the trash for good, or empty the trash. Moving to the trash and restoring work.
 - Move a session between a terminal and running without one.
 - Drop a Claude account's last reading on Usage, or dismiss remote access's own notices in the Inbox.

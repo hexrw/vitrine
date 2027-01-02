@@ -40,6 +40,7 @@ export const LIVE_KEYS = [
   'computers',
   'system',
   'map',
+  'ticket-board',
 ] as const;
 
 /**
@@ -152,6 +153,7 @@ const LARGE_KEYS: readonly string[] = [
   'days',
   'todo',
   'team',
+  'ticket-board',
 ];
 export const LARGE_MS = 10_000;
 

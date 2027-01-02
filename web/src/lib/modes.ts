@@ -98,6 +98,8 @@ export const PAGES = {
   '/days': 'advanced',
   '/projects': 'advanced',
   '/p/$id': 'advanced',
+  // A project's tickets, by status.
+  '/p/$id/tickets': 'mac',
   '/skills/{-$id}': 'advanced',
   '/skills/plugins/{-$plugin}': 'advanced',
   '/data': 'mac',
@@ -230,8 +232,9 @@ export const PALETTE = {
   keys: 'both',
   // The switch between the modes.
   mode: 'both',
-  // A project's page, and a new session in a project's folder.
+  // A project's page, its tickets, and a new session in its folder.
   'project:': 'advanced',
+  'tickets:': 'mac',
   'new-in:': 'both',
   // A team's page; making one is arranging the list, as a group is.
   'team:': 'both',
@@ -542,6 +545,7 @@ export const PAGE_MENUS = {
   improvement: '/improvements',
   change: '/improvements',
   memory: '/master/memory',
+  ticket: '/p/$id/tickets',
 } as const satisfies Record<string, PagePath>;
 
 /**
@@ -552,6 +556,7 @@ export const PAGE_MENUS = {
 export const KEY_SCOPES: Table<ShortcutScope> = {
   everywhere: 'both',
   board: 'advanced',
+  tickets: 'advanced',
   session: 'both',
   terminals: 'both',
   map: 'both',

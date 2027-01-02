@@ -22,7 +22,7 @@ Vitrine runs each session in its own terminal, which keeps running when you clos
 4. The project's latest first prompts, when it has some, stand under the rows: press one to use it. **Start options**, closed, hold the **Title** (the folder's name, or the ticket's key and title, until you change it) and the rest.
 5. Press Enter, or **Start session**. Shift+Enter adds a line to the prompt (on a phone, Enter does). With no folder chosen yet, Enter goes to that choice.
 
-Opened from a ticket, the dialog shows the ticket and stands on it: Enter starts.
+Opened from a ticket, such as on [a project's board](../projects/tickets-board.md), the dialog shows the ticket and stands on it: Enter starts.
 
 The session appears in the list and its chat or terminal opens. Which of the two opens first is the setting **Open a session on**.
 

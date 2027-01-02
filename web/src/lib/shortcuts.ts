@@ -3,6 +3,7 @@
 
 import { MAP_PAGE, PALETTE_NAME } from './glossary';
 import { PANEL } from './glossary-panel';
+import { TICKET_BOARD } from './glossary-ticket-board';
 import { KEYMAP, type KeyBinding, SCOPES, type ShortcutId, type ShortcutScope } from './keymap';
 
 export { bindingsFor, type ShortcutId, type ShortcutScope, shortcutFor } from './keymap';
@@ -22,6 +23,7 @@ export interface ShortcutGroup {
 const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   everywhere: { title: 'Everywhere' },
   board: { title: 'Board' },
+  tickets: { title: TICKET_BOARD.title, note: 'On the board of a project’s tickets.' },
   session: { title: 'Session page', note: 'Inside a strip, ← and → move between its exhibits.' },
   terminals: {
     title: 'Sessions',
@@ -102,6 +104,10 @@ const LABEL: Record<ShortcutId, string> = {
   'board.group': 'Group by ticket, or by session again',
   'board.hide': 'Archive the session, or bring it back',
   'board.pin': 'Pin to the top, or unpin',
+  'tickets.move': 'The ticket beside, above or below',
+  'tickets.open': 'Open the ticket: its page in Vitrine, or the tracker’s while no session had it',
+  'tickets.start': 'Start: New session filled in with the ticket; nothing starts by itself',
+  'tickets.filter': 'Filter the tickets',
   'session.nextRow': 'Next row',
   'session.prevRow': 'Previous row',
   'session.toggleRow': 'Expand or collapse the row',

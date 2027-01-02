@@ -59,6 +59,7 @@ J and K move, Enter opens, / finds, . opens the menu and Z undoes, in each of th
 | Page | Keys |
 |---|---|
 | Overview | J and K rows, O open a row, X open all, L and H the next and the previous item, Enter open it, E edit its title and caption, P pin, R rename |
+| A project's tickets | The arrows move, Enter opens the ticket, S starts a session on it, / filters |
 | Calendar | T today, P and N the period before and after, A agenda, M month, W week, D day, C a new entry |
 | Improvements | A approve, E edit, R reject, L later, P apply, W withdraw, D delete |
 | Vault | C new entry, M add a mailbox, L lock, I import, X export |
