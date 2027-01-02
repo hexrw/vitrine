@@ -94,7 +94,7 @@ export default function BlockerCard({
       aria-label={BLOCKER.title(b.what)}
       data-blocker={b.id}
       title={titled ? <span className="break-words">{BLOCKER.title(b.what)}</span> : undefined}
-      className={cn('text-sm', className)}
+      className={cn('grid-cols-[minmax(0,1fr)] text-sm', className)}
     >
       {b.why && (
         <p data-blocker-why="" className="max-w-[75ch] whitespace-pre-wrap break-words">
@@ -170,7 +170,8 @@ export default function BlockerCard({
             <p
               id={`${field}-say`}
               data-blocker-says=""
-              className="max-w-[75ch] break-words text-muted-foreground text-xs"
+              title={say}
+              className="line-clamp-3 max-w-[75ch] break-words text-muted-foreground text-xs"
             >
               {BLOCKER.says(BLOCKER.say[b.needs], say)}
             </p>

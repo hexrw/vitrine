@@ -129,6 +129,7 @@ test('the same thing refused twice blocks by itself, and the list says who refus
 
 test('Sessions says Blocked and leads to the list; an answer reaches the session', async ({
   page,
+  browser,
 }) => {
   const headers = await hostedHeaders(page);
   const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
@@ -168,6 +169,30 @@ test('Sessions says Blocked and leads to the list; an answer reaches the session
     await expect(page.getByText('Told the session')).toBeVisible();
     await expect(card).toHaveCount(0);
     await expect(page.locator('.xterm-rows')).toContainText('Leave it, write the notes first');
+
+    // On a phone, by touch, the band keeps to the screen over the chat, with a long command as well.
+    const long = `deploy --file=${'environments/production/'.repeat(4)}cart.tfvars`;
+    for (const id of ['call-8', 'call-9']) {
+      await asCart(page, ['hook', 'permission-denied'], refused(long, id, sid), sid);
+    }
+    const phone = await browser.newContext({
+      hasTouch: true,
+      viewport: { width: 393, height: 852 },
+    });
+    const small = await phone.newPage();
+    await small.goto(`/sessions/${session.id}`);
+    const band = small.getByRole('region', { name: 'Blocked: running deploy' });
+    await expect(band).toBeVisible();
+    for (const part of [band, band.getByRole('textbox')]) {
+      const box = await part.boundingBox();
+      expect(box && box.x >= 0 && box.x + box.width <= 393, JSON.stringify(box)).toBe(true);
+    }
+    await expect(small.getByRole('textbox', { name: 'Message Claude' })).toBeInViewport();
+    await phone.close();
+    await page
+      .getByRole('region', { name: 'Blocked: running deploy' })
+      .getByRole('button', { name: 'Not a blocker' })
+      .click();
 
     // Refused again after the answer, it stands again; Allow it sends the words it shows.
     await refuse('call-7');

@@ -84,7 +84,7 @@ Its notification in the Inbox is read at the same moment.
 
 ## Where it is shown
 
-`HostedSession.blocker` is the one hit last, `blockedToday` the refusals of the day. `blockerNow` (`web/src/lib/hosted.ts`) is the rule of every row: a question the session asks right now comes first, then the blocker, before working, resting and sleeping. `TodoCounts.blockers` counts them into "Needs you"; `TodoResponse.blockers` lists them. The Inbox kind is `blocked`, a warning, and the group of system notifications `blocked` is on by default.
+`HostedSession.blocker` is the one hit last, `blockedToday` the refusals of the day. `blockerNow` (`web/src/lib/hosted.ts`) is the rule of every row: a question the session asks right now comes first, then the blocker, before working, resting and sleeping. The page across sessions, `/blocked`, is reached from the View menu of the Sessions list, the palette, a band and a session's own list. `TodoCounts.blockers` counts them into "Needs you"; `TodoResponse.blockers` lists them. The Inbox kind is `blocked`, a warning, and the group of system notifications `blocked` is on by default.
 
 Nothing stored holds a secret: targets, parts and reasons go through `redact`.
 

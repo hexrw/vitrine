@@ -40,7 +40,7 @@ Sessions are told to say so at once. Vitrine also watches by itself: a refusal b
 ## Read everything that was refused
 
 - On a session's page, under **Blocked**: what it tried, who refused, and why, newest first. Press a line to see each time.
-- For every session together: press ⌘K and type "blocked", or press **All that was refused** in a band. Choose who refused and which session above the list.
+- For every session together: open **View** above the Sessions list and choose "Blocked: what was refused", press ⌘K and type "blocked", or press **All that was refused** in a band. Choose who refused and which session above the list.
 
 Who refused is one of these:
 
