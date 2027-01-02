@@ -7,6 +7,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react';
 import { Kbd } from '@/components/ui/kbd';
 import { onMac } from '@/features/shortcuts/keys-view';
@@ -134,7 +135,34 @@ export function useOptionKeys(pick: (n: number) => boolean, ready: boolean): voi
   }, [keyed, ready]);
 }
 
-/** An option's key before its words; nothing where the keys do not answer (a phone, To do). */
+/**
+ * Whether 1 to 9 choose an option now: the focus is in no field. In the message box, where it is
+ * when a question comes, a figure is written, so no option shows its key.
+ */
+export function useKeysAnswer(): boolean {
+  const keyed = useContext(CardKeyed) !== null;
+  const [free, setFree] = useState(() => focusNow().focus === 'page');
+  useEffect(() => {
+    if (!keyed) return;
+    let frame = 0;
+    // Looked at once the focus has arrived: between two places it is nowhere.
+    const look = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setFree(focusNow().focus === 'page'));
+    };
+    look();
+    document.addEventListener('focusin', look);
+    document.addEventListener('focusout', look);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('focusin', look);
+      document.removeEventListener('focusout', look);
+    };
+  }, [keyed]);
+  return keyed && free;
+}
+
+/** An option's key; nothing where the keys do not answer (a phone, To do). */
 export function OptionKeyHint({ n }: { n: number }) {
   if (!useContext(CardKeyed) || n > 9) return null;
   return (

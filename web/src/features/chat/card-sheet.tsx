@@ -66,6 +66,29 @@ function useClock(fast: boolean): number {
   return now;
 }
 
+/**
+ * Whether there is more of what scrolls in `box` below its edge. A fade says so there: the edge may
+ * fall between two rows, which reads as the end.
+ */
+function useMoreBelow() {
+  const box = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const look = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+    const sized = new ResizeObserver(look);
+    sized.observe(el);
+    if (el.firstElementChild) sized.observe(el.firstElementChild);
+    el.addEventListener('scroll', look, { passive: true });
+    return () => {
+      sized.disconnect();
+      el.removeEventListener('scroll', look);
+    };
+  }, []);
+  return { box, more };
+}
+
 /** One card: its material scrolls, its actions stay under it. Kept while another shows, with what was written. */
 function CardPane({
   card,
@@ -78,17 +101,22 @@ function CardPane({
   head: HTMLElement | null;
 }) {
   const [footer, setFooter] = useState<HTMLElement | null>(null);
+  const { box, more } = useMoreBelow();
   return (
     <div data-card-pane="" hidden={!shown} className="flex min-h-0 flex-initial flex-col">
       <div
+        ref={box}
         data-card-scroll=""
-        className="min-h-0 flex-initial overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-3"
+        data-more-below={more || undefined}
+        className="min-h-0 flex-initial overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-1 pb-3 data-[more-below]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-2.5rem),transparent)]"
       >
-        {footer && (
-          <CardHead value={shown ? head : null}>
-            <CardFooter value={footer}>{card.card}</CardFooter>
-          </CardHead>
-        )}
+        <div>
+          {footer && (
+            <CardHead value={shown ? head : null}>
+              <CardFooter value={footer}>{card.card}</CardFooter>
+            </CardHead>
+          )}
+        </div>
       </div>
       <div
         ref={setFooter}

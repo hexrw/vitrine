@@ -8,7 +8,7 @@ keywords: [question, answer, choose, options, plan, approve plan, plan mode, kee
 
 ## A question
 
-When Claude asks you something with choices, the chat shows it as a card. Each choice has its number: with the cursor in no field, 1 to 9 choose one.
+When Claude asks you something with choices, the chat shows it as a card. With the cursor in no field each choice shows its number, and 1 to 9 choose one.
 
 1. Choose an answer, or several where it says **Choose any**.
 2. Or choose **Something else** and type **Your own answer**.

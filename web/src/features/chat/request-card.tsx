@@ -104,6 +104,7 @@ import {
   useCardKey,
   useCardKeyName,
   useFocusAfter,
+  useKeysAnswer,
   useOptionKeys,
 } from './card-keys';
 import { ElicitForm } from './elicit-form';
@@ -785,11 +786,11 @@ const described = (o: { label: string; description: string | null }) =>
 
 /**
  * An option: a line the width of the card with its key (a mark where no key answers), its label and
- * what it means, and a check on the one taken. Of a question that takes several each has its box as
- * well, the sign that more than one may be taken. On a phone the meaning stands beneath the label; in a
+ * what it means, and a check on the one taken. Of a question that takes several each has its box
+ * there, the sign that more than one may be taken, and its key at the row's end. On a phone the meaning stands beneath the label; in a
  * wide card beside it, the meanings in one column.
  */
-const ROW = 'min-h-11 w-full justify-start gap-2.5 rounded-sm px-2 py-2.5 text-left';
+const ROW = 'min-h-11 w-full items-start justify-start gap-2.5 rounded-sm px-2 py-3 text-left';
 // The key and the check stand on the label's first line, however many lines its meaning takes.
 const DESK_ROW = 'w-full items-start justify-start gap-2.5 rounded-sm px-2 py-1.5 text-left';
 function OptionRow({
@@ -816,21 +817,15 @@ function OptionRow({
   const Mark = several ? (chosen ? SquareCheck : Square) : chosen ? CircleDot : Circle;
   return (
     <>
-      {/* One width with the key and without, so nothing moves as the keys go to another question. */}
-      {keyed && (answers || several) && (
-        <span
-          className={cn('grid w-5 shrink-0 place-items-center self-start', !answers && 'invisible')}
-        >
+      {/* One width with the key and without: nothing moves as the keys go to another question, and
+          the labels of all of them share an edge. */}
+      <span className={cn('grid shrink-0 place-items-center self-start', keyed && 'w-5')}>
+        {keyed && answers && !several ? (
           <OptionKeyHint n={n} />
-        </span>
-      )}
-      {(several || !keyed || !answers) && (
-        <span
-          className={cn('grid shrink-0 place-items-center self-start', keyed && !several && 'w-5')}
-        >
+        ) : (
           <Mark aria-hidden="true" className="mt-0.5 size-4" />
-        </span>
-      )}
+        )}
+      </span>
       <span
         className={cn(
           'grid min-w-0 flex-1 gap-0.5',
@@ -860,6 +855,11 @@ function OptionRow({
       </span>
       {keyed && chosen && !several && (
         <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      )}
+      {keyed && several && (
+        <span className={cn('shrink-0 self-start', !answers && 'invisible')}>
+          <OptionKeyHint n={n} />
+        </span>
       )}
     </>
   );
@@ -1046,7 +1046,8 @@ function QuestionCard({ request }: { request: ChatRequest }) {
     if (answers) void send({ kind: 'answers', answers });
   };
   useCardKey(submit, !pending && answers !== null, CARD.send);
-  // 1 to 9: an option of one question, which shows its keys.
+  // 1 to 9: an option of one question, which shows its keys while they answer.
+  const keysAnswer = useKeysAnswer();
   const [focused, setFocused] = useState(-1);
   const [last, setLast] = useState(-1);
   const at = keysGoTo(questions, drafts, focused, last);
@@ -1073,7 +1074,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
           question={q}
           draft={drafts[i] ?? { chosen: [], own: '' }}
           pending={pending}
-          answers={i === at}
+          answers={keysAnswer && i === at}
           apart={i > 0}
           onDraft={(next) => setDrafts((all) => all.map((d, j) => (j === i ? next : d)))}
           onFocused={(on) => setFocused((now) => (on ? i : now === i ? -1 : now))}

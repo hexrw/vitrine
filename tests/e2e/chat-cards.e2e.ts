@@ -317,6 +317,14 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await fruits.getByRole('button', { name: 'Apple' }).focus();
     await expect(keys(colours)).toHaveCount(0);
     await expect(keys(fruits)).toHaveCount(4);
+    // From the message box a figure is written, so no option says that a key chooses it.
+    await chat.locator('[data-chat-input]').focus();
+    await expect(keys(colours)).toHaveCount(0);
+    await expect(keys(fruits)).toHaveCount(0);
+    // A label stands at one place in every question, with its key and without.
+    const edge = (group: Locator, word: string) =>
+      group.getByText(word, { exact: true }).evaluate((el) => el.getBoundingClientRect().left);
+    expect(await edge(fruits, 'Apple')).toBe(await edge(colours, 'Blue'));
     // Two questions are two blocks: a line and more room between them than between two options.
     const apart = await fruits.evaluate((el) => {
       const second = el.closest('[data-question]')?.parentElement;
