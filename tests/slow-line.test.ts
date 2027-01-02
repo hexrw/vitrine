@@ -1,8 +1,16 @@
 // Who gets longer than Bun's 10 s on a quiet connection (src/server/slow-line.ts): the reader of a
-// file, and nobody else. That a slow reader then gets all of it is
+// file and the sender of one, and nobody else. That a slow reader then gets all of it is
 // tests/slow-reader.test.ts, through the real server.
 import { describe, expect, test } from 'bun:test';
-import { FILE_QUIET_S, forSlowReader, QUIET_S, sendsFile } from '../src/server/slow-line.ts';
+import {
+  bringsMuch,
+  FILE_QUIET_S,
+  forSlowReader,
+  QUIET_S,
+  sendsFile,
+  UPLOAD_FROM,
+  UPLOAD_QUIET_S,
+} from '../src/server/slow-line.ts';
 
 const answer = (headers: Record<string, string>, status = 200) =>
   new Response('x', { status, headers });
@@ -87,8 +95,24 @@ describe('the reader of a file', () => {
   });
 });
 
+describe('the sender of a file', () => {
+  const sending = (headers: Record<string, string>) =>
+    new Request('http://localhost/api/x', { method: 'POST', headers });
+
+  test('one that declares much, or does not say how much, gets longer', () => {
+    expect(bringsMuch(sending({ 'Content-Length': String(UPLOAD_FROM + 1) }))).toBe(true);
+    expect(bringsMuch(sending({ 'Transfer-Encoding': 'chunked' }))).toBe(true);
+  });
+
+  test('a form, a read and a length that is no number do not', () => {
+    expect(bringsMuch(sending({ 'Content-Length': String(UPLOAD_FROM) }))).toBe(false);
+    expect(bringsMuch(sending({}))).toBe(false);
+    expect(bringsMuch(sending({ 'Content-Length': 'much' }))).toBe(false);
+  });
+});
+
 test('the times are ones Bun keeps: looked at every 4 s, and none over 255', () => {
-  for (const seconds of [FILE_QUIET_S]) {
+  for (const seconds of [FILE_QUIET_S, UPLOAD_QUIET_S]) {
     expect(seconds % 4).toBe(0);
     expect(seconds).toBeGreaterThan(QUIET_S);
     expect(seconds).toBeLessThanOrEqual(255);

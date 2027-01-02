@@ -101,12 +101,13 @@ Bun closes a connection on which nothing moved for its idle limit, and a phone o
 |---|---|---|
 | Any request | 10 s (`QUIET_S`) | Bun's own. `fetch` in `serve.ts` sets it first, before the gate |
 | The reader of a file: a stored one (`/files`, a video's range too), a picture of the chat, a download, the backup, the page's built files | 120 s (`FILE_QUIET_S`) | Linux says that a socket takes more only once a third of its buffer is free, up to 1.3 MB: at 120 s a line of 11 kB/s gets all of it, at 10 s it takes 130 kB/s. A reader that took nothing for two minutes is gone, and its connection is closed |
+| A request that brings more than 16 kB | 240 s (`UPLOAD_QUIET_S`) | Bun starts its limit over only after 16 kB for each second of it have come, so an upload slower than that has the limit for all of it, however steadily it comes |
 | Event streams, the agents' streams, a clone, a request to a linked computer | none | They send a beat every 20 or 25 s or have a deadline of their own. A connection that died is closed once the system gives up on it |
 | A WebSocket | 120 s | Bun's own default. It pings before the time is over, and a browser answers by itself |
 
 - **A body that is a file has the server's limit, not its request's.** For a `Bun.file`, or a slice of one, Bun 1.3.14 sets the time again from `idleTimeout` of `Bun.serve` as it starts to send, whatever `server.timeout` said. So `idleTimeout` is the files' time, and every request is given the short one by hand. For bytes and for a stream, which is what a paired device and a linked computer get (`heldAnswer`), the request's own time counts, and `forSlowReader` sets it from the answer's headers.
 - **Its price:** after a file of 1 MB or more Bun leaves a connection that asked to be closed open until the time is over. A browser does not ask for that.
-- **Only Linux cuts a slow reader.** A Mac's socket says all along that it takes more, which starts the time over, so a test there passes with any limit. [dev/linux.md](dev/linux.md) has the run that judges.
+- **Only Linux cuts a slow reader.** A Mac's socket says all along that it takes more, which starts the time over, so a test there passes with any limit. [dev/linux.md](dev/linux.md) has the run that judges. An upload is cut on both.
 - **The most `server.timeout` takes is 255 s**; more counts as 255, and 0 is none.
 - **A new route that sends a file** needs nothing when its answer has `Accept-Ranges`, `Content-Disposition` or the type of a picture, a video, a sound or a font. Do not read `body` of an answer on its way: a file is then sent as a stream.
 

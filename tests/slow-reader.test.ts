@@ -1,7 +1,8 @@
 // A file over a slow line (src/server/slow-line.ts): one route of each way a file is sent, each
 // with a reader that is quiet for longer than Bun lets a connection be, and who still gets all of
-// it. Only Linux cuts such a reader off, so a pass on a Mac says nothing about the limit:
-// docs/dev/linux.md has the run that does. Heavy: the real server on a store of its own.
+// it; and a file sent up the same way. Only Linux cuts such a reader off, so a pass on a Mac says
+// nothing about the reading ones: docs/dev/linux.md has the run that does. The upload is cut on
+// both. Heavy: the real server on a store of its own.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,8 +14,10 @@ import { createDevice } from '../src/core/devices.ts';
 import { createHosted } from '../src/core/hosted.ts';
 import * as t from '../src/core/schema.ts';
 import * as store from '../src/core/store.ts';
+import { terminalToken } from '../src/daemon/paths.ts';
 import { DEVICE_COOKIE } from '../src/server/gate.ts';
 import { type Running, serve } from '../src/server/serve.ts';
+import { UPLOAD_FROM } from '../src/server/slow-line.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-slow-reader-'));
 const ENV = {
@@ -226,6 +229,43 @@ test(
     const got = await reads.backup;
     expect(got).toMatchObject({ status: 200, complete: true });
     expect(got?.body.length).toBeGreaterThan(VIDEO.length);
+  },
+  LIMIT,
+);
+
+test(
+  'a file sent up over a line slower than Bun asks for arrives',
+  async () => {
+    const text = Buffer.alloc(UPLOAD_FROM + 4096, 'a');
+    const port = running.server.port ?? 0;
+    const said = await new Promise<string>((done) => {
+      let answer = '';
+      void Bun.connect({
+        hostname: '127.0.0.1',
+        port,
+        socket: {
+          open(socket) {
+            socket.write(
+              `POST /api/hosted-sessions/${hosted}/chat/attachments HTTP/1.1\r\n` +
+                `Host: 127.0.0.1:${port}\r\nX-Vitrine-Token: ${terminalToken()}\r\n` +
+                `X-Vitrine-Name: notes.txt\r\nContent-Length: ${text.length}\r\n\r\n`,
+            );
+            socket.write(text.subarray(0, 4096));
+            setTimeout(() => socket.write(text.subarray(4096)), QUIET_MS);
+          },
+          data(socket, piece) {
+            answer += piece.toString();
+            if (!/\r\n\r\n.*\}$/s.test(answer)) return;
+            done(answer);
+            socket.end();
+          },
+          error: () => done(answer),
+          close: () => done(answer),
+        },
+      });
+    });
+    expect(said.split('\r\n')[0]).toBe('HTTP/1.1 201 Created');
+    expect(said).toContain(`"bytes":${text.length}`);
   },
   LIMIT,
 );

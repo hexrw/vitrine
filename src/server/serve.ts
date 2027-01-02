@@ -135,7 +135,7 @@ import { Scheduler, testClock } from './scheduler.ts';
 import { SdkSessions } from './sdk-sessions.ts';
 import { SelfControl } from './self-control.ts';
 import { ServerSlot } from './slot-routes.ts';
-import { FILE_QUIET_S, forSlowReader, QUIET_S } from './slow-line.ts';
+import { bringsMuch, FILE_QUIET_S, forSlowReader, QUIET_S, UPLOAD_QUIET_S } from './slow-line.ts';
 import { ownNames } from './system-routes.ts';
 import { TeamPost } from './team-post.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
@@ -950,6 +950,8 @@ export function serve({
     // The event stream is quiet between changes; keep Bun from closing it.
     // A provider sync of every record can take a minute before it answers.
     const path = new URL(req.url).pathname;
+    // An upload over a slow line; the time a route sets below counts over this one.
+    if (bringsMuch(req)) srv.timeout(req, UPLOAD_QUIET_S);
     // Each answer is timed, but those that wait by design (the event streams, a sync of every
     // record, a model's read): a slow one is a line in the log (src/server/load-log.ts).
     if (isOpenRemotePath(path))

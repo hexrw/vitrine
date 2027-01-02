@@ -1,8 +1,8 @@
 // How long a connection may be quiet before the server lets it go, and what gets longer than the
 // rest (docs/architecture.md, "Slow lines"). Bun closes one after 10 s in which nothing moved. A
-// phone on a bad line needs longer for a video or a backup, and only Linux cuts the reader of a
-// large answer: there the socket says nothing until a third of its buffer, up to 1.3 MB, is free
-// again, where a Mac's says so all along and each word starts the time over.
+// phone on a bad line needs longer for a video, a backup or a photo it sends, and only Linux cuts
+// the reader of a large answer: there the socket says nothing until a third of its buffer, up to
+// 1.3 MB, is free again, where a Mac's says so all along and each word starts the time over.
 import type { Answer } from './errors.ts';
 
 /** Seconds for everything with no reason for more: Bun's own. */
@@ -13,6 +13,16 @@ export const QUIET_S = 10;
  * all of it, however large; one that took nothing for two minutes is dead, and is closed.
  */
 export const FILE_QUIET_S = 120;
+
+/**
+ * Seconds for a request that brings much. Bun starts its time over only after 16 kB for each second
+ * of it have come, on a Mac too, so below 16 kB/s this is the time for the whole upload. Just under
+ * the 255 s where Bun stops counting.
+ */
+export const UPLOAD_QUIET_S = 240;
+
+/** Above this a request's body is an upload: a file, not a form. */
+export const UPLOAD_FROM = 16 * 1024;
 
 /** Bun's server, as far as it is asked here. */
 export interface Timed {
@@ -29,6 +39,11 @@ export function sendsFile({ headers }: Response): boolean {
     headers.has('content-disposition') ||
     MEDIA.test(headers.get('content-type') ?? '')
   );
+}
+
+/** Whether a request brings so much that a slow line needs longer for it. */
+export function bringsMuch({ headers }: Request): boolean {
+  return Number(headers.get('content-length')) > UPLOAD_FROM || headers.has('transfer-encoding');
 }
 
 /**
