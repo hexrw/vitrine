@@ -23,7 +23,9 @@ fi
 
 rm -f "$OUT"
 cd "$ROOT"
-"$BUN" build --compile --minify --define "VITRINE_COMMIT=\"$COMMIT\"" src/cli/main.ts --outfile "$OUT"
+# The program is started in folders that are not its own (a hook runs in the repository a session
+# works in), so it takes nothing from a `.env` or a `bunfig.toml` there.
+"$BUN" build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --define "VITRINE_COMMIT=\"$COMMIT\"" src/cli/main.ts --outfile "$OUT"
 SAYS=$("$OUT" --version 2>&1) || SAYS="exit $?: $SAYS"
 case $SAYS in
   *"built with Bun $PIN") echo "$SAYS" ;;
