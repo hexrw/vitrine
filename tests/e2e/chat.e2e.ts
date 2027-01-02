@@ -434,9 +434,11 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
   // says so from its own copy of Claude's status, which comes with the server's change event a
   // moment after the server has it: the second send waits for the page to show Claude working.
   await views.getByRole('radio', { name: 'Chat' }).click();
+  const interrupt = chat.getByRole('button', { name: 'Interrupt' });
+  // The turn before is over on the page too: its Interrupt is not taken for this one's.
+  await expect(interrupt).toHaveCount(0);
   await box.fill('busy 3');
   await box.press('Enter');
-  const interrupt = chat.getByRole('button', { name: 'Interrupt' });
   await expect(interrupt).toBeVisible();
   await box.fill('and rye');
   await box.press('Enter');

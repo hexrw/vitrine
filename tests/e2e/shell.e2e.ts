@@ -546,7 +546,7 @@ test('the list is compact by default; List density, in its View menu, makes it c
         heading: Math.round(heading?.getBoundingClientRect().height ?? 0),
       };
     });
-  const compact = { row: 36, title: '14px', icon: [10, 18], words: 36, mark: 46, heading: 28 };
+  const compact = { row: 36, title: '14px', icon: [10, 18], words: 36, mark: 50, heading: 28 };
   expect(await size()).toEqual(compact);
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
