@@ -854,6 +854,7 @@ const DEFINITIONS: {
     description:
       'A session hears in one line when you go on from another place: your phone, the desktop app, a browser, a terminal. From a phone it keeps answers short and asks nothing that needs the computer. Said only when it changes.',
     default: true,
+    helper: 'never',
     session: 'never',
   },
   // Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the machine's idle sleep, held
