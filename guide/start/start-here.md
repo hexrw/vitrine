@@ -54,7 +54,7 @@ To turn it on, do one of these:
 2. Or open the palette (⌘K) and choose **Turn on Advanced mode**.
 3. Or open **Settings**, group **Mode**, and turn on **Advanced mode** for every browser. Under **Only in this browser**, **Advanced mode here** or **Simple view here** keeps a choice for this browser alone.
 
-The same switch turns it off again, and so does **Back to the simple view** in the palette. In a narrow window, where the sidebar is hidden, open it with the button at the top left, or open the list of sessions beside that button: the switch is its last line. A phone always shows the simple view, and so does a paired tablet; both have the **Map** too.
+The same switch turns it off again, and so does **Back to the simple view** in the palette. In a narrow window, where the sidebar is hidden, the switch stands at the top right of the Sessions page while no session is open; on any page, open the sidebar with the button at the top left, or the list of sessions beside that button: the switch is its last line. A phone always shows the simple view, and so does a paired tablet; both have the **Map** too.
 
 Hidden pages keep working: opened by their address, such a page says "This page is part of Advanced mode." and offers the switch.
 

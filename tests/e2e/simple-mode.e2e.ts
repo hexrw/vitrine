@@ -287,6 +287,15 @@ test('the switch on a short rail, and in a window so narrow that the rail is a d
 
   // Narrow: the Sessions dropdown has the switch at its foot, as the drawer has it on its rail.
   await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto('/sessions');
+  // In sight where such a window starts, with its word.
+  const bar = page.locator('header [data-mode-bar]');
+  await expect(bar).toHaveText('Advanced');
+  await bar.click();
+  await expect(bar).toHaveAttribute('aria-pressed', 'true');
+  await bar.click();
+  await expect(bar).toHaveAttribute('aria-pressed', 'false');
+  await page.goto('/todo');
   const dropdown = page.locator('header [data-session-switcher]');
   const entry = page.locator('[data-switcher-mode]');
   await dropdown.click();

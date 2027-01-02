@@ -126,17 +126,22 @@ describe('the switch between the modes', () => {
       rail: true,
       more: false,
       switcher: false,
+      bar: false,
     });
     expect(modePlaces({ phone: false, narrow: false, fits: false })).toEqual({
       rail: false,
       more: true,
       switcher: false,
+      bar: false,
     });
   });
 
-  test('in a narrow window, where the rail is a drawer, the Sessions dropdown has it too', () => {
-    expect(modePlaces({ phone: false, narrow: true, fits: true }).switcher).toBe(true);
-    expect(modePlaces({ phone: false, narrow: true, fits: false }).switcher).toBe(true);
+  test('in a narrow window, where the rail is a drawer, the Sessions dropdown and the bar have it too', () => {
+    for (const fits of [true, false])
+      expect(modePlaces({ phone: false, narrow: true, fits })).toMatchObject({
+        switcher: true,
+        bar: true,
+      });
   });
 
   test('a phone has it nowhere', () => {
@@ -146,6 +151,7 @@ describe('the switch between the modes', () => {
           rail: false,
           more: false,
           switcher: false,
+          bar: false,
         });
   });
 });

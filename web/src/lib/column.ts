@@ -85,18 +85,21 @@ export function railFit<T>(
 
 /**
  * Where the switch between the simple view and Advanced mode stands: on the rail; in More while the
- * rail is too short for it (`fits`: railFit's `mode`); and in the Sessions dropdown too while the
- * window is so narrow that the rail is a drawer. A phone is always simple and has it nowhere.
+ * rail is too short for it (`fits`: railFit's `mode`); and while the window is so narrow that the
+ * rail is a drawer, also in the Sessions dropdown and in the bar of the Sessions page with none open.
+ * A phone is always simple and has it nowhere.
  */
 export function modePlaces(s: { phone: boolean; narrow: boolean; fits: boolean }): {
   rail: boolean;
   more: boolean;
   switcher: boolean;
+  bar: boolean;
 } {
   return {
     rail: !s.phone && s.fits,
     more: !s.phone && !s.fits,
     switcher: !s.phone && s.narrow,
+    bar: !s.phone && s.narrow,
   };
 }
 
