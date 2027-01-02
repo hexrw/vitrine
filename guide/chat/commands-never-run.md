@@ -23,7 +23,7 @@ How a line is read:
 
 - The words after the program may stand in any order, with others between them: `git push --force` also refuses `git push origin main --force`.
 - `git push --force` is every push that overwrites: `git push -f` and `git push origin +main` too. `--force-with-lease` is another option; write `git push --force*` to refuse that as well.
-- A command is found behind what starts it: `npx`, `pnpm exec`, `sudo`, a lock script, `bash -c`, a loop, a variable the line sets.
+- A command is found behind what starts it, such as `npx <command>`, `pnpm exec`, `sudo -u me`, a lock script, `bash -c`, a loop or a variable the line sets.
 - `*` is any text: `mkfs*`.
 - A folder is that folder however it is written (`~`, `$HOME`, `..`), and not what is in it.
 - `curl | sudo sh` is a download run as root; a line with only sudo is every command run as another user.
