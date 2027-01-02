@@ -33,6 +33,7 @@ keywords: [i want to, how do i, how to, index, contents, table of contents, ever
 - answer after it went on without me: [Late answers](../todo/to-do-and-questions.md#answer-after-a-long-time)
 - see what waits on me in every session: [To do](../todo/to-do-and-questions.md)
 - answer everything in one go: [One by one](../todo/answer-one-by-one.md)
+- see every session's screen at once: [All screens](../sessions/the-map.md#see-every-sessions-screen-at-once)
 - see all of them at once, as one picture: [The Map](../sessions/the-map.md)
 - put those that work on one goal together: [Teams](../sessions/teams.md)
 - write one message to several: [From the Map](../sessions/the-map.md#send-one-message-to-several)
