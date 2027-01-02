@@ -227,7 +227,7 @@ export function GroupIndex({
     <>
       <nav
         aria-label={SETTINGS.groupsLabel}
-        className="hidden min-h-0 overflow-y-auto pb-1 xl:grid xl:content-start xl:gap-3"
+        className="hidden min-h-0 overflow-y-auto pb-1 xl:grid xl:grid-cols-[minmax(0,1fr)] xl:content-start xl:gap-3"
       >
         {changed > 0 && (
           <ChangedEntry
@@ -279,6 +279,7 @@ export function GroupIndex({
           }}
         >
           <SelectTrigger
+            size="sm"
             aria-label={SETTINGS.groupsLabel}
             className="w-full bg-card sm:w-72 dark:bg-card"
           >

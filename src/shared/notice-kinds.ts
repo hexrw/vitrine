@@ -36,7 +36,7 @@ export const NOTICE_GROUPS: readonly NoticeGroup[] = [
   {
     id: 'again',
     label: 'Still waiting',
-    description: 'What nobody answered is told once more.',
+    description: 'Reminds you once of what you have not answered.',
     on: true,
   },
   {

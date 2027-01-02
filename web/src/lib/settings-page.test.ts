@@ -240,7 +240,9 @@ describe('sectionsOf: a long group’s settings under titles', () => {
   test('every group of more than ten settings has sections, Sessions among them; and a shorter one', () => {
     const long = SETTING_GROUPS.filter((g) => inGroup(g.id).length > 10).map((g) => g.id);
     // Permission prompts are fewer, and hold three things: accepted, declined, and what never runs.
-    expect(sectioned.map((g) => g.id).sort()).toEqual([...long, 'permissions' as const].sort());
+    // So are notifications, one of which is a row for every kind.
+    const fewer = ['permissions', 'notifications'] as const;
+    expect(sectioned.map((g) => g.id).sort()).toEqual([...long, ...fewer].sort());
     expect(long).toContain('sessions');
   });
 

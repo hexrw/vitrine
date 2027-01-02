@@ -3,14 +3,14 @@ title: "Settings: Notifications"
 summary: What the system tells you while you do something else, which kinds, whether with a sound, and how much one says.
 section: Settings
 order: 1720
-keywords: [notifications, settings, preferences, options, system notifications, what is told, kinds, sound, silent, answer in a notification, allow, deny, reply, privacy, hide, what the session said, browser notifications, notifications from the desktop app, send a test notification, try it]
+keywords: [notifications, settings, preferences, options, system notifications, notify me about, what is told, kinds, sound, silent, answer in a notification, allow, deny, reply, privacy, hide, what the session said, browser notifications, notifications from the desktop app, send a test notification, try it]
 ---
 
 Open **Settings** (at the foot of the sidebar), choose **Notifications**, or type a setting's name in **Search settings**. From a terminal: `vitrine settings set <key> <value>`. What they look like and what their buttons do: [Notifications on your computer](../todo/notifications.md).
 
 - **System notifications** (`systemNotifications`): A notification on this computer when a session Vitrine runs needs you, or finishes a turn after working a while, with the session's own icon and colour. A click opens the session. Default: on.
 - **Try it**: **Send a test notification** shows one now, as the session that moved last would send it, and says by which way it came.
-- **What is told** (`notifyKinds`): Each kind on or off. Default: "Questions", "Permission prompts", "Finished turns", "Still waiting", "Linked computers". Off until you turn them on: "Limits and heavy use", "Routines", "Reminders and events", "Stopped or held back", "Teams", "What a session tells you", "Vitrine itself". What is off here still waits in To do or comes into the Inbox. A kind you muted or made quiet there is not told here either. Only on the Mac. Only you change it.
+- **Notify me about** (`notifyKinds`): Each kind on or off. Default: "Questions", "Permission prompts", "Finished turns", "Still waiting", "Linked computers". Off until you turn them on: "Limits and heavy use", "Routines", "Reminders and events", "Stopped or held back", "Teams", "What a session tells you", "Vitrine itself". What is off here still waits in To do or comes into the Inbox. A kind you muted or made quiet there is not told here either. Only on the Mac. Only you change it.
 - **Sound** (`notificationSound`): A notification that waits for your answer makes the system's sound. One about a finished turn or from the Inbox never does. Default: off. Only on the Mac. Only you change it.
 - **Notifications from the desktop app** (`desktopNotifications`): While the desktop app runs, it shows them, with buttons to answer. Counts once the system lets the app send any, and only with **System notifications** on. Default: on. Only on the Mac. Only you change it.
 - **Browser notifications**: In this browser only: an open page shows them, with the session's picture, while the desktop app does not. The browser asks you once whether the page may. No buttons: a browser has none for a page. Default: off.

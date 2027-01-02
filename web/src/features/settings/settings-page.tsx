@@ -83,12 +83,7 @@ import {
   THIS_COMPUTER,
 } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
-import {
-  KEEP_MAC_AWAKE_ANCHOR,
-  keepAwakeExplained,
-  keepAwakeLine,
-  untilWords,
-} from '@/lib/keep-awake';
+import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeExplained, keepAwakeLine } from '@/lib/keep-awake';
 import { machineLine } from '@/lib/machine';
 import { type ModeContext, partShows, settingShows, settingsGroupShows } from '@/lib/modes';
 import { optionsHere } from '@/lib/open-with';
@@ -131,7 +126,7 @@ import { NeverRunEditor } from './never-run-editor';
 import {
   BROWSER_NOTIFICATIONS_WORDS,
   BrowserNotificationsRow,
-  NoticeKindsEditor,
+  NoticeKindRows,
   TEST_NOTIFICATION_WORDS,
   TestNotificationRow,
 } from './notifications-section';
@@ -192,7 +187,8 @@ function defsShown(
 /** What every row needs: the settings, how to change and reset them, and the search. */
 interface Ctx {
   settings: AppSettings;
-  save: (change: Partial<AppSettings>, done: string) => void;
+  /** `done` is said once it is saved; null where the control shows it by itself. */
+  save: (change: Partial<AppSettings>, done: string | null) => void;
   reset: (keys: string[], done: string) => void;
   query: string;
   /** Words of rows that show only on some machines (herdr's import), by group. */
@@ -332,7 +328,10 @@ function Setting({
   const change = (next: unknown) =>
     ctx.save(
       { [def.key]: next } as Partial<AppSettings>,
-      SETTINGS.saved(def.label, valueText(def, next, WORDS)),
+      // A switch and a choice show what they are now; a number and a text do not say they were kept.
+      def.type === 'boolean' || def.type === 'choice'
+        ? null
+        : SETTINGS.saved(def.label, valueText(def, next, WORDS)),
     );
   const reset: RowReset | null = isChanged(def, value)
     ? {
@@ -463,50 +462,48 @@ const KEEP_AWAKE_CONDITIONS = [
 /**
  * Keep this Mac awake with its explanation, what it does now and why under it, and its conditions
  * (src/server/awake/, docs/remote.md "While the Mac sleeps"); Remote access's quiet line links here.
- * The simple mode shows the conditions once it is on.
+ * A condition shows once it counts, or while it is changed or searched for.
  */
 function KeepMacAwakeRows({ ctx }: { ctx: Ctx }) {
   const state = useQuery(keepAwakeQuery).data?.keepAwake;
   const now = useNow();
   const choice = settingValue(ctx.settings, defOf('keepMacAwake'));
   const off = choice === 'off';
-  const all = !off || ctx.query !== '' || settingShows('sessions', 'keepAwakeOnBattery', ctx.modes);
+  const onBattery = ctx.settings.keepAwakeOnBattery === true;
+  const withSessions = choice === 'sessions' || choice === 'both';
+  const rests = (key: (typeof KEEP_AWAKE_CONDITIONS)[number], counts: boolean) =>
+    !counts && ctx.query === '' && !isChanged(defOf(key), settingValue(ctx.settings, defOf(key)));
   return (
     <div id={KEEP_MAC_AWAKE_ANCHOR} className="scroll-mt-32">
       <Setting ctx={ctx} setting="keepMacAwake" explain={keepAwakeExplained(state, now)} />
-      <p className="px-3 pb-2 text-muted-foreground text-xs" role="status" data-keep-awake-state>
+      <p
+        className={cn('px-3 pb-2 text-xs', off ? 'text-muted-foreground' : 'text-foreground')}
+        role="status"
+        data-keep-awake-state
+      >
         {state ? keepAwakeLine(state, now) : KEEP_MAC_AWAKE.reading}
       </p>
-      {all && (
-        <>
-          <Setting ctx={ctx} setting="keepAwakeOnBattery" disabled={off} />
-          <Setting
-            ctx={ctx}
-            setting="keepAwakeBatteryFloor"
-            disabled={off || ctx.settings.keepAwakeOnBattery !== true}
-          />
-          <Setting ctx={ctx} setting="keepAwakeUntil">
-            {(id) => (
-              <KeepAwakeUntil
-                id={id}
-                label={defOf('keepAwakeUntil').label}
-                value={ctx.settings.keepAwakeUntil ?? ''}
-                onChange={(next) =>
-                  ctx.save(
-                    { keepAwakeUntil: next },
-                    SETTINGS.saved(defOf('keepAwakeUntil').label, untilWords(next, now)),
-                  )
-                }
-              />
-            )}
-          </Setting>
-          <Setting
-            ctx={ctx}
-            setting="keepAwakeLong"
-            disabled={choice !== 'sessions' && choice !== 'both'}
-          />
-        </>
-      )}
+      <div hidden={rests('keepAwakeOnBattery', !off)}>
+        <Setting ctx={ctx} setting="keepAwakeOnBattery" disabled={off} />
+      </div>
+      <div hidden={rests('keepAwakeBatteryFloor', !off && onBattery)}>
+        <Setting ctx={ctx} setting="keepAwakeBatteryFloor" disabled={off || !onBattery} />
+      </div>
+      <div hidden={rests('keepAwakeUntil', !off)}>
+        <Setting ctx={ctx} setting="keepAwakeUntil">
+          {(id) => (
+            <KeepAwakeUntil
+              id={id}
+              label={defOf('keepAwakeUntil').label}
+              value={ctx.settings.keepAwakeUntil ?? ''}
+              onChange={(next) => ctx.save({ keepAwakeUntil: next }, null)}
+            />
+          )}
+        </Setting>
+      </div>
+      <div hidden={rests('keepAwakeLong', withSessions)}>
+        <Setting ctx={ctx} setting="keepAwakeLong" disabled={!withSessions} />
+      </div>
     </div>
   );
 }
@@ -805,10 +802,14 @@ export function SettingsPage({
   const searchId = useId();
   const changedId = useId();
 
-  // Every change saves at once and says so; one toast at a time (the newest replaces it).
-  const store = (change: Partial<AppSettings>, done: string) =>
+  // Every change saves at once and says so where its control does not; one toast at a time (the newest replaces it).
+  const store = (change: Partial<AppSettings>, done: string | null) =>
     patch.mutate(change, {
-      onSuccess: () => toast.success(done, { id: 'settings-saved' }),
+      onSuccess: () => {
+        if (done !== null) toast.success(done, { id: 'settings-saved' });
+        // One that says an earlier change was not saved goes with the next that is.
+        else toast.dismiss('settings-saved');
+      },
       onError: (error) =>
         toastFailure(SETTINGS.notSaved, error, {
           id: 'settings-saved',
@@ -817,7 +818,7 @@ export function SettingsPage({
     });
   // Act right away goes through the Master page's own function: on asks first, once a session.
   const rightAway = useRightAwaySwitch();
-  const save = (change: Partial<AppSettings>, done: string) =>
+  const save = (change: Partial<AppSettings>, done: string | null) =>
     change.masterConfirm === undefined
       ? store(change, done)
       : rightAway.turn(change.masterConfirm === 'auto', () => store(change, done));
@@ -972,7 +973,7 @@ export function SettingsPage({
         className={cn(indexed && 'xl:grid xl:grid-cols-[12.5rem_minmax(0,1fr)] xl:gap-x-10')}
       >
         <div className="max-xl:contents xl:sticky xl:top-[calc(var(--bar-h)+0.75rem)] xl:flex xl:max-h-[calc(100dvh-var(--bar-h)-1.5rem)] xl:flex-col xl:gap-3 xl:self-start">
-          <div className="relative max-xl:max-w-md">
+          <div className="relative max-xl:sm:max-w-72">
             <Label htmlFor={searchId} className="sr-only">
               {SETTINGS.searchLabel}
             </Label>
@@ -1189,6 +1190,7 @@ function Groups({
   const mutedDef = defOf('inboxMuted');
   const quietDef = defOf('inboxQuiet');
   const neverDef = defOf('autoAcceptNever');
+  const kindsDef = defOf('notifyKinds');
   const shortcutLabel = defOf('panelShortcut').label;
   const captureLabel = defOf('captureShortcut').label;
   const programs = useProgramsHere();
@@ -1554,22 +1556,20 @@ function Groups({
               />
             </>
           ),
-          notifyKinds: (
-            <Setting ctx={ctx} setting="notifyKinds" disabled={!notifies}>
-              {() => (
-                <NoticeKindsEditor
-                  chosen={settings.notifyKinds ?? []}
-                  disabled={!notifies}
-                  onChange={(next, label, on) =>
-                    ctx.save(
-                      { notifyKinds: next },
-                      SETTINGS.saved(label, on ? WORDS.on : WORDS.off),
-                    )
-                  }
-                />
-              )}
-            </Setting>
-          ),
+          notifyKinds:
+            // A paired device reads them in one line.
+            macOnlyHere('notifyKinds') ? (
+              <Setting ctx={ctx} setting="notifyKinds" />
+            ) : (
+              <NoticeKindRows
+                chosen={settings.notifyKinds ?? []}
+                about={kindsDef.description}
+                disabled={!notifies}
+                match={query !== '' && matches(kindsDef, query)}
+                query={query}
+                onChange={(next) => ctx.save({ notifyKinds: next }, null)}
+              />
+            ),
           notificationSound: <Setting ctx={ctx} setting="notificationSound" disabled={!notifies} />,
           desktopNotifications: (
             <>
