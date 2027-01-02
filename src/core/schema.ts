@@ -2125,7 +2125,8 @@ export const sessionSends = sqliteTable(
     sessionId: text('session_id'),
     /**
      * The command: prompt, keys, new (a session's first prompt), start (none), answer, stop,
-     * archive, rename, wake, unarchive.
+     * archive, rename, wake, unarchive; of the owner also typed (Enter in a terminal; without a
+     * hash until the prompt hook hears which words) and elsewhere (to no session).
      */
     via: text('via').notNull().default('prompt'),
     /** owner (a shell outside any session), self (the session itself), session (another one). */
@@ -2141,6 +2142,8 @@ export const sessionSends = sqliteTable(
     /** The transcript's item (ChatPromptItem.id) the prompt was found as. */
     itemId: text('item_id'),
     createdAt: integer('created_at').notNull().default(0),
+    /** Where the owner wrote it from (SentFrom as JSON; src/core/sent-from.ts); null otherwise. */
+    sentFrom: text('sent_from'),
   },
   (table) => [
     index('session_sends_hosted').on(table.hostedId, table.createdAt),
@@ -2987,6 +2990,8 @@ export const blockers = sqliteTable(
     clearedBy: text('cleared_by'),
     /** What the owner told the session, when they answered it. */
     answer: text('answer'),
+    /** Where they answered from (SentFrom as JSON). */
+    answerFrom: text('answer_from'),
   },
   (table) => [
     index('blockers_session').on(table.sessionId, table.clearedAt),
@@ -3027,3 +3032,11 @@ export const blockedEvents = sqliteTable(
       .where(sql`call_id IS NOT NULL`),
   ],
 );
+
+/** How far a session's transcript was read for refusals (src/hooks/blocked.ts). */
+export const blockedReads = sqliteTable('blocked_reads', {
+  sessionId: text('session_id').primaryKey(),
+  path: text('path').notNull().default(''),
+  /** The byte after the last whole line that was read. */
+  readTo: integer('read_to').notNull().default(0),
+});

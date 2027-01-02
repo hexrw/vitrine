@@ -1035,8 +1035,9 @@ export const MIGRATIONS: readonly Migration[] = [
      hosted_id TEXT PRIMARY KEY, key TEXT NOT NULL, title TEXT, url TEXT,
      created_at INTEGER NOT NULL DEFAULT 0, given_at INTEGER);`,
   // What a session was refused, and what it cannot go on without (src/core/blocked.ts;
-  // docs/blocked.md): each refusal, and the blockers, one for the same thing however often it is hit.
-  // Tables of their own; nothing the daemon reads changes.
+  // docs/blocked.md): each refusal, the blockers, one for the same thing however often it is hit, and
+  // how far each session's transcript was read for them. Tables of their own; nothing the daemon
+  // reads changes.
   `CREATE TABLE IF NOT EXISTS blockers (
      id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', hosted_id TEXT,
      what TEXT NOT NULL DEFAULT '', why TEXT, needs TEXT NOT NULL DEFAULT 'owner', step TEXT,
@@ -1056,12 +1057,31 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS blocked_events_session ON blocked_events (session_id, at);
    CREATE INDEX IF NOT EXISTS blocked_events_at ON blocked_events (at);
    CREATE UNIQUE INDEX IF NOT EXISTS blocked_events_call ON blocked_events (session_id, call_id)
-     WHERE call_id IS NOT NULL;`,
+     WHERE call_id IS NOT NULL;
+   CREATE TABLE IF NOT EXISTS blocked_reads (
+     session_id TEXT PRIMARY KEY, path TEXT NOT NULL DEFAULT '',
+     read_to INTEGER NOT NULL DEFAULT 0);`,
+  // Where the owner wrote from (src/core/sent-from.ts; docs/sent-from.md), as small JSON: on what was
+  // sent to a session, and on the answer to a blocker. Two nullable columns, added when missing;
+  // null on everything from before, which is shown as nothing. Nothing the daemon reads changes.
+  (db) => addSentFrom(db.sqlite),
   // GitHub Projects and GitLab on the tickets board (src/core/providers/github-project.ts,
   // gitlab-issues.ts; docs/tickets-board.md): which Project a project shows and whether GitLab is
   // read, a ticket's Status there and why it is gone, and what the last reading found of the Project.
   ({ sqlite }) => addProjectBoard(sqlite),
 ];
+
+/** session_sends.sent_from and blockers.answer_from, added when missing. */
+function addSentFrom(sqlite: Database): void {
+  const has = (table: string, column: string) =>
+    (sqlite.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(
+      (c) => c.name === column,
+    );
+  if (!has('session_sends', 'sent_from'))
+    sqlite.exec('ALTER TABLE session_sends ADD COLUMN sent_from TEXT');
+  if (!has('blockers', 'answer_from'))
+    sqlite.exec('ALTER TABLE blockers ADD COLUMN answer_from TEXT');
+}
 
 /** The columns of a GitHub Project's board and of GitLab as a source, each added when missing. */
 function addProjectBoard(sqlite: Database): void {

@@ -2270,6 +2270,7 @@ describe('upgrading to the sends by command', () => {
     expect(db.sqlite.query("SELECT * FROM session_sends WHERE id = 'sent-bare'").get()).toEqual({
       id: 'sent-bare',
       hosted_id: '',
+      sent_from: null,
       session_id: null,
       via: 'prompt',
       sender: 'session',
@@ -2912,13 +2913,14 @@ describe('upgrading to what sessions were refused', () => {
   const TABLES = [
     ['blockers', schema.blockers],
     ['blocked_events', schema.blockedEvents],
+    ['blocked_reads', schema.blockedReads],
   ] as const;
 
-  test('the step has its place and makes only its two tables', () => {
+  test('the step has its place and makes only its three tables', () => {
     expect(STEP).toBe(SCHEMA - 1);
     const step = String(MIGRATIONS[STEP]);
     for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
-    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(3);
     expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
   });
 
@@ -2951,9 +2953,55 @@ describe('upgrading to what sessions were refused', () => {
   });
 });
 
+describe('upgrading to where the owner wrote from', () => {
+  // Two nullable columns (src/core/sent-from.ts), added when missing.
+  const SCHEMA = 74;
+  const STEP = MIGRATIONS.findIndex(
+    (m) => typeof m === 'function' && /addSentFrom/.test(String(m)),
+  );
+  const TABLES = [
+    ['session_sends', 'sent_from', schema.sessionSends],
+    ['blockers', 'answer_from', schema.blockers],
+  ] as const;
+
+  test('the step has its place', () => {
+    expect(STEP).toBe(SCHEMA - 1);
+  });
+
+  test('a store from before it gains them, null on what is there, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-sent-from.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name, column]) => `ALTER TABLE ${name} DROP COLUMN ${column};`).join(' ')}
+       INSERT INTO session_sends (id, hosted_id) VALUES ('old', 'h-1');
+       INSERT INTO blockers (id, session_id, answer) VALUES ('b-1', 's-1', 'go on');
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, , table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO session_sends (id, hosted_id, sent_from) VALUES ('new', 'h-1', '{}');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, sent_from FROM session_sends ORDER BY id').all()).toEqual(
+      [
+        { id: 'new', sent_from: '{}' },
+        { id: 'old', sent_from: null },
+      ],
+    );
+    expect(again.sqlite.query('SELECT answer_from FROM blockers').all()).toEqual([
+      { answer_from: null },
+    ]);
+    again.sqlite.close();
+  });
+});
+
 describe('upgrading to GitHub Projects and GitLab on the board', () => {
   // Five columns of three tables that are there (src/core/providers/github-project.ts).
-  const SCHEMA = 74;
+  const SCHEMA = 75;
   const STEP = MIGRATIONS.findIndex(
     (m) => typeof m === 'function' && String(m).includes('addProjectBoard'),
   );

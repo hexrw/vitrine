@@ -129,6 +129,7 @@ export const MOVE_COLUMNS: Readonly<Record<string, MoveWord>> = {
   'blockers.hosted_id': 'stays',
   'blocked_events.session_id': 'stays',
   'blocked_events.hosted_id': 'stays',
+  'blocked_reads.session_id': 'stays',
   'auto_accept_changes.hosted_id': 'stays',
   // Accepting prompts by itself is allowed for one computer: there the person allows it anew.
   'auto_accept_switches.hosted_id': 'stays',
