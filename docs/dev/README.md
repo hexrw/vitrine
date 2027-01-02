@@ -16,6 +16,7 @@ One recipe per kind of change, for whoever changes this repository. The rules ev
 | [release.md](release.md) | A version, a deploy, a rollback |
 | [release-workflow.md](release-workflow.md) | A proposal: building the archives of a version on GitHub's machines |
 | [ci.md](ci.md) | Starting CI and reading a red run |
+| [linux.md](linux.md) | Running one test file on Linux, from a Mac |
 
 What each recipe leans on:
 

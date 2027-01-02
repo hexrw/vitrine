@@ -120,6 +120,7 @@ Each that applies, in the same pull request:
 | change the desktop or the iPhone app | `docs/dev/desktop.md` |
 | cut a version, deploy, roll back | `docs/dev/release.md` |
 | start CI, or read a red run | `docs/dev/ci.md` |
+| run one test file on Linux | `docs/dev/linux.md` |
 
 One change is one branch from `origin/main` in its own worktree and one pull request (What changes, Why, How to test, Rollback; whether the schema or the daemon changes), squashed when CI's three jobs (`server`, `web`, `e2e`, on GitHub's machines) are green. The `vitrine-change` skill walks through it; `vitrine-agent-brief` is for briefing an agent, `vitrine-live-check` for looking at a real install, `vitrine-release` for deploying.
 
