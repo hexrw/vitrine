@@ -10,7 +10,10 @@ const USE = /\$(?:\{(\w+)(?:\[[@*\d]+\])?(?::?-([^}]*))?\}|(\w+))/g;
 /** A word that is one variable and nothing else: unquoted, the shell splits its value into words. */
 const ALONE = /^\$(?:\{\w+(?:\[[@*]\])?\}|\w+)$/;
 
-/** How many readings one command gets; a loop over more files is read as one command with all. */
+/**
+ * How many readings one command gets. A loop over more is read as one command with every value in
+ * it: `bun test tests/$f.test.ts` names all the files then.
+ */
 const MAX_VARIANTS = 32;
 
 /** Words that set variables for what follows them: `export S=/opt/x`, a bare `S=/opt/x`. */
@@ -34,15 +37,26 @@ export interface Variant {
 /** A command with the variables known here put in where it uses them: once for each value. */
 export function variants(words: readonly string[], vars: Vars): Variant[] {
   let sets: Map<string, string>[] = [new Map()];
+  const wide = new Map<string, readonly string[]>();
   for (const word of words) {
     if (!word.includes('$')) continue;
     for (const [, braced, , bare] of word.matchAll(USE)) {
       const name = braced ?? bare ?? '';
-      let values = vars.get(name);
-      if (values === undefined || sets[0]?.has(name)) continue;
-      if (sets.length * values.length > MAX_VARIANTS) values = [values.join(' ')];
-      sets = sets.flatMap((known) => (values ?? []).map((v) => new Map([...known, [name, v]])));
+      const values = vars.get(name);
+      if (values === undefined || wide.has(name) || sets[0]?.has(name)) continue;
+      if (sets.length * values.length > MAX_VARIANTS) wide.set(name, values);
+      else sets = sets.flatMap((known) => values.map((v) => new Map([...known, [name, v]])));
     }
+  }
+  if (wide.size > 0) {
+    const all = words.flatMap((word) => {
+      const used = [...word.matchAll(USE)].map(([, braced, , bare]) => braced ?? bare ?? '');
+      const name = used.find((one) => wide.has(one));
+      return name === undefined
+        ? [word]
+        : (wide.get(name) ?? []).map((value) => put(word, new Map([[name, value]])));
+    });
+    return variants(all, new Map([...vars].filter(([name]) => !wide.has(name))));
   }
   return sets.map((values) => ({
     whole: words.map((word) => put(word, values)),

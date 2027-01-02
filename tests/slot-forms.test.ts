@@ -145,6 +145,8 @@ const GROUPS: Record<string, Case[]> = {
   ],
   'servers, containers and compilers': [
     ['PORT=4100 scripts/pinned-bun tests/e2e/server.ts &', 'server'],
+    ['node server.js', 'server'],
+    ['python3 app/dev-server.py --port 8000', 'server'],
     ['bun src/cli/main.ts serve', 'server'],
     ['flask run -h 0.0.0.0', 'server'],
     ['docker compose -f a.yml -f b.yml --profile x up -d', 'server'],
@@ -206,6 +208,8 @@ const GROUPS: Record<string, Case[]> = {
     ['command -v make >/dev/null && echo yes', null],
     ['xcrun --find xcodebuild', null],
     ['node -e "1"', null],
+    ['node scripts/wait-for-server.js', null],
+    ['bun tests/server.test.ts', null],
     ['bun src/cli/main.ts build --help', null],
     ['ansible-playbook site.yml --syntax-check', null],
     // What the arguments choose is not known, text is text, and another language is not read.
@@ -233,6 +237,13 @@ test('a heavy file of another repository, by its whole path', () => {
   expect(kind('bun test tests/gate.test.ts', OUTSIDE)).toBeNull();
   expect(kind(`${REPO}/scripts/all.sh`, OUTSIDE)).toBeNull();
   expect(kind(`cd ${REPO} && ./scripts/all.sh`, OUTSIDE)).toBe('tests');
+});
+
+test('a loop over more files than are read one by one', () => {
+  const files = Array.from({ length: 120 }, (_, i) => `light${i}`).join(' ');
+  expect(kind(`for f in ${files}; do bun test tests/$f.test.ts; done`)).toBeNull();
+  expect(kind(`for f in ${files} gate; do bun test tests/$f.test.ts; done`)).toBe('tests');
+  expect(kind(`for f in ${files} gate; do bun test $f; done`)).toBe('tests');
 });
 
 test('what a listed script is called', () => {

@@ -52,7 +52,7 @@ export const DEFAULT_PATTERNS: Record<SlotKindId, readonly string[]> = {
     '^vite(?! (build|optimize)( |$))( |$)',
     `^(tsx|node|bun) (watch|--watch|--hot)${END}`,
     // A server by its file's name (`node server.js`, `bun tests/e2e/server.ts`), a program's `serve`.
-    `^${RUNTIME} (run )?(\\S*[/._-])?(server|serve)\\.\\w+${END}`,
+    `^${RUNTIME} (run )?(\\S*/)?((dev|app|web|api|test|mock)[-_.]?)?(server|serve)\\.\\w+${END}`,
     `^${RUNTIME} (run )?\\S+\\.\\w+ serve${END}`,
     `^(vitrine|mkdocs|hugo|php artisan) serve${END}`,
     `^nodemon${END}`,

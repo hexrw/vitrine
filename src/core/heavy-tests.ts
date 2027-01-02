@@ -62,11 +62,13 @@ export function runsHeavyTest(command: string, dir: string): boolean {
   const folders = named.filter((name) => /^(?:\/|\.\.\/)/.test(name));
   const lists = [dir, ...folders.map((name) => dirname(resolve(dir, name)))].map(listFor);
   const heavy = new Set(lists.flatMap((list) => list ?? []));
+  // None named, or only what a variable or a wildcard stands for: any below the folder.
+  const any = named.length === 0 || named.includes('');
+  const places = any ? [] : named.map((name) => ({ name, path: resolve(dir, name) }));
   return [...heavy].some((path) => {
     const from = relative(dir, path);
-    // None named, or only what a variable or a wildcard stands for: any below the folder.
-    if (named.length === 0 || named.includes('')) return !from.startsWith('..');
-    return named.some((name) => from.includes(name) || path.startsWith(resolve(dir, name)));
+    if (any) return !from.startsWith('..');
+    return places.some((place) => from.includes(place.name) || path.startsWith(place.path));
   });
 }
 
