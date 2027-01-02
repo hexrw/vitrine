@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { keyLabel } from '@/lib/shortcuts';
+import { keyLabel } from '@/lib/key-label';
 
 const SPOKEN: Record<string, string> = {
   ArrowUp: 'Up arrow',

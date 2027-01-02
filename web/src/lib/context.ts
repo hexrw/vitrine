@@ -5,7 +5,6 @@
 import type { ColdSend } from '@shared/cold-send';
 import { tokensWords } from './format';
 import { COLD, CONTEXT } from './glossary-context';
-import { BUILT_IN_COMMANDS } from './slash-commands';
 
 /**
  * calm: below half the window. half: from half, below the first compaction reminder (the setting
@@ -89,22 +88,4 @@ export function coldWords(cold: Pick<ColdSend, 'cache' | 'asleep' | 'tokens'>): 
   if (cold.tokens === null) return cold.asleep ? COLD.asleepNoSize : COLD.expiredNoSize;
   const n = tokensWords(cold.tokens);
   return cold.asleep ? COLD.asleep(n) : COLD.expired(n);
-}
-
-/** Claude Code's own commands that reach no model, or are what the send confirm offers instead. */
-const NEVER_ASKS = new Set([
-  'clear',
-  'compact',
-  ...BUILT_IN_COMMANDS.filter((c) => c.screen).map((c) => c.name),
-]);
-
-/**
- * Whether sending `text` has Claude read the conversation, so that a cache gone makes it costly
- * (the chat's send confirm asks only then). A command Claude Code runs itself does not: one that
- * opens a screen of its own (with its arguments it sets a value, still no model), /clear; nor
- * /compact, which is what the confirm offers in its place. A skill's command does.
- */
-export function sendReadsContext(text: string): boolean {
-  const name = /^\/([\w:-]+)(?:\s|$)/.exec(text.trim())?.[1];
-  return !(name && NEVER_ASKS.has(name));
 }

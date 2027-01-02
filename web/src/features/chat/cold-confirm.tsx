@@ -18,8 +18,9 @@ import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
 import { usePageActions } from '@/features/palette/page-actions';
 import { useNow } from '@/hooks/use-now';
-import { coldWords, sendReadsContext } from '@/lib/context';
+import { coldWords } from '@/lib/context';
 import { COLD } from '@/lib/glossary-context';
+import { sendReadsContext } from '@/lib/sends-context';
 
 /** The owner's settings for asking (Settings, Sessions). */
 export function useColdRule(): ColdRule {

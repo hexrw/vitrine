@@ -3,8 +3,9 @@
 // fill the row's context menu (right-click, the menu key, Shift+F10, a long press), its visible
 // "more" button and the palette's actions for the page; each runs the function its key or button
 // runs. components/row-menu.tsx draws them.
+
+import { keyLabel } from './key-label';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
-import { keyLabel } from './shortcuts';
 
 /**
  * The groups, in the order a menu shows them; the destructive ones always last: `danger`, then
