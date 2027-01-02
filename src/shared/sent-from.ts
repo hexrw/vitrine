@@ -87,16 +87,10 @@ export function placeWords(from: SentFrom): string {
 
 /** The one word of `vitrine presence --from`. */
 export function fromWord(from: SentFrom | null): FromWord {
-  switch (from?.kind) {
-    case undefined:
-      return 'unknown';
-    case 'here':
-      return 'computer';
-    case 'device':
-      return from?.form ?? 'unknown';
-    default:
-      return from?.kind ?? 'unknown';
-  }
+  if (!from) return 'unknown';
+  const { kind, form } = from;
+  if (kind === 'here') return 'computer';
+  return kind === 'device' ? (form ?? 'unknown') : kind;
 }
 
 /** Whether two messages came from the same place; how wide the screen was makes no other place. */

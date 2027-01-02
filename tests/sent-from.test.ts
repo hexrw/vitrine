@@ -5,9 +5,13 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Hono } from 'hono';
 import { wroteFrom, wroteLines } from '../src/cli/presence.ts';
+import { giveAnswer } from '../src/core/answers.ts';
+import { answerBlocker, recordBlocker } from '../src/core/blocked.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted, type HostedRow } from '../src/core/hosted.ts';
+import { createRecord, listRecords } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
 import {
   heardFrom,
@@ -22,7 +26,10 @@ import {
 import { OWNER, recordSend, withSenders } from '../src/core/session-sends.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { closeTodo, reopenTodo } from '../src/core/todo.ts';
 import { forgetPlace, sentFromNote } from '../src/hooks/sent-from.ts';
+import { ANSWERS_PATH, answerRoutes } from '../src/server/answer-routes.ts';
+import { blockerBridgeRoutes } from '../src/server/blocked-routes.ts';
 import type { Caller } from '../src/server/gate.ts';
 import { formOf, readHints, sentFromOf } from '../src/server/sent-from.ts';
 import {
@@ -35,7 +42,9 @@ import {
   SENT_KINDS,
   sentName,
 } from '../src/shared/sent-from.ts';
-import type { ChatPromptItem, SentFrom } from '../src/shared/types.ts';
+import { FROM_HEADER } from '../src/shared/sent-hint.ts';
+import type { ChatPromptItem, HostedSession, SentFrom } from '../src/shared/types.ts';
+import { deviceRequest } from './device-request.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-sent-from-')));
 process.env.VITRINE_HOME = join(root, 'data');
@@ -326,6 +335,85 @@ describe('kept with each of the owner’s messages', () => {
     ]);
     expect(JSON.stringify(own)).not.toContain(DOCS);
     expect(wroteFrom(db, {}).session).toBeNull();
+  });
+});
+
+describe('kept with the owner’s word on a record', () => {
+  const record = (kind: 'question' | 'action', text: string) => {
+    const made = createRecord(db, CART, { kind, text }, 'agent');
+    if (!made) throw new Error('no record');
+    return made;
+  };
+
+  test('an answer, and a closed action item; opened again the place is gone with the word', () => {
+    const q = record('question', 'Which colour?');
+    expect(giveAnswer(db, q.id, 'Blue', 'next', T0, 'phone', PHONE).sentFrom).toEqual(PHONE);
+    const a = record('action', 'Renew the certificate');
+    const closes = { internal: { sentFrom: DESK } };
+    closeTodo(db, [a.id], 'done', 'owner', closes);
+    const now = () => listRecords(db, CART).find((r) => r.id === a.id);
+    expect(now()?.sentFrom).toEqual(DESK);
+    reopenTodo(db, [a.id]);
+    expect(now()).not.toHaveProperty('sentFrom');
+  });
+
+  test('the answer to a blocker', () => {
+    const { blocker } = recordBlocker(db, CART, { what: 'merging', needs: 'owner' });
+    expect(answerBlocker(db, blocker.id, 'Merge it', T0, PHONE).answerFrom).toEqual(PHONE);
+  });
+});
+
+describe('from a request to what is kept', () => {
+  /** The paired phone of device-request.ts, as the store knows it. */
+  const pair = () => {
+    db.delete(t.devices).run();
+    const row = { login: 'owner@example.com', tokenHash: 'none', pairedAt: T0 };
+    db.insert(t.devices)
+      .values({ id: 'phone-1', name: 'Pocket', ...row })
+      .run();
+  };
+  const json = async (req: Request) => (await req.json()) as Record<string, unknown>;
+  const sender = { prompt: async (id: string) => ({ id }) as HostedSession };
+  const routes = () => {
+    const app = new Hono();
+    blockerBridgeRoutes(app, db, { ...sender, notify: () => {} }, json);
+    answerRoutes(app, db, { sender, notify: () => {}, socket: join(root, 'none.sock') }, json);
+    return app;
+  };
+  const ask = (path: string, body: unknown, claim: string) =>
+    routes().request(
+      deviceRequest(path, {
+        method: 'POST',
+        body,
+        headers: { 'User-Agent': UA.iphone, [FROM_HEADER]: claim },
+      }),
+    );
+
+  test('a phone that says it is the desktop app is kept as that phone', async () => {
+    pair();
+    const { blocker } = recordBlocker(db, CART, { what: 'merging', needs: 'owner' });
+    const path = `/api/hosted-sessions/blockers/${blocker.id}/answer`;
+    const res = await ask(path, { text: 'Merge it' }, 'desktop,narrow');
+    expect(res.status).toBe(200);
+    const from = { kind: 'device', name: 'Pocket', form: 'phone', narrow: true };
+    expect(await res.json()).toMatchObject({ blocker: { answerFrom: from } });
+    expect(lastTo(db, CART)).toMatchObject(from);
+  });
+
+  test('an answer for the next prompt, on the record and as the last place', async () => {
+    pair();
+    const q = createRecord(db, CART, { kind: 'question', text: 'Which size?' }, 'agent');
+    const body = { question: q?.id, text: 'Large', via: 'next' };
+    expect((await ask(ANSWERS_PATH, body, '')).status).toBe(200);
+    expect(listRecords(db, CART).find((r) => r.id === q?.id)?.sentFrom).toMatchObject({
+      kind: 'device',
+      form: 'phone',
+    });
+    // What is kept holds no address, no login and no token.
+    const kept = JSON.stringify(db.select().from(t.sessionSends).all());
+    for (const secret of ['100.64.0.9', 'owner@example.com', 'paired-token', 'Mozilla']) {
+      expect(kept).not.toContain(secret);
+    }
   });
 });
 

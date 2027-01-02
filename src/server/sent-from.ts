@@ -11,7 +11,6 @@
 //                      before that is told by its page, when its user agent names no browser.
 //
 // Anyone else (a request from outside with the board's token) is nobody this can name: null.
-
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { linkedComputers } from '../core/computers.ts';

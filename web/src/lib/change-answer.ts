@@ -2,7 +2,6 @@
 // (features/answers/change-answer.tsx, answered-list.tsx; docs/questions.md, "Changing an answer"):
 // what the form holds first, the ways of telling the session, where an answer was given, the
 // search in the list. Plain data, no DOM.
-
 import { type AnswerTarget, answerChoice } from '@shared/answers';
 import { placeWords } from '@shared/sent-from';
 import type { GivenAnswer, QuestionRecord } from '@shared/types';

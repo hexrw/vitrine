@@ -1,5 +1,4 @@
 // Talking to the Vitrine server.
-
 import { FROM_HEADER } from '@shared/sent-hint';
 import type { ErrorResponse } from '@shared/types';
 import { isWrite, listsChange, OwnWrites } from '@/lib/change-rounds';

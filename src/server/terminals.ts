@@ -1196,8 +1196,7 @@ export class TerminalBridge {
     // What a session cannot go on without: the owner's answer, typed into it, and Dismiss.
     const tell = (ids: string[]) => this.#options.hub?.notify(ids);
     const typed = (id: string, text: string) => promptSession(db, id, text, { socket });
-    const from = (c: Context) => sentFrom(c, db);
-    blockerBridgeRoutes(app, db, { prompt: typed, from, notify: tell }, jsonBody);
+    blockerBridgeRoutes(app, db, { prompt: typed, notify: tell }, jsonBody);
     // A session's sleep or archive of its own, still to come: the owner's Cancel.
     if (this.#options.selfControl) selfControlRoutes(app, this.#options.selfControl);
 

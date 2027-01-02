@@ -23,6 +23,7 @@ import { type NoticeWay, phonesToo, wayOf } from '../core/notice-way.ts';
 import { answerOf, makeNotice, type NoticeFacts, type Offer, offerOf } from '../core/notices.ts';
 import { hostedReplies, resultLine } from '../core/replies.ts';
 import * as t from '../core/schema.ts';
+import { noteWord } from '../core/sent-from.ts';
 import { getSettings } from '../core/settings.ts';
 import { answerRequest, requestById } from '../core/system-requests.ts';
 import { timed } from '../core/timed.ts';
@@ -611,9 +612,9 @@ export class SystemNotices {
       // The settings as they are now: buttons turned off since answer nothing.
       if (offerOf(held, getSettings(db)).whole !== offer.whole) return 'gone';
       const answer = answerOf(held, offer, action, text);
-      return answer && (await live.respond(held.id, answer)).outcome === 'answered'
-        ? 'done'
-        : 'gone';
+      if (!answer || (await live.respond(held.id, answer)).outcome !== 'answered') return 'gone';
+      noteWord(db, held.sessionId, { kind: 'desktop' });
+      return 'done';
     }
     const system = requestById(db, request);
     if (!system || offer.whole === null || !offer.actions.some((a) => a.id === action)) {

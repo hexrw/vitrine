@@ -22,10 +22,10 @@ import type {
   BlockedResponse,
   BlockerAnswerResponse,
   HostedSession,
-  SentFrom,
   SessionBlockedResponse,
 } from '../shared/types.ts';
 import { SEND_ID_MAX, SendOnce } from './send-once.ts';
+import { sentFrom } from './sent-from.ts';
 
 const SESSION_ID = /^[\w.-]{1,100}$/;
 
@@ -59,8 +59,6 @@ export function blockedRoutes(app: Hono, db: Db): void {
 export interface BlockerBridge {
   /** Types a prompt into a session Vitrine runs, as its chat box does; a sleeping one wakes. */
   prompt(hostedId: string, text: string): Promise<HostedSession>;
-  /** Where the owner answers from (src/server/sent-from.ts). */
-  from(c: Context): SentFrom | null;
   notify(sessions: string[]): void;
 }
 
@@ -71,7 +69,7 @@ export const NOT_RUN_HERE =
 export function blockerBridgeRoutes(
   app: Hono,
   db: Db,
-  { prompt, from, notify }: BlockerBridge,
+  { prompt, notify }: BlockerBridge,
   body: (req: Request) => Promise<Record<string, unknown>>,
 ): void {
   const once = new SendOnce<BlockerAnswerResponse>();
@@ -94,11 +92,9 @@ export function blockerBridgeRoutes(
         const blocker = blockerToAnswer(db, id);
         const hosted = hostedFor(db, blocker.sessionId);
         if (!hosted) throw new HostedError(NOT_RUN_HERE, 409);
-        const place = from(c);
-        await sendAsOwner(db, hosted, { via: 'answer', text, from: place }, () =>
-          prompt(hosted.id, text),
-        );
-        const answered = answerBlocker(db, id, text, Date.now(), place);
+        const from = sentFrom(c, db);
+        await sendAsOwner(db, hosted, { via: 'answer', text, from }, () => prompt(hosted.id, text));
+        const answered = answerBlocker(db, id, text, Date.now(), from);
         settleBlockers(db, [answered]);
         notify([answered.sessionId]);
         return { blocker: answered };
