@@ -9,6 +9,7 @@ import { carryOnView, heldCarryOns } from './after-sleep-store.ts';
 import { waitingCounts } from './answers.ts';
 import { withArchivedFrom } from './archived-from.ts';
 import { hostedAutoAccept } from './auto-accept.ts';
+import { blockedSince, blockerOf, dayStart } from './blocked.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { sessionAhead } from './calls.ts';
 import { hookPointFile, sessionContext } from './compact.ts';
@@ -291,6 +292,8 @@ export function withBoardFacts(
           sessions.map((s) => s.id),
         );
   const accepting = part('auto accept', () => hostedAutoAccept(db, sessions));
+  const blockers = part('blockers', () => blockerOf(db, claudeIds));
+  const refused = part('refusals', () => blockedSince(db, claudeIds, dayStart(now)));
   const { declineUnanswered: declines, declineExcept: leftWaiting = [] } = getSettings(db);
   // Each Claude session's own transcript, for how full its context is (read again when it changed).
   const transcriptOf = new Map(
@@ -460,6 +463,10 @@ export function withBoardFacts(
       groupId: groupOf.get(s.id) ?? null,
       ...(teamOf ? { team: teamOf.get(s.id) ?? null } : {}),
       autoAccept: accepting.get(s.id) ?? null,
+      blocker: (s.claudeSessionId && blockers.get(s.claudeSessionId)) || null,
+      ...(s.claudeSessionId && refused.has(s.claudeSessionId)
+        ? { blockedToday: refused.get(s.claudeSessionId) }
+        : {}),
       declinedWhenAway: declines ? !leftWaiting.includes(s.id) : null,
       ...iconField(row?.icon),
       wakeUps: (wakes.get(s.id) ?? []).map((w) => ({

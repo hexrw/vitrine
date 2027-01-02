@@ -1724,6 +1724,8 @@ export interface TodoCounts {
   improvements: number;
   /** Items put off to a later time, which the sessions' own counts still hold. */
   later: number;
+  /** Blockers that stand (TodoResponse.blockers). Absent from older servers. */
+  blockers?: number;
 }
 
 export interface SessionResponse {
@@ -4216,6 +4218,11 @@ export interface TodoResponse {
    * older servers and the closed view.
    */
   automation?: TodoAutomation[];
+  /**
+   * The open view: what sessions cannot go on without (docs/blocked.md), last hit first. Absent
+   * from older servers and the closed view.
+   */
+  blockers?: TodoBlocker[];
   expiryDays: number;
   retentionDays: number;
   now: number;
@@ -5619,6 +5626,13 @@ export interface HostedSession {
    * the web server; absent from older builds.
    */
   stoppedEarly?: { at: number | null } | null;
+  /**
+   * What it cannot go on without (docs/blocked.md), the one hit last; null when nothing blocks it.
+   * It outranks working and resting. Absent from older servers.
+   */
+  blocker?: SessionBlocker | null;
+  /** How often something it tried was refused today. Absent when nothing was. */
+  blockedToday?: number;
   // Its life cycle (docs/sessions.md, "Life cycle"). Read from the record by the daemon and,
   // for an older daemon's answers, added by the web server; absent from older builds.
   /** The owner's Keep awake switch: never put to sleep for being idle. */
@@ -12361,6 +12375,7 @@ export type NoticeKind =
   | 'finished'
   | 'again'
   | 'computer'
+  | 'blocked'
   | 'limits'
   | 'routines'
   | 'reminders'
@@ -13992,4 +14007,113 @@ export interface WorktreeOverlapsResponse {
   sessions: Record<string, WorktreeOverlap[]>;
   /** When git was last read; null when it never was. */
   at: number | null;
+}
+
+// ------------------------------------------------------- what blocks a session (docs/blocked.md)
+
+/** Who or what can lift a blocker. */
+export type BlockerNeeds = 'owner' | 'setting' | 'login' | 'other';
+
+/**
+ * Who refused: Claude Code's automatic check in auto mode; a permission rule of its settings; the
+ * owner, at a prompt; Vitrine, by one of its guards; another hook; or what answered that a login is
+ * missing.
+ */
+export type BlockedBy = 'auto' | 'rule' | 'owner' | 'vitrine' | 'hook' | 'login';
+
+/** One thing a session tried and was refused. */
+export interface BlockedEvent {
+  id: string;
+  sessionId: string;
+  hostedId: string | null;
+  at: number;
+  tool: string;
+  /** The command, the file, the address; without secrets, at most 300 characters. */
+  target: string | null;
+  by: BlockedBy;
+  /** Vitrine's guard: never-run, away, slot, long or owner-only. */
+  guard: string | null;
+  /** The refuser's own words. */
+  reason: string | null;
+  /** When the same thing went through after all; null while it has not. */
+  liftedAt: number | null;
+  /** The blocker it became. */
+  blockerId: string | null;
+}
+
+/** What a session cannot go on without. The same thing hit again is the same blocker. */
+export interface Blocker {
+  id: string;
+  sessionId: string;
+  hostedId: string | null;
+  /** One line: "merging pull request 99". */
+  what: string;
+  why: string | null;
+  needs: BlockerNeeds;
+  /** The exact step that lifts it. */
+  step: string | null;
+  /** Words that lift it, which the owner may send the session as they are. */
+  say: string | null;
+  /** A command that lifts it, for the owner to copy and run themselves. */
+  command: string | null;
+  /** The key of the setting that lifts it (the settings registry). */
+  setting: string | null;
+  /** vitrine: it saw the refusals itself, and clears it when the action goes through. */
+  madeBy: 'session' | 'vitrine';
+  by: BlockedBy | null;
+  guard: string | null;
+  count: number;
+  since: number;
+  lastAt: number;
+  clearedAt: number | null;
+  clearedBy: 'session' | 'owner' | 'vitrine' | null;
+  /** What the owner told the session. */
+  answer: string | null;
+}
+
+/** What a row and a card say of it. */
+export interface SessionBlocker extends Blocker {
+  /** Others of the session that stand too. */
+  more: number;
+}
+
+export interface TodoBlocker {
+  blocker: Blocker;
+  session: TodoSession;
+}
+
+/** GET /api/sessions/:id/blocked: its blockers that stand, and what was refused, newest first. */
+export interface SessionBlockedResponse {
+  blockers: Blocker[];
+  events: BlockedEvent[];
+  /** All there are of them; `events` holds the newest. */
+  total: number;
+  now: number;
+}
+
+/** A session the list of all sessions names. */
+export interface BlockedSession {
+  id: string;
+  title: string;
+  hostedId: string | null;
+  /** How many of the refusals are its own. */
+  count: number;
+}
+
+/** GET /api/blocked?by=&session=&before=: what was refused across sessions, newest first. */
+export interface BlockedResponse {
+  blockers: Blocker[];
+  events: BlockedEvent[];
+  sessions: BlockedSession[];
+  /** How many there are by each refuser, of the session asked for. */
+  by: Partial<Record<BlockedBy, number>>;
+  total: number;
+  /** Pass it as `before` for older ones; null at the end. */
+  next: string | null;
+  now: number;
+}
+
+/** POST /api/hosted-sessions/blockers/:id/answer { text, sendId }: told to its session as a prompt. */
+export interface BlockerAnswerResponse {
+  blocker: Blocker;
 }
