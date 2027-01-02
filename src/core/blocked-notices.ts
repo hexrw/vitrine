@@ -22,7 +22,8 @@ export function tellBlocker(db: Db, b: Blocker, notify?: Notify, now = Date.now(
     {
       kind: 'blocked',
       title: blockedLine(b),
-      body: [b.why, b.step].filter(Boolean).join('\n'),
+      // The title may be the session's own words: what was refused stands under it.
+      body: [b.refused && `Refused: ${b.refused.text}`, b.why, b.step].filter(Boolean).join('\n'),
       about: getSession(db, b.sessionId) ? { type: 'session', id: b.sessionId } : null,
       key: keyOf(b),
     },
