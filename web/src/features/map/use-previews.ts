@@ -6,8 +6,10 @@ import type { MapPreviewEvent } from '@shared/types';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { followPreviews } from '@/api/map';
 import { seenOf } from '@/lib/map/camera';
-import { liveIn, previewsPath } from '@/lib/map/live';
+import { liveIn, MOST_LIVE, previewsPath } from '@/lib/map/live';
 import type { MapNode, Scene } from '@/lib/map/scene';
+import { liveAround } from '@/lib/map/screens';
+import type { Stills } from '@/lib/map/stills-held';
 import type { MapCamera } from './map-camera';
 
 export type Preview = Extract<MapPreviewEvent, { t: 'chat' | 'screen' }>;
@@ -83,9 +85,15 @@ function useInSight(): boolean {
   return inSight;
 }
 
+/** All screens show: the tile one points at, else the one in focus, and where the tiles hear of it. */
+interface Around {
+  on: string | null;
+  stills: Stills;
+}
+
 /**
- * Follows the nearest sessions while `near`, or the `only` one, which a phone's sheet shows; `paneOf`
- * says what each shows.
+ * Follows the nearest sessions while `near`, those round one tile while `around`, or the `only` one,
+ * which a phone's sheet shows; `paneOf` says what each shows.
  */
 export function usePreviews(
   camera: MapCamera,
@@ -94,20 +102,25 @@ export function usePreviews(
     near,
     chosen,
     only,
+    around,
     paneOf,
   }: {
     near: boolean;
     chosen: string | null;
     only: string | null;
+    around: Around | null;
     paneOf: (node: MapNode) => 'chat' | 'terminal';
   },
 ): Previews {
   const [previews] = useState(() => new Previews());
   const [path, setPath] = useState<string | null>(null);
   const inSight = useInSight();
-  const now = useRef({ near, chosen, only, paneOf, scene });
+  const now = useRef({ near, chosen, only, around, paneOf, scene });
+  /** Those followed now, and the tiles that hear of it. */
+  const live = useRef<ReadonlySet<string>>(new Set());
+  const mirror = around?.stills ?? null;
   useLayoutEffect(() => {
-    now.current = { near, chosen, only, paneOf, scene };
+    now.current = { near, chosen, only, around, paneOf, scene };
   });
 
   const look = useRef<() => void>(() => {});
@@ -117,12 +130,22 @@ export function usePreviews(
     const choose = () => {
       window.clearTimeout(timer);
       timer = 0;
-      const { near, chosen, only, paneOf, scene } = now.current;
+      const { near, chosen, only, around, paneOf, scene } = now.current;
       const own = scene.nodes.filter((n) => n.session && (only === null || n.key === only));
-      const live = only ? own : near ? liveIn(own, seenOf(camera.now, camera.size), chosen) : [];
+      const part = seenOf(camera.now, camera.size);
+      const next = only
+        ? own
+        : near
+          ? liveIn(own, part, chosen)
+          : around
+            ? liveAround(own, part, around.on, MOST_LIVE, live.current)
+            : [];
+      live.current = new Set(next.map((n) => n.key));
       const ids = (pane: 'chat' | 'terminal') =>
-        live.flatMap((n) => (n.session && paneOf(n) === pane ? [n.session.id] : []));
-      previews.keepOnly(new Set(live.flatMap((n) => (n.session ? [n.session.id] : []))));
+        next.flatMap((n) => (n.session && paneOf(n) === pane ? [n.session.id] : []));
+      const all = new Set(next.flatMap((n) => (n.session ? [n.session.id] : [])));
+      previews.keepOnly(all);
+      around?.stills.nowLive(all);
       setPath(previewsPath({ chat: ids('chat'), screen: ids('terminal') }));
     };
     // A wait that runs goes on: with many sessions at work something changes all the time, and
@@ -147,7 +170,7 @@ export function usePreviews(
     };
   }, [camera, previews]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: what it reads through `now` changed
-  useEffect(() => look.current(), [scene, near, chosen, only, paneOf]);
+  useEffect(() => look.current(), [scene, near, chosen, only, around?.on, mirror, paneOf]);
 
   useEffect(() => {
     if (!path || !inSight) return;
@@ -171,6 +194,7 @@ export function usePreviews(
           (event) => {
             heard();
             previews.take(event);
+            mirror?.hear(event);
           },
           signal,
         );
@@ -186,7 +210,7 @@ export function usePreviews(
       window.clearTimeout(timer);
       line.abort();
     };
-  }, [path, inSight, previews]);
+  }, [path, inSight, previews, mirror]);
 
   return previews;
 }

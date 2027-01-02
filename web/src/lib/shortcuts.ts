@@ -215,6 +215,7 @@ const LABEL: Record<ShortcutId, string> = {
   'map.enter': 'Closer to the session in focus, then open it',
   'map.write': 'Write to the session in focus, or to all you chose',
   'map.choose': 'Choose the session in focus too, or leave it out (Shift and a click, or a drag)',
+  'map.screens': 'All screens at once, and back to the map',
   'map.search': 'Search the map',
   'map.in': 'Zoom in',
   'map.out': 'Zoom out',

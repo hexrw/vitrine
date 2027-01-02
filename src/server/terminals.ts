@@ -189,6 +189,7 @@ import { AT_PREFIX, atTarget } from './link/paths.ts';
 import { LONG_AT_COMPUTER } from './long-routes.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MAP_PREVIEWS, MapPreviews, mapPreviewRoutes } from './map-previews.ts';
+import { MAP_STILLS, MapStills, mapStillRoutes } from './map-stills.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
 import { masterTalkRoutes, TALK_PREFIX } from './master/talk-routes.ts';
@@ -479,6 +480,7 @@ export class TerminalBridge {
     if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
     if (path === ACCESS_PREFIX) return true;
     if (path === MAP_PREVIEWS) return this.#options.chat !== undefined;
+    if (path === MAP_STILLS) return true;
     if (path === TEAMS_PREFIX || path.startsWith(`${TEAMS_PREFIX}/`)) return true;
     if (path === DAEMON_PREFIX || path.startsWith(`${DAEMON_PREFIX}/`)) {
       return this.#options.daemonRestart !== undefined;
@@ -1108,6 +1110,15 @@ export class TerminalBridge {
         }),
       );
     }
+    // And what all the others showed last, when all screens show.
+    mapStillRoutes(
+      app,
+      new MapStills({
+        db,
+        read: (id) => call('read', { id }, { ...opts, timeoutMs: 10_000 }),
+        locate: (session) => locator(db, session)(),
+      }),
+    );
     sdkControlRoutes(
       app,
       db,

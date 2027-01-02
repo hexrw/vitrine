@@ -7,8 +7,8 @@ import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState }
 import { ItemRow } from '@/features/chat/chat-items';
 import { ReplyBlock } from '@/features/conversation/reply-block';
 import { MAP } from '@/lib/glossary-map';
-import { keepsItsRow } from '@/lib/map/live';
 import { cn } from '@/lib/utils';
+import { ScreenRows } from './screen-rows';
 import type { Preview } from './use-previews';
 
 /** The chat's measures, smaller: a card is about as wide as a phone and held further from the eye. */
@@ -72,21 +72,7 @@ export default function MapPreview({
     >
       <div ref={said} className="min-h-full shrink-0">
         {preview.t === 'screen' ? (
-          <pre className="whitespace-pre-wrap font-mono text-[0.6875rem] leading-[0.875rem] [overflow-wrap:anywhere]">
-            {preview.text.split('\n').map((row, i) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: a screen's rows are known by nothing else
-                key={i}
-                className={cn(
-                  'block min-h-[0.875rem]',
-                  // A table or a rule broken over two rows is no table.
-                  keepsItsRow(row) && 'overflow-hidden whitespace-pre',
-                )}
-              >
-                {row}
-              </span>
-            ))}
-          </pre>
+          <ScreenRows text={preview.text} className="text-[0.6875rem] leading-[0.875rem]" />
         ) : (
           <>
             {preview.items.map((item, i) => (

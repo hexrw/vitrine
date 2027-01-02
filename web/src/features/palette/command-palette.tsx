@@ -23,6 +23,7 @@ import {
   FileText,
   FolderKanban,
   GitBranch,
+  Grid3x3,
   HardDrive,
   History,
   Inbox,
@@ -97,7 +98,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePauseAll } from '@/features/long/use-pause';
-import { askTidy } from '@/features/map/tidy-ask';
+import { askScreens, askTidy } from '@/features/map/map-ask';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMarks } from '@/hooks/use-marks';
@@ -124,6 +125,7 @@ import {
   INBOX_PAGE,
   LAYOUT_LABEL,
   MAP_PAGE,
+  MAP_SCREENS,
   MAP_TIDY,
   MASTER,
   MASTER_EARLIER,
@@ -790,6 +792,17 @@ export default function CommandPalette({
       icon: Network,
       hint: hintOf('goMap'),
       run: then(() => void navigate({ to: '/map' })),
+    },
+    {
+      id: 'map-screens',
+      label: MAP_SCREENS,
+      words: 'map grid overview windows previews tiles wall at a glance every session',
+      icon: Grid3x3,
+      hint: null,
+      run: then(() => {
+        askScreens();
+        void navigate({ to: '/map' });
+      }),
     },
     {
       id: 'map-tidy',

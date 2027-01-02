@@ -158,6 +158,7 @@ export type ShortcutId =
   | 'map.enter'
   | 'map.write'
   | 'map.choose'
+  | 'map.screens'
   | 'map.search'
   | 'map.in'
   | 'map.out'
@@ -381,6 +382,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'map.enter', keys: ['Enter'], listed: true },
     { id: 'map.write', keys: ['i'] },
     { id: 'map.choose', keys: ['x'] },
+    { id: 'map.screens', keys: ['a'] },
     { id: 'map.search', keys: ['/'] },
     { id: 'map.in', keys: ['+', '='] },
     { id: 'map.out', keys: ['-'] },

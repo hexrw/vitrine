@@ -26,7 +26,7 @@ On the left edge (the sidebar), on every page: **Sessions**, **Map**, **To do**,
 | Page | For |
 |---|---|
 | **Sessions** | The sessions Vitrine runs: start one, read and write in its chat or terminal ([The Sessions page](../sessions/the-sessions-page.md)) |
-| **Map** | Every session at once, as one picture you can zoom ([The Map](../sessions/the-map.md)) |
+| **Map** | Every session at once: all their screens, or one picture you can zoom ([The Map](../sessions/the-map.md)) |
 | **To do** | What sessions wait on you for: questions, action items, permission prompts ([To do and questions](../todo/to-do-and-questions.md)) |
 | **Inbox** | What happened and is worth knowing ([The Inbox](../todo/the-inbox.md)) |
 | **Search** | Opens the palette (⌘K): every session's words, titles and tickets, and every page and action ([Search](../search-and-data/search.md)) |

@@ -506,6 +506,7 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     NO_SESSION_MAP,
     ['GET', '/api/map'],
     ['GET', '/api/map/previews'],
+    ['GET', '/api/map/stills'],
     ['PUT', '/api/map/places'],
     ['POST', '/api/map/tidy'],
   ),

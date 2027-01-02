@@ -304,6 +304,8 @@ export const IMPROVE_ACTIONS = {
 } as const;
 /** In the palette; on the Map itself it is under Show. */
 export const MAP_TIDY = 'Tidy up the map';
+/** In the palette; on the Map itself it is a button of its bar. */
+export const MAP_SCREENS = 'Show all screens';
 
 /**
  * What a running session is doing now, in two or three words, from its newest tool call (its row

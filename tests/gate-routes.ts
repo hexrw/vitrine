@@ -302,6 +302,7 @@ export const SESSION_NEVER_READS: readonly string[] = [
   // Those sessions are on the map.
   '/api/map',
   '/api/map/previews',
+  '/api/map/stills',
   // What moving a session would do: it asks the other computer.
   '/api/sessions/:id/move',
   // The owner's comments on its changes, those not sent among them.

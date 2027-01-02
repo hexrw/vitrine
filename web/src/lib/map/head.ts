@@ -41,11 +41,15 @@ export interface HeadWords {
 
 /** The head of a region that is in the window from `left` to `right`; `paused` is the word for it. */
 export function headOf(
-  r: Pick<MapRegion, 'kind' | 'name' | 'count' | 'waits' | 'paused'>,
+  r: Pick<MapRegion, 'kind' | 'name' | 'count' | 'waits' | 'paused' | 'pad'>,
   { left, right, zoom, paused }: { left: number; right: number; zoom: number; paused: string },
   { wide, cut }: HeadWords,
 ): Head {
-  const pad = Math.max(3, REGION_PAD * Math.min(1, zoom));
+  // Where all screens show the name begins over the first tile's words.
+  const pad =
+    r.pad === undefined
+      ? Math.max(3, REGION_PAD * Math.min(1, zoom))
+      : Math.min(REGION_PAD, r.pad * zoom + 4);
   const start = left + pad;
   let end = right - pad;
   let waits: Head['waits'] = null;

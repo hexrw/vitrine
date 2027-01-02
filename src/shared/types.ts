@@ -2303,6 +2303,8 @@ export interface AppSettings {
   teamWakes?: boolean;
   /** The lines the Map draws between sessions while none is chosen: `started`, `files`. */
   mapLines?: ('started' | 'files')[];
+  /** The Map opens with every session's screen while each tile can be read. Default true. */
+  mapAllScreens?: boolean;
   /**
    * Percent of the 5-hour window used on every account from which work that starts by itself waits
    * for the reset (src/core/plan-share.ts); 0: never. Default 85.
@@ -14082,6 +14084,33 @@ export type MapPreviewEvent =
   /** Nothing to show: no conversation yet and no terminal running, or no such session. */
   | { t: 'none'; id: string }
   | { t: 'ping' };
+
+/** A line of what a session showed last: what the person wrote, what Claude said, what it did. */
+export interface MapStillLine {
+  by: 'you' | 'claude' | 'did';
+  text: string;
+}
+
+/** What a session showed when the server last looked; `v` stands for exactly this. */
+export type MapStill =
+  /** Its newest messages as plain text, oldest first. */
+  | { t: 'chat'; id: string; v: string; lines: MapStillLine[] }
+  /** The last rows of its terminal as plain text; `cols`: how wide the terminal is. */
+  | { t: 'screen'; id: string; v: string; text: string; cols: number }
+  /** Nothing to show: no conversation yet and no terminal running, or no such session. */
+  | { t: 'none'; id: string }
+  /** What the page has of it, by the `v` it sent. */
+  | { t: 'same'; id: string };
+
+/**
+ * GET /api/map/stills?chat=<ids>&screen=<ids>: what many sessions showed last, each as its chat or as
+ * its terminal, for the tiles of the map that are not followed live (docs/map.md, "All screens"). At
+ * most 100 hosted sessions in all; an id may carry the `v` the page has of it: `<id>~<v>`.
+ */
+export interface MapStillsResponse {
+  /** In the order asked. */
+  stills: MapStill[];
+}
 
 /** GET /api/worktrees/overlaps: by session, who else is changing its files (names, never content). */
 export interface WorktreeOverlapsResponse {
