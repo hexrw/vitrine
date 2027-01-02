@@ -33,7 +33,7 @@ import { ApiError } from '@/api/client';
 import { ticketBoardQuery } from '@/api/ticket-board';
 import { BACK_LOOK, BackFace } from '@/components/bar-back';
 import { CopyButton } from '@/components/copy-button';
-import { EmptyLine, EmptyState, Phrase } from '@/components/empty-state';
+import { EmptyLine, EmptyState } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { MenuEntries, RowMenu, useRowMenu } from '@/components/row-menu';
 import { SkipTarget } from '@/components/skip-links';
@@ -170,7 +170,10 @@ function Need({ source, project }: { source: TicketBoardSource; project: string 
       {need.before}{' '}
       {need.command && (
         <>
-          <Phrase>{need.command}</Phrase>
+          {/* On one line where it fits, as it is typed. */}
+          <code className="inline-block max-w-full font-mono text-foreground [overflow-wrap:anywhere]">
+            {need.command}
+          </code>
           <CopyButton
             text={need.command}
             what={TICKET_BOARD.theCommand}

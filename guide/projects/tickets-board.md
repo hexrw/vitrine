@@ -35,7 +35,7 @@ Some cards say where the ticket and the work do not agree. The ticket stays in i
 |---|---|
 | **Merged, ticket open** | Its pull request is merged, and nobody closed the ticket |
 | **Closed, pull request open** | The ticket is done, and a pull request of it is still open |
-| **Issue closed** | The issue is closed, and its Status in the GitHub Project still says something else |
+| **Closed, status not done** | The issue is closed, and its Status in the GitHub Project still says something else |
 | **Archived in the Project** | Somebody archived it in the GitHub Project |
 | **Quiet for 3 days** | It is in work, and its session did nothing for three days |
 
@@ -43,7 +43,7 @@ Some cards say where the ticket and the work do not agree. The ticket stays in i
 
 ## A GitHub Project's columns
 
-A GitHub Project is GitHub's own board, with a Status for each of its items. When one is linked to the repository, the board takes its columns from it by itself. The line under the buttons names it and leads to it, and says how many of its items belong to other repositories and how many open issues are not in it.
+A GitHub Project is GitHub's own board, with a Status for each of its items. When one is linked to the repository, the board takes its columns from it by itself. The line under the buttons names it and leads to it, and says how many items of other repositories are not shown and how many open issues are not in the Project.
 
 The login of gh may not read Projects until you allow it. The board then shows the issues as before, and says what to run:
 
@@ -60,11 +60,11 @@ With a token of your own in **Connections** instead of the login of gh, give tha
 
 Which Project it is, you choose on the project's page, under **Ticket sources**, **GitHub Project**:
 
-- **Automatic** takes the one linked to the repository. With several linked the board says so and waits for your choice.
+- **Automatic** uses the one linked to the repository, and names it. With several linked it uses none: the board says so and waits for your choice.
 - **Issues only** uses none. Choose it, too, when you do not want to give the right.
 - A Project of the list, or **Another, by its address**, for one that is not linked.
 
-Drafts of the Project are there too. A draft has no number yet, so no session starts from it: its title opens the Project, where you make an issue of it.
+Drafts of the Project are there too, each marked **Not an issue yet**. A draft has no number, so no session starts from it: its title opens the Project, where you make an issue of it.
 
 ## Work on a ticket
 
@@ -87,7 +87,7 @@ Press the title for the ticket's page in Vitrine, with every session that worked
 
 - "The last reading failed" and a reason: the tickets you see are the last ones that were read, and the line says from when. A login that ran out is renewed in Settings, **Connections**.
 - "The newest 300": the project has more open tickets than are read. Narrow it in **Ticket sources**, with a **JQL filter** for Jira. Of a GitHub Project the first 1,000 items are read: archive there what is over.
-- "GitHub Projects cannot be read yet": [allow it once](#a-github-projects-columns), or choose **Issues only**.
+- "The GitHub login may not read Projects yet": [allow it once](#a-github-projects-columns), or choose **Issues only**.
 - "The GitHub Project … has no Status to go by": its Status field was renamed or removed. Choose another Project, or **Issues only**.
 - A ticket that is missing may belong to another repository or Jira project than the one in **Ticket sources**.
 - A paired device does not have the board yet: open it on the Mac.

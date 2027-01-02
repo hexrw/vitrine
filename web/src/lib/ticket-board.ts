@@ -17,7 +17,7 @@ import { sessionName } from './names';
 import { needsLine } from './needs';
 import type { TicketView } from './route-search';
 import { type Direction, type GridSection, gridLocate, gridStep } from './spatial';
-import { DRAFT_ISSUE, PULL_REQUEST } from './ticket-menu';
+import { isDraft, PULL_REQUEST } from './ticket-menu';
 
 /** A column as it is drawn: its name in words, and its tickets in their order. */
 export interface TicketColumn extends TicketBoardColumn {
@@ -193,12 +193,20 @@ export const markWords = (marks: BoardTicket['marks']): string =>
     .filter(Boolean)
     .join('. ');
 
-/** The kinds that say nothing on a card: an issue, and a draft, which has the word for its key. */
-const PLAIN_KINDS: readonly (string | null)[] = ['Issue', DRAFT_ISSUE];
+/**
+ * One more fact of a card: that it is a pull request or no issue yet, else its first label, else its
+ * kind, where that says something.
+ */
+export const factOf = (t: Pick<BoardTicket, 'kind' | 'labels'>): string | null =>
+  isDraft(t)
+    ? TICKET_BOARD.draft
+    : t.kind === PULL_REQUEST
+      ? t.kind
+      : (t.labels[0] ?? (t.kind === 'Issue' ? null : t.kind));
 
-/** One more fact of a card: that it is a pull request, else its first label, else its kind. */
-export const factOf = ({ kind, labels }: Pick<BoardTicket, 'kind' | 'labels'>): string | null =>
-  kind === PULL_REQUEST ? kind : (labels[0] ?? (PLAIN_KINDS.includes(kind) ? null : kind));
+/** That fact says what the ticket is, and nothing else beside it does: a narrow row has it too. */
+export const factNeeded = (t: Pick<BoardTicket, 'kind' | 'pullRequest'>): boolean =>
+  isDraft(t) || (t.kind === PULL_REQUEST && !t.pullRequest);
 
 /** "The newest 300 of 812.", of a GitHub Project "The first 1,000 of 1,400."; null: nothing was cut. */
 export function cutWords({ cut, project }: Pick<TicketBoardSource, 'cut' | 'project'>) {

@@ -23,23 +23,25 @@ export const TICKET_BOARD = {
   /** Under the controls, where the tracker has only open and closed. */
   workedOut: 'Worked out from sessions and pull requests',
   /** Under the controls, before the name of the GitHub Project whose Status the columns are. */
-  fromProject: 'From the GitHub Project',
+  fromProject: 'Columns from the GitHub Project',
   /** What that Project holds and the board does not, and the other way round. */
   elsewhere: (n: number) =>
     n === 1
-      ? '1 more belongs to another repository'
-      : `${count(n)} more belong to other repositories`,
+      ? '1 item of another repository is not shown'
+      : `${count(n)} items of other repositories are not shown`,
   outsideProject: (n: number) =>
-    n === 1 ? '1 open issue is not in it' : `${count(n)} open issues are not in it`,
+    n === 1
+      ? '1 open issue is not in the Project'
+      : `${count(n)} open issues are not in the Project`,
   /** What is missing for a GitHub Project's columns; the link to Ticket sources ends each. */
   needRight: {
-    before: 'GitHub Projects cannot be read yet. To allow it, run',
-    after: 'in a terminal, or choose Issues only in',
+    before: 'The GitHub login may not read Projects yet. For their columns here, run',
+    after: 'in a terminal, then Refresh. Or set GitHub Project to Issues only in',
   },
   needToken:
-    'GitHub Projects cannot be read with this token. Give it the right to read them (read:project), or choose Issues only in',
+    'The GitHub token may not read Projects. For their columns here, give it that right (read:project), then Refresh. Or set GitHub Project to Issues only in',
   needChoice: (n: number) =>
-    `${count(n)} GitHub Projects are linked to the repository. To see the columns of one, choose it in`,
+    `${count(n)} GitHub Projects are linked to the repository. To see the columns of one, set it as GitHub Project in`,
   /** What the button beside that command copies. */
   theCommand: 'the command',
 
@@ -76,11 +78,13 @@ export const TICKET_BOARD = {
   /** Said after a title that leads to the tracker. */
   outside: (tracker: string) => `opens ${tracker} in a new tab`,
   changed: (ago: string) => `Changed ${ago}`,
+  /** Of a draft of a GitHub Project, in the place of its kind. */
+  draft: 'Not an issue yet',
   mark: {
     'closed-pull-open': 'Closed, pull request open',
     'merged-ticket-open': 'Merged, ticket open',
     quiet: 'Quiet for 3 days',
-    'closed-not-done': 'Issue closed',
+    'closed-not-done': 'Closed, status not done',
     archived: 'Archived in the Project',
   } satisfies Record<TicketMark, string>,
 

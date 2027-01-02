@@ -20,7 +20,7 @@ import { ago } from '@/lib/format';
 import { TICKET_BOARD } from '@/lib/glossary-ticket-board';
 import { TICKET_SOURCES } from '@/lib/glossary-tickets';
 import { sessionName } from '@/lib/names';
-import { factOf, markWords, waitsWords } from '@/lib/ticket-board';
+import { factNeeded, factOf, markWords, waitsWords } from '@/lib/ticket-board';
 import { mainAction, ticketName, ticketPlace } from '@/lib/ticket-menu';
 import { cn } from '@/lib/utils';
 
@@ -48,8 +48,10 @@ function TicketLink({
         href={place.url}
         target="_blank"
         rel="noopener noreferrer"
-        // The mark after a long title is cut off with it.
-        title={TICKET_BOARD.openIn(TICKET_SOURCES[ticket.source])}
+        // A long title is cut off, and the mark after it with it.
+        title={[ticket.title, TICKET_BOARD.openIn(TICKET_SOURCES[ticket.source])]
+          .filter(Boolean)
+          .join('\n')}
         data-row-focus=""
         className={className}
       >
@@ -285,7 +287,16 @@ export function TicketRow({
               // The button and the "more" button take its place at a desk, so it has their width.
               className="flex items-center justify-end gap-2 pl-3 pointer-fine:min-w-32 pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-data-[state=open]/row:opacity-0"
             >
-              {fact && <span className="max-w-44 truncate xl:max-w-56 max-sm:hidden">{fact}</span>}
+              {fact && (
+                <span
+                  className={cn(
+                    'max-w-44 truncate xl:max-w-56',
+                    !factNeeded(ticket) && 'max-sm:hidden',
+                  )}
+                >
+                  {fact}
+                </span>
+              )}
               {ticket.pullRequest && <PullRequestMark pr={ticket.pullRequest} />}
               {ticket.updatedAt !== null && (
                 <ChangedAt

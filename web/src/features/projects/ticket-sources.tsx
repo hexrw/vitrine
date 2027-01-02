@@ -41,7 +41,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { ConnectionForm } from '@/features/settings/connection-form';
-import { afterConnect, joined, sourceLine } from '@/lib/connections';
+import { afterConnect, joined, sourceLine, switchGitHub } from '@/lib/connections';
 import { CONNECTIONS, TICKET_SOURCES } from '@/lib/glossary-tickets';
 import { GitHubProjectChoice } from './github-project-choice';
 
@@ -198,7 +198,9 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
     setDraft(data.settings);
     setByAddress(false);
   }
-  const changed = JSON.stringify(draft) !== JSON.stringify(data.settings);
+  // An address not given yet is no choice: saved, it would drop the one that is set.
+  const unsaved =
+    JSON.stringify(draft) !== JSON.stringify(data.settings) && !(byAddress && !draft.githubProject);
   const save = useMutation({
     mutationFn: () => saveTicketSources(project, draft),
     onSuccess: (next) => {
@@ -240,7 +242,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
       className="card divide-y"
       onSubmit={(event) => {
         event.preventDefault();
-        if (changed && !save.isPending) save.mutate();
+        if (unsaved && !save.isPending) save.mutate();
       }}
     >
       {gitlab ? (
@@ -258,7 +260,11 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
           name={TICKET_SOURCES.github}
           about={TICKET_SOURCES.githubAbout}
           value={draft.github}
-          onChange={(on) => setDraft((d) => ({ ...d, github: on }))}
+          onChange={(on) => {
+            const next = switchGitHub(draft, on, data.settings, byAddress);
+            setDraft(next.draft);
+            setByAddress(next.byAddress);
+          }}
         >
           {github && <StateLine state={github} settings={data.settings} />}
           {github?.connect === 'github' && connect('github')}
@@ -389,7 +395,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
             ? `${TICKET_SOURCES.searches}: ${joined(searched.flatMap((s) => s.label ?? []))}.`
             : TICKET_SOURCES.searchesNothing}
         </p>
-        <Button type="submit" size="sm" disabled={!changed || save.isPending}>
+        <Button type="submit" size="sm" disabled={!unsaved || save.isPending}>
           {save.isPending && <Spinner />}
           {save.isPending ? TICKET_SOURCES.saving : TICKET_SOURCES.save}
         </Button>

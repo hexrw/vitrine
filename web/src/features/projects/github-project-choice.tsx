@@ -2,7 +2,7 @@
 // columns (docs/tickets-board.md). The ones linked to the repository by their titles, none, or any by
 // its address, which the server takes apart.
 import type { GitHubProjectRef } from '@shared/types';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useRef } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -32,6 +32,9 @@ export function GitHubProjectChoice({
   onChange: (value: string | null, byAddress: boolean) => void;
 }): ReactNode {
   const ids = { project: useId(), address: useId(), about: useId() };
+  const address = useRef<HTMLInputElement>(null);
+  /** The address was chosen just now: the focus goes to its field, not back to the list. */
+  const toAddress = useRef(false);
   return (
     <div className="grid gap-1.5">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
@@ -41,11 +44,11 @@ export function GitHubProjectChoice({
           </Label>
           <Select
             value={byAddress ? PROJECT_ADDRESS : (value ?? PROJECT_AUTO)}
-            onValueChange={(next) =>
-              next === PROJECT_ADDRESS
-                ? onChange(null, true)
-                : onChange(next === PROJECT_AUTO ? null : next, false)
-            }
+            onValueChange={(next) => {
+              toAddress.current = next === PROJECT_ADDRESS;
+              if (next === PROJECT_ADDRESS) onChange(null, true);
+              else onChange(next === PROJECT_AUTO ? null : next, false);
+            }}
           >
             <SelectTrigger
               id={ids.project}
@@ -55,7 +58,14 @@ export function GitHubProjectChoice({
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent
+              onCloseAutoFocus={(event) => {
+                if (!toAddress.current) return;
+                toAddress.current = false;
+                event.preventDefault();
+                address.current?.focus();
+              }}
+            >
               {projectChoices(set, linked).map((choice) => (
                 <SelectItem key={choice.value} value={choice.value}>
                   {choice.label}
@@ -70,8 +80,11 @@ export function GitHubProjectChoice({
               {TICKET_SOURCES.projectAddress}
             </Label>
             <Input
+              ref={address}
               id={ids.address}
-              type="url"
+              // The short form, example/4, is an address here too: the browser's own check refuses it.
+              type="text"
+              inputMode="url"
               autoComplete="off"
               spellCheck={false}
               value={value ?? ''}

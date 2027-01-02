@@ -157,12 +157,27 @@ export function projectChoices(
   });
   const other = set && set !== PROJECT_ISSUES && !known.some((c) => c.value === set);
   return [
-    { value: PROJECT_AUTO, label: TICKET_SOURCES.automatic },
+    { value: PROJECT_AUTO, label: TICKET_SOURCES.automaticProject(linked.map((p) => p.title)) },
     { value: PROJECT_ISSUES, label: TICKET_SOURCES.issuesOnly },
     ...known,
     ...(other ? [{ value: set, label: set }] : []),
     { value: PROJECT_ADDRESS, label: TICKET_SOURCES.byAddress },
   ];
+}
+
+/**
+ * GitHub switched in Ticket sources. Off takes the field of the GitHub Project away: when no address
+ * was given in it yet, the one that is set stays, and nothing is being typed any more.
+ */
+export function switchGitHub(
+  draft: TicketSourceSettings,
+  on: boolean | null,
+  saved: TicketSourceSettings,
+  byAddress: boolean,
+): { draft: TicketSourceSettings; byAddress: boolean } {
+  return on === false && byAddress && !draft.githubProject
+    ? { draft: { ...draft, github: on, githubProject: saved.githubProject }, byAddress: false }
+    : { draft: { ...draft, github: on }, byAddress };
 }
 
 /**

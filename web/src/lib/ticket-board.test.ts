@@ -19,6 +19,7 @@ import {
   columnsOf,
   countParts,
   cutWords,
+  factNeeded,
   factOf,
   filterTickets,
   headingShown,
@@ -346,12 +347,12 @@ describe('the lines', () => {
     expect(projectFacts(github)).toEqual([]);
     expect(projectFacts(delivery)).toEqual([]);
     expect(projectFacts({ ...delivery, elsewhere: 14, outside: 3 })).toEqual([
-      '14 more belong to other repositories',
-      '3 open issues are not in it',
+      '14 items of other repositories are not shown',
+      '3 open issues are not in the Project',
     ]);
     expect(projectFacts({ ...delivery, elsewhere: 1, outside: 1 })).toEqual([
-      '1 more belongs to another repository',
-      '1 open issue is not in it',
+      '1 item of another repository is not shown',
+      '1 open issue is not in the Project',
     ]);
   });
 
@@ -359,18 +360,18 @@ describe('the lines', () => {
     expect(
       needLine({ ...github, need: { kind: 'right', command: 'gh auth refresh -s read:project' } }),
     ).toEqual({
-      before: 'GitHub Projects cannot be read yet. To allow it, run',
+      before: 'The GitHub login may not read Projects yet. For their columns here, run',
       command: 'gh auth refresh -s read:project',
-      after: 'in a terminal, or choose Issues only in',
+      after: 'in a terminal, then Refresh. Or set GitHub Project to Issues only in',
     });
     expect(needLine({ ...github, need: { kind: 'token' } })).toEqual({
       before:
-        'GitHub Projects cannot be read with this token. Give it the right to read them (read:project), or choose Issues only in',
+        'The GitHub token may not read Projects. For their columns here, give it that right (read:project), then Refresh. Or set GitHub Project to Issues only in',
       command: null,
       after: '',
     });
     expect(needLine({ ...github, need: { kind: 'choose', count: 3 } })?.before).toBe(
-      '3 GitHub Projects are linked to the repository. To see the columns of one, choose it in',
+      '3 GitHub Projects are linked to the repository. To see the columns of one, set it as GitHub Project in',
     );
     expect(needLine(github)).toBeNull();
     expect(needLine(delivery)).toBeNull();
@@ -382,7 +383,9 @@ describe('the lines', () => {
 
   test('a card’s marks in words; one this page does not know says nothing', () => {
     expect(markWords(['archived'])).toBe('Archived in the Project');
-    expect(markWords(['closed-not-done', 'quiet'])).toBe('Issue closed. Quiet for 3 days');
+    expect(markWords(['closed-not-done', 'quiet'])).toBe(
+      'Closed, status not done. Quiet for 3 days',
+    );
     expect(markWords(['later' as BoardTicket['marks'][number]])).toBe('');
   });
 
@@ -391,8 +394,16 @@ describe('the lines', () => {
     expect(factOf(ticket('#1'))).toBeNull();
     expect(factOf(ticket('SHOP-1', { source: 'jira', kind: 'Story' }))).toBe('Story');
     expect(factOf(ticket('#2', { kind: 'Pull request', labels: ['bug'] }))).toBe('Pull request');
-    expect(factOf(ticket('Draft', { kind: 'Draft issue' }))).toBeNull();
+    expect(factOf(ticket('Draft', { kind: 'Draft issue' }))).toBe('Not an issue yet');
     expect(factOf(ticket('#3', { source: 'gitlab', kind: 'Incident' }))).toBe('Incident');
+  });
+
+  test('a narrow row keeps the fact that says what the ticket is, unless its pull request does', () => {
+    const pull = { number: 2, state: 'open' } as NonNullable<BoardTicket['pullRequest']>;
+    expect(factNeeded(ticket('Draft', { kind: 'Draft issue' }))).toBe(true);
+    expect(factNeeded(ticket('#2', { kind: 'Pull request' }))).toBe(true);
+    expect(factNeeded(ticket('#2', { kind: 'Pull request', pullRequest: pull }))).toBe(false);
+    expect(factNeeded(ticket('#1', { labels: ['bug'] }))).toBe(false);
   });
 
   test('a failed source says why in one line, and from when its tickets are', () => {

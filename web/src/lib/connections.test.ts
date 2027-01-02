@@ -7,6 +7,7 @@ import {
   savedHost,
   sourceLine,
   sourcesThere,
+  switchGitHub,
   toDelete,
   tokenPage,
   whereFrom,
@@ -96,12 +97,16 @@ describe('the GitHub Project of a project', () => {
   });
   test('Automatic, Issues only, those linked to the repository, and another by its address', () => {
     expect(projectChoices(null, [ref(4, 'Delivery'), ref(7, 'Platform')])).toEqual([
-      { value: 'auto', label: 'Automatic' },
+      { value: 'auto', label: 'Automatic (none of 2)' },
       { value: 'issues', label: 'Issues only' },
       { value: 'example/4', label: 'Delivery (example/4)' },
       { value: 'example/7', label: 'Platform (example/7)' },
       { value: 'address', label: 'Another, by its address' },
     ]);
+  });
+  test('Automatic says which one it takes', () => {
+    expect(projectChoices(null, [])[0]?.label).toBe('Automatic');
+    expect(projectChoices(null, [ref(4, 'Delivery')])[0]?.label).toBe('Automatic (Delivery)');
   });
   test('the one set is a choice though it is not linked, and is listed once', () => {
     expect(projectChoices('example/9', []).map((c) => c.value)).toEqual([
@@ -111,7 +116,7 @@ describe('the GitHub Project of a project', () => {
       'address',
     ]);
     expect(projectChoices('example/4', [ref(4, 'Delivery')]).map((c) => c.label)).toEqual([
-      'Automatic',
+      'Automatic (Delivery)',
       'Issues only',
       'Delivery (example/4)',
       'Another, by its address',
@@ -122,6 +127,32 @@ describe('the GitHub Project of a project', () => {
       label: 'Delivery (example/4)',
     });
     expect(projectChoices('issues', [])).toHaveLength(3);
+  });
+});
+
+describe('GitHub switched while its Project is given by its address', () => {
+  const saved = { ...AUTO, githubProject: 'example/4' };
+  const typing = { ...saved, githubProject: null };
+  test('Off takes the field away: with no address yet, the Project that is set stays', () => {
+    expect(switchGitHub(typing, false, saved, true)).toEqual({
+      draft: { ...saved, github: false },
+      byAddress: false,
+    });
+  });
+  test('an address that was given stays, and so does Automatic where nothing is being typed', () => {
+    const given = { ...saved, githubProject: 'example/7' };
+    expect(switchGitHub(given, false, saved, true)).toEqual({
+      draft: { ...given, github: false },
+      byAddress: true,
+    });
+    expect(switchGitHub(typing, false, saved, false)).toEqual({
+      draft: { ...typing, github: false },
+      byAddress: false,
+    });
+    expect(switchGitHub(typing, true, saved, true)).toEqual({
+      draft: { ...typing, github: true },
+      byAddress: true,
+    });
   });
 });
 

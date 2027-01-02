@@ -84,7 +84,7 @@ test('a login that may not read Projects: one line with the command, and the iss
   await setGitHubProjects({ right: false });
   const id = await boardWith(page, need(page));
   await expect(need(page)).toHaveText(
-    `GitHub Projects cannot be read yet. To allow it, run ${COMMAND} in a terminal, or choose Issues only in Ticket sources.`,
+    `The GitHub login may not read Projects yet. For their columns here, run ${COMMAND} in a terminal, then Refresh. Or set GitHub Project to Issues only in Ticket sources.`,
   );
   // It is no failure: the columns are worked out, and nothing says that the reading failed.
   await expect(page.getByText('Worked out from sessions and pull requests')).toBeVisible();
@@ -110,7 +110,13 @@ async function chooseProject(page: Page, name: string, address?: string): Promis
   const section = page.getByRole('region', { name: 'Ticket sources' });
   await section.getByRole('combobox', { name: 'GitHub Project' }).click();
   await page.getByRole('option', { name, exact: true }).click();
-  if (address) await section.getByLabel('Address of the GitHub Project').fill(address);
+  if (address) {
+    // Nothing is given yet: that is no choice, and must not be saved as Automatic.
+    const field = section.getByLabel('Address of the GitHub Project');
+    await expect(field).toBeFocused();
+    await expect(section.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await field.fill(address);
+  }
   const kept = page.waitForResponse((r) => r.request().method() === 'PUT');
   await section.getByRole('button', { name: 'Save' }).click();
   expect((await kept).ok()).toBe(true);
@@ -135,8 +141,8 @@ test('the one GitHub Project linked gives the columns, in its own order', async 
   const link = page.getByRole('link', { name: /^Delivery \(opens GitHub in a new tab\)$/ });
   await expect(link).toHaveAttribute('href', 'https://github.com/orgs/example/projects/4');
   await expect(link).toHaveAttribute('target', '_blank');
-  await expect(page.getByText('1 more belongs to another repository')).toBeVisible();
-  await expect(page.getByText('1 open issue is not in it')).toBeVisible();
+  await expect(page.getByText('1 item of another repository is not shown')).toBeVisible();
+  await expect(page.getByText('1 open issue is not in the Project')).toBeVisible();
   await expect(page.getByText('Shelf labels')).toHaveCount(0);
 
   // Its Status, whatever the sessions say; what does not fit is a mark.
@@ -144,7 +150,9 @@ test('the one GitHub Project linked gives the columns, in its own order', async 
   await expect(building.locator(`[data-ticket="${INVOICES}"]`)).toContainText(
     SESSIONS.invoices.name,
   );
-  await expect(building.locator(`[data-ticket="${CLOSED}"]`)).toContainText('Issue closed');
+  await expect(building.locator(`[data-ticket="${CLOSED}"]`)).toContainText(
+    'Closed, status not done',
+  );
   await expect(column(page, 'own:In review').locator(`[data-ticket="${PULL}"]`)).toContainText(
     'Pull request',
   );
@@ -154,6 +162,7 @@ test('the one GitHub Project linked gives the columns, in its own order', async 
   await expect(none.getByRole('heading')).toHaveText(/^No status\s*1$/);
   const draft = none.locator('[data-ticket]');
   await expect(draft).toContainText('Ask for the new logo');
+  await expect(draft).toContainText('Not an issue yet');
   await expect(draft.locator('[data-row-focus]')).toHaveAttribute(
     'href',
     'https://github.com/orgs/example/projects/4',
@@ -176,7 +185,7 @@ test('several are linked: one is chosen in Ticket sources, or given by its addre
   await setGitHubProjects({ open: 2, linked: [DELIVERY, PLATFORM] });
   const id = await boardWith(page, need(page));
   await expect(need(page)).toHaveText(
-    '2 GitHub Projects are linked to the repository. To see the columns of one, choose it in Ticket sources.',
+    '2 GitHub Projects are linked to the repository. To see the columns of one, set it as GitHub Project in Ticket sources.',
   );
   await need(page).getByRole('link', { name: 'Ticket sources' }).click();
   await chooseProject(page, 'Platform (example/7)');
@@ -199,7 +208,7 @@ test('several are linked: one is chosen in Ticket sources, or given by its addre
   await expect(column(page, 'own:Building').locator(`[data-ticket="${INVOICES}"]`)).toBeVisible();
 
   await page.goto(`/p/${id}#ticket-sources`);
-  await chooseProject(page, 'Automatic');
+  await chooseProject(page, 'Automatic (none of 2)');
 });
 
 test.describe('on a phone', () => {
@@ -225,7 +234,7 @@ test.describe('on a phone', () => {
     });
     await boardWith(page, page.getByRole('heading', { name: /^Building/ }));
     await expect(board(page)).toHaveAttribute('data-ticket-view', 'list');
-    await expect(ticket(page, CLOSED)).toContainText('Issue closed');
+    await expect(ticket(page, CLOSED)).toContainText('Closed, status not done');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   });
 });

@@ -6,7 +6,7 @@ export const TICKET_SOURCES = {
   /** The project page's section, and the link to it from the Ticket field. */
   title: 'Ticket sources',
   about:
-    'Where New session’s Ticket field searches for this project, besides the tickets its sessions named, and what its tickets board shows.',
+    'Where this project’s tickets come from: for its tickets board and for New session’s Ticket field.',
   github: 'GitHub',
   gitlab: 'GitLab',
   jira: 'Jira',
@@ -21,9 +21,14 @@ export const TICKET_SOURCES = {
   /** GitHub's own boards: which one gives the tickets board its columns. */
   githubProject: 'GitHub Project',
   githubProjectAbout:
-    'The tickets board takes its columns from the Project’s Status. Automatic takes the one linked to the repository, when there is one alone.',
+    'The tickets board takes its columns from this Project’s Status. Automatic uses the one linked to the repository if there is exactly one; otherwise columns are worked out from sessions and pull requests.',
   githubProjectUnread:
     'Those linked to the repository are listed here once the tickets board has read them.',
+  /** Automatic as a choice, with what it takes: the one linked, or none of several. */
+  automaticProject: (titles: readonly string[]) =>
+    titles.length === 0
+      ? 'Automatic'
+      : `Automatic (${titles.length === 1 ? titles[0] : `none of ${titles.length}`})`,
   issuesOnly: 'Issues only',
   projectOption: (title: string, name: string) => `${title} (${name})`,
   byAddress: 'Another, by its address',
