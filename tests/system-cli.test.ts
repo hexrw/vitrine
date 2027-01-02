@@ -2,7 +2,7 @@
 // whose finder says which session asks: it asks and waits, ends with a status for each way it can
 // end, and outside a session says what it is for. An app that is a stand-in does the work.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -46,7 +46,7 @@ systemRoutes(app, db, {
 const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
 const cli = makeCli('vitrine-system-cli-home-', 'sess-shop');
 const env = { VITRINE_URL: `http://127.0.0.1:${server.port}` };
-const run = (...args: string[]) => cli.run(['system', ...args], { env });
+const run = (...args: string[]) => cli.run(['system', ...args], { env, cwd: shop });
 afterAll(async () => {
   await server.stop(true);
   db.sqlite.close();
@@ -130,8 +130,18 @@ describe('vitrine system', () => {
       expect(saved.out).toContain('Saved as “Say hello”. Only the person runs it');
       expect(listSaved(db)).toMatchObject([{ text: '/bin/echo\n{to}', sessions: false }]);
       expect((await run(...what, '--file', join(shop, 'none'), '--why', 'x')).code).toBe(2);
+      // A file of another folder is not handed over, nor through a link to it.
+      const other = join(ROOT, 'other.txt');
+      writeFileSync(other, 'words of another folder');
+      symlinkSync(other, join(shop, 'link.txt'));
+      for (const given of [other, 'link.txt']) {
+        const refused = await run(...what, '--file', given, '--why', 'x');
+        expect(refused.code).toBe(2);
+        expect(refused.err).toContain('in the working folder');
+      }
+      expect(JSON.stringify(waitingRequests(db))).not.toContain('another folder');
     },
-    forRuns(3),
+    forRuns(5),
   );
 
   test('propose takes its inputs as name:type, a text when no type is said', () => {

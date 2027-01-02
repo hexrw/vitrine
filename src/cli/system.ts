@@ -22,6 +22,7 @@ import type {
   SystemRequest,
 } from '../shared/types.ts';
 import { CliError, type CommandSpec, die, type Input, type OptionSpec } from './args.ts';
+import { fileWithin, insideSession } from './common.ts';
 import { readStdin } from './compact.ts';
 import { base } from './vault.ts';
 
@@ -91,8 +92,16 @@ export function inputsOf(given: readonly string[]): SavedArg[] {
 async function textOf(file: string | undefined): Promise<string> {
   let text = '';
   if (file && file !== '-') {
+    // The command has an allow rule: a session hands over files of its own folder, no others.
+    const found = insideSession() ? fileWithin(file, [process.cwd()]) : { path: resolve(file) };
+    if ('wrong' in found && found.wrong === 'outside') {
+      die(
+        `--file ${file}: inside a Claude Code session the file is one in the working folder, or ` +
+          'its text comes on standard input (a here-document)',
+      );
+    }
     try {
-      text = readFileSync(resolve(file), 'utf8');
+      text = readFileSync('path' in found ? found.path : file, 'utf8');
     } catch {
       die(`cannot read ${file}`);
     }
