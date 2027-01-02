@@ -6,7 +6,7 @@
 // phone, one at a time: the list, then the terminal. Only the terminal on screen holds a
 // connection. Opening a sleeping session wakes it (use-wake-on-open.ts); Done archives the open
 // session or the rows chosen, after the Done dialog's look at what they leave open.
-import { settingOf } from '@shared/settings-registry';
+import { AUTO_ACCEPT_KINDS } from '@shared/auto-accept-words';
 import type { AutoAcceptVia, HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -226,8 +226,9 @@ import { CopyPanel } from './copy-panel';
 import { DoneDialog } from './done-dialog';
 import { HerdrDialog } from './herdr-dialog';
 import { KeepAwakeMark } from './keep-awake-mark';
+import { LateNewSession } from './late-new-session';
+import { LateTerminal, type TerminalViewHandle } from './late-terminal';
 import { ListControls } from './list-controls';
-import { NewSessionDialog } from './new-session-dialog';
 import { usePhoneFit } from './phone-fit-store';
 import { RenameField } from './rename-field';
 import { SdkControls } from './sdk-controls';
@@ -244,7 +245,6 @@ import { SessionMenuAlone } from './session-menu-alone';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TeamMark, TeamSheet } from './team-mark';
-import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { ThreadEntries, ThreadMark } from './thread-mark';
 import { useArrivalFocus } from './use-arrival-focus';
 import { useSeen } from './use-seen';
@@ -737,11 +737,7 @@ export function TerminalsPage({
     );
   /** What the setting accepts, in its own words, and after how long. */
   const acceptKinds = settings?.autoAccept ?? accepting?.session.autoAccept?.kinds ?? 'nothing';
-  const kindsSetting = settingOf('autoAccept');
-  const acceptWords =
-    (kindsSetting?.type === 'choice'
-      ? kindsSetting.options.find((o) => o.value === acceptKinds)?.label
-      : null) ?? acceptKinds;
+  const acceptWords = AUTO_ACCEPT_KINDS.find((o) => o.value === acceptKinds)?.label ?? acceptKinds;
 
   // Done: the dialog first (what each leaves open), then archive, with Undo in the toast.
   const [doneFor, setDoneFor] = useState<HostedSession[] | null>(null);
@@ -2049,7 +2045,7 @@ export function TerminalsPage({
                   inert={chat}
                 >
                   <PartBoundary name={ERRORS.parts.terminal} resetKey={id} className="m-2 flex-1">
-                    <TerminalView
+                    <LateTerminal
                       ref={terminal}
                       sessionId={id}
                       className="min-w-0"
@@ -2134,7 +2130,7 @@ export function TerminalsPage({
 
   const dialogs = (
     <>
-      <NewSessionDialog
+      <LateNewSession
         open={newSeed !== null}
         onOpenChange={(open) => {
           if (!open) setNewSeed(null);

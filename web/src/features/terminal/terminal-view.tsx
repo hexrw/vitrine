@@ -1,6 +1,7 @@
 // One hosted session's terminal in the page: xterm.js (Unicode 11 widths, links, the WebGL
 // renderer with the DOM one as a fallback) on the terminal WebSocket. This module and xterm are
-// their own chunk: nothing here loads with the board.
+// their own chunk, fetched when a terminal first shows: every page draws it through
+// late-terminal.tsx, and nothing else may import it by a plain import.
 import '@xterm/xterm/css/xterm.css';
 import './terminal.css';
 import type { HostedSession, LiveWhere } from '@shared/types';
@@ -21,7 +22,15 @@ import {
   ServerOff,
   Trash2,
 } from 'lucide-react';
-import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import { ApiError } from '@/api/client';
 import { hostedApi, terminalToken, useHostedAction } from '@/api/hosted';
 import { holdStream } from '@/api/page-shown';
@@ -61,7 +70,7 @@ import { putOnClipboard } from './clipboard';
 import { KeyRow } from './key-row';
 import { fitHeard, offerFit, toggleFit, usePhoneFit } from './phone-fit-store';
 import { contrastNow, useTerminalLook } from './terminal-look';
-import { useAttachFocus } from './use-attach-focus';
+import type { AttachFocus } from './use-attach-focus';
 
 const PALETTE: [keyof ITheme, string][] = [
   ['background', '--term-bg'],
@@ -211,6 +220,16 @@ export interface TerminalViewProps {
   ref?: Ref<TerminalViewHandle>;
 }
 
+/** What late-terminal.tsx kept from the moment the terminal was wanted, before this code was here. */
+export interface TerminalSince {
+  /** The screen's own box. */
+  screenRef: RefObject<HTMLDivElement | null>;
+  /** What had the focus then, and what the person did since. */
+  focus: AttachFocus;
+  /** The person asked for the terminal and it has not had the focus yet. */
+  askedRef: RefObject<boolean>;
+}
+
 /**
  * The terminal, its connection and its states: connecting, reconnecting (the last screen stays),
  * exited (Resume), sleeping (Wake), running elsewhere (close it there first: no Wake, which the
@@ -235,11 +254,9 @@ export function TerminalView({
   leftAsleep = false,
   className,
   ref,
-}: TerminalViewProps) {
-  const screenRef = useRef<HTMLDivElement>(null);
-  const attachFocus = useAttachFocus(sessionId, screenRef);
-  /** Asked for by the person before it had attached. */
-  const askedFor = useRef(false);
+  since,
+}: TerminalViewProps & { since: TerminalSince }) {
+  const { screenRef, focus: attachFocus, askedRef } = since;
   /** Attached, with a screen to type in. */
   const typeable = useRef(false);
   const termRef = useRef<Terminal | null>(null);
@@ -388,7 +405,7 @@ export function TerminalView({
     () => ({
       focus: () => termRef.current?.focus(),
       ask: () => {
-        askedFor.current = true;
+        askedRef.current = true;
         attachFocus.anew();
         if (typeable.current) takeFocus();
       },
@@ -403,12 +420,12 @@ export function TerminalView({
   /** The focus comes here, by the rule of lib/attach-focus.ts. */
   const takeFocus = () => {
     const takes = terminalTakesFocus({
-      asked: askedFor.current,
+      asked: askedRef.current,
       opens: callbacks.current.autoFocus === true,
       held: attachFocus.held(),
     });
-    sizeWaits.current = takes && askedFor.current;
-    askedFor.current = false;
+    sizeWaits.current = takes && askedRef.current;
+    askedRef.current = false;
     if (takes) termRef.current?.focus();
   };
 
@@ -666,7 +683,6 @@ export function TerminalView({
     const term = termRef.current;
     if (!term || !viewKnown) return;
     let attachedOnce = false;
-    askedFor.current = false;
     sizeWaits.current = false;
     typeable.current = false;
     term.reset();
@@ -1094,5 +1110,3 @@ function StateCard({
     </div>
   );
 }
-
-export default TerminalView;

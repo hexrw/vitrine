@@ -489,6 +489,8 @@ const ASKS: Record<string, string> = {
 
 /** The cards for what Claude Code asks the owner (a held PermissionRequest). */
 export const CARD = {
+  /** In the card's place while its code comes. */
+  loading: 'Loading what Claude asks',
   asks: (tool: string) => ASKS[tool] ?? `Use ${tool}?`,
   questions: (n: number) => (n === 1 ? 'Claude asks you' : `Claude asks you ${n} questions`),
   plan: 'Claude has a plan for you to approve',

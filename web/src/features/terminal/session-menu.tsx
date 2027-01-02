@@ -3,7 +3,7 @@
 // button), the menu for several rows chosen at once, and the terminal bar's. What each offers is
 // lib/session-menu.ts; every entry runs the page's own function for it (SessionListActions), the
 // one its key or button runs.
-import { settingOf } from '@shared/settings-registry';
+import { AUTO_ACCEPT_LABEL } from '@shared/auto-accept-words';
 import type { AutoAcceptVia, HostedSession, SessionDefaultView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -354,7 +354,7 @@ export function useSessionRunner(
       case 'autoAccept':
         // While the setting accepts nothing, the way to it: a switch would do nothing.
         if (s.autoAccept?.kinds === 'nothing') {
-          void navigate({ to: '/settings', search: { q: settingOf('autoAccept')?.label ?? '' } });
+          void navigate({ to: '/settings', search: { q: AUTO_ACCEPT_LABEL } });
         } else actions.autoAccept(s, s.autoAccept?.switch !== true, via);
         return;
       case 'declineAway':
