@@ -55,9 +55,12 @@ export function useColumnState() {
  */
 const SCROLLED =
   'flex min-w-full items-start gap-5 px-1 pt-1 pb-2 *:data-column:min-w-44 *:data-column:flex-1 *:data-rail:static *:data-rail:w-13 *:data-rail:shrink-0';
-/** What holds them: a card an arrow leads to comes out from under the column that stays. */
+/**
+ * What holds them: a card an arrow leads to comes out from under the column that stays. `relative`
+ * keeps words for a screen reader in it too: they are positioned, and would widen the page instead.
+ */
 const SCROLLER =
-  '-mx-1 -mt-1 overflow-x-auto overscroll-x-contain scroll-pl-49 [scrollbar-width:thin]';
+  'relative -mx-1 -mt-1 overflow-x-auto overscroll-x-contain scroll-pl-49 [scrollbar-width:thin]';
 /** The first open column stays in view, the others pass under it: as wide as they are, on the page's ground. */
 const STAYS = 'sticky left-0 z-1 -mr-2 -ml-1 min-w-47! self-stretch bg-(--group-ground) pr-2 pl-1';
 
