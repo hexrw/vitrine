@@ -6,7 +6,7 @@
 import type { Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { getHosted, type HostedRow, hasTerminal } from '../core/hosted.ts';
-import { endOfText, MOST_PREVIEWS, previewItem, screenPart, Tails } from '../core/map/preview.ts';
+import { MOST_PREVIEWS, previewItem, saidLast, screenPart, Tails } from '../core/map/preview.ts';
 import { unlanded } from '../shared/chat.ts';
 import type { ChatItem, ChatLiveState, MapPreviewEvent } from '../shared/types.ts';
 
@@ -190,7 +190,7 @@ export class MapPreviews {
       t: 'chat',
       id: one.id,
       items: items.map(previewItem),
-      writing: writing ? { id: writing.id, text: endOfText(writing.text) } : null,
+      writing: writing ? { id: writing.id, text: saidLast(writing.text) } : null,
     });
   }
 

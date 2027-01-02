@@ -115,6 +115,8 @@ describe('the end of a transcript', () => {
 });
 
 describe('what a card holds of it', () => {
+  const look = { items: 8, least: 4 << 10, most: 16 << 10 };
+
   test('a long text keeps its end from a line on, and a code block stays one', () => {
     expect(endOfText('short', 10)).toBe('short');
     expect(endOfText('first line\nsecond line\nthird', 15)).toBe('third');
@@ -163,6 +165,14 @@ describe('what a card holds of it', () => {
     const rows = screenPart(screen).split('\n');
     expect(rows).toHaveLength(32);
     expect(rows.at(-1)).toBe(`49 ${'w'.repeat(197)}`);
+  });
+
+  test('no secret is in a card, neither in what is said nor on a screen', () => {
+    const key = `sk-ant-${'a1b2'.repeat(8)}`;
+    write([L.typed(1, `Use ${key} for it`), L.said(2, 'm1', `I put ${key} into the file`)]);
+    const items = (tailOf(fileOf(SID), look) ?? []).map(previewItem);
+    expect(words(items)).toEqual(['Use [redacted] for it', 'I put [redacted] into the file']);
+    expect(screenPart(`$ export API_KEY=${key}\n$ ls`)).toBe('$ export API_KEY=[redacted]\n$ ls');
   });
 
   test('a transcript is read again only when it changed', () => {
