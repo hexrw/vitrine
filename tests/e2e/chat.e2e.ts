@@ -191,6 +191,24 @@ async function showChat(page: Page) {
   return page.locator('[data-chat-view]');
 }
 
+/**
+ * The rows just shown have their real heights: for ten frames nothing grew and the end is in view.
+ * Keys that follow each other within a few milliseconds of the first drawing are no person's.
+ */
+async function chatAtRest(chat: Locator) {
+  await chat
+    .locator(':scope > div')
+    .first()
+    .evaluate(async (el) => {
+      for (let still = 0, was = -1; still < 10; ) {
+        await new Promise((done) => requestAnimationFrame(done));
+        const end = el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+        still = end && el.scrollHeight === was ? still + 1 : 0;
+        was = el.scrollHeight;
+      }
+    });
+}
+
 test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 390 px', async ({
   page,
 }) => {
@@ -1196,6 +1214,7 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
     await page.goto(`/sessions/${hosted.session.id}`);
     const chat = await showChat(page);
     await expect(chat.getByText('echo emmer-0030 | tr a-z A-Z')).toBeVisible();
+    await chatAtRest(chat);
     // From the switch just used: the bar's last buttons, then the newest row, not 80 rows up.
     let presses = 0;
     let at = await focusAt(page);
