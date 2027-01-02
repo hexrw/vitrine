@@ -5,7 +5,7 @@
 // never twice; a prompt from the box arriving once; one sent while Claude works waiting its turn;
 // Interrupt as Esc; a phone's width. Then a long conversation read back from its top: an older
 // page shows the moment it comes, with the row being read kept where it was; on the session's own
-// page, Show asks for it at once, its newest part only.
+// page, choosing Conversation shows it at once, its newest part only.
 import { execFile } from 'node:child_process';
 import {
   appendFileSync,
@@ -695,8 +695,8 @@ test('a long conversation: an older page shows as it comes, the row being read s
     await page.waitForTimeout(500);
     expect(await moved()).toBeLessThanOrEqual(1);
 
-    // The session's own page: Show asks for the conversation at once, before the chat's code has
-    // come, and only for its newest part (one read, no older page).
+    // The session's own page: choosing Conversation asks for it at once, before the chat's code has
+    // come, and only for its newest part (one read, no older page). Until then nothing is read.
     const asked: string[] = [];
     page.on('request', (r) => {
       if (r.url().includes('/conversation?')) asked.push(new URL(r.url()).search);
@@ -711,15 +711,21 @@ test('a long conversation: an older page shows as it comes, the row being read s
       await route.continue();
     });
     await page.goto(`/s/${sid}`);
+    await expect(page.locator('[data-overview-index]')).toBeVisible();
+    expect(asked).toEqual([]);
     await showEntry(page, 'Conversation');
     const section = page.getByRole('region', { name: 'Conversation' });
-    await section.getByRole('button', { name: 'Show' }).click();
     await expect.poll(() => asked.filter((q) => q.includes('after=0')).length).toBe(1);
     release();
     await expect(section.getByText('echo step-0300')).toBeVisible();
     expect(asked.filter((q) => q.includes('after=0'))).toHaveLength(1);
     expect(asked.filter((q) => q.includes('before='))).toEqual([]);
     await page.unroute(code);
+    // By its address too; there is nothing to press first.
+    await page.goto('/sessions');
+    await page.goto(`/s/${sid}#conversation`);
+    await expect(section.getByText('echo step-0300')).toBeVisible();
+    await expect(section.getByRole('button', { name: /^(Show|Hide)$/ })).toHaveCount(0);
 
     // A look at a busy page: six change events for another session while this one's transcript
     // grows. The board, this session and its activity are asked again at most once in that time,

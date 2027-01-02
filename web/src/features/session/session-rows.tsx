@@ -971,7 +971,7 @@ export function SessionRows({
             label: CHAT.conversation,
             count: null,
             anchor: null,
-            render: () => <div className="card card-pad">{conversation}</div>,
+            render: () => conversation,
           },
         ]
       : []),

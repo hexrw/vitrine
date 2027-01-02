@@ -198,9 +198,7 @@ test('a session not in Vitrine: why it cannot be written to while it runs elsewh
         .getByRole('tablist', { name: 'On this page' })
         .getByRole('tab', { name: /^Conversation/ })
         .click();
-      const section = page.getByRole('region', { name: 'Conversation' });
-      await section.getByRole('button', { name: 'Show', exact: true }).click();
-      return section;
+      return page.getByRole('region', { name: 'Conversation' });
     };
     const section = await showConversation();
     await expect(section.getByText('Sort the parcels by weight')).toBeVisible();

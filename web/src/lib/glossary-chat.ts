@@ -39,8 +39,6 @@ export const CHAT = {
   /** The rows of the conversation, one Tab stop with the arrows inside. */
   rows: 'Messages and tool calls',
   conversationNote: 'What the session said, from its transcript',
-  show: 'Show',
-  hide: 'Hide',
   reading: 'Reading the conversation…',
   missing: 'No transcript yet: the conversation shows once Claude Code writes one.',
   empty: 'Nothing said yet.',

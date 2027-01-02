@@ -81,7 +81,7 @@ export function useConversation(
 
 /**
  * Asks for a session's conversation now, while its view's code is still on its way (the session
- * page's Show): the view finds the answer, or the request under way, when it is drawn.
+ * page's Conversation): the view finds the answer, or the request under way, when it is drawn.
  */
 export const askConversation = (client: QueryClient, id: string) =>
   client.prefetchQuery({

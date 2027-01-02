@@ -454,9 +454,10 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await expect.poll(async () => (await hosted())?.status).toBe('waiting');
     answer = bash('git push');
     await page.goto('/todo');
-    const listed = (await openLine(page, page.locator(`li[data-native-dialog="${sid}"]`))).locator(
-      '[data-request-card]',
-    );
+    const waits = page.locator(`li[data-native-dialog="${sid}"]`);
+    // The line asks it as the session's row in the Sessions list does.
+    await expect(waits.locator('[data-line-words]')).toContainText('Run git push?');
+    const listed = (await openLine(page, waits)).locator('[data-request-card]');
     await expect(listed).toContainText('git push');
     await listed.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
@@ -487,7 +488,6 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await page.goto(`/s/${other}`);
     await showEntry(page, 'Conversation');
     const section = page.getByRole('region', { name: 'Conversation' });
-    await section.getByRole('button', { name: 'Show' }).click();
     await expect(section.locator('[data-request-card]')).toContainText('make');
     await expect(
       section.getByText(/^Running elsewhere.*Here you can read it and answer its questions/),

@@ -39,6 +39,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - A session's Overview and Activity are groups of rows on a grey ground; the index beside the Overview reads as a sidebar, with the chosen entry filled.
 - The command palette and the session switcher show a session as its card, with the icon and colour it has in the Sessions list.
 - The command palette lists a session once, and a note, a check or a file it finds by its own words with what it is beside them. **Search everything** under the results opens the Search page with what you typed. On a phone the palette stands at the top, its results above the keyboard.
+- A session's page shows the chat as soon as you choose **Conversation**. On a phone what was checked stands before the summary.
 - The session switcher (Cmd+O) takes what you type also when it was opened before its list had loaded.
 - New session: Enter in the prompt starts the session, Shift+Enter adds a line. Under the prompt stand the project, where, the model, the permissions and the ticket, a row for each with what is set at its right; what a choice needs opens under its row.
 - Settings shows one group at a time, with a search over its index and a list of what you changed. Its settings stand in cards on a grey page, as in the system's own settings.
