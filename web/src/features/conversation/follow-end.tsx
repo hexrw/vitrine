@@ -165,6 +165,8 @@ export function useFollowEnd({
     const content = list.current?.parentElement;
     const resized = new ResizeObserver(() => holdRef.current());
     if (content) resized.observe(content);
+    // The view itself, which gets lower as the message box under it grows with what is written.
+    if (!page && box?.current) resized.observe(box.current);
     const target: HTMLElement | Window | null = page
       ? (pageRegion() ?? window)
       : (box?.current ?? null);

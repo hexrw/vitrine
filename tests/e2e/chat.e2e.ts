@@ -1795,6 +1795,52 @@ test('the message box holds what is in it: an unbroken word, forty lines, a plac
   expect(problems).toEqual([]);
 });
 
+test('the end of a conversation stays in view while the message box grows; read further up, the row holds', async ({
+  page,
+}) => {
+  const hosted = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 30, 4));
+  const six = 'one\ntwo\nthree\nfour\nfive\nsix';
+  try {
+    for (const width of [720, 393]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/sessions/${hosted.session.id}?pane=chat`);
+      const chat = page.locator('[data-chat-view]');
+      await expect(chat.locator('[data-chat-rows]')).toContainText('spelt-0030', {
+        timeout: 20_000,
+      });
+      await chatAtRest(chat);
+      const view = chat.locator(':scope > div').first();
+      const tall = () => view.evaluate((el) => el.clientHeight);
+      /** Two frames on, before anything else draws the chat again: what is under the view, and where it is. */
+      const soon = () =>
+        view.evaluate(async (el) => {
+          for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+          return {
+            below: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+            top: Math.round(el.scrollTop),
+          };
+        });
+      const before = await tall();
+      const box = chat.locator('[data-chat-input]');
+      await box.fill(six);
+      expect((await soon()).below, `${width} px wide`).toBeLessThan(2);
+      expect(await tall()).toBeLessThan(before - 60);
+      await box.fill('');
+      await expect.poll(tall).toBe(before);
+      await chatAtRest(chat);
+      // Read further up, what is read stays where it is as the box grows.
+      await view.evaluate((el) => el.scrollBy(0, -400));
+      const read = await soon();
+      expect(read.below).toBeGreaterThan(300);
+      await box.fill(six);
+      expect(Math.abs((await soon()).top - read.top)).toBeLessThanOrEqual(1);
+      await box.fill('');
+    }
+  } finally {
+    await hosted.remove();
+  }
+});
+
 test('writing: the / menu and @ files, chosen by keys and by mouse, put the right text in the box', async ({
   page,
 }) => {
