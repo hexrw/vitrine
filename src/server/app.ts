@@ -502,7 +502,7 @@ function isFile(path: string): boolean {
 export const PAGE_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
 
 /** A file of the built UI; extension-less paths fall back to index.html. */
-function sendUi(c: Context, webRoot: string): Response {
+async function sendUi(c: Context, webRoot: string): Promise<Response> {
   if (!existsSync(webRoot)) {
     return c.text(NOT_BUILT, 503, { 'Cache-Control': 'no-store' });
   }
@@ -520,7 +520,11 @@ function sendUi(c: Context, webRoot: string): Response {
   if (!realpathSync(target).startsWith(root + sep)) return notFound();
   const immutable = path.startsWith('/assets/') && target !== resolve(root, 'index.html');
   const type = contentType(target);
-  return new Response(Bun.file(target), {
+  // A built file goes out as bytes. Given the file itself, Bun 1.3.14 puts the server's own quiet
+  // time (10 s) in place of the one set for the request (serve.ts, route), and on Linux it then
+  // cuts off a large file whose reader is slow.
+  const body = immutable ? await Bun.file(target).bytes() : Bun.file(target);
+  return new Response(body, {
     headers: {
       ...(type.startsWith('text/html') ? { 'Content-Security-Policy': PAGE_POLICY } : {}),
       'Content-Type': type,

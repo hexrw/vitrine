@@ -1,5 +1,6 @@
 // A page's file over a slow line (src/server/serve.ts, route): its reader may be quiet longer than
-// Bun lets a connection be, and still gets all of it. Heavy: the real server on a store of its own.
+// Bun lets a connection be, and still gets all of it. Only Linux cuts such a reader off, so a pass
+// on a Mac says nothing about the limit. Heavy: the real server on a store of its own.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -969,6 +969,7 @@ export function serve({
     else if (path === '/api/providers/sync') srv.timeout(req, 600);
     // A large file of the page over a slow line: its reader takes the next piece when it can, which
     // may be longer than Bun's 10 s after the last one, and a file cut off is a page that fails.
+    // It holds for bytes, not for a body that is a Bun.file (sendUi, app.ts).
     else if (path.startsWith('/assets/')) srv.timeout(req, 120);
     // A folder of many files is counted, and removed, slowly (worktree-routes.ts).
     else if (path.startsWith(`${WORKTREES_PATH}/`)) srv.timeout(req, 0);
