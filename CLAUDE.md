@@ -51,12 +51,7 @@ bun install && (cd web && bun install)                       # commit bun.lock a
 
 - A test file is heavy when it, or a helper it imports, starts a process or opens a port: half of `tests/`. `bun test` refuses one while your session does not hold the slot (`tests/heavy-preload.ts`), and says what to do. The list the slot's hook reads is `.vitrine/heavy-tests.txt`; after adding a heavy file, `scripts/pinned-bun tests/heavy.ts --write` (`tests/heavy-tests.test.ts` checks it).
 - Never here, only in CI: a whole suite or folder of tests, a whole-project `tsc`, a lint of everything.
-- First load after a web change, on a fresh build, under 200 kB gzipped:
-
-```sh
-cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' -f2 |
-  while read -r f; do gzip -c ".$f" | wc -c; done | awk '{s+=$1} END {printf "%.1f kB\n", s/1000}'
-```
+- What a page weighs as it opens, after a web change: every build prints it, the first load (under 200 kB gzipped) and the most used pages, each with its limit. Again on a fresh build: `cd web && ../scripts/pinned-bun bundle/page-weight.ts`.
 
 ## Rules
 
@@ -75,7 +70,7 @@ cd web/dist && grep -oE '(src|href)="/assets/[^"]+\.js"' index.html | cut -d'"' 
 - One way to draw a thing: `Line`, `StateShape`, `PageFrame`, `ListDetail`, `EmptyLine` (`web/src/components/`), `CardFace` for a session, `Group` and `Row` as in Settings, stock shadcn controls (`components/ui/`, never edited). Colours and sizes are tokens in `styles/app.css`. Orange means "waits on you"; a state has a shape or a word too, never colour alone.
 - `web/src/lib/` imports nothing from `components/` or `features/` and uses no DOM types: its tests are typechecked without either, and a `.ts` that reaches a `.tsx` fails CI with TS6142. `web/src/lib/imports.test.ts` names the line.
 - Every label comes from a glossary (`web/src/lib/glossary*.ts`) or the settings registry: one word per concept. Specs find things by these words, so search `tests/e2e` for the old ones.
-- The first load stays under 200 kB: pages load through `lazyRouteComponent`, heavy parts through `web/src/lazy.ts`, and what the shell imports is loaded whole: it takes words, modes and times from the small files `lib/first-load.test.ts` names.
+- The first load stays under 200 kB: pages load through `lazyRouteComponent`, heavy parts through `web/src/lazy.ts`, and what the shell imports is loaded whole: it takes words, modes and times from the small files `lib/first-load.test.ts` names. The most used pages have limits too (`web/bundle/page-weight.ts`); every page draws the Sessions list, so what `terminals-page.tsx` imports weighs on all of them.
 - `@xterm/xterm` and `@xterm/addon-webgl` are pinned and patched (`web/patches/`); an upgrade makes the patch again.
 
 **Tests**

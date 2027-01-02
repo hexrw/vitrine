@@ -3,6 +3,7 @@
 // it (src/core/settings.ts), `vitrine settings --json` prints it, and the Settings page draws its
 // rows from it, so a new setting is added here once. The labels and descriptions are the
 // settings' words on every screen (the glossary rule): the page takes them from here.
+import { AUTO_ACCEPT_KINDS, AUTO_ACCEPT_LABEL } from './auto-accept-words.ts';
 import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
 import { type DesktopProgram, EDITORS, FIRST_FOUND, TERMINALS } from './desktop-programs.ts';
 import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS, QUIET_BY_DEFAULT } from './inbox-kinds.ts';
@@ -1887,16 +1888,11 @@ const DEFINITIONS: {
     of: 'computer',
     section: 'Accepting prompts',
     type: 'choice',
-    label: 'Accept by themselves',
+    label: AUTO_ACCEPT_LABEL,
     description:
       'Which permission prompts Vitrine answers Allow once for you after the wait. Questions, plans and commands that ask to run outside the sandbox always wait for you.',
     default: 'nothing',
-    options: [
-      { value: 'nothing', label: 'Nothing: ask me every time' },
-      { value: 'edits', label: 'File edits and new files' },
-      { value: 'edits-commands', label: 'File edits, new files and commands' },
-      { value: 'everything', label: 'Everything Claude Code asks' },
-    ],
+    options: AUTO_ACCEPT_KINDS,
     helper: 'never',
   },
   autoAcceptWaitSeconds: {

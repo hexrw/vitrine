@@ -10,7 +10,7 @@
   "bugs": "https://github.com/hexrw/vitrine/issues",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && ../scripts/pinned-bun bundle/page-weight.ts",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
@@ -48,7 +48,6 @@
     "react-day-picker": "^10.0.3",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",
-    "react-resizable-panels": "^4",
     "recharts": "3.8.0",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",

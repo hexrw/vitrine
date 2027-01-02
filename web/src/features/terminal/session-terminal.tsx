@@ -6,14 +6,13 @@ import type { LiveWhere, Session } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronDown, SquareTerminal } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery } from '@/api/queries';
 import { Phrase } from '@/components/empty-state';
 import { StartOptionsLine } from '@/components/start-badge';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
 import { ARCHIVED } from '@/lib/glossary';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedFor, hostedLook, shortPath } from '@/lib/hosted';
@@ -23,8 +22,7 @@ import { whereFull } from '@/lib/where-running';
 import { ContinueButton } from '../session/continue-button';
 import { useHideSession } from '../session/session-actions';
 import { useSessionCan } from '../session/use-continue-here';
-
-const TerminalView = lazy(() => import('./terminal-view'));
+import { LateTerminal } from './late-terminal';
 
 export function SessionTerminal({
   session,
@@ -115,20 +113,12 @@ export function SessionTerminal({
       </div>
       {record && shown && terminal && (
         <div className="flex h-[min(34rem,70dvh)] flex-col border-t">
-          <Suspense
-            fallback={
-              <div className="grid flex-1 place-items-center">
-                <Spinner />
-              </div>
-            }
-          >
-            <TerminalView
-              sessionId={record.id}
-              autoFocus
-              elsewhere={!!away}
-              where={record.liveWhere}
-            />
-          </Suspense>
+          <LateTerminal
+            sessionId={record.id}
+            autoFocus
+            elsewhere={!!away}
+            where={record.liveWhere}
+          />
         </div>
       )}
     </section>

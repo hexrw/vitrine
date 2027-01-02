@@ -36,7 +36,7 @@
 | The guide, for people and for the helper and the master | A page in `guide/<area>/`, by the rules in `guide/README.md` |
 
 8. **On a phone:** 390 px wide with nothing cut off, controls 44 px tall, menus as sheets, one scroll region ([web.md](../web.md#on-a-phone)).
-9. **The first load** stays under 200 kB gzipped. Measure it on a fresh build (the command is in `CLAUDE.md`) after anything that touches `router.tsx`, `routes/root.tsx`, the column or a module they import; the heavy parts of a lazy page load through `web/src/lazy.ts`.
+9. **The first load** stays under 200 kB gzipped. The build prints it, with what the most used pages weigh: look after anything that touches `router.tsx`, `routes/root.tsx`, the column or a module they import; the heavy parts of a lazy page load through `web/src/lazy.ts`.
 10. **A spec** in `tests/e2e/` for the journey: [browser-spec.md](browser-spec.md). A row in the routes' table of `docs/web.md`.
 
 ## An action

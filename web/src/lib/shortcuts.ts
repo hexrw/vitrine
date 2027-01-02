@@ -5,6 +5,7 @@ import { MAP_PAGE, PALETTE_NAME } from './glossary';
 import { PANEL } from './glossary-panel';
 import { KEYMAP, type KeyBinding, SCOPES, type ShortcutId, type ShortcutScope } from './keymap';
 
+export { keyLabel } from './key-label';
 export { bindingsFor, type ShortcutId, type ShortcutScope, shortcutFor } from './keymap';
 
 export interface Shortcut extends KeyBinding {
@@ -295,30 +296,6 @@ export const listedHere = (
   onPage: boolean,
   present: (selector: string) => boolean,
 ): boolean => !onPage || shortcut.shownWith === undefined || present(shortcut.shownWith);
-
-const LABELS: Record<string, string> = {
-  ArrowUp: '↑',
-  ArrowDown: '↓',
-  ArrowLeft: '←',
-  ArrowRight: '→',
-  Backspace: '⌫',
-  Escape: 'Esc',
-};
-
-/** A key that prints differently off a Mac. */
-const MAC_LABELS: Record<string, [mac: string, other: string]> = {
-  Shift: ['⇧', 'Shift'],
-  Alt: ['⌥', 'Alt'],
-};
-
-/** A key as a keyboard prints it; Mod is ⌘ on a Mac and Ctrl elsewhere. */
-export function keyLabel(key: string, mac = true): string {
-  if (key === 'Mod') return mac ? '⌘' : 'Ctrl';
-  if (key === 'Control') return mac ? '⌃' : 'Ctrl';
-  const both = MAC_LABELS[key];
-  if (both) return mac ? both[0] : both[1];
-  return LABELS[key] ?? (key.length === 1 ? key.toUpperCase() : key);
-}
 
 /** Shortcuts whose description (or screen) holds every word of a query, for the palette. */
 export function findShortcuts(query: string): { group: ShortcutGroup; shortcut: Shortcut }[] {

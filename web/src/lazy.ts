@@ -10,9 +10,13 @@ export const loadRoutineMemory = () => import('@/features/routines/routine-memor
 export const loadArrange = () => import('@/features/session/arrange');
 export const loadSpendChart = () => import('@/features/usage/spend-chart');
 export const loadNewSessionDialog = () => import('@/features/terminal/new-session-dialog');
+/** A session's terminal with xterm, for a page that shows one (features/terminal/late-terminal.tsx). */
+export const loadTerminalView = () => import('@/features/terminal/terminal-view');
 export const loadSlotPanel = () => import('@/features/terminal/slot-panel');
 export const loadActivityPanel = () => import('@/features/activity/activity-panel');
 export const loadChatView = () => import('@/features/chat/chat-view');
+/** The card of a request the server holds, where a page shows one (features/chat/held-request.tsx). */
+export const loadRequestCard = () => import('@/features/chat/request-card');
 /** The Sessions page's home pane, shown while no session is open. */
 export const loadHomePane = () => import('@/features/terminal/home-pane');
 export const loadQuestionRich = () => import('@/features/answers/question-rich');

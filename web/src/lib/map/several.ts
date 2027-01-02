@@ -4,10 +4,11 @@
 // a session asks is never answered for several at once.
 import { type ColdRule, coldSend } from '@shared/cold-send';
 import type { HostedSession } from '@shared/types';
-import { coldWords, sendReadsContext } from '../context';
+import { coldWords } from '../context';
 import { type BoxState, boxState, canSend } from '../conversation';
 import { MAP_SEVERAL } from '../glossary-map';
 import { isArchived } from '../lifecycle';
+import { sendReadsContext } from '../sends-context';
 import type { MapNode } from './scene';
 
 /** How many are written to at once at most. */

@@ -96,8 +96,7 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   expect(first?.y ?? 999).toBeLessThanOrEqual(80);
   expect(Math.round(first?.height ?? 0)).toBe(56);
   const list = await page
-    .locator('[data-list-detail="beside"] [data-slot="resizable-panel"]')
-    .first()
+    .locator('[data-list-detail="beside"] [data-slot="list-panel"]')
     .boundingBox();
   expect(Math.round(list?.width ?? 0)).toBe(440);
   await expect(detail(page)).toContainText('A note about the search');

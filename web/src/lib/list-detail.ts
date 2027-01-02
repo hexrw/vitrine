@@ -32,3 +32,24 @@ export function listDetailWidth(stored: string | null): number {
   if (!stored || !Number.isFinite(n) || n <= 0) return LIST_DETAIL.width;
   return Math.round(Math.min(LIST_DETAIL.max, Math.max(LIST_DETAIL.min, n)));
 }
+
+/** Where a drag to `px` leaves the list in a frame `frame` px wide: the detail keeps its least. */
+export function listDragged(px: number, frame: number): number {
+  const most = Math.min(LIST_DETAIL.max, frame - LIST_DETAIL.detail - 1);
+  return Math.round(Math.max(LIST_DETAIL.min, Math.min(most, px)));
+}
+
+/** The list's width after a key on the line beside it, as the column's own line takes them. */
+export function listDetailKey(
+  key: string,
+  shift: boolean,
+  width: number,
+  frame: number,
+): number | null {
+  const step = shift ? 64 : 16;
+  if (key === 'ArrowLeft') return listDragged(width - step, frame);
+  if (key === 'ArrowRight') return listDragged(width + step, frame);
+  if (key === 'Home') return listDragged(LIST_DETAIL.min, frame);
+  if (key === 'End') return listDragged(LIST_DETAIL.max, frame);
+  return null;
+}

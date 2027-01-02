@@ -2,15 +2,85 @@
 // two views, and of any page that is a list with details. The width is the person's to drag and is
 // kept in this browser. Where the frame is too narrow for both, one shows at a time, or, with
 // `under`, the list alone, which then draws the detail under its own line. It loads with the pages
-// that use it, never with the shell.
-import { type ReactNode, useLayoutEffect, useState } from 'react';
-import { usePanelRef } from 'react-resizable-panels';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+// that use it, never with the shell. The line drags as the column's own does (app-sidebar.tsx).
+import { type PointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { useRootScale } from '@/hooks/use-root-scale';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { COLUMN } from '@/lib/glossary';
-import { type DetailPlace, detailPlace, LIST_DETAIL, listDetailWidth } from '@/lib/list-detail';
+import {
+  type DetailPlace,
+  detailPlace,
+  LIST_DETAIL,
+  listDetailKey,
+  listDetailWidth,
+  listDragged,
+} from '@/lib/list-detail';
+
+/** The line between them: drags the list's width, kept once let go; a double click resets it. */
+function ListDivider({
+  width,
+  frame,
+  onDrag,
+  onWidth,
+}: {
+  width: number;
+  /** The frame's width now, in px. */
+  frame: () => number;
+  /** The width while it is dragged. */
+  onDrag: (px: number) => void;
+  /** The width it is left at; null for its own. */
+  onWidth: (px: number | null) => void;
+}): ReactNode {
+  const drag = useRef<{ x: number; from: number; px: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const end = () => {
+    const d = drag.current;
+    drag.current = null;
+    setDragging(false);
+    if (d && d.px !== d.from) onWidth(d.px);
+  };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a focusable separator that drags (no <hr>)
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={COLUMN.resizeList}
+      aria-valuenow={width}
+      aria-valuemin={LIST_DETAIL.min}
+      aria-valuemax={LIST_DETAIL.max}
+      title={COLUMN.resizeHint}
+      tabIndex={0}
+      data-slot="list-divider"
+      data-dragging={dragging ? '' : undefined}
+      onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        // From the width on screen: a narrow frame shows less than what was kept.
+        const from = listDragged(width, frame());
+        drag.current = { x: event.clientX, from, px: from };
+        setDragging(true);
+      }}
+      onPointerMove={(event) => {
+        const d = drag.current;
+        if (!d) return;
+        d.px = listDragged(d.from + event.clientX - d.x, frame());
+        onDrag(d.px);
+      }}
+      onPointerUp={end}
+      onLostPointerCapture={end}
+      onDoubleClick={() => onWidth(null)}
+      onKeyDown={(event) => {
+        const next = listDetailKey(event.key, event.shiftKey, width, frame());
+        if (next === null) return;
+        event.preventDefault();
+        onWidth(next);
+      }}
+      className="relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-border after:absolute after:inset-y-0 after:left-1/2 after:w-3 after:-translate-x-1/2 hover:bg-input data-dragging:bg-ring"
+    />
+  );
+}
 
 export function ListDetail({
   list,
@@ -36,8 +106,8 @@ export function ListDetail({
   const [place, setPlace] = useState<DetailPlace | null>(null);
   const phone = usePhoneLayout();
   const scale = useRootScale();
-  const panel = usePanelRef();
-  const [width] = useState(() => listDetailWidth(readStored(keep)));
+  const [width, setWidth] = useState(() => listDetailWidth(readStored(keep)));
+  const listBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!box) return;
     const measure = () =>
@@ -51,43 +121,33 @@ export function ListDetail({
   return (
     <div ref={setBox} data-list-detail={place} className="flex min-h-0 min-w-0 flex-1">
       {place === 'beside' && (
-        <ResizablePanelGroup
-          orientation="horizontal"
-          className="min-h-0"
-          onLayoutChanged={(_, meta) => {
-            const px = panel.current?.getSize().inPixels;
-            if (meta.isUserInteraction && px) writeStored(keep, String(Math.round(px)));
-          }}
-        >
-          <ResizablePanel
-            id="list"
-            panelRef={panel}
-            defaultSize={`${width}px`}
-            minSize={`${LIST_DETAIL.min}px`}
-            maxSize={`${LIST_DETAIL.max}px`}
-            groupResizeBehavior="preserve-pixel-size"
-            className="flex h-full min-h-0"
+        <>
+          <div
+            ref={listBox}
+            data-slot="list-panel"
+            style={{ width: `${width}px`, maxWidth: `calc(100% - ${LIST_DETAIL.detail + 1}px)` }}
+            className="flex h-full min-h-0 shrink-0 overflow-auto"
           >
             {drawn}
-          </ResizablePanel>
-          <ResizableHandle
-            aria-label={COLUMN.resizeList}
-            title={COLUMN.resizeHint}
-            disableDoubleClick
-            onDoubleClick={() => {
-              writeStored(keep, '');
-              panel.current?.resize(`${LIST_DETAIL.width}px`);
+          </div>
+          <ListDivider
+            width={width}
+            frame={() => box?.clientWidth ?? 0}
+            onDrag={(px) => {
+              if (listBox.current) listBox.current.style.width = `${px}px`;
             }}
-            className="after:w-3 focus-visible:ring-2 focus-visible:ring-offset-0 data-[separator=active]:bg-ring data-[separator=hover]:bg-input"
+            onWidth={(px) => {
+              setWidth(px ?? LIST_DETAIL.width);
+              writeStored(keep, px === null ? '' : String(px));
+            }}
           />
-          <ResizablePanel
-            id="detail"
-            minSize={`${LIST_DETAIL.detail}px`}
-            className="flex h-full min-h-0"
+          <div
+            data-slot="detail-panel"
+            className="flex h-full min-h-0 min-w-0 flex-1 overflow-auto"
           >
             {detail}
-          </ResizablePanel>
-        </ResizablePanelGroup>
+          </div>
+        </>
       )}
       {/* The list stays mounted while its detail has the place, so Back finds it as it was. */}
       {place && place !== 'beside' && (

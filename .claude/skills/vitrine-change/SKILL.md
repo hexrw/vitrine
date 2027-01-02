@@ -55,7 +55,7 @@ One test file per command, one after another, with `scripts/pinned-bun test <fil
    - an assignment through a generic key (`obj[key] = value` with `key: K`);
    - web: unused imports, locals or parameters; a type imported without `import type`; DOM types in `web/src/lib/` or its tests;
    - e2e specs run in Node and their page callbacks in the browser (`tests/e2e/tsconfig.json`).
-3. After a web change: build and measure the first load (`CLAUDE.md`); it stays under 200 kB.
+3. After a web change: build, and read what each page weighs, which the build prints (`CLAUDE.md`); each stays under its limit.
 4. Labels come from the glossary; no native form controls; nothing from a real data folder in the diff.
 5. A UI change offers each action where a person looks for it (the row's menu and its "more" button, a visible button for a main action, the palette, a key), one function and one name behind all of them: the checklist in `docs/web.md`, "Where an action lives".
 6. Only what someone else could reuse (`CLAUDE.md`): no notice, branch or default for one machine's setup, and invented names in examples and test data, never a real person, host, project or ticket.
