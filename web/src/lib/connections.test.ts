@@ -2,9 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import type { TicketSourceSettings, TicketSourceState } from '@shared/types';
 import {
   afterConnect,
+  projectChoices,
   removeQuestion,
   savedHost,
   sourceLine,
+  sourcesThere,
   toDelete,
   tokenPage,
   whereFrom,
@@ -66,6 +68,60 @@ describe('the line under each ticket source', () => {
     expect(sourceLine(state({ source: 'jira', set: true }), { ...AUTO, jira: false })).toBe(
       'Off: not searching Jira.',
     );
+  });
+
+  test('GitLab, by its own setting', () => {
+    const gitlab = state({ source: 'gitlab', on: true, label: 'example/shop on GitLab' });
+    expect(sourceLine(gitlab, AUTO)).toBe('Automatic: searching example/shop on GitLab');
+    expect(sourceLine(gitlab, { ...AUTO, gitlab: false })).toBe('Off: not searching GitLab.');
+  });
+});
+
+test('where the repository is on GitLab, GitHub is not spoken of', () => {
+  const [github, jira, gitlab] = (['github', 'jira', 'gitlab'] as const).map((source) =>
+    state({ source }),
+  );
+  const names = (...sources: (TicketSourceState | undefined)[]) =>
+    sourcesThere(sources.flatMap((s) => s ?? [])).map((s) => s.source);
+  expect(names(github, jira)).toEqual(['github', 'jira']);
+  expect(names(github, jira, gitlab)).toEqual(['jira', 'gitlab']);
+});
+
+describe('the GitHub Project of a project', () => {
+  const ref = (number: number, title: string) => ({
+    owner: 'example',
+    number,
+    title,
+    url: `https://github.com/orgs/example/projects/${number}`,
+  });
+  test('Automatic, Issues only, those linked to the repository, and another by its address', () => {
+    expect(projectChoices(null, [ref(4, 'Delivery'), ref(7, 'Platform')])).toEqual([
+      { value: 'auto', label: 'Automatic' },
+      { value: 'issues', label: 'Issues only' },
+      { value: 'example/4', label: 'Delivery (example/4)' },
+      { value: 'example/7', label: 'Platform (example/7)' },
+      { value: 'address', label: 'Another, by its address' },
+    ]);
+  });
+  test('the one set is a choice though it is not linked, and is listed once', () => {
+    expect(projectChoices('example/9', []).map((c) => c.value)).toEqual([
+      'auto',
+      'issues',
+      'example/9',
+      'address',
+    ]);
+    expect(projectChoices('example/4', [ref(4, 'Delivery')]).map((c) => c.label)).toEqual([
+      'Automatic',
+      'Issues only',
+      'Delivery (example/4)',
+      'Another, by its address',
+    ]);
+    // GitHub's names know no capitals: the one set by its address is the one linked.
+    expect(projectChoices('Example/4', [ref(4, 'Delivery')])[2]).toEqual({
+      value: 'Example/4',
+      label: 'Delivery (example/4)',
+    });
+    expect(projectChoices('issues', [])).toHaveLength(3);
   });
 });
 

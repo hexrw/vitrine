@@ -6,16 +6,29 @@ export const TICKET_SOURCES = {
   /** The project page's section, and the link to it from the Ticket field. */
   title: 'Ticket sources',
   about:
-    'Where New session’s Ticket field searches for this project, besides the tickets its sessions named.',
+    'Where New session’s Ticket field searches for this project, besides the tickets its sessions named, and what its tickets board shows.',
   github: 'GitHub',
+  gitlab: 'GitLab',
   jira: 'Jira',
   githubAbout: 'Issues and pull requests of the repository.',
+  gitlabAbout: 'Issues of the repository.',
   jiraAbout: 'Issues of a Jira project, or of a JQL filter.',
   /** The three choices of each source. */
   automatic: 'Automatic',
   on: 'On',
   off: 'Off',
   site: 'Site',
+  /** GitHub's own boards: which one gives the tickets board its columns. */
+  githubProject: 'GitHub Project',
+  githubProjectAbout:
+    'The tickets board takes its columns from the Project’s Status. Automatic takes the one linked to the repository, when there is one alone.',
+  githubProjectUnread:
+    'Those linked to the repository are listed here once the tickets board has read them.',
+  issuesOnly: 'Issues only',
+  projectOption: (title: string, name: string) => `${title} (${name})`,
+  byAddress: 'Another, by its address',
+  projectAddress: 'Address of the GitHub Project',
+  projectAddressHint: 'https://github.com/orgs/example/projects/4',
   projectKey: 'Project key',
   projectKeyHint: (suggested: string | null) =>
     suggested ? `${suggested}, from the keys its sessions named` : 'PRJ',
@@ -31,6 +44,7 @@ export const TICKET_SOURCES = {
   searchesNothing: 'The Ticket field lists only the tickets its sessions named.',
   connectJira: 'Connect a Jira site',
   connectGitHub: 'Connect GitHub',
+  connectGitLab: 'Connect GitLab',
   unreadable: 'The ticket sources could not be read',
   /** The line under each source, from what the server answered for the settings as saved. */
   searching: (mode: string, label: string, account: string | null) =>
@@ -45,7 +59,7 @@ export const TICKET_SOURCES = {
   how: [
     'A Jira site is connected once, in Settings, Connections: its address, your account’s email and an API token. A GitHub login is set up there too, or comes from gh.',
     'Each project then picks which site and project key to search, or a JQL filter.',
-    'Left on Automatic, GitHub is searched when the project’s repository is on GitHub, and Jira when a site is connected and the keys of the project’s tickets suggest a project key.',
+    'Left on Automatic, GitHub or GitLab is searched when the project’s repository is there, and Jira when a site is connected and the keys of the project’s tickets suggest a project key.',
     'New session’s Ticket field then searches these sources as you type, besides the tickets the project’s sessions named.',
   ],
 } as const;
@@ -104,7 +118,7 @@ export const CONNECTIONS = {
   /** Where each provider's token is made, and what it must be allowed to read. */
   tokenAbout: {
     github:
-      'Make a fine-grained token with read access to the repositories’ issues, pull requests and metadata (a classic token: repo). Leave Host empty for github.com.',
+      'Make a fine-grained token with read access to the repositories’ issues, pull requests and metadata, and to the organization’s Projects for their columns (a classic token: repo and read:project). Leave Host empty for github.com.',
     gitlab: 'Make a personal access token with the read_api scope.',
     jira: 'Make an API token for your Atlassian account: it reads what that account can read.',
   },

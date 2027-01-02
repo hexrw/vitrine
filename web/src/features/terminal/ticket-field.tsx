@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ticketSearchQuery } from '@/api/hosted';
 import { CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { Spinner } from '@/components/ui/spinner';
+import { sourcesThere } from '@/lib/connections';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { TICKET_SOURCES } from '@/lib/glossary-tickets';
 import { type TicketGroup, ticketGroups } from '@/lib/new-session';
@@ -37,8 +38,6 @@ const GROUP_HEADING: Record<Exclude<TicketGroup, null>, string> = {
   unknown: TERMINAL.unknownTickets,
   done: TERMINAL.doneTickets,
 };
-
-const SOURCE_NAME = { github: TICKET_SOURCES.github, jira: TICKET_SOURCES.jira } as const;
 
 const sameKey = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
 
@@ -214,7 +213,7 @@ export function TicketField({
         ) : null
       }
       placeholder={TERMINAL.noTicket}
-      search={TERMINAL.findTicketIn(searched.map((s) => SOURCE_NAME[s.source]))}
+      search={TERMINAL.findTicketIn(searched.map((s) => TICKET_SOURCES[s.source]))}
       selected={selected}
       first={first}
       wide
@@ -228,7 +227,7 @@ export function TicketField({
       footer={
         <SourcesLine
           statuses={statuses}
-          off={projectId ? sources.filter((s) => !s.on && s.problem) : []}
+          off={projectId ? sourcesThere(sources).filter((s) => !s.on && s.problem) : []}
           projectId={projectId}
         />
       }

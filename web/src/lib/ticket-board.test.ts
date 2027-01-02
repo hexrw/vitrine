@@ -19,12 +19,16 @@ import {
   columnsOf,
   countParts,
   cutWords,
+  factOf,
   filterTickets,
   headingShown,
+  markWords,
+  needLine,
   nextReadIn,
   opensElsewhere,
   openTickets,
   problemWords,
+  projectFacts,
   READ_EVERY_MS,
   SHOWN,
   shownOf,
@@ -35,7 +39,7 @@ import {
   waitingIn,
   waitsWords,
 } from './ticket-board';
-import { ticketMenu } from './ticket-menu';
+import { mainAction, ticketMenu, ticketName } from './ticket-menu';
 
 const worked = (stage: TicketBoardColumn['stage']): TicketBoardColumn => ({
   id: stage === 'gone' ? 'gone' : `worked:${stage}`,
@@ -65,6 +69,27 @@ const jira: TicketBoardSource = {
   readAt: 1,
   problem: null,
   cut: null,
+};
+
+/** GitHub read through a GitHub Project: its Status gives the columns. */
+const delivery: TicketBoardSource = {
+  ...github,
+  columnsFrom: 'own',
+  columns: [
+    { id: 'own:', name: null, stage: 'todo' },
+    own('Backlog', 'todo'),
+    own('Building', 'work'),
+    own('Shipped', 'done'),
+  ],
+  project: {
+    owner: 'example',
+    number: 4,
+    title: 'Delivery',
+    url: 'https://github.com/orgs/example/projects/4',
+  },
+  elsewhere: 0,
+  outside: 0,
+  need: null,
 };
 
 const ticket = (key: string, over: Partial<BoardTicket> = {}): BoardTicket => ({
@@ -128,6 +153,19 @@ describe('the columns of a source', () => {
   test('a ticket in a column the source did not name is shown under that name, never dropped', () => {
     const odd = board([ticket('SHOP-1', { source: 'jira', column: 'own:Blocked' })]);
     expect(columnsOf(odd, jira, '').at(-1)).toMatchObject({ label: 'Blocked', stage: 'todo' });
+  });
+
+  test('a GitHub Project’s are its Status, after the tickets that have none', () => {
+    const all = board([
+      ticket('#31', { column: 'own:' }),
+      ticket('#30', { column: 'own:Backlog' }),
+    ]);
+    expect(columnsOf(all, delivery, '').map((c) => [c.label, c.tickets.length])).toEqual([
+      ['No status', 1],
+      ['Backlog', 1],
+      ['Building', 0],
+      ['Shipped', 0],
+    ]);
   });
 });
 
@@ -294,8 +332,67 @@ describe('the lines', () => {
   });
 
   test('a cut answer says how many of how many, when the tracker counts', () => {
-    expect(cutWords({ limit: 300, total: 812 })).toBe('The newest 300 of 812.');
-    expect(cutWords({ limit: 300, total: null })).toBe('The newest 300.');
+    expect(cutWords({ cut: { limit: 300, total: 812 } })).toBe('The newest 300 of 812.');
+    expect(cutWords({ cut: { limit: 300, total: null } })).toBe('The newest 300.');
+    expect(cutWords({ cut: null })).toBeNull();
+  });
+
+  test('a GitHub Project cut short: the first of its own order, not the newest', () => {
+    const cut = { limit: 1000, total: 1400 };
+    expect(cutWords({ ...delivery, cut })).toBe('The first 1,000 of 1,400.');
+  });
+
+  test('a GitHub Project says what is not here: of other repositories, and issues it lacks', () => {
+    expect(projectFacts(github)).toEqual([]);
+    expect(projectFacts(delivery)).toEqual([]);
+    expect(projectFacts({ ...delivery, elsewhere: 14, outside: 3 })).toEqual([
+      '14 more belong to other repositories',
+      '3 open issues are not in it',
+    ]);
+    expect(projectFacts({ ...delivery, elsewhere: 1, outside: 1 })).toEqual([
+      '1 more belongs to another repository',
+      '1 open issue is not in it',
+    ]);
+  });
+
+  test('what is missing for a GitHub Project’s columns: one line, with the command where one helps', () => {
+    expect(
+      needLine({ ...github, need: { kind: 'right', command: 'gh auth refresh -s read:project' } }),
+    ).toEqual({
+      before: 'GitHub Projects cannot be read yet. To allow it, run',
+      command: 'gh auth refresh -s read:project',
+      after: 'in a terminal, or choose Issues only in',
+    });
+    expect(needLine({ ...github, need: { kind: 'token' } })).toEqual({
+      before:
+        'GitHub Projects cannot be read with this token. Give it the right to read them (read:project), or choose Issues only in',
+      command: null,
+      after: '',
+    });
+    expect(needLine({ ...github, need: { kind: 'choose', count: 3 } })?.before).toBe(
+      '3 GitHub Projects are linked to the repository. To see the columns of one, choose it in',
+    );
+    expect(needLine(github)).toBeNull();
+    expect(needLine(delivery)).toBeNull();
+    // A newer server may miss something this page has no words for.
+    expect(
+      needLine({ need: { kind: 'later' } as unknown as TicketBoardSource['need'] }),
+    ).toBeNull();
+  });
+
+  test('a card’s marks in words; one this page does not know says nothing', () => {
+    expect(markWords(['archived'])).toBe('Archived in the Project');
+    expect(markWords(['closed-not-done', 'quiet'])).toBe('Issue closed. Quiet for 3 days');
+    expect(markWords(['later' as BoardTicket['marks'][number]])).toBe('');
+  });
+
+  test('a card’s fact: its first label, else its kind where that says something', () => {
+    expect(factOf(ticket('#1', { labels: ['bug', 'web'] }))).toBe('bug');
+    expect(factOf(ticket('#1'))).toBeNull();
+    expect(factOf(ticket('SHOP-1', { source: 'jira', kind: 'Story' }))).toBe('Story');
+    expect(factOf(ticket('#2', { kind: 'Pull request', labels: ['bug'] }))).toBe('Pull request');
+    expect(factOf(ticket('Draft', { kind: 'Draft issue' }))).toBeNull();
+    expect(factOf(ticket('#3', { source: 'gitlab', kind: 'Incident' }))).toBe('Incident');
   });
 
   test('a failed source says why in one line, and from when its tickets are', () => {
@@ -339,6 +436,7 @@ describe('which source shows', () => {
     // `?q=12`: the router reads a number.
     expect(parseTicketsSearch({ source: 'linear', view: 'columns', q: 12 })).toEqual({ q: '12' });
     expect(parseTicketsSearch({ q: '  ' })).toEqual({});
+    expect(parseTicketsSearch({ source: 'gitlab' })).toEqual({ source: 'gitlab' });
   });
 });
 
@@ -436,5 +534,20 @@ describe('a ticket’s menu', () => {
       'start',
       'copyKey',
     ]);
+  });
+  test('a draft of a GitHub Project has no number: it opens there, and nothing starts from it', () => {
+    const draft = ticket('Draft', {
+      kind: 'Draft issue',
+      title: 'Ask for the new logo',
+      url: 'https://github.com/orgs/example/projects/4',
+    });
+    expect(ticketMenu(draft).map((e) => [e.id, e.label])).toEqual([['tracker', 'Open in GitHub']]);
+    expect(mainAction(draft)).toBeNull();
+    expect(ticketName(draft)).toBe('Ask for the new logo');
+    expect(ticketName(ticket('#31'))).toBe('#31');
+    expect(mainAction(ticket('#31'))).toBe('start');
+  });
+  test('GitLab’s open at GitLab', () => {
+    expect(ticketMenu(ticket('#31', { source: 'gitlab' }))[0]?.label).toBe('Open in GitLab');
   });
 });

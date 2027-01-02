@@ -18,8 +18,30 @@ export const TICKET_BOARD = {
     done: 'Done',
     gone: 'Not on the board any more',
   } satisfies Record<TicketStage, string>,
+  /** The first column of a GitHub Project, for the tickets without one. */
+  noStatus: 'No status',
   /** Under the controls, where the tracker has only open and closed. */
   workedOut: 'Worked out from sessions and pull requests',
+  /** Under the controls, before the name of the GitHub Project whose Status the columns are. */
+  fromProject: 'From the GitHub Project',
+  /** What that Project holds and the board does not, and the other way round. */
+  elsewhere: (n: number) =>
+    n === 1
+      ? '1 more belongs to another repository'
+      : `${count(n)} more belong to other repositories`,
+  outsideProject: (n: number) =>
+    n === 1 ? '1 open issue is not in it' : `${count(n)} open issues are not in it`,
+  /** What is missing for a GitHub Project's columns; the link to Ticket sources ends each. */
+  needRight: {
+    before: 'GitHub Projects cannot be read yet. To allow it, run',
+    after: 'in a terminal, or choose Issues only in',
+  },
+  needToken:
+    'GitHub Projects cannot be read with this token. Give it the right to read them (read:project), or choose Issues only in',
+  needChoice: (n: number) =>
+    `${count(n)} GitHub Projects are linked to the repository. To see the columns of one, choose it in`,
+  /** What the button beside that command copies. */
+  theCommand: 'the command',
 
   // The line on the project's page.
   all: 'All tickets',
@@ -58,6 +80,8 @@ export const TICKET_BOARD = {
     'closed-pull-open': 'Closed, pull request open',
     'merged-ticket-open': 'Merged, ticket open',
     quiet: 'Quiet for 3 days',
+    'closed-not-done': 'Issue closed',
+    archived: 'Archived in the Project',
   } satisfies Record<TicketMark, string>,
 
   // What a ticket offers (lib/ticket-menu.ts).
@@ -80,12 +104,16 @@ export const TICKET_BOARD = {
     total === null
       ? `The newest ${count(limit)}.`
       : `The newest ${count(limit)} of ${count(total)}.`,
+  /** Of a GitHub Project, which has an order of its own. */
+  cutFirst: (limit: number, total: number | null) =>
+    total === null ? `The first ${count(limit)}.` : `The first ${count(limit)} of ${count(total)}.`,
   /** Before the link to Ticket sources. */
   narrowIn: 'Narrow it in',
 
   // Nothing to show.
   noSource: 'No tickets are read for this project',
   none: (where: string) => `No ticket in ${where}.`,
+  noneInProject: (title: string) => `No ticket of this repository in ${title}.`,
   noMatch: (words: string) => `No ticket has “${words}”.`,
   loading: 'Loading the tickets',
   /** In the page's place on a paired device, which the server refuses the board. */

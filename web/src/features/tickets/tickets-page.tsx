@@ -2,7 +2,12 @@
 // a time, in its own statuses or in those worked out from sessions and pull requests, as columns or as
 // a list. Nothing is moved here and nothing starts by itself: a ticket leads to its page, to its
 // session, or to New session filled in.
-import type { BoardTicket, TicketBoardResponse, TicketBoardSource } from '@shared/types';
+import type {
+  BoardTicket,
+  GitHubProjectRef,
+  TicketBoardResponse,
+  TicketBoardSource,
+} from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
@@ -27,7 +32,8 @@ import {
 import { ApiError } from '@/api/client';
 import { ticketBoardQuery } from '@/api/ticket-board';
 import { BACK_LOOK, BackFace } from '@/components/bar-back';
-import { EmptyLine, EmptyState } from '@/components/empty-state';
+import { CopyButton } from '@/components/copy-button';
+import { EmptyLine, EmptyState, Phrase } from '@/components/empty-state';
 import { PageFrame } from '@/components/page-frame';
 import { MenuEntries, RowMenu, useRowMenu } from '@/components/row-menu';
 import { SkipTarget } from '@/components/skip-links';
@@ -47,6 +53,7 @@ import { useNow } from '@/hooks/use-now';
 import { useRootScale } from '@/hooks/use-root-scale';
 import { useWidth } from '@/hooks/use-scroll-margin';
 import { CARD_SIZE } from '@/lib/app';
+import { isHttpUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
 import { LAYOUT_LABEL, PROJECTS } from '@/lib/glossary';
 import { ERRORS } from '@/lib/glossary-errors';
@@ -62,18 +69,19 @@ import {
   cardColumns,
   columnsOf,
   cutWords,
+  needLine,
   opensElsewhere,
   openTickets,
   problemWords,
+  projectFacts,
   shownOf,
   sourceShown,
   stepTicket,
   ticketModes,
   viewShown,
 } from '@/lib/ticket-board';
-import { type TicketAction, ticketMenu, ticketPlace } from '@/lib/ticket-menu';
+import { isDraft, type TicketAction, ticketMenu, ticketName, ticketPlace } from '@/lib/ticket-menu';
 import { cn } from '@/lib/utils';
-import { ticketName } from './ticket-card';
 import { TicketColumns, useColumnState } from './ticket-columns';
 import { type Reading, useReading } from './use-reading';
 
@@ -132,6 +140,50 @@ const Problem = ({ children }: { children: ReactNode }): ReactNode => (
   </p>
 );
 
+/** The GitHub Project the columns are from, and the way to it. */
+const FromProject = ({ project }: { project: GitHubProjectRef }): ReactNode => (
+  <span className="min-w-0 [overflow-wrap:anywhere]">
+    {TICKET_BOARD.fromProject}{' '}
+    {isHttpUrl(project.url) ? (
+      <a
+        href={project.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-touch=""
+        className="text-link underline-offset-2 hover:underline"
+      >
+        {project.title}
+        <span className="sr-only"> ({TICKET_BOARD.outside(TICKET_SOURCES.github)})</span>
+      </a>
+    ) : (
+      project.title
+    )}
+  </span>
+);
+
+/** What is missing for the columns of a GitHub Project, and what to do about it. */
+function Need({ source, project }: { source: TicketBoardSource; project: string }): ReactNode {
+  const need = needLine(source);
+  if (!need) return null;
+  return (
+    <p data-ticket-need="" className="px-1 text-muted-foreground text-xs leading-6">
+      {need.before}{' '}
+      {need.command && (
+        <>
+          <Phrase>{need.command}</Phrase>
+          <CopyButton
+            text={need.command}
+            what={TICKET_BOARD.theCommand}
+            className="size-6 align-middle"
+          />{' '}
+        </>
+      )}
+      {need.after && `${need.after} `}
+      <SourcesLink project={project}>{TICKET_SOURCES.title}</SourcesLink>.
+    </p>
+  );
+}
+
 /** How the reading of the source went: when, what its columns are, what was left out, what failed. */
 function Facts({
   source,
@@ -145,6 +197,7 @@ function Facts({
   now: number;
 }): ReactNode {
   const problem = problemWords(source, now);
+  const cut = cutWords(source);
   return (
     <div className="mb-4 grid gap-1.5">
       <p className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-muted-foreground text-xs">
@@ -159,13 +212,25 @@ function Facts({
           </span>
         )}
         {source.columnsFrom === 'worked' && <span>{TICKET_BOARD.workedOut}</span>}
-        {source.cut && (
+        {source.project && <FromProject project={source.project} />}
+        {projectFacts(source).map((fact) => (
+          <span key={fact}>{fact}</span>
+        ))}
+        {cut && (
           <span>
-            {cutWords(source.cut)} {TICKET_BOARD.narrowIn}{' '}
-            <SourcesLink project={project}>{TICKET_SOURCES.title}</SourcesLink>.
+            {cut}
+            {/* What a GitHub Project holds is narrowed there, by its archive. */}
+            {!source.project && (
+              <>
+                {' '}
+                {TICKET_BOARD.narrowIn}{' '}
+                <SourcesLink project={project}>{TICKET_SOURCES.title}</SourcesLink>.
+              </>
+            )}
           </span>
         )}
       </p>
+      <Need source={source} project={project} />
       <div role="status" className="grid gap-1 empty:hidden">
         {failed && <Problem>{TICKET_BOARD.notAsked(failed.why)}</Problem>}
         {problem && <Problem>{problem}</Problem>}
@@ -312,7 +377,7 @@ function Board({
     },
     'tickets.start': () => {
       const ticket = ticketOf(ticketInFocus());
-      if (!ticket) return false;
+      if (!ticket || isDraft(ticket)) return false;
       start(ticket, linkOf(ticket.ref));
     },
     'tickets.filter': () => {
@@ -363,7 +428,8 @@ function Board({
             className={SEGMENTED}
             value={source.source}
             onValueChange={(value) => {
-              if (value === 'github' || value === 'jira') onSearch({ source: value });
+              const chosen = data.sources.find((s) => s.source === value);
+              if (chosen) onSearch({ source: chosen.source });
             }}
           >
             {data.sources.map((s) => (
@@ -399,7 +465,9 @@ function Board({
         // A source that could not be read has said so already, over this.
         !neverRead && (
           <EmptyLine icon={Ticket}>
-            {TICKET_BOARD.none(source.label ?? TICKET_SOURCES[source.source])}
+            {source.project
+              ? TICKET_BOARD.noneInProject(source.project.title)
+              : TICKET_BOARD.none(source.label ?? TICKET_SOURCES[source.source])}
           </EmptyLine>
         )
       ) : count === 0 ? (
