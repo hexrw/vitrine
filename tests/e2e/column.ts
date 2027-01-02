@@ -1,6 +1,6 @@
 // The app's column for the specs that go through it: its landmark, a page chosen from the rail or
-// from its More menu, which takes the pages the rail has no room for, More's other entries, and the
-// Sessions list's View menu.
+// from its More menu, which takes the pages the rail has no room for, More's other entries, the
+// switch between the simple view and Advanced mode, and the Sessions list's View menu.
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export const column = (page: Page) =>
@@ -14,7 +14,14 @@ async function openMore(page: Page): Promise<Locator> {
   return list;
 }
 
-/** An entry of More that is no page: the shortcuts, the heavy slot, the Advanced mode switch. */
+/** The switch between the simple view and Advanced mode, on the rail under its pages. */
+export const modeSwitch = (page: Page): Locator =>
+  column(page).getByRole('button', { name: 'Advanced mode', exact: true });
+
+/**
+ * An entry of More that is no page: the shortcuts, the heavy slot and, only while the rail is too
+ * short for it, the Advanced mode switch.
+ */
 export const moreEntry = async (page: Page, id: 'shortcuts' | 'slot' | 'mode'): Promise<Locator> =>
   (await openMore(page)).locator(`[data-more="${id}"]`);
 

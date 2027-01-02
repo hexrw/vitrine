@@ -58,19 +58,42 @@ export interface RailSize {
 }
 
 /**
- * Which of the other pages fit under the main ones in `height` px; More takes the rest, from the
- * bottom up. Nothing measured yet (0): all of them.
+ * What `height` px have room for beside the main pages: the other pages, of which More takes the
+ * rest from the bottom up, and under them the switch between the modes (`mode`: this device has
+ * one), as tall as a main page. The switch gives way last: no other page shows where it has no
+ * room. Not measured yet (null): all of them.
  */
 export function railFit<T>(
   others: readonly T[],
   mains: number,
-  height: number,
+  height: number | null,
   size: RailSize,
-): { shown: T[]; more: T[] } {
-  if (height <= 0) return { shown: [...others], more: [] };
-  const left = height - mains * (size.main + size.gap);
-  const fit = Math.max(0, Math.floor((left + size.gap) / (size.other + size.gap)));
-  return { shown: others.slice(0, fit), more: others.slice(fit) };
+  mode = false,
+): { shown: T[]; more: T[]; mode: boolean } {
+  if (height === null) return { shown: [...others], more: [], mode };
+  // What is left under so many places of a main page's height, with a gap for the next one.
+  const under = (places: number) => height + size.gap - places * (size.main + size.gap);
+  if (mode && under(mains + 1) < 0) return { shown: [], more: [...others], mode: false };
+  const left = under(mode ? mains + 1 : mains);
+  const fit = Math.max(0, Math.floor(left / (size.other + size.gap)));
+  return { shown: others.slice(0, fit), more: others.slice(fit), mode };
+}
+
+/**
+ * Where the switch between the simple view and Advanced mode stands: on the rail; in More while the
+ * rail is too short for it (`fits`: railFit's `mode`); and in the Sessions dropdown too while the
+ * window is so narrow that the rail is a drawer. A phone is always simple and has it nowhere.
+ */
+export function modePlaces(s: { phone: boolean; narrow: boolean; fits: boolean }): {
+  rail: boolean;
+  more: boolean;
+  switcher: boolean;
+} {
+  return {
+    rail: !s.phone && s.fits,
+    more: !s.phone && !s.fits,
+    switcher: !s.phone && s.narrow,
+  };
 }
 
 /**

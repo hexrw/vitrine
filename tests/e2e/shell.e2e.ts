@@ -8,7 +8,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { undoneAfterEachTest } from './after-test.ts';
-import { choosePage, column, openListView } from './column.ts';
+import { choosePage, column, modeSwitch, openListView } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 
@@ -293,11 +293,12 @@ test('the rail: the main pages with their word, the others as icons, More for wh
   await page.keyboard.press(`${mod}+b`);
   await expect(list(page)).toBeHidden();
   expect(await places()).toEqual(before);
-  // A low window: the last ones go in More, none is lost.
+  // A low window: the last ones go in More, none is lost, and the mode's switch stays.
   await page.setViewportSize({ width: 1440, height: 560 });
   await expect.poll(async () => (await names()).length).toBeLessThan(all.length);
   const kept = await names();
   expect(all.slice(0, kept.length)).toEqual(kept);
+  await expect(modeSwitch(page)).toBeInViewport({ ratio: 1 });
   await column(page).getByRole('button', { name: 'More pages', exact: true }).click();
   const more = page.getByRole('list', { name: 'More pages' });
   await expect(more.getByRole('link')).toHaveCount(all.length - kept.length + 4);

@@ -8,6 +8,7 @@ import {
   clampColumn,
   columnWidth,
   listView,
+  modePlaces,
   nextTheme,
   RAIL_WIDTH,
   railFit,
@@ -66,7 +67,7 @@ describe('the rail’s pages', () => {
 
   test('what does not fit the height goes in More from the bottom up, and none is lost', () => {
     const { main, others } = railPages(usual);
-    for (const height of [0, 100, 240, 276, 312, 400, 2000]) {
+    for (const height of [null, 0, 100, 240, 276, 312, 400, 2000]) {
       const { shown, more } = railFit(others, main.length, height, size);
       expect([...shown, ...more]).toEqual(others);
     }
@@ -75,7 +76,67 @@ describe('the rail’s pages', () => {
     expect(railFit(others, 5, 272, size).shown).toHaveLength(1);
     expect(railFit(others, 5, 308, size).shown).toHaveLength(2);
     // Before it is measured every page shows.
-    expect(railFit(others, 5, 0, size).more).toEqual([]);
+    expect(railFit(others, 5, null, size).more).toEqual([]);
+    // A rail squeezed to nothing is measured, and has room for none.
+    expect(railFit(others, 5, 0, size).shown).toEqual([]);
+  });
+});
+
+describe('the switch between the modes', () => {
+  const { main, others } = railPages(sidebarLayout(undefined, undefined).main);
+  const size = { main: 44, other: 32, gap: 4 };
+  const at = (height: number | null) => railFit(others, main.length, height, size, true);
+
+  test('on a short rail the other pages give way first, the switch last', () => {
+    // Six places of 44 px and the gaps between them: the five main pages and the switch.
+    expect(at(284)).toMatchObject({ shown: [], mode: true });
+    expect(at(319)).toMatchObject({ shown: [], mode: true });
+    // The first other page comes only where the switch keeps its place beside it.
+    expect(at(320)).toMatchObject({ shown: others.slice(0, 1), mode: true });
+    // Too short for both: the switch goes in More, and no other page takes its room.
+    expect(at(283)).toEqual({ shown: [], more: others, mode: false });
+    expect(at(0)).toEqual({ shown: [], more: others, mode: false });
+  });
+
+  test('at no height does a page stand on the rail while the switch does not', () => {
+    for (let height = 0; height <= 1200; height += 1) {
+      const fit = at(height);
+      expect([...fit.shown, ...fit.more]).toEqual(others);
+      if (fit.shown.length > 0) expect(fit.mode).toBe(true);
+    }
+  });
+
+  test('before the rail is measured it shows; where there is none it takes no room', () => {
+    expect(at(null)).toEqual({ shown: others, more: [], mode: true });
+    expect(railFit(others, 5, 272, size)).toMatchObject({ shown: others.slice(0, 1), mode: false });
+  });
+
+  test('More holds it only while the rail does not', () => {
+    expect(modePlaces({ phone: false, narrow: false, fits: true })).toEqual({
+      rail: true,
+      more: false,
+      switcher: false,
+    });
+    expect(modePlaces({ phone: false, narrow: false, fits: false })).toEqual({
+      rail: false,
+      more: true,
+      switcher: false,
+    });
+  });
+
+  test('in a narrow window, where the rail is a drawer, the Sessions dropdown has it too', () => {
+    expect(modePlaces({ phone: false, narrow: true, fits: true }).switcher).toBe(true);
+    expect(modePlaces({ phone: false, narrow: true, fits: false }).switcher).toBe(true);
+  });
+
+  test('a phone has it nowhere', () => {
+    for (const narrow of [true, false])
+      for (const fits of [true, false])
+        expect(modePlaces({ phone: true, narrow, fits })).toEqual({
+          rail: false,
+          more: false,
+          switcher: false,
+        });
   });
 });
 

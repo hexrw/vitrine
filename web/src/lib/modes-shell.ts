@@ -283,7 +283,7 @@ export function modeOf({ setting, own, phone, paired = false }: ModeInputs): Mod
 }
 
 /**
- * What a quick switch (the column's foot, the palette, the line on a hidden page) keeps: this
+ * What a quick switch (the rail's, the palette's, the line on a hidden page) keeps: this
  * browser's own choice, or none once it matches the install's setting again, so the browser goes
  * back to following the install. Settings changes the install's setting itself. A paired device
  * follows nothing: Advanced mode there is always kept as its own choice.

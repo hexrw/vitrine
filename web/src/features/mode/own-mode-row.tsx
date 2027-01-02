@@ -24,7 +24,7 @@ export const OWN_MODE_WORDS = `${MODE.ownLabel} ${MODE.ownAbout} ${MODE.phone}`;
 
 /**
  * Settings' Mode group, under the install's Advanced mode switch: a choice kept in this browser
- * alone (lib/modes.ts), which the column's foot and the palette also set. A phone says it is
+ * alone (lib/modes.ts), which the rail's switch and the palette also set. A phone says it is
  * always simple. A paired device follows no install: simple until Advanced mode is chosen here.
  */
 export function OwnModeRow({ query }: { query: string }): ReactNode {

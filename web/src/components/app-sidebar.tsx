@@ -14,7 +14,6 @@ import {
   HardDrive,
   Inbox,
   Keyboard,
-  Layers,
   LayoutGrid,
   Library,
   Lightbulb,
@@ -29,6 +28,8 @@ import {
   Settings,
   SquareTerminal,
   Sun,
+  ToggleLeft,
+  ToggleRight,
   Trash2,
   Vault,
   Weight,
@@ -67,6 +68,7 @@ import {
   COLUMN_MIN,
   type ColumnIcon,
   clampColumn,
+  modePlaces,
   nextTheme,
   railFit,
   railPages,
@@ -212,6 +214,12 @@ const RAIL_ITEM =
 /** A main page: its word under the icon, 48 by 44 px. */
 const RAIL_MAIN =
   'h-[2.75rem] w-[3rem] flex-col gap-0.5 text-[0.6875rem] leading-[0.875rem] tracking-[-0.01em]';
+/**
+ * The switch between the modes: a main page's height and its word under it, a little wider for the
+ * word. On: its knob at the other side and filled, on a light fill (the page in view's is stronger).
+ */
+const RAIL_MODE =
+  'w-[3.25rem] font-normal has-[>svg]:px-0 pointer-coarse:w-[3.25rem] aria-pressed:bg-fill aria-pressed:text-glass-ink [&_svg]:size-5 aria-pressed:[&_circle]:fill-current';
 /** Their heights, the gap between two and the one over the first, in px at the usual text size. */
 const SIZE = { main: 44, other: 32, coarse: 44, gap: 4, top: 8 };
 /** A count on an icon's corner: a fact, on the frame's own ground. */
@@ -284,12 +292,12 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
 }
 
 /**
- * How tall the rail's room for pages is, taken again as the window or the rail's foot changes; and
- * its element, once it is on the page.
+ * How tall the rail's room for pages is (null: not measured yet), taken again as the window or the
+ * rail's foot changes; and its element, once it is on the page.
  */
-function useHeight(): [(el: HTMLElement | null) => void, number, HTMLElement | null] {
+function useHeight(): [(el: HTMLElement | null) => void, number | null, HTMLElement | null] {
   const [el, setEl] = useState<HTMLElement | null>(null);
-  const [height, setHeight] = useState(0);
+  const [height, setHeight] = useState<number | null>(null);
   useLayoutEffect(() => {
     if (!el) return;
     const update = () => setHeight(el.clientHeight);
@@ -379,6 +387,32 @@ function ColumnResizer({
       onKeyDown={keys}
       className="absolute inset-y-0 -right-1 z-20 w-3 cursor-col-resize outline-none before:absolute before:top-1/2 before:left-1/2 before:h-10 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-foreground/20 before:opacity-0 before:transition-opacity hover:before:opacity-100 focus-visible:before:bg-ring focus-visible:before:opacity-100 group-data-[collapsible=icon]:hidden"
     />
+  );
+}
+
+/**
+ * The switch between the simple view and Advanced mode, for this browser: under the rail's pages and
+ * over its foot, the last of the pages' Tab stop. Its knob and its fill say which is on, its tip
+ * what each shows.
+ */
+function RailMode({ on, onTurn }: { on: boolean; onTurn: (on: boolean) => void }) {
+  const Icon = on ? ToggleRight : ToggleLeft;
+  return (
+    <div className="mt-auto flex shrink-0 justify-center pt-[0.25rem]">
+      <Tip text={on ? MODE.footOn : MODE.footOff}>
+        <Button
+          variant="ghost"
+          aria-label={ADVANCED_MODE}
+          aria-pressed={on}
+          data-mode-switch=""
+          className={cn(RAIL_ITEM, RAIL_MAIN, RAIL_MODE)}
+          onClick={() => onTurn(!on)}
+        >
+          <Icon aria-hidden="true" />
+          <span>{MODE.word}</span>
+        </Button>
+      </Tip>
+    </div>
   );
 }
 
@@ -485,11 +519,12 @@ function More({
 
 /**
  * The app's column. The rail, on every page and never folded: the main pages at its top with their
- * word under the icon, the other pages as icons as far as the height has room, and at its foot the
- * heavy slot and the plan's limit while there is something to say, More, the Master agent, the
- * helper, the theme and Settings. Beside it the Sessions list, which ⌘B folds (drawn into its box
- * by the Sessions page, or on any other page by the shell's host: components/column-slot.ts). In a
- * narrow window both are a drawer; a phone has its bar instead (phone-bar.tsx).
+ * word under the icon, the other pages as icons as far as the height has room, the switch between
+ * the simple view and Advanced mode, and at its foot the heavy slot and the plan's limit while there
+ * is something to say, More, the Master agent, the helper, the theme and Settings. Beside it the
+ * Sessions list, which ⌘B folds (drawn into its box by the Sessions page, or on any other page by
+ * the shell's host: components/column-slot.ts). In a narrow window both are a drawer; a phone has
+ * its bar instead (phone-bar.tsx).
  */
 export function AppSidebar({
   width,
@@ -564,11 +599,18 @@ export function AppSidebar({
   const master = settings?.master !== false && columnShows('master', modes.ctx);
   const slot = partShows('slot', modes.ctx);
   const coarse = window.matchMedia?.('(pointer: coarse)').matches;
-  const fit = railFit(pages.others, pages.main.length, room - SIZE.top * scale, {
-    main: SIZE.main * scale,
-    other: (coarse ? SIZE.coarse : SIZE.other) * scale,
-    gap: SIZE.gap * scale,
-  });
+  const fit = railFit(
+    pages.others,
+    pages.main.length,
+    room === null ? null : room - SIZE.top * scale,
+    {
+      main: SIZE.main * scale,
+      other: (coarse ? SIZE.coarse : SIZE.other) * scale,
+      gap: SIZE.gap * scale,
+    },
+    !modes.phone,
+  );
+  const places = modePlaces({ phone: modes.phone, narrow: isMobile, fits: fit.mode });
   const advanced = modes.mode === 'advanced';
   const more: MoreAction[] = [
     {
@@ -581,19 +623,19 @@ export function AppSidebar({
     ...(slot
       ? [{ id: 'slot', icon: Weight, label: COLUMN.slot, run: () => setSlotAsked(true) }]
       : []),
-    // The switch between the modes; a phone is always simple and has none.
-    ...(modes.phone
-      ? []
-      : [
+    // The switch between the modes, only while the rail is too short for it.
+    ...(places.more
+      ? [
           {
             id: 'mode',
-            icon: Layers,
+            icon: advanced ? ToggleRight : ToggleLeft,
             label: ADVANCED_MODE,
             title: advanced ? MODE.footOn : MODE.footOff,
             pressed: advanced,
             run: () => modes.turn(!advanced),
           },
-        ]),
+        ]
+      : []),
   ];
 
   const tip = (page: Page) => {
@@ -671,11 +713,16 @@ export function AppSidebar({
           data-rail=""
           className="flex w-(--rail-w) shrink-0 flex-col border-sidebar-border border-r group-data-[collapsible=icon]:border-transparent"
         >
-          <SidebarHeader ref={roomRef} className="min-h-0 flex-1 overflow-hidden p-0">
-            <ul aria-label={COLUMN.pages} className={cn(PART, 'pt-[0.5rem]')} {...keys}>
+          <SidebarHeader
+            ref={roomRef}
+            className="min-h-0 flex-1 gap-0 overflow-hidden p-0"
+            {...keys}
+          >
+            <ul aria-label={COLUMN.pages} className={cn(PART, 'pt-[0.5rem]')}>
               {pages.main.map(icon)}
               {fit.shown.map(icon)}
             </ul>
+            {places.rail && <RailMode on={advanced} onTurn={modes.turn} />}
           </SidebarHeader>
           <SidebarFooter className="shrink-0 p-0">
             <ul aria-label={COLUMN.foot} className={cn(PART, 'pt-1 pb-2')} {...keys}>

@@ -21,7 +21,7 @@ New to Vitrine? Begin with these steps, in this order.
 
 ## The pages
 
-On the left edge (the sidebar), on every page: **Sessions**, **Map**, **To do**, **Inbox** and **Search** with their names, the others as icons while there is room, and the rest in **More pages** (the three dots). On a phone they are in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
+On the left edge (the sidebar), on every page: **Sessions**, **Map**, **To do**, **Inbox** and **Search** with their names, the others as icons while there is room, and the rest in **More pages** (the three dots). Under them stands **Advanced**, the switch that shows [every page](#advanced-mode). On a phone they are in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
 
 | Page | For |
 |---|---|
@@ -50,11 +50,11 @@ Advanced mode also shows more groups in Settings and more in a session's menu, s
 
 To turn it on, do one of these:
 
-1. Open **More pages** at the foot of the sidebar and choose **Advanced mode**.
+1. Press **Advanced**, the switch in the sidebar under the pages' icons. Its knob stands at the right and is filled while the mode is on. In a very low window it is in **More pages** (the three dots).
 2. Or open the palette (⌘K) and choose **Turn on Advanced mode**.
 3. Or open **Settings**, group **Mode**, and turn on **Advanced mode** for every browser. Under **Only in this browser**, **Advanced mode here** or **Simple view here** keeps a choice for this browser alone.
 
-**Back to the simple view** turns it off again. A phone always shows the simple view, and so does a paired tablet; both have the **Map** too.
+The same switch turns it off again, and so does **Back to the simple view** in the palette. In a narrow window, where the sidebar is hidden, open it with the button at the top left, or open the list of sessions beside that button: the switch is its last line. A phone always shows the simple view, and so does a paired tablet; both have the **Map** too.
 
 Hidden pages keep working: opened by their address, such a page says "This page is part of Advanced mode." and offers the switch.
 
