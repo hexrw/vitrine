@@ -19,8 +19,6 @@ export const USAGE = {
   // The headline figures.
   cost: 'Cost at list price',
   tokensTotal: 'Tokens',
-  sessionsFact: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
-  workFact: (time: string) => `${time} working`,
   workNote: 'Working time, sessions and subagents added up',
   vsBefore: (days: number) => (days === 1 ? 'than the day before' : `than the ${days} days before`),
   more: (pct: number) => `${pct}% more`,

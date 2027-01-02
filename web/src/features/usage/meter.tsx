@@ -7,11 +7,9 @@ import { type Shape, StateShape } from '@/components/state-shape';
 import type { Level } from '@/lib/plan-limits';
 import { cn } from '@/lib/utils';
 
-const INK: Record<Level, string> = {
-  ok: 'var(--level-ok)',
-  near: 'var(--level-near)',
-  spent: 'var(--level-spent)',
-};
+/** The colour of a step's meter; grey without one. */
+export const levelInk = (level: Level | null): string =>
+  level ? `var(--level-${level})` : 'var(--series-other)';
 /** The colour of a step's word and figures, on a card. */
 export const LEVEL_TEXT: Record<Level, string> = {
   ok: 'text-level-ok-ink',
@@ -40,7 +38,7 @@ export function Meter({
   className?: string;
 }) {
   const full = Math.max(0, Math.min(100, percent));
-  const ink = level ? INK[level] : 'var(--series-other)';
+  const ink = levelInk(level);
   const ahead = even !== null && full > even;
   return (
     <span className={cn('relative flex items-center', thin ? 'h-3' : 'h-5', className)}>
@@ -107,7 +105,7 @@ export function LevelWord({
     ? ({
         '--mark-quiet': `var(--level-${level}-ink)`,
         '--destructive': `var(--level-${level}-ink)`,
-        background: `color-mix(in srgb, ${INK[level]} var(--level-wash), var(--card))`,
+        background: `color-mix(in srgb, ${levelInk(level)} var(--level-wash), var(--card))`,
       } as CSSProperties)
     : undefined;
   return (

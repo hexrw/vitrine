@@ -210,14 +210,17 @@ const MARK_FROM = 50;
  */
 export function limitsMark(
   r: PlanLimitsResponse | undefined,
-): { percent: number; tone: PlanLimitSeverity; text: string } | null {
+): { percent: number; tone: PlanLimitSeverity; level: Level; text: string } | null {
   if (!r || r.reason === 'off') return null;
   const windows = r.accounts?.find((a) => a.active)?.windows ?? r.limits?.windows ?? [];
   const lines = new Map(windows.map((w) => [windowLabel(w), forecastLine(w, r.now)]));
   const near = limitsSummary(r);
   const text = (label: string, summary: string) =>
     [summary, lines.get(label)].filter(Boolean).join('. ');
-  if (near) return { percent: near.percent, tone: near.tone, text: text(near.label, near.text) };
+  if (near) {
+    const { percent, tone } = near;
+    return { percent, tone, level: 'spent', text: text(near.label, near.text) };
+  }
   const early = windows
     .filter((w) => w.forecast?.says === 'runs-out' && w.usedPercent >= MARK_FROM)
     .filter((w) => !hasReset(w, r.now))
@@ -225,7 +228,12 @@ export function limitsMark(
   if (!early) return null;
   const percent = Math.round(early.usedPercent);
   const label = windowLabel(early);
-  return { percent, tone: 'warning', text: text(label, USAGE.limits.summary(label, percent)) };
+  return {
+    percent,
+    tone: 'warning',
+    level: 'near',
+    text: text(label, USAGE.limits.summary(label, percent)),
+  };
 }
 
 // ------------------------------------------------------------ several accounts

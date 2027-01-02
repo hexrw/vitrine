@@ -195,6 +195,7 @@ describe('plan limits in words', () => {
     expect(at(55)).toEqual({
       percent: 55,
       tone: 'warning',
+      level: 'near',
       text: 'Your plan: 5-hour window at 55%. At this rate spent at 12:50, 1 h 10 min before it resets',
     });
     expect(at(40)).toBeNull();

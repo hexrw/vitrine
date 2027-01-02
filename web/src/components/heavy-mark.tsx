@@ -1,6 +1,6 @@
 // A heavy-use flag at a glance (src/core/heavy.ts): a small flame and the factor, "4x usual", on
-// a session's card, its row and its terminal's bar. In the notice colour at the first step and
-// the warning colour at the higher ones; the words say it too (hover and screen readers). Nothing
+// a session's card, its row and its terminal's bar. In the colours a limit has as it gets close
+// and as it is nearly spent (--level-* in app.css); the words say it too (hover and screen readers). Nothing
 // when the session is not flagged, so a calm session costs nothing.
 import type { HeavyMark as Mark } from '@shared/types';
 import { Flame } from 'lucide-react';
@@ -31,8 +31,8 @@ export function HeavyMark({
         quiet
           ? 'text-muted-foreground'
           : heavyTone(heavy) === 'warning'
-            ? 'text-destructive'
-            : 'text-waiting-ink',
+            ? 'text-level-spent-ink'
+            : 'text-level-near-ink',
         className,
       )}
     >

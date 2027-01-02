@@ -1,10 +1,12 @@
 // The Plan limits screen, `/usage/limits` (docs/usage.md, "The screen"): how every Claude
-// subscription known on this computer stands. On top which of them can be used now, by name, and all
-// of them in one line, with Read now; then a card each, the active one first: its state in a word with its mark, the 5-hour window and the week
-// with a full-width bar and their resets, each model's week, what they come to at this rate, and
-// where the figures come from and how old they are. Made for a phone first: one column until two
-// cards fit side by side.
-import type { PlanLimitSeverity, PlanLimitsResponse } from '@shared/types';
+// subscription known on this computer stands. On top the one Claude Code uses and how it stands,
+// always; then which can be used now where not all can, and all of them in one line, with Read now.
+// Then a card each, the active one first, in the subscription's own colour: its state in a word
+// with its mark, the 5-hour window and the week as thick meters with the even pace marked on them,
+// their resets, each model's week in a line, what they come to at this rate, and where the figures
+// come from and how old they are. Made for a phone first: one column until two cards fit side by
+// side, and two of them on a phone's screen.
+import type { PlanLimitsResponse } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { RotateCw } from 'lucide-react';
@@ -13,7 +15,6 @@ import { forgetPlanLimitsAccount, planLimitsQuery, refreshPlanLimits } from '@/a
 import { BACK_LOOK, BackFace } from '@/components/bar-back';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { GROUP_NOTE } from '@/components/page-group';
-import { StateShape } from '@/components/state-shape';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,7 +26,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { InlineError } from '@/features/errors/error-box';
 import { isPairedDevice } from '@/features/remote/caller';
@@ -33,6 +33,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { USAGE } from '@/lib/glossary-usage';
 import {
+  activeLine,
   askedLine,
   fromLine,
   heldNote,
@@ -45,13 +46,9 @@ import {
   usableLines,
 } from '@/lib/plan-limits';
 import { cn } from '@/lib/utils';
-import { LIMIT_INK } from './limits-ink';
+import { inksOf } from './colours';
+import { LEVEL_TEXT, LevelWord, Meter } from './meter';
 
-const BAR: Record<PlanLimitSeverity, string> = {
-  normal: '[&_[data-slot=progress-indicator]]:bg-mark-quiet',
-  warning: '[&_[data-slot=progress-indicator]]:bg-foreground',
-  critical: '[&_[data-slot=progress-indicator]]:bg-destructive',
-};
 /** The settings about limits are in this group. */
 const SETTINGS_SEARCH = { group: 'usage' };
 
@@ -125,8 +122,11 @@ export function LimitsPage(): ReactNode {
         />
       ) : (
         <div role="status" aria-label={words.loading} className="grid gap-3">
-          <Skeleton className="h-5 w-72 max-w-full rounded-md" />
-          <Skeleton className="h-64 w-full rounded-xl" />
+          <Skeleton className="h-16 w-full rounded-xl" />
+          <div className="grid gap-3 md:grid-cols-2">
+            <Skeleton className="h-64 w-full rounded-xl" />
+            <Skeleton className="h-64 w-full rounded-xl" />
+          </div>
         </div>
       )}
     </PageFrame>
@@ -144,11 +144,31 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
   const from = fromLine(data);
   const held = heldNote(data);
   const missing = missingLine(data);
+  const active = activeLine(data);
+  const ink = inksOf(
+    'account',
+    all.map((s) => s.key),
+  );
+  const marked = all.some((s) => s.rows.some((r) => r.even !== null));
   return (
     <div data-plan-limits={data.reason ?? 'known'} className="@container/limits grid gap-3">
       <div className="grid gap-1 px-3">
+        {active && (
+          <p
+            data-limits-active={active.of.key}
+            className="flex min-w-0 flex-wrap items-center gap-x-2 font-semibold text-base"
+          >
+            <span className="min-w-0 break-words">{active.title}</span>
+            <span className={cn('font-normal', active.of.level && LEVEL_TEXT[active.of.level])}>
+              {active.stands}
+            </span>
+          </p>
+        )}
         {usable.length > 0 && (
-          <div data-limits-usable="" className="break-words font-semibold text-base">
+          <div
+            data-limits-usable=""
+            className={cn('break-words', active ? 'text-sm' : 'font-semibold text-base')}
+          >
             {usable.map((line) => (
               <p key={line}>{line}</p>
             ))}
@@ -158,20 +178,26 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
           <p
             data-limits-overview=""
             className={
-              usable.length > 0 ? 'text-muted-foreground text-sm' : 'font-semibold text-base'
+              active || usable.length > 0
+                ? 'text-muted-foreground text-sm'
+                : 'font-semibold text-base'
             }
           >
             {overview}
           </p>
         )}
         {missing && <p className="text-sm">{missing}</p>}
-        {asked && (
-          <p id="limits-asked" className="text-muted-foreground text-xs">
-            {asked}
-          </p>
-        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs">
+          {asked && <p id="limits-asked">{asked}</p>}
+          {marked && (
+            <p data-limits-key="" className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-3.5 w-[3px] rounded-full bg-foreground" />
+              {words.evenKey}
+            </p>
+          )}
+        </div>
       </div>
-      {all.length > 0 && <Cards all={all} />}
+      {all.length > 0 && <Cards all={all} ink={ink} />}
       {together.length > 0 && (
         <div className={GROUP_NOTE}>
           {together.map((line) => (
@@ -206,7 +232,14 @@ function Limits({ data }: { data: PlanLimitsResponse }) {
 }
 
 /** A card per subscription, and the question before one's reading is forgotten. */
-function Cards({ all }: { all: readonly Subscription[] }) {
+function Cards({
+  all,
+  ink,
+}: {
+  all: readonly Subscription[];
+  /** A subscription's own colour. */
+  ink: (key: string) => string;
+}) {
   const words = USAGE.limits.accounts;
   const client = useQueryClient();
   const [asking, setAsking] = useState<Subscription | null>(null);
@@ -225,11 +258,12 @@ function Cards({ all }: { all: readonly Subscription[] }) {
   };
   return (
     <>
-      <ul className="grid gap-3 @min-[44rem]/limits:grid-cols-2">
+      <ul className="grid gap-3 @min-[44rem]/limits:grid-cols-2 @min-[44rem]/limits:gap-4">
         {all.map((s) => (
           <li key={s.key} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
             <Card
               of={s}
+              ink={ink(s.key)}
               failed={failed === s.key}
               onForget={
                 s.forgettable && !isPairedDevice() && !forgetting ? () => setAsking(s) : null
@@ -263,17 +297,38 @@ function Cards({ all }: { all: readonly Subscription[] }) {
   );
 }
 
+/** The subscription's first letter on its colour: which one it is before its name is read. */
+function Badge({ name, ink }: { name: string; ink: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-8 shrink-0 place-items-center rounded-lg font-semibold text-base"
+      style={{
+        background: `color-mix(in oklab, ${ink} 20%, var(--card))`,
+        // The letter in the page's ink with a part of the colour: it holds on its own wash.
+        color: `color-mix(in oklab, ${ink} 45%, var(--foreground))`,
+      }}
+    >
+      {name.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
 function Card({
   of: s,
+  ink,
   failed,
   onForget,
 }: {
   of: Subscription;
+  ink: string;
   failed: boolean;
   onForget: (() => void) | null;
 }) {
   const words = USAGE.limits.accounts;
   const id = useId();
+  const main = s.rows.filter((r) => r.kind !== 'weekly-model');
+  const models = s.rows.filter((r) => r.kind === 'weekly-model');
   return (
     <section
       aria-labelledby={id}
@@ -281,26 +336,36 @@ function Card({
       data-active={s.active ? 'true' : undefined}
       data-state={s.state.name}
       // Two side by side are of one height, each with its source at the foot.
-      className="card flex flex-col gap-3 p-3"
+      className="card flex flex-col gap-3 p-3 @min-[44rem]/limits:p-4"
+      // The one in use wears its own colour.
+      style={s.active ? { borderColor: ink, boxShadow: `inset 0 0 0 1px ${ink}` } : undefined}
     >
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <h2 id={id} className="min-w-0 break-words font-semibold text-sm">
-          {s.name}
-        </h2>
-        {s.plan && <span className="text-muted-foreground text-xs">{s.plan}</span>}
-        {s.active && <span className="ml-auto text-xs">{s.active}</span>}
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Badge name={s.name} ink={ink} />
+        <div className="grid min-w-0">
+          <h2 id={id} className="min-w-0 truncate font-semibold text-sm" title={s.name}>
+            {s.name}
+          </h2>
+          <p className="truncate text-muted-foreground text-xs">
+            {[s.plan, s.active].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        <LevelWord data-limit-state="" level={s.level} shape={s.shape} className="ml-auto">
+          {s.word}
+        </LevelWord>
       </div>
-      <div>
-        <p className="flex items-center gap-1.5 font-semibold text-lg" data-limit-state="">
-          <StateShape shape={s.shape} />
-          <span className={LIMIT_INK[s.tone]}>{s.word}</span>
-        </p>
-        {s.why && <p className="text-muted-foreground text-sm">{s.why}</p>}
-      </div>
-      {s.rows.length > 0 && (
+      {s.why && <p className="text-muted-foreground text-sm">{s.why}</p>}
+      {main.length > 0 && (
         <ul className="grid gap-3">
-          {s.rows.map((row) => (
+          {main.map((row) => (
             <Window key={row.key} row={row} />
+          ))}
+        </ul>
+      )}
+      {models.length > 0 && (
+        <ul className="grid gap-1 border-t pt-2.5">
+          {models.map((row) => (
+            <ModelWeek key={row.key} row={row} />
           ))}
         </ul>
       )}
@@ -329,47 +394,69 @@ function Card({
   );
 }
 
-/** A window: its name, its reset and its share over a full-width bar, what it comes to under it. */
+/** A window's share as its figure, in its step's ink; its step said where the colour says it. */
+function Share({ row: r, className }: { row: LimitRow; className?: string }) {
+  return (
+    <span
+      className={cn(
+        'shrink-0 font-semibold tabular-nums',
+        r.level && LEVEL_TEXT[r.level],
+        className,
+      )}
+    >
+      {r.percent}%
+      {r.tone !== 'normal' && <span className="sr-only">, {USAGE.limits.tones[r.tone]}</span>}
+    </span>
+  );
+}
+
+/** The 5-hour window or the week: its share large over a thick meter, its reset, what it comes to. */
 function Window({ row: r }: { row: LimitRow }) {
   const words = USAGE.limits;
   return (
-    <li data-limit-window={r.key} data-tone={r.tone} className="grid gap-1">
+    <li data-limit-window={r.key} data-tone={r.tone} className="grid gap-0.5">
       <div className="flex items-baseline gap-2 text-sm">
-        {/* On a phone the reset is always under the name: by its length it stood beside some. */}
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 phone:flex-col">
-          <span className="min-w-0 break-words">{r.label}</span>
-          {r.reset && (
-            <span className="whitespace-nowrap text-muted-foreground text-xs">{r.reset}</span>
-          )}
-        </span>
-        <span className={cn('ml-auto shrink-0 font-semibold tabular-nums', LIMIT_INK[r.tone])}>
-          {r.percent}%
-          {r.tone !== 'normal' && <span className="sr-only">, {words.tones[r.tone]}</span>}
-        </span>
+        <span className="min-w-0 break-words">{r.label}</span>
+        <Share row={r} className="ml-auto text-lg leading-6" />
       </div>
-      <span className="relative flex h-3 items-center">
-        <Progress
-          value={r.percent}
-          aria-label={`${r.label}: ${words.used(r.percent)}`}
-          className={cn('h-1.5 bg-fill-strong', BAR[r.tone])}
-        />
-        {r.even !== null && (
-          // Where an even use would stand: a bar past it runs ahead.
-          <span
-            role="img"
-            aria-label={words.even(r.even)}
-            title={words.even(r.even)}
-            data-limit-even={r.even}
-            className="absolute h-3 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
-            style={{ left: `${r.even}%` }}
-          />
-        )}
-      </span>
-      {r.forecast && (
-        <p data-limit-forecast="" className="text-muted-foreground text-xs">
-          {r.forecast}
+      <Meter
+        percent={r.percent}
+        level={r.level}
+        label={`${r.label}: ${words.used(r.percent)}`}
+        even={r.even}
+        evenLabel={r.even === null ? undefined : words.even(r.even)}
+      />
+      {(r.reset || r.forecast) && (
+        <p className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
+          {r.reset && <span className="whitespace-nowrap">{r.reset}</span>}
+          {r.forecast && <span data-limit-forecast="">{r.forecast}</span>}
         </p>
       )}
+    </li>
+  );
+}
+
+/** A model's own week, which holds up that model alone: one line. */
+function ModelWeek({ row: r }: { row: LimitRow }) {
+  const words = USAGE.limits;
+  return (
+    <li
+      data-limit-window={r.key}
+      data-tone={r.tone}
+      title={[r.reset, r.forecast].filter(Boolean).join('. ') || undefined}
+      className="flex min-h-6 items-center gap-3 text-xs"
+    >
+      <span className="w-28 shrink-0 truncate">{r.label}</span>
+      <Meter
+        thin
+        percent={r.percent}
+        level={r.level}
+        label={`${r.label}: ${words.used(r.percent)}`}
+        even={r.even}
+        evenLabel={r.even === null ? undefined : words.even(r.even)}
+        className="min-w-0 flex-1"
+      />
+      <Share row={r} className="w-10 text-right" />
     </li>
   );
 }

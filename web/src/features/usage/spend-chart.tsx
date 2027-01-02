@@ -1,73 +1,99 @@
 // The Usage page's chart: what each day (or week) cost at list price, or its tokens, a column each,
-// the sessions' own conversations with their subagents on top. recharts through the shadcn chart,
-// loaded on its own. One hue: grey for the days gone, the accent for the one that runs now; the
-// subagents are the lighter part of a column, told by its place and its shade, never by a colour.
+// split into the models, projects or kinds it went to, each in its own colour (lib/usage-colour.ts).
+// Its key is the list beside it (report-card.tsx), which also chooses what is drawn. recharts
+// through the shadcn chart, loaded on its own.
 import type { ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from 'recharts';
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-} from '@/components/ui/chart';
+import { Bar, BarChart, BarStack, CartesianGrid, ReferenceLine, XAxis, YAxis } from 'recharts';
+import { ChartContainer, ChartTooltip } from '@/components/ui/chart';
+import { USAGE } from '@/lib/glossary-usage';
+import type { Stack } from '@/lib/usage-view';
+import { Key } from './share-bar';
 
-export interface SpendBar {
+export interface SpendBar extends Stack {
   /** "Thu 3 Dec" or "Week of 30 Nov", for the tooltip. */
   title: string;
-  /** "3 Dec": the axis label. */
+  /** "3 Dec", or "Today": the axis label. */
   label: string;
-  own: number;
-  subagents: number;
-  /** Today's, or this week's: the column that still grows. */
-  now: boolean;
 }
 
-const titleOf = (bar: unknown): string =>
-  bar && typeof bar === 'object' && 'title' in bar && typeof bar.title === 'string'
-    ? bar.title
-    : '';
+/** One colour of the columns; `at` is its place in a column's values, null for all others. */
+export interface SpendSeries {
+  key: string;
+  label: string;
+  ink: string;
+  at: number | null;
+}
 
 /** The axes' words in the muted ink: the library's own grey is 2.96:1 on a dark card. */
 const TICK = { fill: 'var(--muted-foreground)' } as const;
 
-const lighter = (color: string) => `color-mix(in oklab, ${color} 45%, var(--background))`;
-const PAST = { own: 'var(--mark-quiet)', subagents: lighter('var(--mark-quiet)') } as const;
-const NOW = { own: 'var(--ring)', subagents: lighter('var(--ring)') } as const;
+const drawn = (bar: SpendBar, at: number | null): number =>
+  at === null ? bar.other : (bar.values[at] ?? 0);
 
-const shades = (bars: readonly SpendBar[], part: 'own' | 'subagents') =>
-  bars.map((b) => <Cell key={b.title} fill={(b.now ? NOW : PAST)[part]} />);
+const isBar = (value: unknown): value is SpendBar =>
+  typeof value === 'object' && value !== null && 'values' in value && 'title' in value;
+
+/** A column's parts, as they stand in it from the top, and all it comes to. */
+function Tip({
+  bar,
+  series,
+  format,
+}: {
+  bar: SpendBar;
+  series: readonly SpendSeries[];
+  format: (value: number) => string;
+}) {
+  const parts = series
+    .map((s) => ({ ...s, value: drawn(bar, s.at) }))
+    .filter((p) => p.value > 0)
+    .reverse();
+  const sum = parts.reduce((all, p) => all + p.value, 0);
+  return (
+    <div className="grid min-w-44 max-w-72 gap-1.5 rounded-lg border bg-popover px-3 py-2 text-popover-foreground text-xs shadow-md">
+      <p className="flex justify-between gap-4 font-semibold">
+        <span>{bar.title}</span>
+        <span className="tabular-nums">{format(sum)}</span>
+      </p>
+      {parts.map((p) => (
+        <p key={p.key} className="flex min-w-0 items-center gap-2">
+          <Key ink={p.ink} />
+          <span className="min-w-0 truncate">{p.label}</span>
+          <span className="ml-auto pl-3 tabular-nums">{format(p.value)}</span>
+        </p>
+      ))}
+    </div>
+  );
+}
 
 export default function SpendChart({
   bars,
-  names,
+  series,
+  average,
   format,
   tick,
   labelledBy,
 }: {
   bars: readonly SpendBar[];
-  names: { own: string; subagents: string };
+  /** What is drawn, the first at the foot of a column. */
+  series: readonly SpendSeries[];
+  /** What a day used on average, as a line across. */
+  average: number | null;
   format: (value: number) => string;
   tick: (value: number) => string;
   /** The id of the chart's heading: its name, where its axis labels would be read otherwise. */
   labelledBy: string;
 }): ReactNode {
-  const config = {
-    own: { label: names.own, color: PAST.own },
-    subagents: { label: names.subagents, color: PAST.subagents },
-  } satisfies ChartConfig;
   return (
     // The chart takes the keys (the arrows move along the days): its focus shows, as everywhere.
     <ChartContainer
-      config={config}
-      className="aspect-auto h-50 w-full [&_.recharts-surface:focus-visible]:rounded-md [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-ring [&_.recharts-surface:focus-visible]:outline-solid"
+      config={{}}
+      className="aspect-auto h-full w-full [&_.recharts-surface:focus-visible]:rounded-md [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-ring [&_.recharts-surface:focus-visible]:outline-solid"
     >
       <BarChart
         aria-labelledby={labelledBy}
         data={[...bars]}
-        margin={{ top: 8, right: 4, bottom: 0, left: 4 }}
-        barCategoryGap="22%"
+        margin={{ top: 8, right: 4, bottom: 0, left: 0 }}
+        barCategoryGap="18%"
       >
         <CartesianGrid vertical={false} strokeOpacity={0.9} />
         <XAxis
@@ -80,7 +106,7 @@ export default function SpendChart({
           interval="preserveStartEnd"
         />
         <YAxis
-          width={56}
+          width={52}
           tick={TICK}
           tickLine={false}
           axisLine={false}
@@ -90,45 +116,33 @@ export default function SpendChart({
         />
         <ChartTooltip
           cursor={{ fill: 'var(--fill)' }}
-          content={
-            <ChartTooltipContent
-              indicator="dot"
-              labelFormatter={(_label: ReactNode, payload: ReadonlyArray<{ payload?: unknown }>) =>
-                titleOf(payload[0]?.payload)
-              }
-              formatter={(value: unknown, name: unknown) => (
-                <span className="flex w-full items-baseline justify-between gap-4">
-                  <span className="text-muted-foreground">
-                    {name === 'subagents' ? names.subagents : names.own}
-                  </span>
-                  <span className="font-mono tabular-nums">{format(Number(value))}</span>
-                </span>
-              )}
-            />
-          }
+          content={({ active, payload }) => {
+            const bar: unknown = payload?.[0]?.payload;
+            return active && isBar(bar) ? <Tip bar={bar} series={series} format={format} /> : null;
+          }}
         />
-        <ChartLegend content={<ChartLegendContent />} />
-        <Bar
-          dataKey="own"
-          stackId="spend"
-          fill="var(--color-own)"
-          stroke="var(--background)"
-          strokeWidth={2}
-          maxBarSize={28}
-        >
-          {shades(bars, 'own')}
-        </Bar>
-        <Bar
-          dataKey="subagents"
-          stackId="spend"
-          fill="var(--color-subagents)"
-          stroke="var(--background)"
-          strokeWidth={2}
-          radius={[2, 2, 0, 0]}
-          maxBarSize={28}
-        >
-          {shades(bars, 'subagents')}
-        </Bar>
+        <BarStack radius={[4, 4, 0, 0]}>
+          {series.map((s) => (
+            <Bar
+              key={s.key}
+              name={s.label || USAGE.others}
+              dataKey={(bar: SpendBar) => drawn(bar, s.at)}
+              fill={s.ink}
+              stroke="var(--card)"
+              strokeWidth={1.5}
+              maxBarSize={44}
+              animationDuration={420}
+            />
+          ))}
+        </BarStack>
+        {average !== null && (
+          <ReferenceLine
+            y={average}
+            stroke="var(--foreground)"
+            strokeOpacity={0.55}
+            strokeDasharray="4 4"
+          />
+        )}
       </BarChart>
     </ChartContainer>
   );
