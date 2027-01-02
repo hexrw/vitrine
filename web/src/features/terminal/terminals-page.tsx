@@ -28,8 +28,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  lazy,
-  Suspense,
   useDeferredValue,
   useEffect,
   useLayoutEffect,
@@ -122,7 +120,6 @@ import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { useStored } from '@/hooks/use-stored';
-import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
 import { computerGroups } from '@/lib/computer-rows';
@@ -227,6 +224,7 @@ import { DoneDialog } from './done-dialog';
 import { HerdrDialog } from './herdr-dialog';
 import { KeepAwakeMark } from './keep-awake-mark';
 import { LateNewSession } from './late-new-session';
+import { LateChat, LateHome } from './late-panes';
 import { LateTerminal, type TerminalViewHandle } from './late-terminal';
 import { ListControls } from './list-controls';
 import { usePhoneFit } from './phone-fit-store';
@@ -251,11 +249,6 @@ import { useSeen } from './use-seen';
 import { useSessionEnds } from './use-session-ends';
 import { useWakeOnOpen } from './use-wake-on-open';
 import { WakeUpMark } from './wake-up-mark';
-
-/** The session's chat view (features/chat/), loaded the first time it shows. */
-const ChatView = lazy(loadChatView);
-/** What needs the owner and what is new, while no session is open (home-pane.tsx). */
-const HomePane = lazy(loadHomePane);
 
 /** Where the list and the terminal sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
@@ -2073,25 +2066,23 @@ export function TerminalsPage({
                   resetKey={current.claudeSessionId}
                   className="absolute inset-2"
                 >
-                  <Suspense fallback={null}>
-                    <ChatView
-                      // Each session its own view: what is sent, put back and written in the box.
-                      key={current.id}
-                      className="absolute inset-0"
-                      sessionId={current.claudeSessionId}
-                      hosted={current}
-                      daemon={daemon}
-                      status={current.state === 'running' ? (current.status ?? null) : null}
-                      cwd={current.cwd}
-                      doing={doing?.words ?? null}
-                      inputRef={chatInput}
-                      onTerminal={kind.terminal ? showForScreen : undefined}
-                      find={findAsk}
-                      bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
-                      leftAsleep={wakeOnOpen.leftAsleep ? wakeOnOpen.wakeNow : null}
-                      wake={() => wakeSession(current)}
-                    />
-                  </Suspense>
+                  <LateChat
+                    // Each session its own view: what is sent, put back and written in the box.
+                    key={current.id}
+                    className="absolute inset-0"
+                    sessionId={current.claudeSessionId}
+                    hosted={current}
+                    daemon={daemon}
+                    status={current.state === 'running' ? (current.status ?? null) : null}
+                    cwd={current.cwd}
+                    doing={doing?.words ?? null}
+                    inputRef={chatInput}
+                    onTerminal={kind.terminal ? showForScreen : undefined}
+                    find={findAsk}
+                    bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
+                    leftAsleep={wakeOnOpen.leftAsleep ? wakeOnOpen.wakeNow : null}
+                    wake={() => wakeSession(current)}
+                  />
                 </PartBoundary>
               )}
             </div>
@@ -2120,9 +2111,7 @@ export function TerminalsPage({
           <Skeleton className="h-6 w-48" />
         </div>
       ) : home ? (
-        <Suspense fallback={null}>
-          <HomePane intro={noneHosted ? intro : undefined} />
-        </Suspense>
+        <LateHome intro={noneHosted ? intro : undefined} />
       ) : (
         intro
       )}

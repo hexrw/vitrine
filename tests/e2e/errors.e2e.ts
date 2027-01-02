@@ -3,12 +3,15 @@
 // each way out working); a failed request names the server's error id; a part that breaks stays
 // in its part; the server going away and coming back shows a calm note that clears by itself,
 // and says Reload when it came back with a newer build; a page an update left behind offers
-// Reload; a page hidden for long lets go of the live updates and catches up as it shows; 390 px.
+// Reload; a page hidden for long lets go of the live updates and catches up as it shows; 390 px;
+// a slow line, where every place says that it waits.
 // Requests are changed in the browser only: the e2e server and its data stay as they are for the
 // specs after this one (a title given here is taken back).
 import { expect, type Page, type Route, test } from '@playwright/test';
+import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { choosePage, column } from './column.ts';
 import { SESSIONS } from './fixture.ts';
+import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
@@ -385,4 +388,49 @@ test('a slow or broken line: what nothing waits for takes nothing with it, and a
   await expect(page.getByRole('main').getByRole('status', { name: 'Loading' })).toBeVisible();
   arrive();
   await expect(page.getByRole('button', { name: 'Copy details' })).toBeVisible();
+});
+
+test('the Sessions page on a slow line: its pane says what it waits for, with no session open and with a chat', async ({
+  page,
+}) => {
+  const hold = async (file: string) => {
+    let bring = () => {};
+    const coming = new Promise<void>((done) => {
+      bring = done;
+    });
+    await page.route(file, async (route) => {
+      await coming;
+      await route.continue();
+    });
+    return () => bring();
+  };
+  const main = page.getByRole('main');
+
+  const bringHome = await hold('**/assets/home-pane-*.js');
+  await page.goto('/sessions');
+  const waits = main.getByRole('status', { name: 'Loading what needs you and what is new' });
+  await expect(waits).toBeVisible();
+  bringHome();
+  await expect(main.getByRole('heading', { name: /^Needs you/ })).toBeVisible();
+  await expect(waits).toBeHidden();
+
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: projects.find((p) => p.name === 'shop')?.roots[0]?.path, cols: 100, rows: 30 },
+  });
+  const { session } = (await res.json()) as HostedSessionResponse;
+  try {
+    await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
+    const bringChat = await hold('**/assets/chat-view-*.js');
+    await page.goto(`/sessions/${session.id}`);
+    const reads = main.getByRole('status').filter({ hasText: 'Reading the conversation' });
+    await expect(reads).toBeVisible();
+    bringChat();
+    await expect(main.getByRole('textbox', { name: 'Message Claude' })).toBeVisible();
+    await expect(reads).toBeHidden();
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
 });
