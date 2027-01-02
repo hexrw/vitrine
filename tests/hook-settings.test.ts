@@ -131,7 +131,7 @@ describe('the text edits', () => {
       ],
     });
     expect(out).toStartWith(
-      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)","Bash(vitrine lesson *)","Bash(vitrine next *)","Bash(vitrine charter propose *)","Bash(vitrine team)","Bash(vitrine team list *)","Bash(vitrine team on *)","Bash(vitrine team blocked *)","Bash(vitrine team done *)","Bash(vitrine system *)"] },',
+      '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(git status)","Bash(vitrine compact *)","Bash(vitrine wake *)","Bash(vitrine session sleep *)","Bash(vitrine session archive --why *)","Bash(vitrine remind *)","Bash(vitrine routine *)","mcp__vitrine__ask_owner","Bash(vitrine suggest *)","Bash(vitrine access *)","Bash(vitrine presence *)","Bash(vitrine lesson *)","Bash(vitrine blocked *)","Bash(vitrine next *)","Bash(vitrine charter propose *)","Bash(vitrine team)","Bash(vitrine team list *)","Bash(vitrine team on *)","Bash(vitrine team blocked *)","Bash(vitrine team done *)","Bash(vitrine system *)"] },',
     );
     expect(out).toContain(
       '"hooks": [{ "type": "command", "command": "prettier --write \\"$FILE\\"" }]',
@@ -186,6 +186,7 @@ describe('the text edits', () => {
       'Bash(vitrine access *)',
       'Bash(vitrine presence *)',
       'Bash(vitrine lesson *)',
+      'Bash(vitrine blocked *)',
       'Bash(vitrine next *)',
       'Bash(vitrine charter propose *)',
       'Bash(vitrine team)',
@@ -218,6 +219,7 @@ describe('the text edits', () => {
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
         'Bash(vitrine lesson *)',
+        'Bash(vitrine blocked *)',
         'Bash(vitrine next *)',
         'Bash(vitrine charter propose *)',
         'Bash(vitrine team)',
@@ -243,7 +245,7 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN, ON);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)",\n      "Bash(vitrine lesson *)",\n      "Bash(vitrine next *)",\n      "Bash(vitrine charter propose *)",\n      "Bash(vitrine team)",\n      "Bash(vitrine team list *)",\n      "Bash(vitrine team on *)",\n      "Bash(vitrine team blocked *)",\n      "Bash(vitrine team done *)",\n      "Bash(vitrine system *)"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)",\n      "Bash(vitrine presence *)",\n      "Bash(vitrine lesson *)",\n      "Bash(vitrine blocked *)",\n      "Bash(vitrine next *)",\n      "Bash(vitrine charter propose *)",\n      "Bash(vitrine team)",\n      "Bash(vitrine team list *)",\n      "Bash(vitrine team on *)",\n      "Bash(vitrine team blocked *)",\n      "Bash(vitrine team done *)",\n      "Bash(vitrine system *)"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
       allow: [
@@ -260,6 +262,7 @@ describe('the text edits', () => {
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
         'Bash(vitrine lesson *)',
+        'Bash(vitrine blocked *)',
         'Bash(vitrine next *)',
         'Bash(vitrine charter propose *)',
         'Bash(vitrine team)',
@@ -289,6 +292,7 @@ describe('the text edits', () => {
         'Bash(vitrine access *)',
         'Bash(vitrine presence *)',
         'Bash(vitrine lesson *)',
+        'Bash(vitrine blocked *)',
         'Bash(vitrine next *)',
         'Bash(vitrine charter propose *)',
         'Bash(vitrine team)',

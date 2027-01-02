@@ -370,10 +370,10 @@ describe('installing the hooks', () => {
     const off = JSON.parse(readFileSync(settings, 'utf8')) as { hooks: Record<string, unknown> };
     expect(Object.keys(off.hooks).sort()).toEqual([
       'MessageDisplay',
+      'PermissionDenied',
       'PermissionRequest',
       'PostToolUse',
       'PostToolUseFailure',
-      'PermissionDenied',
       'PreCompact',
       'PreToolUse',
       'SessionStart',

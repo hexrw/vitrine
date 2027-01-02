@@ -1761,7 +1761,9 @@ describe('the API', () => {
       } finally {
         session = null;
       }
-      expect(listInbox(db).notifications.map((n) => n.id)).toEqual([id]);
+      // What it was refused twice is told as what blocks it (docs/blocked.md); the notice stays.
+      const left = listInbox(db).notifications.filter((n) => n.kind !== 'blocked');
+      expect(left.map((n) => n.id)).toEqual([id]);
       // The owner at a shell of their own, on the page, and on a paired device.
       expect((await asking('dismiss', { ids: [id] })).body.changed).toBe(1);
       const next = sent(kind);
