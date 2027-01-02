@@ -48,7 +48,7 @@ The children hang on the memory's id, so only `long_memories` names a session. T
 
 ## Who changes what
 
-- **The mode** is turned on by the owner at the computer that runs the session: `longDefault` (off: short-living), New session, the session's menus and the type in its page's header (`web/src/features/long/session-type.tsx`), `vitrine session mode long`. A session and a paired device may turn it off. Off keeps everything and gives nothing back.
+- **The mode** is turned on by the owner at the computer that runs the session: `longDefault` (off: short-living), New session, the session's menus and the type in its page's header (`web/src/features/long/session-type.tsx`), `vitrine session mode long`. A paired device may turn it off. So may the session itself, with `vitrine session mode short`, while its owner is there (they wrote within the last 30 minutes) and neither a pause, its own or that of all, nor a stop holds it (`mayTurnOff` in `src/hooks/long.ts`): off also ends its budget and its guard. Off keeps everything and gives nothing back.
 - **The charter** is the owner's. `setText`, `keepText` and `dropText` are reached from the owner's routes and from the command outside a session. `vitrine charter propose` writes a row with the state `proposed`, which is no part of the charter; the owner keeps or drops it on the page or in To do. One they dropped is not proposed again.
 - **Words proposed as the owner's** have to stand, exactly and as whole sentences, in a prompt they typed in this session: not one another session or the session itself sent by command or with keys, not the Master's, a wake-up or a helper's. Of a prompt Vitrine composed for them only their own words count (`ownWords`): not the question they answered, a ticket's title, a file's lines or anything else in it that is quoted. A piece cut out of a sentence is refused, since "never merge it" would read "merge it".
 - **The routes** are the owner's, the reads too: a session reads its own memory with the command. A linked computer reaches none of them. `vitrine sql` refuses a session a statement that names `long_texts` or `long_events`, which holds the owner's corrections in their words.
@@ -161,6 +161,11 @@ Each stop is told once in the Inbox (`long-stopped`) with what to do.
 Merging, deploying or publishing, a force-push, deleting a branch or files outside its folder, and writing to people are refused until the owner ticks each, unless they wrote within the last 30 minutes. `vitrine hook pre-tool` asks `longGuard` (`src/hooks/long-guard.ts`) before every command of Bash and Monitor. It reads one small file the server writes (`<data>/hooks/long-guard.json`) and when the owner last wrote, never the store, and knows commands by the same reading of a shell line as the heavy slot's. The project's own deploy commands are a list beside the ticks.
 
 A push from a folder on the main branch that names none is a push to it (`.git/HEAD` says), `gh api` is writing to people when it sends a comment and not when it reads them, and a command that cannot be read to its end is refused too ([chat.md](chat.md#the-never-run-list)).
+
+Two things do not ask whether the owner is there:
+
+- **A hook of Vitrine's called by command** (`vitrine hook ...`) is refused always, and no tick allows it: Claude Code alone calls them, and what one is told counts as said by it.
+- **The check of a wake-up** (`vitrine wake-check`) runs later, when nobody may be there, so only the ticks count (`heldLater`). It is asked when the wake-up is set and again by the server before each look; one that may not run any more ends the wait and wakes the session with the reason.
 
 It is a filter and no wall: a script hides any command, and tools that run no command line are not seen. The wall is Claude Code's permission mode, so a session with Bypass permissions or Don't ask does not go on by itself before its owner allows that for it.
 

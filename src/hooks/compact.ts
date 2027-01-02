@@ -48,6 +48,7 @@ import { fenced } from '../core/fence.ts';
 import { nestedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { isLong, openRunOf, type StateRow, statesOf } from '../core/long/memory.ts';
 import { getSettings } from '../core/settings.ts';
+import { type Above, aboveHook } from '../core/vault/caller.ts';
 import { lookFirst, memoryAtStart } from './long.ts';
 import { claim, readState, writeState } from './state.ts';
 
@@ -64,21 +65,26 @@ export const HANDOFF_MAX_AGE_MS = 12 * 3_600_000;
 export const HANDOFF_NOTE_MAX = 8_000;
 
 /** What self-compaction adds to a hook's answer; null for nothing. */
-export async function compactNote(event: string, data: Data): Promise<string | null> {
+export async function compactNote(
+  event: string,
+  data: Data,
+  above: Above = aboveHook(),
+): Promise<string | null> {
   if (event === 'prompt' || event === 'post-tool') return reminder(data);
   if (event === 'stop') return stopNudge(data);
   if (event !== 'session-start') return null;
-  if (data.source === 'compact' || data.source === 'clear') return restore(data, data.source);
-  return data.source === 'startup' ? lastRunState(data) : null;
+  if (data.source === 'compact' || data.source === 'clear')
+    return restore(data, data.source, above);
+  return data.source === 'startup' ? lastRunState(data, above) : null;
 }
 
 /** What the last run of a routine left, as another one starts; null for any other session. */
-async function lastRunState(data: Data): Promise<string | null> {
+async function lastRunState(data: Data, above: Above): Promise<string | null> {
   const sid = str(data.session_id);
   // Only one that Vitrine started can be a run: no other start reads the store for it.
   if (!usableId(sid) || !process.env[TERMINAL_ENV]) return null;
   const db = open();
-  const memory = await memoryAtStart(db, sid, 'startup');
+  const memory = await memoryAtStart(db, sid, 'startup', above);
   if (!memory?.routineId || !isLong(memory)) return null;
   const [state] = statesOf(db, memory.id, 1);
   return state && !(await nestedSession(sid)) ? stateText(state, 'run') : null;
@@ -238,12 +244,16 @@ async function stopNudge(data: Data): Promise<string | null> {
  * newest in the handoffs folder for this session, written in the last 12 hours, each version
  * once. Whole when it fits in HANDOFF_NOTE_MAX, else its start and where the rest is.
  */
-async function restore(data: Data, source: 'compact' | 'clear'): Promise<string | null> {
+async function restore(
+  data: Data,
+  source: 'compact' | 'clear',
+  above: Above,
+): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
   const cwd = str(data.cwd) ?? process.cwd();
   const db = open();
-  const memory = await memoryAtStart(db, sid, source);
+  const memory = await memoryAtStart(db, sid, source, above);
   const state = memory && isLong(memory) ? statesOf(db, memory.id, 1)[0] : undefined;
   if (source === 'clear' && !state) return null;
   const since = Date.now() - HANDOFF_MAX_AGE_MS;

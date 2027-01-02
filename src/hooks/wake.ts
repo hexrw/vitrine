@@ -14,7 +14,7 @@ import { runWord } from '../core/after-sleep-store.ts';
 import { DEFAULT_LIFETIME } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
 import { quotedWords } from '../core/fence.ts';
-import { getHosted, hostedIdsOf, TERMINAL_ENV } from '../core/hosted.ts';
+import { getHosted, hostedIdsOf } from '../core/hosted.ts';
 import { hasOpenRun } from '../core/long/keep-store.ts';
 import { openedAt } from '../core/read-marks.ts';
 import { sayHere } from '../core/say.ts';
@@ -50,7 +50,13 @@ const k = (n: number) =>
  * The context a wake-up's own prompt gets: whose it is, when, how late, the chain, the cost. Null for
  * the marker of one that woke another session: anybody can type those words.
  */
-function markerNote(db: Db, sid: string, id: string, now: number): string | null {
+function markerNote(
+  db: Db,
+  sid: string,
+  id: string,
+  hostedId: string | null,
+  now: number,
+): string | null {
   const entry = getSchedule(db, id);
   if (entry?.kind !== 'wake') return null;
   const run = db
@@ -59,7 +65,7 @@ function markerNote(db: Db, sid: string, id: string, now: number): string | null
     .where(eq(t.scheduleRuns.scheduleId, id))
     .orderBy(desc(t.scheduleRuns.dueAt))
     .get();
-  const terminals = [...hostedIdsOf(db, sid), process.env[TERMINAL_ENV]];
+  const terminals = [...hostedIdsOf(db, sid), hostedId];
   const own = (at: { hostedId?: string | null; sessionId?: string | null }) =>
     at.sessionId === sid || (!!at.hostedId && terminals.includes(at.hostedId));
   // A branch and a fresh session are named by the run alone.
@@ -121,8 +127,7 @@ function markerNote(db: Db, sid: string, id: string, now: number): string | null
 }
 
 /** Notes of wake-ups that came due while the session worked or waited: delivered with this prompt. */
-function queuedNotes(db: Db, sid: string, now: number): string | null {
-  const hostedId = process.env[TERMINAL_ENV] ?? null;
+function queuedNotes(db: Db, sid: string, hostedId: string | null, now: number): string | null {
   const out: string[] = [];
   for (const entry of queuedFor(db, sid, hostedId)) {
     // Vitrine's own after a plan limit: this prompt goes on in its place.
@@ -189,16 +194,24 @@ function spendNotes(db: Db, sid: string): string | null {
   return null;
 }
 
-/** For the prompt hook: the marker's context, queued notes and spend notes, joined; null when none. */
+/**
+ * For the prompt hook: the marker's context, queued notes and spend notes, joined; null when none.
+ * `hostedId`: the record the hook runs in (ownTerminal), whose notes these are too.
+ */
 export function wakePromptNote(
   db: Db,
   sid: string,
   prompt: string,
   now = Date.now(),
+  hostedId: string | null = null,
 ): string | null {
   const id = markerId(prompt);
   return (
-    [id ? markerNote(db, sid, id, now) : null, queuedNotes(db, sid, now), spendNotes(db, sid)]
+    [
+      id ? markerNote(db, sid, id, hostedId, now) : null,
+      queuedNotes(db, sid, hostedId, now),
+      spendNotes(db, sid),
+    ]
       .filter((x): x is string => !!x)
       .join('\n') || null
   );

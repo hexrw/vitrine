@@ -69,7 +69,7 @@ import {
 import { getSettings, setSettings } from '../core/settings.ts';
 import { ensureSession, getSession } from '../core/store.ts';
 import { installGuard } from '../hooks/guard-install.ts';
-import { ownChange } from '../hooks/long.ts';
+import { mayTurnOff, ownChange } from '../hooks/long.ts';
 import { dayOf, lessonLine, MOMENT_FORMS, SHARED_REF, sharedLine } from '../shared/long.ts';
 import { longLine } from '../shared/long-words.ts';
 import { lessonLoosens } from '../shared/rule-words.ts';
@@ -689,6 +689,13 @@ function modeCommand(input: Input): void {
   if (mode === 'normal') {
     if (!known || !isLong(known)) console.log('It is short-living already.');
     else {
+      if (!mayTurnOff(db, who.sessionId, known)) {
+        refuseInSession(
+          'Making a session short-living while it is paused or stopped, or while its owner has not written for 30 minutes, is something',
+          'its menu or on its page',
+          'vitrine session mode short ID',
+        );
+      }
       setMode(db, known, 'normal');
       console.log(
         'Short-living from now on. Its charter, playbook and handoffs are kept and no longer come back to it.',
@@ -902,8 +909,9 @@ export const LONG: CommandSpec[] = [
         'its last handoff come back after every compaction and after /clear. short stops that and keeps all of it.',
       'While it has steps left (vitrine next) it also goes on by itself once its turn has ended and nobody is there, ' +
         'within the bounds in Settings, Sessions. --pause holds one, --pause-all all of them.',
-      'Inside a session it shows that session’s type and may only make it short-living: the owner makes one ' +
-        'long-living, in its menu, on its page or with this command outside a session.',
+      'Inside a session it shows that session’s type and may only make it short-living, while its owner is there ' +
+        '(they wrote within 30 minutes) and it is neither paused nor stopped. The rest is the owner’s: in its menu, ' +
+        'on its page or with this command outside a session.',
     ],
     args: [
       { name: 'mode', count: '?', help: 'long or short; without one, its type is shown' },

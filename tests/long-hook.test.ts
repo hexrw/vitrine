@@ -7,7 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
-import { createNudge, eventData, eventsOf, setOptions } from '../src/core/long/keep-store.ts';
+import {
+  createNudge,
+  eventData,
+  eventsOf,
+  setOptions,
+  setPaused,
+  setWord,
+} from '../src/core/long/keep-store.ts';
 import { addLesson } from '../src/core/long/lessons.ts';
 import {
   charterOf,
@@ -24,18 +31,22 @@ import { addItem } from '../src/core/long/queue.ts';
 import { ASK_WORDS, FRAME, OFF_NOTE, wholeBlock } from '../src/core/long/words.ts';
 import { deliver, updateRun } from '../src/core/schedule-store.ts';
 import { recordSend } from '../src/core/session-sends.ts';
+import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
+import { ownTerminal, type ProcessSession } from '../src/core/vault/caller.ts';
 import { compactNote } from '../src/hooks/compact.ts';
 import {
   beforeCompact,
   budgetNote,
   longNews,
   longStart,
+  mayTurnOff,
   noteCommand,
   noteTurnEnd,
   noteWritten,
   ownChange,
 } from '../src/hooks/long.ts';
+import { noteOwner, OWNER_AWAY_MS } from '../src/hooks/long-guard.ts';
 import { readState, writeState } from '../src/hooks/state.ts';
 import { CHARTER_MAX, LESSON_LINE_MAX } from '../src/shared/long.ts';
 
@@ -124,6 +135,124 @@ describe('at a start', () => {
     expect(await state('clear', after)).toContain('Next: the checkout tests');
     expect(await start('clear', after)).toContain('Keep the shop running');
     expect(memoryOf(db, after)?.id).toBe(memory);
+  });
+});
+
+test('a session may make itself short-living only with its owner there, and not out of a pause or a stop', () => {
+  const now = Date.now();
+  const may = (at = now) => mayTurnOff(db, sid, row(), at);
+  expect(may()).toBe(false);
+  noteOwner(sid, now);
+  expect(may()).toBe(true);
+  expect(may(now + OWNER_AWAY_MS)).toBe(false);
+  expect(mayTurnOff(db, null, row(), now)).toBe(false);
+  setPaused(db, memory, true);
+  expect(may()).toBe(false);
+  setPaused(db, memory, false);
+  expect(may()).toBe(true);
+  setWord(db, row(), 'stopped', 'budget');
+  expect(may()).toBe(false);
+  setWord(db, row(), 'going', null);
+  setSettings(db, { longPaused: true });
+  expect(may()).toBe(false);
+  setSettings(db, { longPaused: false });
+  expect(may()).toBe(true);
+});
+
+describe('whose start it is', () => {
+  /** The `claude` above the hook. */
+  const runs = (sessionId: string, pid: number) => async () => ({ sessionId, cwd: root, pid });
+  const inTerminal = (pid: number | null) => {
+    const { id } = createHosted(db, {
+      cwd: root,
+      title: 'Shop',
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: sid,
+    });
+    db.sqlite.query('UPDATE hosted_sessions SET pid = ? WHERE id = ?').run(pid, id);
+    db.sqlite.query('UPDATE long_memories SET hosted_id = ? WHERE id = ?').run(id, memory);
+    process.env.VITRINE_TERMINAL = id;
+    return id;
+  };
+
+  test('a session in another terminal takes no memory along by naming this one', async () => {
+    inTerminal(4321);
+    keepState(db, sid, 'Next: the checkout tests', null);
+    const other = `${sid}-other`;
+    const clear = { session_id: other, source: 'clear', cwd: root };
+    expect(await longStart(clear, runs(other, 77))).toBeNull();
+    expect(await compactNote('session-start', clear, runs(other, 77))).toBeNull();
+    expect(memoryOf(db, other)).toBeNull();
+    expect(row().sessionId).toBe(sid);
+  });
+
+  test('nor while the session in it sleeps', async () => {
+    inTerminal(null);
+    const other = `${sid}-other`;
+    const clear = { session_id: other, source: 'clear' };
+    expect(await longStart(clear, runs(other, 77))).toBeNull();
+    expect(row().sessionId).toBe(sid);
+  });
+
+  test('after /clear the same claude does, though its file still names the one before', async () => {
+    inTerminal(4321);
+    const after = `${sid}-cleared`;
+    const clear = { session_id: after, source: 'clear' };
+    expect(await longStart(clear, runs(sid, 4321))).toContain('Keep the shop running');
+    expect(memoryOf(db, after)?.id).toBe(memory);
+    // Said once more by the hook that runs beside it.
+    expect(await longStart(clear, runs(sid, 4321))).toContain('Keep the shop running');
+  });
+
+  test('a start and a compaction named for another session say nothing, and nothing counts as told', async () => {
+    const terminal = inTerminal(4321);
+    const own = createHosted(db, {
+      cwd: root,
+      title: 'Blog',
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: 'blog',
+    });
+    db.sqlite.query('UPDATE hosted_sessions SET pid = 77 WHERE id = ?').run(own.id);
+    for (const named of [terminal, own.id]) {
+      process.env.VITRINE_TERMINAL = named;
+      for (const source of ['startup', 'resume', 'clear', 'compact']) {
+        const said = await longStart({ session_id: sid, source }, runs('blog', 77));
+        expect([source, said]).toEqual([source, null]);
+      }
+      expect(
+        await beforeCompact({ session_id: sid, trigger: 'auto' }, runs('blog', 77)),
+      ).toBeNull();
+    }
+    expect(readState(sid, 'long-told')).toBeNull();
+    expect(await longStart({ session_id: sid, source: 'startup' }, runs(sid, 4321))).toContain(
+      'Keep the shop running',
+    );
+    expect(await beforeCompact({ session_id: sid, trigger: 'auto' }, runs(sid, 4321))).toContain(
+      'Keep the shop running',
+    );
+  });
+
+  test('which terminal is its own', async () => {
+    const id = inTerminal(4321);
+    const env = { VITRINE_TERMINAL: id };
+    const own = (above: () => Promise<ProcessSession | null>, parent = 1) =>
+      ownTerminal(db, above, env, async () => parent);
+    expect(await own(runs('another', 4321))).toBe(id);
+    expect(await own(runs(sid, 77))).toBe(id);
+    // Started through a program of its own, which the record knows.
+    expect(await own(runs('another', 77), 4321)).toBe(id);
+    expect(await own(runs('another', 77))).toBeNull();
+    // None can be found: the variable is all there is.
+    expect(await own(async () => null)).toBe(id);
+    expect(await ownTerminal(db, runs(sid, 77), { VITRINE_TERMINAL: 'h-gone' })).toBeNull();
+    expect(await ownTerminal(db, runs(sid, 77), {})).toBeNull();
+    // One that has not run Claude yet has neither.
+    db.sqlite
+      .query('UPDATE hosted_sessions SET pid = NULL, claude_session_id = NULL WHERE id = ?')
+      .run(id);
+    expect(await own(runs('another', 77))).toBe(id);
   });
 });
 

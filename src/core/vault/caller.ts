@@ -13,7 +13,8 @@
 import { readFileSync } from 'node:fs';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type LiveRecord, type ParentOf, parentPid } from '../hosted.ts';
+import type { Db } from '../db.ts';
+import { getHosted, type LiveRecord, type ParentOf, parentPid, TERMINAL_ENV } from '../hosted.ts';
 import { runCommand, systemCommand } from '../run.ts';
 import { isServersFolder, liveProcesses, pidAlive } from '../sessions.ts';
 
@@ -380,6 +381,41 @@ export async function sessionAbove(
   return null;
 }
 
+/** How a hook finds the session it runs in. */
+export type Above = () => Promise<ProcessSession | null>;
+
+/** The session above this hook: looked for when something first asks, and once for all that do. */
+export function aboveHook(): Above {
+  let found: Promise<ProcessSession | null> | null = null;
+  return () => {
+    found ??= sessionAbove(process.ppid);
+    return found;
+  };
+}
+
+/**
+ * The hosted record a hook runs in, or null: the one `$VITRINE_TERMINAL` names, which any command
+ * can set, when the `claude` above the hook is that record's process or a child of it (one started
+ * through another program), or the session the record runs. A record that never ran Claude has
+ * neither yet. With no `claude` found the variable is all there is, and is believed.
+ */
+export async function ownTerminal(
+  db: Db,
+  above: Above = aboveHook(),
+  env: Record<string, string | undefined> = process.env,
+  parentOf: ParentOf = parentPid,
+): Promise<string | null> {
+  const id = env[TERMINAL_ENV];
+  if (!id) return null;
+  const found = await above();
+  if (!found) return id;
+  const row = getHosted(db, id);
+  if (!row) return null;
+  if (row.claudeSessionId === found.sessionId || row.pid === found.pid) return id;
+  if (row.pid === null) return row.claudeSessionId === null ? id : null;
+  return (await parentOf(found.pid)) === row.pid ? id : null;
+}
+
 /**
  * Whether a hook names another session than the one it runs in: the nearest live `claude` at or
  * above it runs `found`, not `sid`. The hook's own input is all it has to go by, and a session can
@@ -387,10 +423,7 @@ export async function sessionAbove(
  * when no `claude` is found. Just after `/clear` or a resume the live file may still name the session
  * before, so a true answer only puts off what can wait for the next prompt.
  */
-export async function hookOfAnother(
-  sid: string,
-  above: () => Promise<ProcessSession | null> = () => sessionAbove(process.ppid),
-): Promise<boolean> {
+export async function hookOfAnother(sid: string, above: Above = aboveHook()): Promise<boolean> {
   const found = await above();
   return found !== null && found.sessionId !== sid;
 }

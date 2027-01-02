@@ -34,6 +34,12 @@ const OWNER = 'long-owner';
 export const noteOwner = (sid: string, now = Date.now()): void =>
   writeState(sid, OWNER, String(now));
 
+/** Whether its owner is there: they wrote to it within OWNER_AWAY_MS. */
+export function ownerThere(sid: string, now = Date.now()): boolean {
+  const wrote = Number(readState(sid, OWNER));
+  return wrote > 0 && now - wrote < OWNER_AWAY_MS;
+}
+
 /** Writes the file when it says something else, or is gone. Whole or not at all. */
 export function writeGuard(guard: GuardFile): boolean {
   const path = guardFile();
@@ -107,6 +113,8 @@ const PATTERNS: Readonly<Record<LongMay, readonly RegExp[]>> = {
   ],
 };
 const ORDER: readonly LongMay[] = ['force-push', 'delete', 'merge', 'deploy', 'people'];
+/** Claude Code alone calls Vitrine's hooks: what one is told counts as said by it. */
+const HOOK = /^vitrine hook( |$)/;
 
 const inside = (path: string, folder: string): boolean => {
   const way = relative(folder, path);
@@ -178,13 +186,14 @@ const ALSO: Partial<Record<LongMay, (command: CommandForm, cwd: string) => boole
 };
 
 /**
- * Which of the held back things a command line does, or null; `unread` when it does none that can be
- * seen and cannot be read to its end. `deploy`: the project's own commands.
+ * Which of the held back things a command line does, or null; `hook` when it calls one of Vitrine's
+ * hooks; `unread` when it does none that can be seen and cannot be read to its end. `deploy`: the
+ * project's own commands.
  */
 export function guarded(
   command: string,
   { cwd, deploy = [] }: { cwd: string; deploy?: readonly string[] },
-): LongMay | 'unread' | null {
+): LongMay | 'hook' | 'unread' | null {
   const commands: CommandForm[] = [];
   let unread = false;
   try {
@@ -196,6 +205,7 @@ export function guarded(
     if (!(error instanceof TooLong)) throw error;
     unread = true;
   }
+  if (commands.some(({ form }) => HOOK.test(form))) return 'hook';
   // The owner writes them as they are typed: `./scripts/ship.sh prod` is `ship.sh prod` here.
   const own = deploy.flatMap(commandForms);
   for (const what of ORDER) {
@@ -222,11 +232,20 @@ const UNREAD =
   'Vitrine: this command is too long or nested too deep to see whether it does what this long-living session ' +
   'may not do with nobody there, so it did not run. Write it in simpler parts and run them one after another.';
 
+/** What is said of a hook called by command: no tick and no owner who is there lets it through. */
+const BY_HAND =
+  'Vitrine: its hooks are called by Claude Code alone, so this command did not run. A long-living session has no ' +
+  'use for one: what you want to say or look up has a command of its own (vitrine --help lists them).';
+
 export const guardWords = (what: LongMay): string =>
   `Vitrine: with nobody there this long-living session may not ${WHAT[what]}: its owner has not ticked that, and has ` +
   'not written for 30 minutes. Do not get it done another way. Leave it ready, note it as a step that waits ' +
   '(vitrine question, then vitrine next wait <step> --waits <q3>) and go on with the next one. If it should be allowed ' +
   'from now on, propose it (vitrine charter propose --bounds "..."): only the owner ticks it, on the session’s page.';
+
+/** Whether its owner ticked it; what cannot be read to its end takes every tick. */
+const mayAll = (may: readonly string[], what: LongMay | 'unread'): boolean =>
+  (what === 'unread' ? ORDER : [what]).every((one) => may.includes(one));
 
 /** Why this call is refused, for the pre-tool hook; null when it may run. */
 export function longGuard(data: Record<string, unknown>, now = Date.now()): string | null {
@@ -238,11 +257,26 @@ export function longGuard(data: Record<string, unknown>, now = Date.now()): stri
   if (typeof command !== 'string') return null;
   const cwd = typeof data.cwd === 'string' && data.cwd ? data.cwd : process.cwd();
   const what = guarded(command, { cwd, deploy: own.deploy });
-  if (!what || (what === 'unread' ? ORDER : [what]).every((one) => own.may.includes(one)))
-    return null;
-  const wrote = Number(readState(sid, OWNER));
-  if (wrote > 0 && now - wrote < OWNER_AWAY_MS) return null;
+  if (what === 'hook') return BY_HAND;
+  if (!what || mayAll(own.may, what)) return null;
+  if (ownerThere(sid, now)) return null;
   return what === 'unread' ? UNREAD : guardWords(what);
+}
+
+/**
+ * Why a long-living session's command may not run later by itself (a wake-up's check), to stand
+ * after "refused:"; null when it may, and for any other session. Whether its owner is there now says
+ * nothing of then, so only the ticks count.
+ */
+export function heldLater(sid: string, command: string, cwd: string): string | null {
+  const own = readGuard(sid);
+  const what = own && guarded(command, { cwd, deploy: own.deploy });
+  if (!what) return null;
+  if (what === 'hook') return 'it calls one of Vitrine’s hooks, which Claude Code alone does';
+  if (mayAll(own.may, what)) return null;
+  return what === 'unread'
+    ? 'it is too long or nested too deep to see whether it does what this long-living session may not do with nobody there: write it in simpler parts'
+    : `it would ${WHAT[what]}, which the owner of this long-living session has not ticked for when nobody is there`;
 }
 
 /** The pre-tool hook's answer that refuses a call. */

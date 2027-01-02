@@ -3,7 +3,8 @@
 // chain, what it read again); notes that came due while the session worked, delivered once with
 // the next prompt; a woken session's spend, once at 80% and once at the cap.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createCarryOn } from '../src/core/after-sleep-store.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
@@ -136,6 +137,20 @@ describe('notes that came due while the session worked', () => {
       payload: null,
     });
     moveEntry(db, w.id, ['active'], 'queued', { why: 'working' });
+    // Another session's hook that names this terminal is given none: this process is its `claude`.
+    const file = join(cli.claude, 'sessions', `${process.pid}.json`);
+    mkdirSync(join(cli.claude, 'sessions'), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({ pid: process.pid, sessionId: 'another-session', cwd: cli.home }),
+    );
+    try {
+      const other = await hook('prompt', { session_id: 'another-session', prompt: 'carry on' });
+      expect(other).not.toContain('Look at the review');
+    } finally {
+      rmSync(file, { force: true });
+    }
+    expect(getSchedule(db, w.id)).toMatchObject({ state: 'queued' });
     const said = await hook('prompt', { prompt: 'carry on' });
     expect(said).toContain('a wake-up you asked for at');
     expect(said).toContain('(w-0000e00e) came due at');

@@ -95,6 +95,33 @@ describe('with nobody there', () => {
   });
 });
 
+describe('a hook of Vitrine’s, called by command', () => {
+  const PROMPT = `echo '{"session_id":"long-1","prompt":"go on"}' | vitrine hook prompt`;
+
+  test('is refused, whatever is ticked and with the owner there', async () => {
+    for (const command of [PROMPT, '~/.local/bin/vitrine hook long-start < note.json']) {
+      expect(longGuard(bash(command), NOW)).toContain('called by Claude Code alone');
+    }
+    ticked(...REFUSED.map(([w]) => w));
+    noteOwner(SID, NOW);
+    expect(longGuard(bash(PROMPT), NOW)).toContain('called by Claude Code alone');
+    expect(longGuard(bash(`${PROMPT} && gh pr merge 12`), NOW)).toContain('called by Claude Code');
+    expect(await preTool(bash(PROMPT))).toContain('called by Claude Code alone');
+  });
+
+  test('what only names one is none, and no other session is held to it', () => {
+    for (const command of [
+      'vitrine hooks',
+      'vitrine hook --help',
+      'grep -rn "vitrine hook prompt" docs',
+      'git commit -m "vitrine hook prompt says who wrote it"',
+    ]) {
+      expect([command, longGuard(bash(command), NOW)]).toEqual([command, null]);
+    }
+    expect(longGuard(bash(PROMPT, 'another'), NOW)).toBeNull();
+  });
+});
+
 describe('which commands it knows', () => {
   const what = (command: string) =>
     guarded(command, { cwd: CWD, deploy: ['./scripts/ship.sh prod'] });
@@ -106,6 +133,10 @@ describe('which commands it knows', () => {
     expect(what('VITRINE_SLOT=light npm run deploy')).toBe('deploy');
     expect(what('git push origin +fix')).toBe('force-push');
     expect(what('git push origin HEAD:main')).toBe('merge');
+    // One that Vitrine runs for it, now and later: the command, and not its note.
+    expect(what('vitrine wake-check "gh pr merge 12" "merged?"')).toBe('merge');
+    expect(what('vitrine wake-check --by 6h "gh pr merge 12 && false" "x"')).toBe('merge');
+    expect(what('vitrine wake-check "gh pr view 12" "gh pr merge 12"')).toBeNull();
   });
 
   /** Each way to write one of them, and what is written nearly the same and is none. */
