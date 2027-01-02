@@ -2068,27 +2068,23 @@ html[data-phone] [data-overview] [data-card-tone="waiting"] {
     --group-line-top: -1px;
     padding: calc(var(--group-inset) - 1px);
   }
-  /* No hairline beside a row that is filled. */
+  /* No hairline beside a row that is filled. A detail under an open row is not, so the row after it
+     keeps its own. */
   .grouped-inset > :has(> [aria-current])::before,
   .grouped-inset > :has(> [aria-current]) + *::before,
   :root:not([data-phone])
     :is(.grouped-inset, .grouped-inset .grouped-rows)
-    > :has(> .tinted-row[data-active="true"])
+    > :has(> .tinted-row[data-active="true"]):not(:has(> .tinted-row + :is(section, div)))
     + *::before {
     opacity: 0;
   }
   @media (hover: hover) {
     :is(.grouped-inset, .grouped-inset .grouped-rows) > :hover::before,
-    :is(.grouped-inset, .grouped-inset .grouped-rows) > :hover + *::before {
+    :is(.grouped-inset, .grouped-inset .grouped-rows)
+      > :hover:not(:has(> .tinted-row + :is(section, div)))
+      + *::before {
       opacity: 0;
     }
-  }
-  /* The detail under an open row is not filled, so the row after it keeps its hairline. */
-  :root:not([data-phone])
-    :is(.grouped-inset, .grouped-inset .grouped-rows)
-    > :has(> .tinted-row[data-active="true"] + :is(section, div))
-    + :not(:hover)::before {
-    opacity: 1;
   }
 }
 /* A row that is a button fills the group from edge to edge. */
