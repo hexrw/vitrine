@@ -14,7 +14,7 @@
 // it once, after the last file.
 import { devNull, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { heavyReason, mayRunHeavy, ROOT, refusal } from './heavy.ts';
+import { askSlot, heavyReason, ROOT, refusal } from './heavy.ts';
 import { keepOwn } from './own-environment.ts';
 
 process.env.VITRINE_SWITCHER_HOME = join(tmpdir(), 'vitrine-tests-no-switcher');
@@ -33,9 +33,10 @@ function check(file: string): void {
     return; // Missing or not TypeScript: Bun says so when it loads it.
   }
   if (!reason) return;
-  allowed = mayRunHeavy();
+  const { run, unreadable } = askSlot();
+  allowed = run;
   if (allowed) return;
-  console.error(`\n${refusal(relative(ROOT, file), reason)}\n`);
+  console.error(`\n${refusal(relative(ROOT, file), reason, unreadable)}\n`);
   process.exit(1);
 }
 

@@ -95,6 +95,16 @@ describe('bun test with the guard', () => {
     expect(code).toBe(1);
   });
 
+  test('a slot that cannot be read: refused after a few tries, with why', async () => {
+    hold(null);
+    for (const end of ['-wal', '-shm']) rmSync(join(SLOT, `slot.db${end}`), { force: true });
+    writeFileSync(join(SLOT, 'slot.db'), 'no database '.repeat(50));
+    const { code, said } = await bunTest(['tests/heavy.test.ts']);
+    expect(said).toContain('could not be read, in 5 tries: file is not a database');
+    expect(code).toBe(1);
+    expect((await bunTest(['tests/a-light.test.ts'])).code).toBe(0);
+  }, 30_000);
+
   test('it runs once this session holds the slot, in CI, and with the override', async () => {
     hold('mine');
     expect((await bunTest(['tests'])).said).toContain('2 pass');

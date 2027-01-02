@@ -304,7 +304,11 @@ describe('vitrine slot', () => {
 });
 
 describe('what a release stops', () => {
-  test('only the process group recorded for the hold, never another one', async () => {
+  // ps prints a command of several lines, or with a letter past ASCII, in other characters.
+  test.each([
+    ['one line', 'VITRINE_SLOT=heavy sleep 301 & sleep 302'],
+    ['several lines', 'VITRINE_SLOT=heavy sleep 301 &\n\t# é — ž\nsleep 302'],
+  ])('only the process group recorded for the hold, never another one: %s', async (_, command) => {
     const cli = fresh();
     // This test process plays the session's claude: its live file names it.
     mkdirSync(join(cli.claude, 'sessions'), { recursive: true });
@@ -312,7 +316,6 @@ describe('what a release stops', () => {
       join(cli.claude, 'sessions', `${process.pid}.json`),
       JSON.stringify({ pid: process.pid, sessionId: 'sr', cwd: REPO, name: 'release-test' }),
     );
-    const command = 'VITRINE_SLOT=heavy sleep 301 & sleep 302';
     const granted = await preTool(cli, 'sr', command);
     expect(granted?.hookSpecificOutput.additionalContext).toContain('holds the heavy slot');
     // Claude Code's shell for that command, and another group of this same claude.
