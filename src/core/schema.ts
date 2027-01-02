@@ -3009,3 +3009,11 @@ export const blockedEvents = sqliteTable(
       .where(sql`call_id IS NOT NULL`),
   ],
 );
+
+/** How far a session's transcript was read for refusals (src/hooks/blocked.ts). */
+export const blockedReads = sqliteTable('blocked_reads', {
+  sessionId: text('session_id').primaryKey(),
+  path: text('path').notNull().default(''),
+  /** The byte after the last whole line that was read. */
+  readTo: integer('read_to').notNull().default(0),
+});

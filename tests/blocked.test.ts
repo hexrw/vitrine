@@ -452,7 +452,7 @@ describe('what the hooks tell', () => {
       ['c4', 'owner', 'keep it'],
     ]);
     expect(ran.map((r) => r.id)).toEqual(['c6']);
-    expect(callsIn('{"tool_use"\nnot json')).toEqual({ refused: [], ran: [] });
+    expect(callsIn('{"tool_use"\nnot json')).toEqual({ refused: [], ran: [], cut: false });
   });
 
   test('its end is read once, whatever a hook told already, and what ran later is lifted', () => {

@@ -8,19 +8,28 @@
 //   Stop, and the next prompt   the transcript's end: what a permission rule, another hook or the
 //                       person at a prompt refused, which no hook is told of; then whether the turn
 //                       ended because of a refusal
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { hostedFor } from '../core/answers.ts';
-import { blockerAtTurnEnd, keepBlocked, openBlockers, standsSince } from '../core/blocked.ts';
+import {
+  blockerAtTurnEnd,
+  keepBlocked,
+  noteRead,
+  openBlockers,
+  readTo,
+  standsSince,
+} from '../core/blocked.ts';
 import { tellBlocked, tellBlocker, tellRan } from '../core/blocked-notices.ts';
 import { missingLogin } from '../core/blocked-steps.ts';
-import { tail } from '../core/compact.ts';
 import type { Db } from '../core/db.ts';
 import { actionParts } from '../shared/blocked-action.ts';
 import type { BlockedBy } from '../shared/types.ts';
 
 type Obj = Record<string, unknown>;
 
-/** The end of the transcript that is read: several turns of a session, in a few milliseconds. */
+/** The end of a transcript never read before, and how far before the new part a call is looked for. */
 const TAIL_BYTES = 768 << 10;
+/** The most that is read at once of what was written since the last time. */
+const NEW_BYTES = 16 << 20;
 
 const obj = (v: unknown): Obj =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {};
@@ -86,6 +95,8 @@ interface Call {
 export interface TranscriptRefusal extends Call {
   by: BlockedBy;
   reason: string | null;
+  /** The kind of danger auto mode's check named; null when it named none. */
+  category: string | null;
   at: number;
 }
 
@@ -93,6 +104,8 @@ export interface TranscriptCalls {
   refused: TranscriptRefusal[];
   /** Calls that ran without an error, oldest first. */
   ran: (Call & { at: number })[];
+  /** Something was refused whose call is not in this text: it was written before it. */
+  cut: boolean;
 }
 
 const textOf = (content: unknown): string =>
@@ -102,11 +115,17 @@ const textOf = (content: unknown): string =>
       ? content.map((part) => str(obj(part).text) ?? '').join('\n')
       : '';
 
-/** Who refused, by what Claude Code writes beside the result; null for a call that was cut off. */
+/**
+ * Who refused, by what Claude Code writes beside the result; null for a call that was allowed or that
+ * the person cut off. The source comes before the kind: another hook's refusal is written with the
+ * kind `permission-rule` as well.
+ */
 function refuserOf(entry: Obj): BlockedBy | null {
   const kind = str(entry.toolDenialKind) ?? '';
   const decision = obj(entry.permissionDecision);
   const source = str(decision.source) ?? '';
+  if (decision.decision === 'accept' || source === 'user_abort') return null;
+  if (kind === 'interrupted' || kind === 'cancelled') return null;
   if (source === 'hook' || decision.reasonType === 'hook') return 'hook';
   if (kind.startsWith('automode-')) return 'auto';
   if (kind === 'permission-rule') return 'rule';
@@ -125,7 +144,7 @@ function reasonIn(by: BlockedBy, output: string): string | null {
 
 /** What was refused and what ran in the end of a transcript. Lines that are no JSON are skipped. */
 export function callsIn(text: string): TranscriptCalls {
-  const out: TranscriptCalls = { refused: [], ran: [] };
+  const out: TranscriptCalls = { refused: [], ran: [], cut: false };
   const calls = new Map<string, Call>();
   for (const line of text.split('\n')) {
     if (!line.includes('"tool_use"') && !line.includes('"tool_result"')) continue;
@@ -143,19 +162,20 @@ export function callsIn(text: string): TranscriptCalls {
         if (id && tool) calls.set(id, { id, tool, input: obj(block.input) });
         continue;
       }
-      const call = block.type === 'tool_result' ? calls.get(str(block.tool_use_id) ?? '') : null;
+      if (block.type !== 'tool_result') continue;
+      const call = calls.get(str(block.tool_use_id) ?? '');
       const at = Date.parse(str(entry.timestamp) ?? '');
-      if (!call || Number.isNaN(at)) continue;
       const by = refuserOf(entry);
+      if (!call) out.cut ||= by !== null;
+      if (!call || Number.isNaN(at)) continue;
       if (by === null) {
         if (block.is_error !== true && entry.toolDenialKind === undefined)
           out.ran.push({ ...call, at });
         // Claude Code's own question tool, turned away to Vitrine's: nothing was blocked.
-      } else if (
-        obj(entry.permissionDecision).decision !== 'accept' &&
-        call.tool !== 'AskUserQuestion'
-      ) {
-        out.refused.push({ ...call, by, reason: reasonIn(by, textOf(block.content)), at });
+      } else if (call.tool !== 'AskUserQuestion') {
+        const category = str(obj(entry.permissionDecision).classifierCategory);
+        const reason = reasonIn(by, textOf(block.content));
+        out.refused.push({ ...call, by, reason, category, at });
       }
     }
   }
@@ -164,14 +184,85 @@ export function callsIn(text: string): TranscriptCalls {
 
 const REFUSED = /"toolDenialKind":|"decision":"reject"/;
 
-/** Keeps what the transcript's end says was refused, and lifts what ran after it. */
-export function readRefusals(db: Db, sessionId: string, path: string, now = Date.now()): void {
-  const read = tail(path, TAIL_BYTES);
-  if (!read) return;
-  const text = read.text.toString('utf8');
+/** The bytes of a file from `from` to `to`, or to its end when that comes first. */
+function slice(fd: number, from: number, to: number): Buffer {
+  const bytes = Buffer.alloc(Math.max(0, to - from));
+  let got = 0;
+  while (got < bytes.length) {
+    const count = readSync(fd, bytes, got, bytes.length - got, from + got);
+    if (count <= 0) break;
+    got += count;
+  }
+  return bytes.subarray(0, got);
+}
+
+interface NewLines {
+  calls: TranscriptCalls | null;
+  /** How many bytes were read for it. */
+  bytes: number;
+  /** The byte after the last whole line, to note once what was refused is kept. */
+  to: number | null;
+}
+
+/**
+ * The whole lines written since this transcript was last read, or its end when it never was: a long
+ * session's has a hundred megabytes and more. `calls` is null when there is nothing to do with them.
+ */
+function newLines(db: Db, sessionId: string, path: string, waits: boolean): NewLines {
+  const nothing = { calls: null, bytes: 0, to: null };
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch {
+    // A session's first prompt comes before its transcript: all of its first turn is new.
+    return readTo(db, sessionId, path) === null ? { ...nothing, to: 0 } : nothing;
+  }
+  try {
+    const { size } = fstatSync(fd);
+    const before = readTo(db, sessionId, path);
+    const from =
+      before !== null && before <= size
+        ? Math.max(before, size - NEW_BYTES)
+        : Math.max(0, size - TAIL_BYTES);
+    if (from === size) return nothing;
+    const read = slice(fd, from, size);
+    const whole = read.subarray(0, read.lastIndexOf(10) + 1);
+    if (whole.length === 0) return { ...nothing, bytes: read.length };
+    const to = from + whole.length;
+    const text = whole.toString('utf8');
+    if (!waits && !REFUSED.test(text)) return { calls: null, bytes: read.length, to };
+    const calls = callsIn(text);
+    if (!calls.cut || from === 0) return { calls, bytes: read.length, to };
+    const earlier = slice(fd, Math.max(0, from - TAIL_BYTES), from);
+    return {
+      calls: callsIn(earlier.toString('utf8') + text),
+      bytes: read.length + earlier.length,
+      to,
+    };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Keeps what the new part of a transcript says was refused, and lifts what ran after it. Returns how
+ * many bytes it read.
+ */
+export function readRefusals(db: Db, sessionId: string, path: string, now = Date.now()): number {
   const waits = standsSince(db, sessionId);
-  if (!REFUSED.test(text) && waits === null) return;
-  const { refused, ran } = callsIn(text);
+  const { calls, bytes, to } = newLines(db, sessionId, path, waits !== null);
+  if (calls) keepCalls(db, sessionId, calls, waits, now);
+  if (to !== null) noteRead(db, sessionId, path, to);
+  return bytes;
+}
+
+function keepCalls(
+  db: Db,
+  sessionId: string,
+  { refused, ran }: TranscriptCalls,
+  waits: number | null,
+  now: number,
+): void {
   const hostedId = hostedFor(db, sessionId)?.id ?? null;
   let from = waits ?? Number.POSITIVE_INFINITY;
   const fresh = new Set<string>();

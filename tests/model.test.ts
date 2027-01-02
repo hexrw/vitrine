@@ -2912,13 +2912,14 @@ describe('upgrading to what sessions were refused', () => {
   const TABLES = [
     ['blockers', schema.blockers],
     ['blocked_events', schema.blockedEvents],
+    ['blocked_reads', schema.blockedReads],
   ] as const;
 
-  test('the step has its place and makes only its two tables', () => {
+  test('the step has its place and makes only its three tables', () => {
     expect(STEP).toBe(SCHEMA - 1);
     const step = String(MIGRATIONS[STEP]);
     for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
-    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(3);
     expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
   });
 

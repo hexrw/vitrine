@@ -187,6 +187,8 @@ export interface BlockedCall {
   by: BlockedBy;
   guard?: string | null;
   reason?: string | null;
+  /** The kind of danger auto mode's check named, in Claude Code's word: `undermining_oversight`. */
+  category?: string | null;
   callId?: string | null;
   /** When it was refused; now when absent. */
   at?: number;
@@ -207,13 +209,40 @@ export const mayBlock = (e: { by: BlockedBy; guard?: string | null }): boolean =
 const partsOf = (tool: string, input: Obj): string[] =>
   actionParts(tool, input, targetOf(tool, input)).map(redact);
 
+/** A reason with the category of auto mode's check, unless it says it already. */
+function withCategory(reason: string | null, category: string | null | undefined): string | null {
+  if (!category || !/^[a-z][a-z_ ]{1,60}$/i.test(category)) return reason;
+  const words = category.replaceAll('_', ' ').toLowerCase();
+  if (!reason) return `Category: ${words}`;
+  return plain(reason).includes(words) ? reason : `${reason} (category: ${words})`;
+}
+
+/** The transcript names the category of a refusal the hook told without one. */
+function addCategory(db: Db, id: string, category: string | null | undefined): void {
+  const e = t.blockedEvents;
+  const row = db.select().from(e).where(eq(e.id, id)).get();
+  const reason = withCategory(row?.reason ?? null, category);
+  if (!row || reason === row.reason) return;
+  db.update(e).set({ reason }).where(eq(e.id, id)).run();
+  if (row.blockerId === null) return;
+  const why = row.reason === null ? isNull(t.blockers.why) : eq(t.blockers.why, row.reason);
+  db.update(t.blockers)
+    .set({ why: reason })
+    .where(and(eq(t.blockers.id, row.blockerId), eq(t.blockers.madeBy, 'vitrine'), why))
+    .run();
+}
+
 /** The row of a refusal already told by another way; its call's id is noted when it was not known. */
 function toldBefore(db: Db, call: BlockedCall, target: string | null, at: number): boolean {
   const e = t.blockedEvents;
   const mine = eq(e.sessionId, call.sessionId);
   if (call.callId) {
     const same = and(mine, eq(e.callId, call.callId));
-    if (db.select({ id: e.id }).from(e).where(same).get()) return true;
+    const known = db.select({ id: e.id }).from(e).where(same).get();
+    if (known) {
+      addCategory(db, known.id, call.category);
+      return true;
+    }
   }
   const near = db
     .select({ id: e.id, callId: e.callId })
@@ -232,6 +261,7 @@ function toldBefore(db: Db, call: BlockedCall, target: string | null, at: number
     .get();
   if (!near) return false;
   if (call.callId) db.update(e).set({ callId: call.callId }).where(eq(e.id, near.id)).run();
+  addCategory(db, near.id, call.category);
   return true;
 }
 
@@ -344,7 +374,7 @@ export function keepBlocked(db: Db, call: BlockedCall, now = Date.now()): Kept |
       callId: call.callId ?? null,
       refusedBy: call.by,
       guard: call.guard ?? null,
-      reason: call.reason ? excerpt(call.reason, TEXT_MAX) : null,
+      reason: withCategory(call.reason ? excerpt(call.reason, TEXT_MAX) : null, call.category),
       liftedAt: null,
       blockerId: null,
     };
@@ -637,6 +667,25 @@ export function dismissBlocker(db: Db, id: string, now = Date.now()): Blocker {
   const { id: known } = standingOne(db, id);
   db.update(t.blockers).set({ answer: null }).where(eq(t.blockers.id, known)).run();
   return clear(db, known, 'owner', null, now);
+}
+
+// --------------------------------------------------------------- the transcript
+
+/** How far this transcript of a session's was read; null when it never was. */
+export function readTo(db: Db, sessionId: string, path: string): number | null {
+  const row = db
+    .select()
+    .from(t.blockedReads)
+    .where(and(eq(t.blockedReads.sessionId, sessionId), eq(t.blockedReads.path, path)))
+    .get();
+  return row?.readTo ?? null;
+}
+
+export function noteRead(db: Db, sessionId: string, path: string, to: number): void {
+  db.insert(t.blockedReads)
+    .values({ sessionId, path, readTo: to })
+    .onConflictDoUpdate({ target: t.blockedReads.sessionId, set: { path, readTo: to } })
+    .run();
 }
 
 // --------------------------------------------------------------------- the list

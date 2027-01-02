@@ -23,22 +23,22 @@ A team member's own word `blocked` ([teams.md](teams.md)) is a third thing: it t
 | `src/server/blocked-routes.ts` | The two lists; the owner's answer and Dismiss |
 | `web/src/features/blocked/`, `web/src/lib/blocked.ts`, `glossary-blocked.ts`, `web/src/api/blocked.ts` | The band, the card, the section, the page |
 
-Schema 73 made both tables. Nothing in the session daemon takes part.
+Schema 73 made the three tables. Nothing in the session daemon takes part.
 
 ## How Vitrine sees them
 
 | What | From | Kept as |
 |---|---|---|
-| Auto mode's check refused a call | The hook `PermissionDenied`, with its `reason`. Without the hook, the transcript (`toolDenialKind` `automode-blocked`, `automode-parsing-error`, `automode-unavailable`) | `auto` |
+| Auto mode's check refused a call | The hook `PermissionDenied`, with its `reason`. Without the hook, the transcript (`toolDenialKind` `automode-blocked`, `automode-parsing-error`, `automode-unavailable`). The transcript alone names the category (`permissionDecision.classifierCategory`), which is added to the reason | `auto` |
 | A permission rule refused it | The transcript, `toolDenialKind` `permission-rule`: no hook is told | `rule` |
 | The owner said No | A card or a notification's button as it is pressed (`ChatLive.respond`); in a terminal the transcript, `user-rejected` | `owner` |
 | Declined while nobody was there | `tellDeclined` | `vitrine`, `away` |
 | The never-run list, a long-living session's guard, the heavy slot | The `PreToolUse` hook that refuses | `vitrine`, with `never-run`, `long` or `slot` |
 | What only the owner does | The command, by its own words (`OWNERS`), and the guard before the routes (`owner-only.ts`) for a request no page made | `vitrine`, `owner-only` |
-| Another hook refused it | The transcript, `permissionDecision.source` `hook` | `hook` |
+| Another hook refused it | The transcript, `permissionDecision.source` `hook`. Its `toolDenialKind` is `permission-rule` too, so the source is looked at first | `hook` |
 | A login is missing | `PostToolUseFailure` on Bash, by words a program writes for this alone, after that very program was called | `login` |
 
-The transcript is read at the end of a turn (`Stop`) and at the next prompt, since a No at a prompt ends a turn with no `Stop`: its last 768 kB, parsed only when it holds a refusal or something waits to be lifted. A subagent's transcript is not read; what auto mode refuses a subagent comes by the hook, under its session.
+The transcript is read at the end of a turn (`Stop`) and at the next prompt, since a No at a prompt ends a turn with no `Stop`: what was written since the last time (`blocked_reads`), at most 16 MB, and the last 768 kB of one never read before; parsed only when it holds a refusal or something waits to be lifted. A call the person cut off (`interrupted`, `cancelled`) is no refusal. A subagent's transcript is not read; what auto mode refuses a subagent comes by the hook, under its session.
 
 One refusal told by two ways is one row: by the call's id, else by the same tool and target within a minute.
 
@@ -90,4 +90,4 @@ Nothing stored holds a secret: targets, parts and reasons go through `redact`.
 
 ## Tests
 
-`tests/blocked.test.ts` (rules, hooks, routes), `tests/blocked-cli.test.ts` (the command and the hooks as processes: heavy), `web/src/lib/blocked.test.ts`, `tests/e2e/blocked.e2e.ts`.
+`tests/blocked.test.ts` (rules, hooks, routes), `tests/blocked-transcript.test.ts` (the real shapes of a refusal, how much is read), `tests/blocked-cli.test.ts` (the command and the hooks as processes: heavy), `web/src/lib/blocked.test.ts`, `tests/e2e/blocked.e2e.ts`.

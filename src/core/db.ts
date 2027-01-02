@@ -1035,8 +1035,9 @@ export const MIGRATIONS: readonly Migration[] = [
      hosted_id TEXT PRIMARY KEY, key TEXT NOT NULL, title TEXT, url TEXT,
      created_at INTEGER NOT NULL DEFAULT 0, given_at INTEGER);`,
   // What a session was refused, and what it cannot go on without (src/core/blocked.ts;
-  // docs/blocked.md): each refusal, and the blockers, one for the same thing however often it is hit.
-  // Tables of their own; nothing the daemon reads changes.
+  // docs/blocked.md): each refusal, the blockers, one for the same thing however often it is hit, and
+  // how far each session's transcript was read for them. Tables of their own; nothing the daemon
+  // reads changes.
   `CREATE TABLE IF NOT EXISTS blockers (
      id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', hosted_id TEXT,
      what TEXT NOT NULL DEFAULT '', why TEXT, needs TEXT NOT NULL DEFAULT 'owner', step TEXT,
@@ -1054,7 +1055,10 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS blocked_events_session ON blocked_events (session_id, at);
    CREATE INDEX IF NOT EXISTS blocked_events_at ON blocked_events (at);
    CREATE UNIQUE INDEX IF NOT EXISTS blocked_events_call ON blocked_events (session_id, call_id)
-     WHERE call_id IS NOT NULL;`,
+     WHERE call_id IS NOT NULL;
+   CREATE TABLE IF NOT EXISTS blocked_reads (
+     session_id TEXT PRIMARY KEY, path TEXT NOT NULL DEFAULT '',
+     read_to INTEGER NOT NULL DEFAULT 0);`,
 ];
 
 /** sessions.sdk_at, added when missing, and set for the sessions that run through the Agent SDK. */
