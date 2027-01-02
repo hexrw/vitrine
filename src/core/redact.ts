@@ -48,6 +48,20 @@ export function redact(text: string): string {
   return out.replace(/ {2}\[redacted\]/g, ` ${R}`).replace(/\[redacted\](?:\s*\[redacted\])+/g, R);
 }
 
+/** Line ends, control characters, and those that hide, turn text around or draw nothing. */
+export const UNSEEN = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/** On one line, without what would turn the rest of it around. */
+export const oneLine = (text: string): string =>
+  text.replace(/[\s\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim();
+
+/**
+ * Whether the words `shown` are all of `text`, which a button that allows it needs: nothing was cut,
+ * folded or left out, and nothing is in it that nobody sees.
+ */
+export const isWhole = (text: string, shown: string): boolean =>
+  shown === text && !UNSEEN.test(text) && !text.includes(R);
+
 /** Cuts text to `max` characters, on a word boundary when one is near, adding an ellipsis. */
 export function clip(text: string, max: number): string {
   if (text.length <= max) return text;

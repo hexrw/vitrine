@@ -1042,16 +1042,18 @@ export const MIGRATIONS: readonly Migration[] = [
      id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', hosted_id TEXT,
      what TEXT NOT NULL DEFAULT '', why TEXT, needs TEXT NOT NULL DEFAULT 'owner', step TEXT,
      say TEXT, command TEXT, setting TEXT, made_by TEXT NOT NULL DEFAULT 'session',
-     refused_by TEXT, guard TEXT, action TEXT, count INTEGER NOT NULL DEFAULT 1,
+     refused_by TEXT, guard TEXT, action TEXT, refused TEXT,
+     refused_whole INTEGER NOT NULL DEFAULT 0, count INTEGER NOT NULL DEFAULT 1,
      created_at INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL DEFAULT 0,
      cleared_at INTEGER, cleared_by TEXT, answer TEXT);
    CREATE INDEX IF NOT EXISTS blockers_session ON blockers (session_id, cleared_at);
    CREATE INDEX IF NOT EXISTS blockers_open ON blockers (cleared_at, last_at);
    CREATE TABLE IF NOT EXISTS blocked_events (
      id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', hosted_id TEXT,
-     at INTEGER NOT NULL DEFAULT 0, tool TEXT NOT NULL DEFAULT '', target TEXT, action TEXT,
-     call_id TEXT, refused_by TEXT NOT NULL DEFAULT 'vitrine', guard TEXT, reason TEXT,
-     lifted_at INTEGER, blocker_id TEXT);
+     at INTEGER NOT NULL DEFAULT 0, tool TEXT NOT NULL DEFAULT '', target TEXT,
+     whole INTEGER NOT NULL DEFAULT 0, action TEXT, call_id TEXT,
+     refused_by TEXT NOT NULL DEFAULT 'vitrine', guard TEXT, reason TEXT, lifted_at INTEGER,
+     blocker_id TEXT);
    CREATE INDEX IF NOT EXISTS blocked_events_session ON blocked_events (session_id, at);
    CREATE INDEX IF NOT EXISTS blocked_events_at ON blocked_events (at);
    CREATE UNIQUE INDEX IF NOT EXISTS blocked_events_call ON blocked_events (session_id, call_id)

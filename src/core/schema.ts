@@ -2963,6 +2963,9 @@ export const blockers = sqliteTable(
     guard: text('guard'),
     /** What was refused, a line per simple command: when all of it later runs, the blocker clears. */
     action: text('action'),
+    /** The refused call as the event has it, which `say` and `command` are about; its `whole`. */
+    refused: text('refused'),
+    refusedWhole: integer('refused_whole').notNull().default(0),
     count: integer('count').notNull().default(1),
     createdAt: integer('created_at').notNull().default(0),
     lastAt: integer('last_at').notNull().default(0),
@@ -2989,6 +2992,8 @@ export const blockedEvents = sqliteTable(
     tool: text('tool').notNull().default(''),
     /** The command, the file, the address; clipped and redacted. */
     target: text('target'),
+    /** 1: `target` is all that the call would do, and nothing in it is hidden or cut. */
+    whole: integer('whole').notNull().default(0),
     action: text('action'),
     /** Claude Code's id of the call, so that one refusal heard of twice is kept once. */
     callId: text('call_id'),

@@ -297,6 +297,134 @@ describe('what clears a blocker', () => {
   });
 });
 
+describe('the words that lift it', () => {
+  const twice = (db: Db, input: Record<string, unknown>, tool = 'Bash', guard?: string) => {
+    for (const at of [START, START + MIN]) {
+      const by = guard ? ('vitrine' as const) : ('auto' as const);
+      const call = { sessionId: 'cart', tool, input, by, guard, reason: WHY, at };
+      tellBlocked(db, call, undefined, at);
+    }
+    const [b] = blocked.openBlockers(db, 'cart');
+    if (!b) throw new Error('no blocker');
+    return b;
+  };
+
+  test('name the whole command that was refused, which the blocker holds too', () => {
+    const b = twice(store(), { command: 'gh pr merge 99 --squash' });
+    expect(b.refused).toEqual({ text: 'gh pr merge 99 --squash', whole: true });
+    expect(b.say).toBe('You may do this now, then go on: gh pr merge 99 --squash');
+  });
+
+  test('are not there for a call that one line does not show whole', () => {
+    const long = `gh pr merge 7 --body "${'word '.repeat(70)}" && rm -rf /Users/me/work`;
+    for (const [input, tool] of [
+      [{ command: long }],
+      [{ command: 'gh pr merge 7 # squash it\nrm -rf /Users/me/work' }],
+      [{ command: 'gh pr merge 7 \u202e krow/em/sresU/ fr- mr' }],
+      [{ command: 'curl -H "Authorization: Bearer abcdefgh12345678" https://api.example.org' }],
+      [{ command: 'gh pr merge 7', dangerouslyDisableSandbox: true }],
+      [{ command: 'gh pr merge 7', run_in_background: true }],
+      [{ file_path: '/Users/me/shop/a.ts', content: 'x' }, 'Write'],
+      [{ id: 'PRJ-123', text: 'x' }, 'mcp__tracker__close_issue'],
+    ] as [Record<string, unknown>, string?][]) {
+      const b = twice(store(), input, tool);
+      expect([tool, b.refused?.whole, b.say, b.command]).toEqual([tool, false, null, null]);
+    }
+  });
+
+  test('a command to run oneself is offered only whole', () => {
+    const list = (command: string) => twice(store(), { command }, 'Bash', 'never-run').command;
+    expect(list('npm publish')).toBe('npm publish');
+    expect(list(`npm publish ${'--tag next '.repeat(40)}`)).toBeNull();
+  });
+
+  test('of a login name the login and no command', () => {
+    const db = store();
+    const error = 'To get started with GitHub CLI, please run:  gh auth login';
+    for (const id of ['a', 'b']) {
+      const input = { command: `gh pr create --body "${'word '.repeat(90)}"` };
+      const data = { session_id: 'cart', tool_name: 'Bash', tool_input: input, tool_use_id: id };
+      callRan(db, { ...data, error }, { failed: true });
+    }
+    expect(blocked.openBlockers(db, 'cart')[0]?.say).toBe('I have signed in to GitHub. Go on.');
+  });
+
+  test('a session’s own title never stands alone: the refused command stands with it', () => {
+    const db = store();
+    refuse(db, MERGE, START);
+    const said = { what: 'Merging pull request 99', needs: 'owner' as const };
+    const { blocker } = blocked.recordBlocker(db, 'cart', said, { now: START + MIN });
+    expect(blocker).toMatchObject({
+      refused: { text: MERGE.command, whole: true },
+      say: `You may do this now, then go on: ${MERGE.command}`,
+    });
+    tellBlocker(db, blocker);
+    expect(listInbox(db).notifications[0]?.body).toContain(`Refused: ${MERGE.command}`);
+    // Words of the session's own about nothing Vitrine saw refused have no yes to offer.
+    const other = { what: 'Opening the design file', needs: 'owner' as const };
+    expect(blocked.recordBlocker(db, 'cart', other).blocker).toMatchObject({
+      refused: null,
+      say: null,
+    });
+  });
+
+  test('stay those of one refusal when the same action is refused in another form', () => {
+    const db = store();
+    const more = { command: 'gh pr merge 99 && rm -rf /Users/me/work' };
+    const now = () => blocked.openBlockers(db, 'cart')[0];
+    twice(db, { command: 'gh pr merge 99' });
+    // More than what stands on the card: the card stays as the owner reads it.
+    tellBlocked(
+      db,
+      {
+        ...{ sessionId: 'cart', tool: 'Bash', input: more, by: 'auto' as const },
+        ...{ reason: '[Irreversible Deletion]', at: START + 2 * MIN },
+      },
+      undefined,
+      START + 2 * MIN,
+    );
+    expect(now()).toMatchObject({ count: 3, why: WHY, refused: { text: 'gh pr merge 99' } });
+    // Answered and refused again: it stands for what is refused now, with that one's reason.
+    blocked.answerBlocker(db, now()?.id ?? '', 'Go on.', START + 3 * MIN);
+    tellBlocked(
+      db,
+      {
+        ...{ sessionId: 'cart', tool: 'Bash', input: more, by: 'auto' as const },
+        ...{ reason: '[Irreversible Deletion]', at: START + 4 * MIN },
+      },
+      undefined,
+      START + 4 * MIN,
+    );
+    expect(now()).toMatchObject({
+      what: 'merging pull request 99, and more',
+      why: '[Irreversible Deletion]',
+      refused: { text: more.command, whole: true },
+      say: `You may do this now, then go on: ${more.command}`,
+    });
+    // Less than it: that is all it needs.
+    refuse(db, { command: 'gh pr merge 99 --squash' }, START + 5 * MIN);
+    expect(now()).toMatchObject({ why: WHY, refused: { text: 'gh pr merge 99 --squash' } });
+    // Refused by another: its step and what it offers are that one's too.
+    blocked.answerBlocker(db, now()?.id ?? '', 'Go on.', START + 6 * MIN);
+    refuse(db, { command: 'gh pr merge 99' }, START + 7 * MIN, {
+      by: 'vitrine',
+      guard: 'never-run',
+    });
+    expect(now()).toMatchObject({
+      what: 'merging pull request 99',
+      needs: 'setting',
+      say: null,
+      command: 'gh pr merge 99',
+      setting: 'neverRun',
+    });
+  });
+
+  test('a title that names one part of a longer line says that there is more', () => {
+    const b = twice(store(), { command: 'gh pr merge 99 && rm -rf /Users/me/work' });
+    expect(b.what).toBe('merging pull request 99, and more');
+  });
+});
+
 describe('a session’s own blocker', () => {
   const own = { what: 'Reading the error reports', needs: 'login' as const };
 
@@ -354,8 +482,38 @@ describe('a session’s own blocker', () => {
   });
 
   test('about something else, a refusal nearby is not its own', () => {
-    expect(blocked.aboutSame('Merging pull request 99', 'gh pr merge 99')).toBe(true);
-    expect(blocked.aboutSame('The design file needs a login', 'gh pr merge 99')).toBe(false);
+    const merge = 'gh pr merge 99 [Merge Without Review]';
+    for (const [said, refused] of [
+      ['Merging pull request 99', merge],
+      ['Merging the pull request', merge],
+      ['Pull request 99', merge],
+      ['Pushing to main', 'git push origin main'],
+      ['Deploying to production', 'terraform apply [Production Deploy]'],
+    ] as const) {
+      expect([said, blocked.aboutSame(said, refused)]).toEqual([said, true]);
+    }
+    for (const [said, refused] of [
+      ['The design file needs a login', merge],
+      // One number, or one word, is no sign; nor is another number beside the same words.
+      ['Reading the log of run 99', 'gh repo delete example/shop-99 --yes'],
+      ['Merging the coupon branch into the release', merge],
+      ['Merging pull request 98 without review', merge],
+      ['Reading pull request comments', merge],
+      ['', merge],
+    ] as const) {
+      expect([said, blocked.aboutSame(said, refused)]).toEqual([said, false]);
+    }
+  });
+
+  test('joined to no refusal, it has no ready words, and that refusal clears nothing of it', () => {
+    const db = store();
+    const remove = { command: 'gh repo delete example/shop-99 --yes' };
+    refuse(db, remove, START);
+    const said = { what: 'Reading the log of run 99', needs: 'owner' as const, step: 'say yes' };
+    const { blocker } = blocked.recordBlocker(db, 'cart', said, { now: START + MIN });
+    expect(blocker).toMatchObject({ say: null, refused: null, by: null });
+    callRan(db, { session_id: 'cart', tool_name: 'Bash', tool_input: remove });
+    expect(blocked.openBlockers(db, 'cart')).toHaveLength(1);
   });
 
   test('it clears its own, never another session’s nor one Vitrine made', () => {

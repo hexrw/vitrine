@@ -1,13 +1,13 @@
 // A blocked session (docs/blocked.md): what it records with `vitrine blocked` stands at the top of its
 // page, first on To do and in the list of what was refused; the owner answers it where they see it,
-// or takes it away; on a phone the band and its field fit.
+// or takes it away; on a phone the band and its field fit; the yes is for the words above its button.
 import { execFile } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
-import { hostedHeaders, hostedSessions } from './hosted.ts';
+import { hostedHeaders, hostedSessions, startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
@@ -18,7 +18,7 @@ const WHAT = 'merging pull request 99';
 const STEP = 'say: you may merge pull request 99';
 
 /** Runs the command from source on the server's store, as a session does: the cart's by default. */
-async function asCart(
+async function asSession(
   page: Page,
   args: string[],
   stdin?: string,
@@ -50,7 +50,7 @@ async function asCart(
 }
 
 const record = (page: Page) =>
-  asCart(page, [
+  asSession(page, [
     'blocked',
     WHAT,
     '--why',
@@ -103,7 +103,7 @@ test('the same thing refused twice blocks by itself, and the list says who refus
 }) => {
   const command = 'gh pr merge 41 --squash';
   for (const id of ['call-1', 'call-2']) {
-    await asCart(page, ['hook', 'permission-denied'], refused(command, id));
+    await asSession(page, ['hook', 'permission-denied'], refused(command, id));
   }
   await page.goto(`/s/${SESSIONS.cart.id}`);
   await expect(
@@ -147,9 +147,13 @@ test('Sessions says Blocked and leads to the list; an answer reaches the session
   const refuse = async (...calls: string[]) => {
     for (const id of calls) {
       const line = `cd ${cwd} && terraform apply -auto-approve`;
-      await asCart(page, ['hook', 'permission-denied'], refused(line, id, sid), sid);
+      await asSession(page, ['hook', 'permission-denied'], refused(line, id, sid), sid);
     }
   };
+  const phone = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 393, height: 852 },
+  });
   try {
     await refuse('call-5', 'call-6');
     await page.setViewportSize({ width: 393, height: 852 });
@@ -159,11 +163,26 @@ test('Sessions says Blocked and leads to the list; an answer reaches the session
     await page.getByRole('button', { name: 'View', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Blocked: what was refused' }).click();
     await expect(page).toHaveURL(/\/blocked$/);
+    // A page of its own in the phone's More and the sidebar's, with how many are blocked now.
+    const small = await phone.newPage();
+    await small.goto('/sessions');
+    await small.getByRole('button', { name: 'More', exact: true }).click();
+    const entry = small.locator('[data-more-entry="blocked"]');
+    await expect(entry).toContainText(/Blocked now: \d+$/);
+    await entry.click();
+    await expect(small).toHaveURL(/\/blocked$/);
+    await small.close();
 
     await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole('button', { name: 'More pages', exact: true }).click();
+    const more = page.getByRole('list', { name: 'More pages' });
+    await expect(more.getByRole('link', { name: /^Blocked/ })).toContainText(/\d+$/);
+    await page.keyboard.press('Escape');
     await page.goto(`/sessions/${session.id}`);
     const card = page.getByRole('region', { name: title });
-    await expect(card).toContainText('Allow it tells the session: “You may do this:');
+    // The title is short; the whole line stands under it, and in the words the button sends.
+    await expect(card.locator('[data-blocker-refused]')).toContainText(`cd ${cwd} && terraform`);
+    await expect(card.locator('[data-blocker-words]')).toContainText(`cd ${cwd} && terraform`);
     await card.getByRole('textbox').fill('Leave it, write the notes first');
     await card.getByRole('textbox').press('Enter');
     await expect(page.getByText('Told the session')).toBeVisible();
@@ -173,22 +192,18 @@ test('Sessions says Blocked and leads to the list; an answer reaches the session
     // On a phone, by touch, the band keeps to the screen over the chat, with a long command as well.
     const long = `deploy --file=${'environments/production/'.repeat(4)}cart.tfvars`;
     for (const id of ['call-8', 'call-9']) {
-      await asCart(page, ['hook', 'permission-denied'], refused(long, id, sid), sid);
+      await asSession(page, ['hook', 'permission-denied'], refused(long, id, sid), sid);
     }
-    const phone = await browser.newContext({
-      hasTouch: true,
-      viewport: { width: 393, height: 852 },
-    });
-    const small = await phone.newPage();
-    await small.goto(`/sessions/${session.id}`);
-    const band = small.getByRole('region', { name: 'Blocked: running deploy' });
+    const chat = await phone.newPage();
+    await chat.goto(`/sessions/${session.id}`);
+    const band = chat.getByRole('region', { name: 'Blocked: running deploy' });
     await expect(band).toBeVisible();
     for (const part of [band, band.getByRole('textbox')]) {
       const box = await part.boundingBox();
       expect(box && box.x >= 0 && box.x + box.width <= 393, JSON.stringify(box)).toBe(true);
     }
-    await expect(small.getByRole('textbox', { name: 'Message Claude' })).toBeInViewport();
-    await phone.close();
+    await expect(chat.getByRole('textbox', { name: 'Message Claude' })).toBeInViewport();
+    await chat.close();
     await page
       .getByRole('region', { name: 'Blocked: running deploy' })
       .getByRole('button', { name: 'Not a blocker' })
@@ -199,8 +214,9 @@ test('Sessions says Blocked and leads to the list; an answer reaches the session
     await expect(card).toBeVisible();
     await card.getByRole('button', { name: 'Allow it' }).click();
     await expect(card).toHaveCount(0);
-    await expect(page.locator('.xterm-rows')).toContainText('You may do this:');
+    await expect(page.locator('.xterm-rows')).toContainText('You may do this now, then go on:');
   } finally {
+    await phone.close();
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }
 });
@@ -215,4 +231,44 @@ test('on a phone the band fits, and its field is reached without scrolling sidew
   const box = await card.boundingBox();
   expect(box && box.x >= 0 && box.x + box.width <= 393).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+});
+
+test('Allow it sends the words above it, and is not there for a command that is cut', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const { head, cleanup } = await startThread(page, 'b10c6ed0', 'Ship the cart', []);
+  const refuse = async (command: string, calls: string[]) => {
+    for (const id of calls) {
+      const stdin = refused(command, id, head.claude);
+      await asSession(page, ['hook', 'permission-denied'], stdin, head.claude);
+    }
+  };
+  try {
+    const long = `gh pr merge 43 --body "${'word '.repeat(80)}" && npm publish`;
+    await refuse(long, ['long-1', 'long-2']);
+    await page.goto(`/s/${head.claude}`);
+    const cut = page.getByRole('region', { name: 'Blocked: merging pull request 43, and more' });
+    await expect(cut.locator('[data-blocker-refused]')).toContainText('gh pr merge 43');
+    await expect(cut.locator('[data-blocker-part]')).toBeVisible();
+    await expect(cut.getByRole('button', { name: 'Allow it' })).toHaveCount(0);
+
+    const command = 'gh pr merge 42 --squash';
+    const words = `You may do this now, then go on: ${command}`;
+    await refuse(command, ['short-1', 'short-2']);
+    await page.goto(`/s/${head.claude}`);
+    const card = page.getByRole('region', { name: 'Blocked: merging pull request 42' });
+    await expect(card.locator('[data-blocker-refused]')).toContainText(command);
+    const shown = card.locator('[data-blocker-words]');
+    await expect(shown).toContainText(words);
+    const allow = card.getByRole('button', { name: 'Allow it' });
+    const [above, below] = [await shown.boundingBox(), await allow.boundingBox()];
+    expect(above && below && above.y + above.height <= below.y).toBe(true);
+    expect(await shown.evaluate((p) => p.scrollWidth <= p.clientWidth)).toBe(true);
+    const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/answer'));
+    await allow.click();
+    expect((await sent).postDataJSON()).toMatchObject({ text: words });
+  } finally {
+    await cleanup();
+  }
 });

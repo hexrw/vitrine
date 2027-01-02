@@ -24,14 +24,17 @@ export const BLOCKER = {
   answerLabel: 'Say what the session should do',
   placeholder: 'Say what the session should do',
   send: 'Send',
-  /** Sends the words that lift it as they are; `says` shows them under the buttons. */
-  say: {
-    owner: 'Allow it',
+  /** The refused call under the title, which may be the session's own words. */
+  refused: 'Refused',
+  part: 'This is not all it would do, so nothing is ready to send: answer in your own words.',
+  /** Send the words that stand above them as they are (blocker-words.ts says which). */
+  ready: {
+    allow: 'Allow it',
+    again: 'Try again',
     login: 'I signed in',
-    setting: 'Go on',
-    other: 'Try again',
-  } satisfies Record<BlockerNeeds, string>,
-  says: (button: string, words: string) => `${button} tells the session: “${words}”`,
+    done: 'I did it myself',
+  },
+  sends: (label: string) => `“${label}” sends`,
   sent: 'Told the session',
   failed: 'The session was not told',
   copy: 'Copy the command',
@@ -62,6 +65,8 @@ export const REFUSED = {
   older: 'Older',
   failed: 'What was refused could not be read',
   details: 'Each time',
+  /** Of the count on the page's entry in More. */
+  now: 'Blocked now',
   palette: REFUSED_LIST,
   paletteWords:
     'blocker blockers refused denied permission safety check classifier auto mode never run why stuck',

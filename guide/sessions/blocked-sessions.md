@@ -23,9 +23,11 @@ A session is blocked when something it needs was refused or is missing, and it c
 
 Where the step is known there is a button for it:
 
-- **Allow it** sends the words the safety check wants to see from you. Hold the pointer over it to read them first.
+- **Allow it** sends the words the safety check wants to see from you. They stand above the button, with the whole command: what you read there is what you allow.
 - **Copy the command** copies what you run yourself, such as the command that signs you in. **I signed in** then tells the session.
 - **Open the setting** opens the setting that refuses it.
+
+The title may be the session's own words, so the band also says what was **Refused**, as it was tried. When that is too long to show whole, or a password in it is hidden, there is no **Allow it**: write in your own words what the session may do.
 
 The band goes once you answered, and by itself when the session gets it done after all. If it is refused again, the same band comes back and says how often.
 
