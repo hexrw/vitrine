@@ -7,7 +7,8 @@
 // run on a copy of it at the path it was seeded at, and each spec file asks for a new copy with both
 // started anew before its first test: `POST /reset` on a port of this process's own
 // (VITRINE_E2E_CONTROL_PORT, reset.ts). `GET /ready` there answers 200 once both answer, and
-// `POST /jira` makes the fake Jira fail or know more issues until the next reset (jira.ts). This
+// `POST /jira` makes the fake Jira fail or know more issues until the next reset (jira.ts), and
+// `POST /github-projects` links GitHub Projects or takes the right to read them (github-projects.ts). This
 // process keeps what outlives a reset: the ports, the template, the fake Jira (its address is in
 // the seeded connections), the icon CDN and the process the seeded live sessions name.
 //
@@ -27,6 +28,7 @@ import { bareRepository, writeFakeGh } from '../github-stub.ts';
 import { type FakeIssue, startFakeJira } from '../jira-stub.ts';
 import { FAKE_SDK, MAIN, writeFakeClaude } from '../sessions-env.ts';
 import { GITHUB, TICKET_SEARCH } from './fixture.ts';
+import type { GitHubProjectsState } from './github-projects.ts';
 import type { JiraState } from './jira.ts';
 import { Restorable } from './restorable.ts';
 import { seed } from './seed.ts';
@@ -49,7 +51,23 @@ process.env.VITRINE_CLASSIFIER_MODEL = 'off';
 // started inside a seeded session (nestedSession) and stay quiet.
 const holder = Bun.spawn(['sleep', '86400'], { stdout: 'ignore', stderr: 'ignore' });
 process.on('exit', () => holder.kill());
-const seeded = await seed(root, { pid: holder.pid });
+// Jira, faked: a small server on this machine (tests/jira-stub.ts), connected as Settings connects
+// a site (connections.json, mode 0600). Nothing talks to a real Jira site. It outlives a reset, which
+// takes back what a spec changed of it (`POST /jira`, jira.ts).
+const jiraSeeded = (): FakeIssue[] => TICKET_SEARCH.jira.issues.map((i) => ({ ...i }));
+const jiraIssues = jiraSeeded();
+function setJira({ fail = null, issues = [] }: JiraState): void {
+  jira.fail = fail;
+  jiraIssues.splice(0, jiraIssues.length, ...jiraSeeded(), ...issues);
+}
+const jira = startFakeJira({
+  email: TICKET_SEARCH.jira.email,
+  token: TICKET_SEARCH.jira.token,
+  account: TICKET_SEARCH.jira.account,
+  issues: jiraIssues,
+});
+// The tickets the sessions name are of that site.
+const seeded = await seed(root, { pid: holder.pid, jira: jira.url });
 // Claude Code was told to trust the shop: Ask runs only in such a folder (src/server/ask.ts).
 writeFileSync(
   join(seeded.claude, '.claude.json'),
@@ -178,21 +196,12 @@ for (const r of [...GITHUB.repositories, ...GITHUB.others]) {
 const fakeBw = writeFakeBw(join(root, 'bw'));
 process.env.PATH = `${fakeBw.dir}:${fakeGh.dir}:${process.env.PATH ?? ''}`;
 
-// Jira, faked: a small server on this machine (tests/jira-stub.ts), connected as Settings connects
-// a site (connections.json, mode 0600). Nothing talks to a real Jira site. It outlives a reset, which
-// takes back what a spec changed of it (`POST /jira`, jira.ts).
-const jiraSeeded = (): FakeIssue[] => TICKET_SEARCH.jira.issues.map((i) => ({ ...i }));
-const jiraIssues = jiraSeeded();
-function setJira({ fail = null, issues = [] }: JiraState): void {
-  jira.fail = fail;
-  jiraIssues.splice(0, jiraIssues.length, ...jiraSeeded(), ...issues);
-}
-const jira = startFakeJira({
-  email: TICKET_SEARCH.jira.email,
-  token: TICKET_SEARCH.jira.token,
-  account: TICKET_SEARCH.jira.account,
-  issues: jiraIssues,
-});
+// The fake GitHub lives in the web server's process (app-server.ts), which a reset starts anew: what a
+// spec says of its Projects is a file beside the folder, and a reset takes it back.
+const projectsFile = `${root}.github-projects.json`;
+const setGitHubProjects = ({ right = true, open = 0, linked = [] }: GitHubProjectsState): void =>
+  writeFileSync(projectsFile, JSON.stringify({ right, open, linked, repo: 'example/shop' }));
+setGitHubProjects({});
 // Settings' Test connection reaches it over plain http on this machine.
 process.env.VITRINE_TEST_JIRA_HTTP = '1';
 writeFileSync(
@@ -265,7 +274,11 @@ const server = new Restorable({
     {
       name: 'the web server',
       argv: [process.execPath, join(import.meta.dir, 'app-server.ts')],
-      env: { ...process.env, VITRINE_E2E_GH: fakeGh.path },
+      env: {
+        ...process.env,
+        VITRINE_E2E_GH: fakeGh.path,
+        VITRINE_E2E_GITHUB_PROJECTS: projectsFile,
+      },
     },
   ],
   answers,
@@ -287,11 +300,18 @@ const control = Bun.serve({
       setJira((await req.json()) as JiraState);
       return new Response(null, { status: 204 });
     }
+    if (pathname === '/github-projects' && req.method === 'POST') {
+      setGitHubProjects((await req.json()) as GitHubProjectsState);
+      return new Response(null, { status: 204 });
+    }
     if (pathname !== '/reset' || req.method !== 'POST') {
-      return new Response('POST /reset, POST /jira or GET /ready', { status: 404 });
+      return new Response('POST /reset, POST /jira, POST /github-projects or GET /ready', {
+        status: 404,
+      });
     }
     try {
       setJira({});
+      setGitHubProjects({});
       const took = await server.reset();
       const { stop, copy, start } = took;
       console.log(
@@ -317,6 +337,7 @@ async function finish(code: number): Promise<never> {
   }
   jira.stop();
   iconCdn.stop();
+  rmSync(projectsFile, { force: true });
   process.exit(code);
 }
 

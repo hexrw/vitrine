@@ -17,6 +17,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Credentials } from '../src/core/providers/credentials.ts';
 import type { FetchLike } from '../src/core/providers/http.ts';
+import type { StubProject, StubProjects } from './github-projects.ts';
 import { child } from './run-cli.ts';
 
 /** The stub's token: it must never show in an answer or a log line. */
@@ -186,38 +187,6 @@ export interface StubGitHub {
    * data, with an error beside it, as GraphQL does when a part could not be read).
    */
   fail: '401' | '500' | 'partial' | null;
-}
-
-/** A GitHub Project linked to every repository, with its items in its own order. */
-export interface StubProject {
-  owner: string;
-  number: number;
-  title: string;
-  /** The options of its Status. */
-  statuses: string[];
-  /** A draft has no number. An issue or a pull request is described here alone. */
-  items: {
-    status?: string | null;
-    title: string;
-    number?: number;
-    pull?: boolean;
-    state?: 'OPEN' | 'CLOSED' | 'MERGED';
-    /** owner/name of its repository; the one of the question when left out. */
-    repo?: string;
-    labels?: string[];
-    archived?: boolean;
-    updatedHoursAgo?: number;
-  }[];
-}
-
-/** What is linked, and whether the login may read it. */
-export interface StubProjects {
-  right: boolean;
-  /** How many open issues the repository has. */
-  open?: number;
-  /** The repository its items belong to when they name none. */
-  repo: string;
-  linked: StubProject[];
 }
 
 /** Every question about Projects, in the shapes of github-project.ts; null for any other. */
