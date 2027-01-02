@@ -959,6 +959,20 @@ export interface SpendDay {
   /** Of `total`, what subagents spent. */
   subagents: SpendTotals;
   sessions: number | null;
+  /**
+   * What the day went to in each split, most first, those that used nothing left out. In a range's
+   * answer only; absent from an older server.
+   */
+  parts?: Record<'project' | 'model' | 'kind', SpendPart[]>;
+}
+
+/** A project's, a model's or a kind's part of a day; `key` as SpendGroup's. */
+export interface SpendPart {
+  key: string;
+  /** USD at list price. */
+  cost: number;
+  /** Every token: input, output, cache reads and writes. */
+  tokens: number;
 }
 
 /** What a heavy-use flag says about a session or one of its subagents (src/core/heavy.ts). */

@@ -12,7 +12,7 @@ import { forgetCutoff, pruneHistory } from '../src/core/history.ts';
 import { encodeCwd, indexSession } from '../src/core/indexer.ts';
 import * as t from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
-import { dayCosts, readSessionSpend, usageHistory } from '../src/core/spend.ts';
+import { dayCosts, readSessionSpend, tokensOf, usageHistory } from '../src/core/spend.ts';
 import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../src/shared/types.ts';
@@ -411,8 +411,33 @@ describe('retention', () => {
     expect(dayCosts(db, from, to, now)).toEqual(new Map(days.map((d) => [d.day, d.total.cost])));
   };
 
+  /** What each day went to adds up: to the day's total, and over the days to each split's rows. */
+  const partsMatch = (from: string, to: string, now: number) => {
+    const u = usageHistory(db, from, to, now);
+    expect(u.days.length).toBeGreaterThan(0);
+    for (const [split, groups] of [
+      ['project', u.byProject],
+      ['model', u.byModel],
+      ['kind', u.byKind],
+    ] as const) {
+      for (const d of u.days) {
+        const parts = d.parts?.[split] ?? [];
+        expect(parts.reduce((sum, p) => sum + p.cost, 0)).toBeCloseTo(d.total.cost, 9);
+        expect(parts.reduce((sum, p) => sum + p.tokens, 0)).toBe(tokensOf(d.total));
+        // Most first, and none that used nothing.
+        expect(parts.map((p) => p.cost)).toEqual(parts.map((p) => p.cost).sort((a, b) => b - a));
+        expect(parts.every((p) => p.cost > 0 || p.tokens > 0)).toBe(true);
+      }
+      for (const g of groups) {
+        const over = u.days.flatMap((d) => d.parts?.[split].filter((p) => p.key === g.key) ?? []);
+        expect(over.reduce((sum, p) => sum + p.cost, 0)).toBeCloseTo(g.total.cost, 9);
+      }
+    }
+  };
+
   test('per-session rows go after usageSessionKeepDays; the day totals stay', () => {
     costsMatch(DAY0, nextDay(nextDay(DAY0)), T0 + 3 * 86_400_000);
+    partsMatch(DAY0, nextDay(nextDay(DAY0)), T0 + 3 * 86_400_000);
     const totals = daily();
     setSettings(db, { usageSessionKeepDays: 30 });
     forgetCutoff();
@@ -427,5 +452,6 @@ describe('retention', () => {
     expect(u.sessions).toBeNull();
     expect(u.topSessions).toEqual([]);
     costsMatch(DAY0, nextDay(nextDay(DAY0)), later);
+    partsMatch(DAY0, nextDay(nextDay(DAY0)), later);
   });
 });

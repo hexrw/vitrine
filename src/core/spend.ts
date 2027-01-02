@@ -9,6 +9,7 @@ import type {
   SpendCosts,
   SpendDay,
   SpendGroup,
+  SpendPart,
   SpendTotals,
   TopAgent,
   TopSession,
@@ -327,6 +328,33 @@ function nothingKept(db: Db): boolean {
   return !own && !db.select({ day: t.usageDaily.day }).from(t.usageDaily).limit(1).get();
 }
 
+/** What a day went to, by key, in each split. */
+type DayParts = Record<'project' | 'model' | 'kind', Map<string, SpendPart>>;
+
+const noParts = (): DayParts => ({ project: new Map(), model: new Map(), kind: new Map() });
+
+/** Counts one row's cost and tokens under its project, its model and its kind. */
+function addParts(into: DayParts, row: Priced, keys: { project: string; kind: string }): void {
+  const tokens = tokensOf(row);
+  const priced = noSpendTotals();
+  addRow(priced, row);
+  if (priced.cost === 0 && tokens === 0) return;
+  for (const [split, key] of [
+    ['project', keys.project],
+    ['model', row.model],
+    ['kind', keys.kind],
+  ] as const) {
+    if (split === 'model' && !key) continue;
+    const part = into[split].get(key) ?? { key, cost: 0, tokens: 0 };
+    part.cost += priced.cost;
+    part.tokens += tokens;
+    into[split].set(key, part);
+  }
+}
+
+const mostFirst = (parts: Map<string, SpendPart>): SpendPart[] =>
+  [...parts.values()].sort((a, b) => b.cost - a.cost || b.tokens - a.tokens);
+
 /** The most expensive sessions and subagents listed. */
 const TOP = 10;
 
@@ -357,12 +385,17 @@ export function usageHistory(
   const sessions = new Set<string>();
   const days = new Map<
     string,
-    { total: SpendTotals; subagents: SpendTotals; ids: Set<string> | null }
+    { total: SpendTotals; subagents: SpendTotals; ids: Set<string> | null; parts: DayParts }
   >();
   const dayOfRow = (day: string, counted: boolean) => {
     let d = days.get(day);
     if (!d) {
-      d = { total: noSpendTotals(), subagents: noSpendTotals(), ids: counted ? new Set() : null };
+      d = {
+        total: noSpendTotals(),
+        subagents: noSpendTotals(),
+        ids: counted ? new Set() : null,
+        parts: noParts(),
+      };
       days.set(day, d);
     }
     return d;
@@ -385,6 +418,7 @@ export function usageHistory(
     addRow(d.total, r);
     if (kind !== '') addRow(d.subagents, r);
     d.ids?.add(r.sessionId);
+    addParts(d.parts, r, { project, kind });
     for (const [map, key] of [
       [projects, project],
       [kinds, kind],
@@ -416,6 +450,7 @@ export function usageHistory(
     const d = dayOfRow(r.day, false);
     addRow(d.total, r);
     if (r.kind !== '') addRow(d.subagents, r);
+    addParts(d.parts, r, { project: r.projectId, kind: r.kind });
     for (const [map, key] of [
       [projects, r.projectId],
       [kinds, r.kind],
@@ -493,6 +528,11 @@ export function usageHistory(
           total: d.total,
           subagents: d.subagents,
           sessions: d.ids ? d.ids.size : null,
+          parts: {
+            project: mostFirst(d.parts.project),
+            model: mostFirst(d.parts.model),
+            kind: mostFirst(d.parts.kind),
+          },
         }),
       ),
     byProject: groups(projects, (key) => (key ? (names.get(key) ?? null) : null)),
