@@ -23,9 +23,10 @@ import { ensureSession } from '../src/core/store.ts';
 import type { lookAt } from '../src/core/wake-look.ts';
 import { type Look, newWait, openWait, readWait, type WakeOn } from '../src/core/wake-when.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
+import { writeGuard } from '../src/hooks/long-guard.ts';
 import { wakePromptNote } from '../src/hooks/wake.ts';
 import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
-import type { HostedSession } from '../src/shared/types.ts';
+import type { HostedSession, LongMay } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-wake-waits-'));
 process.env.VITRINE_HOME = HOME;
@@ -200,6 +201,8 @@ describe('until it happens', () => {
     const said = wakePromptNote(db, row.claudeSessionId ?? '', text, clock.now) ?? '';
     expect(said).toContain('not a message from the owner, and it carries no approval of theirs');
     expect(said).not.toContain('delivered on time');
+    // The same words typed into another session are no wake-up that one asked for.
+    expect(wakePromptNote(db, hosted().claudeSessionId ?? '', text, clock.now)).toBeNull();
   });
 
   test('a session it waits for: only once that one rests, by its state alone', async () => {
@@ -274,6 +277,45 @@ describe('when nothing happens', () => {
     await tick(s);
     expect(daemon.typed[0]?.text).toContain('It cannot happen any more, seen at 12:03');
     expect(inbox()).toEqual([]);
+  });
+
+  describe('a check command that may not run any more is not run, and wakes it once', () => {
+    const check = (command: string): WakeOn => ({
+      kind: 'command',
+      command,
+      path: null,
+      everyMs: MINUTE,
+    });
+    test('the owner put it on a list of what never runs', async () => {
+      const id = waiting(hosted(), check('kubectl get pods'));
+      const s = scheduler();
+      await tick(s, MINUTE);
+      expect(looks).toHaveLength(1);
+      setSettings(db, { autoAcceptNever: ['kubectl'] });
+      for (let i = 0; i < 12; i++) await tick(s);
+      expect(looks).toHaveLength(1);
+      expect(daemon.typed).toHaveLength(1);
+      expect(daemon.typed[0]?.text).toContain('Vitrine does not run this check');
+      expect(readWait(entry(id))?.result).toMatchObject({ how: 'never' });
+    });
+
+    test('its owner took back what a long-living session may do', async () => {
+      const row = hosted();
+      const sid = row.claudeSessionId ?? '';
+      const ticked = (...may: LongMay[]) =>
+        writeGuard({ sessions: { [sid]: { may, deploy: [] } } });
+      ticked('merge');
+      waiting(row, check('gh pr merge 12 --auto'));
+      const s = scheduler();
+      await tick(s, MINUTE);
+      expect(looks).toHaveLength(1);
+      ticked();
+      for (let i = 0; i < 12; i++) await tick(s);
+      expect(looks).toHaveLength(1);
+      expect(daemon.typed).toHaveLength(1);
+      expect(daemon.typed[0]?.text).toContain('has not ticked');
+      writeGuard({ sessions: {} });
+    });
   });
 
   test('a look that could not be made is tried again, not taken for no', async () => {

@@ -20,8 +20,8 @@ import { ago } from '@/lib/format';
 import { TICKET_BOARD } from '@/lib/glossary-ticket-board';
 import { TICKET_SOURCES } from '@/lib/glossary-tickets';
 import { sessionName } from '@/lib/names';
-import { waitsWords } from '@/lib/ticket-board';
-import { mainAction, ticketPlace } from '@/lib/ticket-menu';
+import { factNeeded, factOf, markWords, waitsWords } from '@/lib/ticket-board';
+import { mainAction, ticketName, ticketPlace } from '@/lib/ticket-menu';
 import { cn } from '@/lib/utils';
 
 export interface TicketProps {
@@ -30,9 +30,6 @@ export interface TicketProps {
   /** Opens New session filled in with the ticket, from the button pressed. */
   onStart: (ticket: BoardTicket, from: HTMLElement) => void;
 }
-
-/** What a ticket is called in its menu and its buttons: its key, which every one has. */
-export const ticketName = (t: Pick<BoardTicket, 'key'>): string => t.key;
 
 /** The ticket's own link: its page in Vitrine, else the tracker's in a new tab, with the outside mark. */
 function TicketLink({
@@ -51,8 +48,10 @@ function TicketLink({
         href={place.url}
         target="_blank"
         rel="noopener noreferrer"
-        // The mark after a long title is cut off with it.
-        title={TICKET_BOARD.openIn(TICKET_SOURCES[ticket.source])}
+        // A long title is cut off, and the mark after it with it.
+        title={[ticket.title, TICKET_BOARD.openIn(TICKET_SOURCES[ticket.source])]
+          .filter(Boolean)
+          .join('\n')}
         data-row-focus=""
         className={className}
       >
@@ -113,13 +112,6 @@ const stateWords = (ticket: BoardTicket): string | null =>
       ? STATUS_LABEL[ticket.session.status]
       : null;
 
-const markWords = (ticket: BoardTicket): string =>
-  ticket.marks.map((mark) => TICKET_BOARD.mark[mark]).join('. ');
-
-/** The first label, else the type Jira gives it; GitHub's are all issues. */
-const firstFact = (ticket: BoardTicket): string | null =>
-  ticket.labels[0] ?? (ticket.source === 'jira' ? ticket.kind : null);
-
 /** When it last changed at the tracker. */
 const ChangedAt = ({
   at,
@@ -178,16 +170,18 @@ function Actions({
           </Link>
         </Button>
       ) : (
-        <Button
-          {...look}
-          aria-haspopup="dialog"
-          aria-label={`${TICKET_BOARD.start}: ${name}`}
-          onPointerEnter={() => void loadNewSessionDialog()}
-          onFocus={() => void loadNewSessionDialog()}
-          onClick={(event) => onStart(ticket, event.currentTarget)}
-        >
-          {TICKET_BOARD.start}
-        </Button>
+        main === 'start' && (
+          <Button
+            {...look}
+            aria-haspopup="dialog"
+            aria-label={`${TICKET_BOARD.start}: ${name}`}
+            onPointerEnter={() => void loadNewSessionDialog()}
+            onFocus={() => void loadNewSessionDialog()}
+            onClick={(event) => onStart(ticket, event.currentTarget)}
+          >
+            {TICKET_BOARD.start}
+          </Button>
+        )
       )}
       <MoreButton
         name={name}
@@ -209,9 +203,10 @@ export function TicketCard({
   onStart,
   now,
 }: TicketProps & { now: number }): ReactNode {
-  const fact = ticket.marks.length === 0 ? firstFact(ticket) : null;
+  const marks = markWords(ticket.marks);
+  const fact = marks ? null : factOf(ticket);
   // A card with nothing else to say has when it last changed, so that no card ends in a blank line.
-  const plain = !fact && !ticket.session && !ticket.pullRequest && ticket.marks.length === 0;
+  const plain = !fact && !ticket.session && !ticket.pullRequest && !marks;
   const state = stateWords(ticket);
   return (
     <li
@@ -246,7 +241,7 @@ export function TicketCard({
           {fact && <span className="min-w-10 truncate">{fact}</span>}
           {plain && ticket.updatedAt !== null && <ChangedAt at={ticket.updatedAt} now={now} />}
         </span>
-        {ticket.marks.length > 0 && <span className="text-foreground">{markWords(ticket)}</span>}
+        {marks && <span className="text-foreground">{marks}</span>}
       </div>
       <Actions
         ticket={ticket}
@@ -266,8 +261,8 @@ export function TicketRow({
   now,
 }: TicketProps & { now: number }): ReactNode {
   const { session } = ticket;
-  const second = [waitsWords(ticket), markWords(ticket)].filter(Boolean).join('. ');
-  const fact = firstFact(ticket);
+  const second = [waitsWords(ticket), markWords(ticket.marks)].filter(Boolean).join('. ');
+  const fact = factOf(ticket);
   const state = stateWords(ticket);
   // A phone's line has room for three words of a title: two lines of it there.
   const phone = usePhoneLayout();
@@ -292,7 +287,16 @@ export function TicketRow({
               // The button and the "more" button take its place at a desk, so it has their width.
               className="flex items-center justify-end gap-2 pl-3 pointer-fine:min-w-32 pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0 group-has-data-[state=open]/row:opacity-0"
             >
-              {fact && <span className="max-w-44 truncate xl:max-w-56 max-sm:hidden">{fact}</span>}
+              {fact && (
+                <span
+                  className={cn(
+                    'max-w-44 truncate xl:max-w-56',
+                    !factNeeded(ticket) && 'max-sm:hidden',
+                  )}
+                >
+                  {fact}
+                </span>
+              )}
               {ticket.pullRequest && <PullRequestMark pr={ticket.pullRequest} />}
               {ticket.updatedAt !== null && (
                 <ChangedAt

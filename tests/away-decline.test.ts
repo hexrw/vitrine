@@ -232,6 +232,7 @@ describe('the owner’s Allow', () => {
     });
     const call = {
       session_id: 'cart',
+      cwd: '/Users/me/shop',
       tool_name: 'Bash',
       tool_input: { command: 'npm publish' },
     };
@@ -243,13 +244,70 @@ describe('the owner’s Allow', () => {
     expect((await allow('none')).status).toBe(404);
   });
 
-  test('is of that very call: its digest is of all but the words about it', () => {
-    const one = callDigest('Bash', { command: 'ls', description: 'a', timeout: 5 });
-    expect(callDigest('Bash', { description: 'b', command: 'ls' })).toBe(one);
-    expect(callDigest('Bash', { command: 'ls', dangerouslyDisableSandbox: true })).not.toBe(one);
-    expect(callDigest('Write', { file_path: 'a', content: 'x' })).not.toBe(
-      callDigest('Write', { file_path: 'a', content: 'y' }),
+  test('is for the folder it was asked in, which the notice names', async () => {
+    const id = await declined('rm -rf build');
+    expect(listInbox(s.db).notifications[0]?.body).toStartWith(
+      'Bash: rm -rf build\nIn /Users/me/shop\n',
     );
+    expect((await allow(id)).status).toBe(200);
+    s.asks('rm -rf build', { cwd: '/Users/me/other' });
+    await Bun.sleep(5);
+    expect(s.chat.requests()).toHaveLength(1);
+    s.asks('rm -rf build');
+    await Bun.sleep(5);
+    expect(message(s.replies.at(-1))).toEqual({ behavior: 'allow' });
+  });
+
+  test('a time limit of its own changes nothing of what a command does', async () => {
+    s.asks('', { tool_input: { command: 'npm test', timeout: 300_000 } });
+    s.clock.now += 6 * MIN;
+    await s.decline.look();
+    expect(listInbox(s.db).notifications[0]?.acts).toHaveLength(1);
+  });
+
+  const input = (command: string) => ({ tool_input: { command } });
+  test.each<[string, Record<string, unknown>]>([
+    ['a command longer than the notice holds', input(`echo ${'a '.repeat(200)}b`)],
+    ['one of two lines', input('npm test # all green\nnpm publish')],
+    ['one with letters nobody sees', input('npm test\u3164')],
+    ['one with a secret left out', input('deploy --token abcdef')],
+    [
+      'one outside the sandbox',
+      { tool_input: { command: 'npm test', dangerouslyDisableSandbox: true } },
+    ],
+    [
+      'a file written',
+      { tool_name: 'Write', tool_input: { file_path: '/Users/me/shop/a.sh', content: 'ls' } },
+    ],
+    ['one whose folder is not known', { ...input('npm test'), cwd: undefined }],
+  ])('is not given from the Inbox for %s, which says where it is', async (_what, over) => {
+    s.asks('', over);
+    s.clock.now += 6 * MIN;
+    expect(await s.decline.look()).toHaveLength(1);
+    const [notice] = listInbox(s.db).notifications;
+    expect(notice?.acts).toBeUndefined();
+    expect(notice?.body).toEndWith('ask the session to try again and answer its card.');
+    expect(refusalsOf(s.db, 'cart')).toHaveLength(1);
+    const row = s.db.select().from(schema.autoAccepts).get();
+    const refused = await allow(row?.id ?? '');
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({
+      error:
+        'The Inbox does not show all it would do: ask the session to try again and answer its card.',
+    });
+    expect(s.sent).toEqual([]);
+  });
+
+  test('is of that very call: its digest is of all but the words about it', () => {
+    const bash = (input: Record<string, unknown>, cwd = '/srv/shop') =>
+      callDigest({ tool: 'Bash', input, cwd });
+    const one = bash({ command: 'ls', description: 'a', timeout: 5 });
+    expect(bash({ description: 'b', command: 'ls' })).toBe(one);
+    expect(bash({ command: 'ls', dangerouslyDisableSandbox: true })).not.toBe(one);
+    expect(bash({ command: 'ls' }, '/srv/other')).not.toBe(one);
+    const write = (content: string) =>
+      callDigest({ tool: 'Write', input: { file_path: 'a', content } });
+    expect(write('x')).not.toBe(write('y'));
   });
 });
 

@@ -1,6 +1,7 @@
 // The Usage page on the seeded store (docs/usage.md): cost at list price against the period before,
-// the ranges (today, 30 days, custom, by keyboard too), the split by model, the most expensive
-// sessions and one session's part; a flagged session's mark on its card and its notice with the
+// the ranges (today, 30 days, custom, by keyboard too), the chart split by model in the colours of
+// its list, which also filters it, a longer range's calendar, the most expensive sessions and one
+// session's part; a flagged session's mark on its card and its notice with the
 // link to its part of the page; a session removed for good named plainly, with no link, and its
 // part in one line; nothing scrolls sideways at 390 px. Its Inbox notification is
 // checked by inbox.e2e.ts, which runs earlier and empties the Inbox. The plan's limits are one line
@@ -91,23 +92,25 @@ test('the Usage page: ranges, the split, the most expensive sessions and one ses
   await expect(
     main.getByText(/^List price is what the Claude API charges per token/),
   ).toBeVisible();
-  await expect(
-    main.getByRole('heading', { name: /per day, own conversations and subagents/ }),
-  ).toBeVisible();
-  // The answer, the chart and what drove it stand in the first screen; the figure is the one large
-  // text, and the chart is 200 px.
-  const answer = main.locator('[data-usage-answer] p').first();
-  await expect(answer).toHaveCSS('font-size', '18px');
+  const report = main.getByRole('region', { name: /^Cost at list price per day, split by/ });
+  await expect(report).toBeVisible();
+  // The answer, the limits, the chart and what took most of it stand in the first screen; the cost
+  // is the one large figure.
+  const answer = main.locator('[data-usage-figure]');
+  await expect(answer).toHaveCSS('font-size', '30px');
   await expect(answer).toHaveText(/^\$/);
-  const row = main.getByRole('region', { name: 'Split by' }).locator('tbody tr').first();
+  for (const of of ['tokens', 'sessions', 'work']) {
+    await expect(main.locator(`[data-usage-tile="${of}"]`)).toBeVisible();
+  }
+  const row = report.locator('[data-usage-parts] li').first();
   await expect(row).toBeVisible();
   const height = page.viewportSize()?.height ?? 0;
   const first = await row.boundingBox();
   expect((first?.y ?? height) + (first?.height ?? 0)).toBeLessThanOrEqual(height);
-  expect((await main.locator('[data-slot="chart"]').boundingBox())?.height).toBe(200);
+  expect((await main.locator('[data-slot="chart"]').boundingBox())?.height).toBeGreaterThan(200);
   // The chart is named by its heading, not by its axis labels.
   await expect(
-    main.getByRole('application', { name: /per day, own conversations and subagents/ }),
+    main.getByRole('application', { name: /^Cost at list price per day, split by/ }),
   ).toBeVisible();
   // Its axes' words take the muted ink in dark too, not the chart library's own grey.
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -132,22 +135,47 @@ test('the Usage page: ranges, the split, the most expensive sessions and one ses
   await expect(main.getByLabel('From')).toBeVisible();
   await page.getByRole('radio', { name: '7 days' }).click();
 
+  // A month has a calendar, whose days lead to their own pages; a week has none.
+  await expect(main.getByRole('region', { name: 'Day by day' })).toHaveCount(0);
+  await page.getByRole('radio', { name: '30 days' }).click();
+  const calendar = main.getByRole('region', { name: 'Day by day' });
+  await expect(calendar.locator('[data-usage-day]')).toHaveCount(30);
+  await expect(calendar.locator('[data-step="4"]').first()).toHaveAttribute(
+    'aria-label',
+    /: \$.+ sessions?$/,
+  );
+  await page.getByRole('radio', { name: '7 days' }).click();
+
   // The split by model names the models the seeded sessions used.
   await page.getByRole('radio', { name: 'Model' }).click();
   await expect(page).toHaveURL(/split=model/);
-  await expect(
-    main.getByRole('region', { name: 'Split by' }).getByText('Sonnet 4.5', { exact: true }),
-  ).toBeVisible();
+  const models = main.locator('[data-usage-parts="model"]');
+  await expect(models.getByText('Sonnet 4.5', { exact: true })).toBeVisible();
+  // The list is the chart's key: a press draws only that model, Show all every one again. A
+  // model's colour in the list is the one it has in the first tile.
+  const part = models.getByRole('button', { name: /^Sonnet 4\.5/ });
+  await part.click();
+  await expect(part).toHaveAttribute('aria-pressed', 'true');
+  await main.getByRole('button', { name: 'Show all' }).click();
+  await expect(part).toHaveAttribute('aria-pressed', 'false');
+  const ink = (of: string) =>
+    main
+      .locator(of)
+      .filter({ hasText: 'Sonnet 4.5' })
+      .locator('[data-usage-key]')
+      .first()
+      .evaluate((key) => getComputedStyle(key).backgroundColor);
+  expect(await ink('[data-usage-parts="model"] li')).toBe(await ink('[data-usage-answer] li'));
 
   // The most expensive sessions link to their part of the page.
   const top = main.getByRole('region', { name: 'Most expensive sessions' });
   await expect(top.getByRole('link', { name: SESSIONS.cart.name })).toBeVisible();
   await top.getByRole('link', { name: SESSIONS.cart.name }).click();
   await expect(page).toHaveURL(new RegExp(`session=${SESSIONS.cart.id}`));
-  const part = main.locator(`[data-usage-session="${SESSIONS.cart.id}"]`);
-  await expect(part.getByRole('link', { name: SESSIONS.cart.name })).toBeVisible();
-  await expect(part.getByText('Its own conversation')).toBeVisible();
-  await part.getByRole('button', { name: 'All sessions' }).click();
+  const one = main.locator(`[data-usage-session="${SESSIONS.cart.id}"]`);
+  await expect(one.getByRole('link', { name: SESSIONS.cart.name })).toBeVisible();
+  await expect(one.getByText('Its own conversation')).toBeVisible();
+  await one.getByRole('button', { name: 'All sessions' }).click();
   await expect(page).not.toHaveURL(/session=/);
 
   // Working time and turns stay below, grouped by project.
@@ -563,7 +591,11 @@ test('every subscription on a phone: the active one first, its word and its rese
   await expect(page.locator('[data-limits-overview]')).toHaveText(
     /^1\snot\sknown\snow · week\s43%\stogether · next\sreset\s/,
   );
-  // Which one to use now and when the other is back stand first, by name.
+  // Which one Claude Code uses and how it stands comes first, then which one to use now and when the
+  // other is back, by name.
+  await expect(page.locator('[data-limits-active]')).toHaveText(
+    /^Claude Code uses an…@example\.com\s*Spent until .+: 5-hour window 100%, week 60%$/,
+  );
   await expect(page.locator('[data-limits-usable] p')).toHaveText([
     /^Usable now: be…\u2060@example\.com\s\(\d+%\sused\)$/,
     /^an…\u2060@example\.com again from .*\d/,
@@ -588,6 +620,14 @@ test('every subscription on a phone: the active one first, its word and its rese
   expect(second?.x).toBe(first?.x);
   const bar = await cards.nth(0).getByRole('progressbar').first().boundingBox();
   expect(bar?.width ?? 0).toBeGreaterThan(300);
+  // Two cards with their meters fit on one screen of a phone, one above the other.
+  expect((first?.height ?? 999) + (second?.height ?? 999)).toBeLessThan(600);
+  // Their colours say how they stand, each beside its word.
+  await expect(cards.nth(0).getByRole('progressbar').first()).toHaveAttribute(
+    'data-level',
+    'spent',
+  );
+  await expect(cards.nth(1).getByRole('progressbar').first()).toHaveAttribute('data-level', 'ok');
   expect(await wide(page)).toBeLessThanOrEqual(0);
 
   // Read now asks once, then waits for its five minutes, saying from when.

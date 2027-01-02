@@ -17,6 +17,7 @@ import { sessionName } from './names';
 import { needsLine } from './needs';
 import type { TicketView } from './route-search';
 import { type Direction, type GridSection, gridLocate, gridStep } from './spatial';
+import { isDraft, PULL_REQUEST } from './ticket-menu';
 
 /** A column as it is drawn: its name in words, and its tickets in their order. */
 export interface TicketColumn extends TicketBoardColumn {
@@ -62,7 +63,7 @@ export function columnsOf(
   return [...source.columns, ...unknown]
     .map((c) => ({
       ...c,
-      label: c.name ?? TICKET_BOARD.stage[c.stage],
+      label: c.name ?? (source.project ? TICKET_BOARD.noStatus : TICKET_BOARD.stage[c.stage]),
       tickets: kept.filter((t) => t.column === c.id),
     }))
     .filter((c) => c.stage !== 'gone' || c.tickets.length > 0);
@@ -185,9 +186,68 @@ export function waitsWords({
   return open.join(', ') || TICKET_BOARD.waitsForYou;
 }
 
-/** "The newest 300 of 812." */
-export const cutWords = (cut: NonNullable<TicketBoardSource['cut']>): string =>
-  TICKET_BOARD.cut(cut.limit, cut.total);
+/** A ticket's marks, in words; one that only a newer server knows says nothing. */
+export const markWords = (marks: BoardTicket['marks']): string =>
+  marks
+    .map((mark) => (TICKET_BOARD.mark as Partial<Record<string, string>>)[mark])
+    .filter(Boolean)
+    .join('. ');
+
+/**
+ * One more fact of a card: that it is a pull request or no issue yet, else its first label, else its
+ * kind, where that says something.
+ */
+export const factOf = (t: Pick<BoardTicket, 'kind' | 'labels'>): string | null =>
+  isDraft(t)
+    ? TICKET_BOARD.draft
+    : t.kind === PULL_REQUEST
+      ? t.kind
+      : (t.labels[0] ?? (t.kind === 'Issue' ? null : t.kind));
+
+/** That fact says what the ticket is, and nothing else beside it does: a narrow row has it too. */
+export const factNeeded = (t: Pick<BoardTicket, 'kind' | 'pullRequest'>): boolean =>
+  isDraft(t) || (t.kind === PULL_REQUEST && !t.pullRequest);
+
+/** "The newest 300 of 812.", of a GitHub Project "The first 1,000 of 1,400."; null: nothing was cut. */
+export function cutWords({ cut, project }: Pick<TicketBoardSource, 'cut' | 'project'>) {
+  if (!cut) return null;
+  return (project ? TICKET_BOARD.cutFirst : TICKET_BOARD.cut)(cut.limit, cut.total);
+}
+
+/** What the GitHub Project shown and its repository do not share, which is not on the board. */
+export const projectFacts = ({
+  project,
+  elsewhere = 0,
+  outside = 0,
+}: Pick<TicketBoardSource, 'project' | 'elsewhere' | 'outside'>): string[] =>
+  project
+    ? [
+        ...(elsewhere > 0 ? [TICKET_BOARD.elsewhere(elsewhere)] : []),
+        ...(outside > 0 ? [TICKET_BOARD.outsideProject(outside)] : []),
+      ]
+    : [];
+
+/** What is missing for a GitHub Project's columns: the words up to the way to Ticket sources. */
+export interface NeedLine {
+  before: string;
+  /** To run in a terminal; stands between the two. */
+  command: string | null;
+  after: string;
+}
+
+/** Null when nothing is missing, or something only a newer server knows. */
+export function needLine({ need }: Pick<TicketBoardSource, 'need'>): NeedLine | null {
+  switch (need?.kind) {
+    case 'right':
+      return { ...TICKET_BOARD.needRight, command: need.command };
+    case 'token':
+      return { before: TICKET_BOARD.needToken, command: null, after: '' };
+    case 'choose':
+      return { before: TICKET_BOARD.needChoice(need.count), command: null, after: '' };
+    default:
+      return null;
+  }
+}
 
 /** Why a source's last reading failed and from when the tickets shown are; null when it worked. */
 export function problemWords(

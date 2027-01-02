@@ -1,6 +1,7 @@
 // The command by which the server shows a notification itself (src/server/notice-sender.ts), on a
 // Mac with terminal-notifier and without, and on Linux. Nothing is run, in any test.
 import { expect, test } from 'bun:test';
+import { command } from '../src/daemon/notify.ts';
 import { commandFor, type Sends } from '../src/server/notice-sender.ts';
 import type { SystemNotice } from '../src/shared/types.ts';
 
@@ -80,6 +81,25 @@ test('notify-send on Linux, and nothing where it is not', () => {
     'Asks for permission · shop\nBash: bun test',
   ]);
   expect(commandFor(notice, { ...mac, platform: 'linux', which: has() })).toBeNull();
+});
+
+test('notify-send: a desktop that reads markup shows the words as they are', () => {
+  const marked = { ...notice, body: 'Ready & <a href="https://shop.example">open</a>' };
+  const argv = commandFor(marked, { ...mac, platform: 'linux', which: has('notify-send') });
+  expect(argv?.at(-1)).toBe(
+    'Asks for permission · shop\nReady &amp; &lt;a href="https://shop.example"&gt;open&lt;/a&gt;',
+  );
+});
+
+test('notify-send from the session daemon: the same, and no text is an option', () => {
+  const said = { session: 'h1', title: '--expire-time=0', body: '<b>done</b>' };
+  expect(command(said, 'linux', has('notify-send'))).toEqual([
+    '/bin/notify-send',
+    '--app-name=Vitrine',
+    '--',
+    '--expire-time=0',
+    '&lt;b&gt;done&lt;/b&gt;',
+  ]);
 });
 
 test('no test shows one on the screen of whoever runs it: each goes into a log', () => {

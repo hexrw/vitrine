@@ -57,7 +57,12 @@ const BASE_NAMES = ['main', 'master', 'staging', 'develop', 'dev', 'trunk'];
 
 /** The code of a command that was not run: none of git's own. */
 const UNREAD = -1;
-const READS_FILES: ReadonlySet<string> = new Set(['diff', 'update-index', 'read-tree']);
+const READS_FILES: ReadonlySet<string> = new Set([
+  'diff',
+  'update-index',
+  'read-tree',
+  'write-tree',
+]);
 
 /** The command among git's arguments, past the settings before it. */
 function commandOf(args: readonly string[]): string {

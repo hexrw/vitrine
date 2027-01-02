@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   costOf,
   costTotal,
@@ -20,10 +22,12 @@ describe('the price table', () => {
     ['claude-fable-5-2',  8,    10,    16,   0.2,   40],
     ['claude-fable-5-1',  10,   12.5,  20,   0.25,  50],
     ['claude-fable-5',    10,   12.5,  20,   1,     50],
+    ['claude-opus-5-6',   4,    5,     8,    0.2,   20],
     ['claude-opus-5-5',   4,    5,     8,    0.2,   20],
     ['claude-opus-5',     5,    6.25,  10,   0.5,   25],
     ['claude-opus-4-8',   5,    6.25,  10,   0.5,   25],
     ['claude-opus-4-1',   15,   18.75, 30,   1.5,   75],
+    ['claude-sonnet-5-6', 2,    2.5,   4,    0.1,   10],
     ['claude-sonnet-5-5', 2,    2.5,   4,    0.1,   10],
     ['claude-sonnet-5',   2,    2.5,   4,    0.2,   10],
     ['claude-sonnet-4-6', 3,    3.75,  6,    0.3,   15],
@@ -66,6 +70,7 @@ describe('the price table', () => {
     expect(fast?.cacheWrite1h).toBeCloseTo(16, 6);
     expect(fast?.cacheRead).toBeCloseTo(0.4, 6);
     expect(costOf('claude-fable-5-2', 'fast', { ...none, output: M })?.output).toBeCloseTo(80, 6);
+    expect(costOf('claude-opus-5-6', 'fast', { ...none, output: M })?.output).toBeCloseTo(40, 6);
   });
 
   test('a long prompt on a model priced by prompt length, US-only inference and web searches', () => {
@@ -102,6 +107,19 @@ describe('the price table', () => {
     expect(costOf('claude-opus-9', '', { ...none, output: M })).toBeNull();
     expect(costOf('some-local-model', '', none)).toBeNull();
     expect(modelLabel('claude-opus-9')).toBe('opus-9');
+  });
+
+  test('every model the application itself names has a price', () => {
+    // A new default or a new choice in Settings without its row here would count as free.
+    const src = join(import.meta.dir, '..', 'src');
+    const named = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.ts'))
+      .flatMap((file) => [
+        ...readFileSync(join(src, file), 'utf8').matchAll(/'(claude-[a-z]+-\d[\w.-]*)'/g),
+      ])
+      .map((match) => match[1] ?? '');
+    expect(named.length).toBeGreaterThan(20);
+    expect(named.filter((model) => !priceOf(model))).toEqual([]);
   });
 
   test('a reply of several kinds adds up', () => {

@@ -8,7 +8,7 @@ import { planLimitsQuery } from '@/api/queries';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { limitsMark } from '@/lib/plan-limits';
 import { cn } from '@/lib/utils';
-import { LIMIT_INK } from './limits-ink';
+import { LEVEL_TEXT, levelInk } from './meter';
 
 export default function LimitsBadge({ className }: { className?: string }) {
   const summary = limitsMark(useQuery(planLimitsQuery).data);
@@ -21,9 +21,24 @@ export default function LimitsBadge({ className }: { className?: string }) {
             to="/usage/limits"
             aria-label={summary.text}
             data-plan-limit={summary.tone}
-            className={cn(className, 'text-xs tabular-nums', LIMIT_INK[summary.tone])}
+            className={cn(className, 'text-xs tabular-nums', LEVEL_TEXT[summary.level])}
           >
-            {summary.percent}%
+            <span className="grid justify-items-center gap-0.5 font-semibold">
+              {summary.percent}%
+              {/* How full, in the same colour as the Plan limits screen has it. */}
+              <span
+                aria-hidden="true"
+                className="block h-1 w-7 overflow-hidden rounded-full bg-fill-strong"
+              >
+                <span
+                  className="block h-full rounded-full"
+                  style={{
+                    width: `${Math.min(100, summary.percent)}%`,
+                    background: levelInk(summary.level),
+                  }}
+                />
+              </span>
+            </span>
           </Link>
         </TooltipTrigger>
         <TooltipContent side="right">{summary.text}</TooltipContent>

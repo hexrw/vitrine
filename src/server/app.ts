@@ -68,10 +68,11 @@ import { storageReport } from '../core/storage.ts';
 import * as store from '../core/store.ts';
 import { ProviderSync } from '../core/sync.ts';
 import {
-  type GitHubLoginKnown,
+  type ForgeLoginKnown,
   parseSources,
   saveSources,
   sourcePlan,
+  storedSources,
 } from '../core/ticket-sources.ts';
 import { TicketReader } from '../core/tickets/read.ts';
 import { inParts, part } from '../core/timed.ts';
@@ -518,8 +519,24 @@ function isFile(path: string): boolean {
  */
 export const PAGE_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
 
+/** The built files sent so far, by their real path: a name with a hash never changes its content. */
+type BuiltFiles = Map<string, Promise<Blob>>;
+
+/** A built file's bytes, read once. A blob's are shared by all answers, where an array is copied for each. */
+function builtFile(built: BuiltFiles, path: string): Promise<Blob> {
+  let file = built.get(path);
+  if (!file) {
+    file = Bun.file(path)
+      .bytes()
+      .then((bytes) => new Blob([bytes]));
+    built.set(path, file);
+    file.catch(() => built.delete(path));
+  }
+  return file;
+}
+
 /** A file of the built UI; extension-less paths fall back to index.html. */
-async function sendUi(c: Context, webRoot: string): Promise<Response> {
+async function sendUi(c: Context, webRoot: string, built: BuiltFiles): Promise<Response> {
   if (!existsSync(webRoot)) {
     return c.text(NOT_BUILT, 503, { 'Cache-Control': 'no-store' });
   }
@@ -534,13 +551,14 @@ async function sendUi(c: Context, webRoot: string): Promise<Response> {
     target = resolve(root, 'index.html');
     if (!isFile(target)) return notFound();
   }
-  if (!realpathSync(target).startsWith(root + sep)) return notFound();
+  const real = realpathSync(target);
+  if (!real.startsWith(root + sep)) return notFound();
   const immutable = path.startsWith('/assets/') && target !== resolve(root, 'index.html');
   const type = contentType(target);
   // A built file goes out as bytes: the time set for the request (serve.ts, route) counts for them,
   // and a line that is to close does so at the end. Given the file itself, Bun 1.3.14 takes the
   // server's own time and leaves such a line open until it is over (slow-line.ts).
-  const body = immutable ? await Bun.file(target).bytes() : Bun.file(target);
+  const body = immutable ? await builtFile(built, real) : Bun.file(target);
   return new Response(body, {
     headers: {
       ...(type.startsWith('text/html') ? { 'Content-Security-Policy': PAGE_POLICY } : {}),
@@ -1220,20 +1238,23 @@ export function createApp({
   });
 
   // Where the New session dialog's Ticket field searches for the project (ticket-sources.ts),
-  // with whether its GitHub host has a login (gh's asked through the cached helper) and as whom.
-  const githubKnown = async (id: string): Promise<GitHubLoginKnown | null> => {
-    const host = sourcePlan(db, id, [])?.github.host;
+  // with whether its repository's host has a login (the command's asked through the cached helper)
+  // and as whom.
+  const loginKnown = async (id: string): Promise<ForgeLoginKnown | null> => {
+    const plan = sourcePlan(db, id, []);
+    const forge = plan?.github.host ? 'github' : 'gitlab';
+    const host = plan?.[forge].host;
     if (!host) return null;
     githubCredentials ??= machineCredentials();
-    const found = await githubCredentials.github(host);
+    const found = await githubCredentials[forge](host);
     return {
       found: found !== null,
-      account: found?.account ?? lastCheck('github', host)?.account ?? null,
+      account: found?.account ?? lastCheck(forge, host)?.account ?? null,
     };
   };
   const ticketSources = async (id: string) =>
     RECORD_ID.test(id)
-      ? (sourcePlan(db, id, jiraSites(), await githubKnown(id))?.view ?? null)
+      ? (sourcePlan(db, id, jiraSites(), await loginKnown(id))?.view ?? null)
       : null;
   app.get('/api/projects/:id/ticket-sources', async (c) => {
     const view = await ticketSources(c.req.param('id'));
@@ -1246,7 +1267,7 @@ export function createApp({
     if (!RECORD_ID.test(id) || !sourcePlan(db, id, [])) {
       return c.json({ error: 'no such project' }, 404);
     }
-    const settings = parseSources((await readBody(c)) ?? {});
+    const settings = parseSources((await readBody(c)) ?? {}, storedSources(db, c.req.param('id')));
     if (typeof settings === 'string') return c.json({ error: settings }, 400);
     saveSources(db, id, settings);
     return c.json((await ticketSources(id)) satisfies ProjectTicketSourcesResponse | null);
@@ -1644,7 +1665,8 @@ export function createApp({
     return sendStored(c, target, c.req.query('download') === '1');
   });
 
-  app.get('*', (c) => sendUi(c, webRoot));
+  const built: BuiltFiles = new Map();
+  app.get('*', (c) => sendUi(c, webRoot, built));
 
   app.notFound((c) => c.json({ error: 'not found' }, 404));
   app.onError((error, c) => internalError(c, error));

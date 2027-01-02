@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { open } from '../src/core/db.ts';
+import { allowedNames } from '../src/core/host-names.ts';
 import { createHosted, listHosted, toHosted } from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import { factsOf } from '../src/core/long/facts.ts';
@@ -27,7 +28,8 @@ import * as t from '../src/core/schema.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { automationWaiting, leaveAutomation } from '../src/core/todo.ts';
 import { guardFile } from '../src/hooks/long-guard.ts';
-import { asOutside } from '../src/server/gate.ts';
+import { asksAccount } from '../src/server/account.ts';
+import { asOutside, gate } from '../src/server/gate.ts';
 import { BOUNDS_AT_COMPUTER, LONG_AT_COMPUTER, longRoutes } from '../src/server/long-routes.ts';
 import { ownerOnlyRoutes } from '../src/server/owner-only.ts';
 import { NO_SESSION_LONG } from '../src/server/owner-table.ts';
@@ -46,7 +48,10 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const db = open();
 const changed: (string[] | undefined)[] = [];
 const app = new Hono();
-longRoutes(app, db, { notify: (sessions) => changed.push(sessions) });
+longRoutes(app, db, {
+  notify: (sessions) => changed.push(sessions),
+  boardToken: () => 'board-token',
+});
 
 /** The same routes as a session's command meets them. */
 const asSession = new Hono();
@@ -184,7 +189,7 @@ describe('the memory of a session', () => {
 
   test('the export is a Markdown file named after the session', async () => {
     makeLong(db, { sessionId: sid, hostedId: null }, 'Keep the shop up');
-    const res = await app.request(`/api/sessions/${sid}/long/export`);
+    const res = await app.request(`/api/sessions/${sid}/long/export`, {}, LOOPBACK);
     expect(res.headers.get('content-disposition')).toContain(
       "filename*=UTF-8''Shop-work-memory.md",
     );
@@ -311,6 +316,29 @@ describe('who may', () => {
       bounds: null,
       proposed: [{ id: waiting.id }],
     });
+  });
+
+  test('from outside it is read with the board access token alone, and its caller is looked at', async () => {
+    const memory = makeLong(db, { sessionId: sid, hostedId: null }, 'Keep the shop up');
+    const { id } = addLesson(
+      db,
+      memory.id,
+      { rule: 'Round last', happened: 'x', when: null },
+      { by: 'session' },
+    );
+    for (const path of ['', '/export', '/score', `/lessons/${id}`]) {
+      const at = `/api/sessions/${sid}/long${path}`;
+      const ask = async (headers: Record<string, string> = {}) => {
+        const req = new Request(`http://localhost${at}`, { headers });
+        asOutside(req);
+        return (await app.fetch(req, LOOPBACK)).status;
+      };
+      expect([at, await ask()]).toEqual([at, 403]);
+      expect([at, await ask({ 'X-Vitrine-Board-Token': 'board-token' })]).toEqual([at, 200]);
+      const here = new Request(`http://localhost${at}`, { headers: { Host: 'localhost' } });
+      expect(gate(here, { names: allowedNames({ listen: '127.0.0.1' }) }, '127.0.0.1')).toBeNull();
+      expect([at, asksAccount(here, () => false)]).toEqual([at, true]);
+    }
   });
 
   test('away from the computer a session is made normal, never long-living', async () => {

@@ -9,17 +9,7 @@
 // hook and rule stay as they were. The write goes through a temp file and a
 // rename, and the first change keeps a copy (backupPath), which uninstalling
 // through `vitrine hooks uninstall` removes.
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   applyEdits,
@@ -33,6 +23,8 @@ import {
   parseTree,
   printParseErrorCode,
 } from 'jsonc-parser';
+import { SHELL_TOOLS } from '../shared/shell-line.ts';
+import { replaceFile } from './instructions.ts';
 
 export interface HookSpec {
   event: string;
@@ -90,11 +82,12 @@ export const HOOKS: readonly HookSpec[] = [
 
 /**
  * The heavy slot's hooks (src/core/slot.ts), installed while it is on. The never-run list
- * (src/shared/never-run.ts) is looked at by the same PreToolUse on Bash, which is installed while
- * either is on: one process before a command, whichever asks.
+ * (src/shared/never-run.ts) is looked at by the same PreToolUse on the tools that run a command,
+ * Bash and Monitor, which is installed while either is on: one process before a command, whichever
+ * asks.
  */
 export const SLOT_HOOKS: readonly HookSpec[] = [
-  { event: 'PreToolUse', matcher: 'Bash', arg: 'pre-tool' },
+  { event: 'PreToolUse', matcher: [...SHELL_TOOLS].join('|'), arg: 'pre-tool' },
   { event: 'SessionEnd', matcher: null, arg: 'session-end' },
 ];
 
@@ -102,8 +95,8 @@ export const SLOT_HOOKS: readonly HookSpec[] = [
 export const ASK_TOOL = 'AskUserQuestion';
 
 /**
- * The hooks an install writes: always HOOKS; the heavy slot's while it is on; PreToolUse on Bash
- * too while the never-run list has a line (`never`) or a session is long-living (`guard`,
+ * The hooks an install writes: always HOOKS; the heavy slot's while it is on; PreToolUse on the shell
+ * tools too while the never-run list has a line (`never`) or a session is long-living (`guard`,
  * src/hooks/long-guard.ts), and on AskUserQuestion while the question tool is on (`ask`), all in one
  * group.
  */
@@ -113,8 +106,8 @@ export function hookSpecs({
   never = false,
   guard = false,
 } = {}): HookSpec[] {
-  const bash = slot || never || guard;
-  const matcher = [bash ? 'Bash' : null, ask ? ASK_TOOL : null].filter(Boolean).join('|');
+  const shell = slot || never || guard;
+  const matcher = [...(shell ? SHELL_TOOLS : []), ...(ask ? [ASK_TOOL] : [])].join('|');
   return [
     ...HOOKS,
     ...(matcher ? [{ event: 'PreToolUse', matcher, arg: 'pre-tool' as const }] : []),
@@ -207,8 +200,9 @@ export const ALLOW_RULES: readonly string[] = [
   // What it has left to do: its own list, which allows it nothing (src/cli/next.ts).
   'Bash(vitrine next *)',
   'Bash(vitrine charter propose *)',
-  // Its team in one read, and this session's own word on its own work (src/cli/team.ts): neither
-  // touches another session. None for `vitrine team *`: new, add, lead, goal and dissolve change
+  // Its team in one read, and this session's own word on its own work (src/cli/team.ts): of these only
+  // `blocked` and `done` reach another session, its own team's lead, as a report that is said to be no
+  // word of the owner's. None for `vitrine team *`: new, add, lead, goal and dissolve change
   // whom the owner sees together, so Claude Code asks as for any command.
   'Bash(vitrine team)',
   'Bash(vitrine team list *)',
@@ -488,7 +482,7 @@ function removeRules(text: string, rules: readonly string[]): string {
 /**
  * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
  * the heavy slot's hooks too; without it they are taken out. `ask`: PreToolUse sees
- * AskUserQuestion, and with `never` (the never-run list) or `guard` (long-living sessions) Bash too (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
+ * AskUserQuestion, and with `never` (the never-run list) or `guard` (long-living sessions) the shell tools too (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
  * without it it is taken out; `mail`: the mailboxes' the same; `composio`: the relayed reading
  * tools' the same (allowRules). The rules an earlier Vitrine wrote go (RETIRED_RULES).
  */
@@ -547,9 +541,9 @@ function placeGroup(
 }
 
 /**
- * The edit the first long-living session makes in settings.json: PreToolUse sees Bash, so that the
- * guard is asked (src/hooks/long-guard.ts). It runs the command the other hooks run. Only where
- * Vitrine's hooks are installed; the same text when it sees it already.
+ * The edit the first long-living session makes in settings.json: PreToolUse sees the shell tools, so
+ * that the guard is asked (src/hooks/long-guard.ts). It runs the command the other hooks run. Only
+ * where Vitrine's hooks are installed; the same text when it sees Bash already.
  */
 export function guardEdit(text: string): string {
   if (preToolSees(text, 'Bash')) return text;
@@ -563,9 +557,8 @@ export function guardEdit(text: string): string {
   const [spec] = hookSpecs({ guard: true, ask: preToolSees(text, ASK_TOOL) }).filter(
     (s) => s.event === 'PreToolUse',
   );
-  const matcher = spec?.matcher ?? 'Bash';
   const want: Group = {
-    matcher,
+    matcher: spec?.matcher ?? 'Bash',
     hooks: [
       {
         type: 'command',
@@ -683,10 +676,7 @@ export function editSettingsFile(
     copyFileSync(target, copy);
     backup = copy;
   }
-  const temp = `${target}.vitrine-${process.pid}.tmp`;
-  writeFileSync(temp, after.endsWith('\n') ? after : `${after}\n`);
-  if (exists) chmodSync(temp, statSync(target).mode & 0o7777);
-  renameSync(temp, target);
+  replaceFile(path, after.endsWith('\n') ? after : `${after}\n`, 'utf8');
   return { changed: true, backup };
 }
 

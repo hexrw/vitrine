@@ -21,7 +21,7 @@ import { linkWorkItemPullRequest, upsertPullRequest } from '../src/core/work.ts'
 import { computerMay, relayMay } from '../src/server/computer-may.ts';
 import { macOnlyRoute } from '../src/server/mac-only.ts';
 import { ownerOnlyRoutes } from '../src/server/owner-only.ts';
-import { NO_SESSION_ASKS_TRACKERS } from '../src/server/owner-table.ts';
+import { NO_SESSION_ASKS_TRACKERS, sessionRefusal } from '../src/server/owner-table.ts';
 import { ticketBoardRoutes } from '../src/server/ticket-board-routes.ts';
 import type {
   ComputerLevel,
@@ -84,6 +84,10 @@ const githubFetch: FetchLike = async (url, init) => {
   expect(url).toBe('https://api.github.com/graphql');
   expect(new Headers(init.headers).get('authorization')).toBe(`bearer ${TOKEN}`);
   const body = JSON.parse(String(init.body)) as Asked;
+  // No GitHub Project is linked here: ticket-board-project.test.ts has one.
+  if (body.query.includes('projectsV2(')) {
+    return json({ data: { repository: { issues: { totalCount: 5 }, projectsV2: { nodes: [] } } } });
+  }
   asked.github.push(body);
   const closed = body.query.includes('states: CLOSED');
   const same = asked.github.filter((a) => a.query === body.query).length;
@@ -272,6 +276,49 @@ describe('what the trackers are asked', () => {
   });
 });
 
+describe('a key two Jira sites have', () => {
+  test('a reading of one site leaves the ticket of the other alone', async () => {
+    const other = {
+      tracker: 'jira',
+      host: 'other.atlassian.net',
+      key: 'PRJ-30',
+      ref: 'PRJ-30',
+      url: 'https://other.atlassian.net/browse/PRJ-30',
+      title: 'Another team’s ticket',
+      state: 'Waiting',
+      stateCategory: 'todo',
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    db.insert(t.workItems)
+      .values({ id: '0190a000-0000-7000-8000-00000000000a', ...other })
+      .run();
+    await read();
+    expect(db.select().from(t.workItems).all()).toMatchObject([other]);
+    expect(ticket('PRJ-30').workItemId).toBeNull();
+  });
+
+  test('one of this site, or of none known yet, takes its title and state over', async () => {
+    for (const host of ['example.atlassian.net', null]) {
+      db.delete(t.workItems).run();
+      db.insert(t.workItems)
+        .values({
+          id: '0190a000-0000-7000-8000-00000000000b',
+          tracker: host ? 'jira' : 'unknown',
+          host,
+          key: 'PRJ-30',
+          ref: 'PRJ-30',
+          createdAt: 1,
+          updatedAt: 1,
+        })
+        .run();
+      await read();
+      expect(db.select().from(t.workItems).all()).toMatchObject([{ state: 'In Progress' }]);
+      expect(ticket('PRJ-30').workItemId).toBe('0190a000-0000-7000-8000-00000000000b');
+    }
+  });
+});
+
 describe('the columns', () => {
   test('before the first reading there is nothing, and it says so', () => {
     const { sources: read, tickets, counts, missing } = shown();
@@ -319,6 +366,10 @@ describe('the columns', () => {
         readAt: now,
         problem: null,
         cut: null,
+        project: null,
+        elsewhere: 0,
+        outside: 0,
+        need: null,
       },
       {
         source: 'jira',
@@ -808,6 +859,10 @@ describe('the routes', () => {
     const res = await at(...post('{}'));
     expect([res.status, await res.json()]).toEqual([403, { error: NO_SESSION_ASKS_TRACKERS }]);
     expect([asked.github, asked.jira]).toEqual([[], []]);
+    // New session's search asks the trackers too; the project's own tickets are the store's.
+    const start = '/api/hosted-sessions/start/:project/tickets';
+    expect(sessionRefusal('GET', `${start}/search`)).toBe(NO_SESSION_ASKS_TRACKERS);
+    expect(sessionRefusal('GET', start)).toBeNull();
   });
 
   test('a paired device and a linked computer may do neither', () => {

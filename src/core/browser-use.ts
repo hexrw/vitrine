@@ -16,8 +16,8 @@
 // Commands that only mention one (grep, cat, git commit -m, echo, an install) do not count.
 
 import type { BrowserAction, BrowserStep } from '../shared/types.ts';
+import { isWrapperScript } from '../shared/wrapper-script.ts';
 import { clip, redact } from './redact.ts';
-import { isWrapperScript } from './wrapper-script.ts';
 
 const BROWSER_SERVER =
   /chrome|chromium|devtools|playwright|puppeteer|selenium|webdriver|browserbase|stagehand|browser[_-]?use|(?:^|[_-])browser(?:[_-]|$)/i;

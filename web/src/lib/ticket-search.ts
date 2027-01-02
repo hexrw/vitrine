@@ -1,6 +1,6 @@
 // The New session dialog's Ticket field, as plain data: the list it shows for what is typed, made
 // from the project's own tickets (those its sessions named) and what each ticket source found
-// (GitHub, Jira: src/core/ticket-search.ts), each issue once; what each source is doing (searching,
+// (GitHub, GitLab, Jira: src/core/ticket-search.ts), each issue once; what each source is doing (searching,
 // found, failed and why); the pause before a search is sent, which a key typed by hand skips and
 // closing the list cancels; and where the session starts once a ticket is chosen or cleared, so
 // clearing one leaves the dialog as if none had been chosen.
@@ -12,6 +12,7 @@ import type {
   TicketSourceName,
   TicketSourceState,
 } from '@shared/types';
+import { TICKET_SOURCES } from './glossary-tickets';
 import { findTicket, typedTicketKey } from './new-session';
 
 /** How long typing rests before the sources are searched. */
@@ -154,7 +155,7 @@ export function sourceStatus(
     .filter((s) => s.on)
     .map((s) => {
       const result = results.find((r) => r.source === s.source);
-      const label = s.label ?? (s.source === 'github' ? 'GitHub' : 'Jira');
+      const label = s.label ?? TICKET_SOURCES[s.source];
       if (!result || result.loading) {
         return { source: s.source, label, state: 'searching', count: 0, problem: null };
       }

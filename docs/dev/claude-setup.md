@@ -28,7 +28,7 @@ A rule matches any arguments. Before adding one, ask whether some argument could
 1. Its event in `HOOKS` (a second command of an event in `also`, when its answer needs room of its own), its handler in `EVENTS` of `src/cli/hook.ts`, its rules as plain functions in `src/hooks/`.
 2. It never fails and never waits long: Claude Code stands still meanwhile. Errors go to `<data>/hooks/errors.log`, the exit is 0.
 3. What it says goes into a session's context: a line, once per session where it can (`claim` in `src/hooks/state.ts`).
-4. `pre-tool` runs before every Bash command, for the never-run list and the heavy slot both, so `src/cli/main.ts` loads only `slot-hook.ts` for it. Import nothing heavy there.
+4. `pre-tool` runs before every command of Bash and Monitor, for the never-run list and the heavy slot both, so `src/cli/main.ts` loads only `slot-hook.ts` for it. Import nothing heavy there. It prints a refusal before it writes anything down.
 5. The copy of a session that answers an Ask must stay silent (`ASK_ENV`, `src/hooks/ask-guard.ts`).
 
 ## A skill

@@ -310,6 +310,9 @@ describe('after a trace that ran over', () => {
     ])
       expect([path, await asked({ method: 'GET' }, path)]).toEqual([path, 1]);
     expect(await asked({ method: 'HEAD' }, '/api/master')).toBe(1);
+    // What the other reads of the bridge are opened with: a page asks for it once, as it loads.
+    for (const path of ['/api/hosted-sessions/token', '/api/hosted-sessions/%74oken'])
+      expect([path, await asked({ method: 'GET' }, path)]).toEqual([path, 1]);
   });
 
   test('what was cut short is not kept for the connection; what was found is', async () => {

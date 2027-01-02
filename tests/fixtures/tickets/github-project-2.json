@@ -1,0 +1,143 @@
+{
+  "data": {
+    "repositoryOwner": {
+      "projectV2": {
+        "id": "PVT_recorded04",
+        "number": 4,
+        "title": "Shop roadmap",
+        "url": "https://github.com/orgs/example/projects/4",
+        "field": {
+          "options": [
+            {
+              "name": "Backlog"
+            },
+            {
+              "name": "Ready"
+            },
+            {
+              "name": "In progress"
+            },
+            {
+              "name": "In review"
+            },
+            {
+              "name": "Done"
+            }
+          ]
+        },
+        "items": {
+          "totalCount": 10,
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "MTA"
+          },
+          "nodes": [
+            {
+              "id": "PVTI_recorded06",
+              "isArchived": false,
+              "fieldValueByName": {
+                "name": "In review"
+              },
+              "content": {
+                "__typename": "PullRequest",
+                "number": 34,
+                "title": "Bump the PDF library",
+                "pullState": "OPEN",
+                "isDraft": false,
+                "url": "https://github.com/example/shop/pull/34",
+                "updatedAt": "2026-12-16T09:00:00Z",
+                "closedAt": null,
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "dependencies"
+                    }
+                  ]
+                },
+                "repository": {
+                  "nameWithOwner": "example/shop"
+                }
+              }
+            },
+            {
+              "id": "PVTI_recorded07",
+              "isArchived": false,
+              "fieldValueByName": null,
+              "content": {
+                "__typename": "Issue",
+                "number": 9,
+                "title": "Receipts as PDF",
+                "state": "OPEN",
+                "url": "https://github.com/example/shop/issues/9",
+                "updatedAt": "2026-12-19T09:00:00Z",
+                "closedAt": null,
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "receipts"
+                    }
+                  ]
+                },
+                "repository": {
+                  "nameWithOwner": "example/shop"
+                }
+              }
+            },
+            {
+              "id": "PVTI_recorded08",
+              "isArchived": false,
+              "fieldValueByName": {
+                "name": "Done"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 11,
+                "title": "Cart forgets its coupon",
+                "state": "CLOSED",
+                "url": "https://github.com/example/shop/issues/11",
+                "updatedAt": "2026-10-02T09:00:00Z",
+                "closedAt": "2026-10-02T09:00:00Z",
+                "labels": {
+                  "nodes": []
+                },
+                "repository": {
+                  "nameWithOwner": "example/shop"
+                }
+              }
+            },
+            {
+              "id": "PVTI_recorded09",
+              "isArchived": true,
+              "fieldValueByName": {
+                "name": "Backlog"
+              },
+              "content": {
+                "__typename": "Issue",
+                "number": 4,
+                "title": "Dark mode for receipts",
+                "state": "OPEN",
+                "url": "https://github.com/example/shop/issues/4",
+                "updatedAt": "2026-12-19T09:00:00Z",
+                "closedAt": null,
+                "labels": {
+                  "nodes": []
+                },
+                "repository": {
+                  "nameWithOwner": "example/shop"
+                }
+              }
+            },
+            {
+              "id": "PVTI_recorded10",
+              "isArchived": false,
+              "fieldValueByName": {
+                "name": "Backlog"
+              },
+              "content": null
+            }
+          ]
+        }
+      }
+    }
+  }
+}

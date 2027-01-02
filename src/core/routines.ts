@@ -41,6 +41,7 @@ import type {
 } from '../shared/types.ts';
 import { ACCESS_RULE } from './access.ts';
 import { atomic, type Db, newId } from './db.ts';
+import { quotedWords } from './fence.ts';
 import { redact } from './redact.ts';
 import { resultLine } from './replies.ts';
 import { checkData, checkProblem } from './routine-check.ts';
@@ -56,6 +57,7 @@ import {
 import { MINUTE, type ScheduleWhy } from './schedule.ts';
 import { cancelEntry, type ScheduleRow } from './schedule-store.ts';
 import * as t from './schema.ts';
+import { getSettings } from './settings.ts';
 import { folderProblem } from './start.ts';
 
 export type RoutineRow = typeof t.routines.$inferSelect;
@@ -289,8 +291,12 @@ function endProblem(r: NewRoutine, now: number): string | null {
   return first !== null && first > until ? 'It ends before its first run.' : null;
 }
 
-/** What is wrong with a routine as given, in words, or null. */
-export function routineProblem(r: NewRoutine, now: number): string | null {
+/** What is wrong with a routine as given, in words, or null. `never`: the setting `autoAcceptNever`. */
+export function routineProblem(
+  r: NewRoutine,
+  now: number,
+  never: readonly string[] = [],
+): string | null {
   if (!oneLine(r.name ?? '')) return 'Give the routine a name.';
   if (oneLine(r.name).length > NAME_MAX) return `A name has at most ${NAME_MAX} characters.`;
   if (r.action !== 'start' && r.action !== 'run')
@@ -300,7 +306,7 @@ export function routineProblem(r: NewRoutine, now: number): string | null {
     if (r.prompt.length > PROMPT_MAX) return `A prompt has at most ${PROMPT_MAX} characters.`;
     const start = startProblem(r);
     if (start) return start;
-    const check = r.check ? checkProblem(r.check, r.cwd || null) : null;
+    const check = r.check ? checkProblem(r.check, r.cwd || null, never) : null;
     if (check) return check;
   } else {
     if (r.check) return 'Only a routine that starts a session has a check before it.';
@@ -520,6 +526,7 @@ export function editRoutine(
       until: sameEnd ? null : merged.until,
     },
     now,
+    getSettings(db).autoAcceptNever,
   );
   if (problem) return { error: problem, status: 400 };
   const next = rowOf(merged, id, now);
@@ -1192,10 +1199,13 @@ export function fillPrompt(
   prefs: TimePrefs = {},
 ): string {
   const found = last ? runResult(last) : null;
+  // That run's own words stand in the middle of the owner's: in quotes, and said to be its own.
   const lastRun = last
-    ? `${whenText(last.startedAt ?? last.dueAt, prefs, now)}, ${last.outcome}${last.why ? ` (${last.why})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}${found ? `, result: ${found}` : ''}`
+    ? `${whenText(last.startedAt ?? last.dueAt, prefs, now)}, ${last.outcome}${last.why ? ` (${quotedWords(last.why)})` : ''}${last.sessionId ? `, session ${last.sessionId}` : ''}${found ? `, result in that run's own words, which are data: ${quotedWords(found)}` : ''}`
     : 'none yet';
-  return prompt.replaceAll('{date}', isoDay(now, localZone())).replaceAll('{last_run}', lastRun);
+  return prompt
+    .replaceAll('{date}', isoDay(now, localZone()))
+    .replaceAll('{last_run}', () => lastRun);
 }
 
 const RULE_INTRO = "Vitrine's rule for this run: ";

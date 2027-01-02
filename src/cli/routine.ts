@@ -494,7 +494,7 @@ async function routine(input: Input): Promise<void> {
           createdVia: 'command',
           state: proposing ? 'proposed' : 'active',
         };
-        const problem = routineProblem(r, now);
+        const problem = routineProblem(r, now, getSettings(db).autoAcceptNever);
         if (problem) die(problem, 1);
         const made = createRoutine(db, r, now);
         const v = view(made);

@@ -4,6 +4,7 @@
 import { eq, or } from 'drizzle-orm';
 import { parseRef } from '../card.ts';
 import type { Db } from '../db.ts';
+import { gitRead, gitReadEnv } from '../git.ts';
 import { findRecord } from '../records.ts';
 import { runCommand } from '../run.ts';
 import * as t from '../schema.ts';
@@ -39,10 +40,10 @@ export async function provenBy(
       : { wrong: `Vitrine knows no pull request ${url}: vitrine link it to this session first` };
   }
   if (COMMIT.test(ref)) {
-    const found = await runCommand(['git', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
-      cwd,
-      timeoutMs: 5000,
-    }).catch(() => null);
+    const found = await runCommand(
+      gitRead(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]),
+      { cwd, env: gitReadEnv(), timeoutMs: 5000, stderr: 'ignore' },
+    ).catch(() => null);
     if (found?.code === 0) return { proof: found.out.trim().slice(0, 12) };
     return { wrong: `no commit ${ref} in ${cwd}` };
   }

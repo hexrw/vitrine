@@ -6,12 +6,22 @@
 //                shown as that for a week). Missing from a cut answer it proves nothing: its row goes
 //   a failure    only that it failed, and why; the tickets of the last answer stay
 //
+// What is read anew when something else is asked, or answers: another repository, key or filter
+// (`scope`), another GitHub Project, or the issues in place of one (`board`).
+//
 // No work item is made here. Those there are, because a session has or named the ticket, take the
 // title, state and type over, as the provider sync would bring them (sync.ts).
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { TicketSourceName } from '../../shared/types.ts';
 import { atomic, type Db } from '../db.ts';
-import { DONE_MS, type IssueFacts, type IssueReading } from '../providers/issues.ts';
+import {
+  type BoardFacts,
+  DONE_MS,
+  DRAFT_ISSUE,
+  type IssueFacts,
+  type IssueReading,
+  PULL_REQUEST,
+} from '../providers/issues.ts';
 import * as t from '../schema.ts';
 import { matchWorkItems } from './match.ts';
 
@@ -48,6 +58,20 @@ function startScope(db: Db, of: SourceOf): BoardReadRow | null {
   return null;
 }
 
+/** What GitHub's last answer said of the repository's Projects; null for none, and for other sources. */
+export function boardFacts(row: BoardReadRow | null | undefined): BoardFacts | null {
+  try {
+    const facts: unknown = JSON.parse(row?.board ?? 'null');
+    return facts && typeof facts === 'object' ? (facts as BoardFacts) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The Project an answer's tickets are of, as one word; empty for none. */
+const projectIn = (facts: BoardFacts | null | undefined): string =>
+  facts?.project ? `${facts.project.owner}/${facts.project.number}`.toLowerCase() : '';
+
 function saveRead(db: Db, of: SourceOf, set: Partial<BoardReadRow> & { triedAt: number }): void {
   db.insert(t.boardReads)
     .values({ ...of, ...set })
@@ -82,6 +106,13 @@ export function statusesIn(text: string | null | undefined): string[] {
 /** More than any tracker has in one project: those of a scope that keeps being renamed stop here. */
 const MOST_STATUSES = 200;
 
+/** The columns' names in their order: the tracker's own list when it gives one, else as first seen. */
+function statusesOf(reading: IssueReading, last: BoardReadRow | null): string[] {
+  const names = new Set(reading.statuses ?? statusesIn(last?.statuses));
+  if (!reading.statuses) for (const { state } of reading.tickets) if (state) names.add(state);
+  return [...names].slice(0, MOST_STATUSES);
+}
+
 /** A ticket's row as this answer has it, without when it was read. */
 const rowOf = (of: SourceOf, ticket: IssueFacts, place: number) => ({
   projectId: of.projectId,
@@ -93,35 +124,52 @@ const rowOf = (of: SourceOf, ticket: IssueFacts, place: number) => ({
   kind: ticket.kind,
   state: ticket.state,
   stateCategory: ticket.stateCategory,
+  status: ticket.status ?? null,
   labels: ticket.labels === null ? null : JSON.stringify(ticket.labels),
   place,
   updatedAt: ticket.updatedAt,
   closedAt: ticket.closedAt,
   goneAt: null,
+  goneWhy: null,
 });
 
 const differs = (row: BoardTicketRow, next: ReturnType<typeof rowOf>): boolean =>
   (Object.keys(next) as (keyof typeof next)[]).some((key) => row[key] !== next[key]);
+
+const rowsOf = (db: Db, of: SourceOf): BoardTicketRow[] =>
+  db.select().from(t.boardTickets).where(ofSource(of)).all();
+
+/** The open tickets this answer came without although the last one of the same kind had them. */
+export function missingFrom(db: Db, of: SourceOf, reading: IssueReading): string[] {
+  const last = lastReads(db, of.projectId).get(of.source);
+  if (!reading.full || last?.scope !== of.scope) return [];
+  if (projectIn(boardFacts(last)) !== projectIn(reading.board)) return [];
+  const answered = new Set(reading.tickets.map((x) => x.ref));
+  return rowsOf(db, of)
+    .filter((r) => r.goneAt === null && r.stateCategory !== 'done' && !answered.has(r.ref))
+    .map((r) => r.ref);
+}
 
 /** Keeps a source's answer. Returns whether the board shows anything else by it. */
 export function keepReading(db: Db, of: SourceOf, reading: IssueReading, now: number): boolean {
   return atomic(db, () => {
     if (!projectThere(db, of.projectId)) return false;
     const last = startScope(db, of);
-    const stored = new Map(
-      db
-        .select()
-        .from(t.boardTickets)
-        .where(ofSource(of))
-        .all()
-        .map((row) => [row.ref, row]),
-    );
+    const board = reading.board ? JSON.stringify(reading.board) : null;
+    // Another Project, or none any more: what the one before had is not gone from this one.
+    if (projectIn(boardFacts(last)) !== projectIn(reading.board)) {
+      db.delete(t.boardTickets).where(ofSource(of)).run();
+    }
+    const stored = new Map(rowsOf(db, of).map((row) => [row.ref, row]));
+    const statuses = JSON.stringify(statusesOf(reading, last));
     let changed =
       last === null ||
       last.readAt === null ||
       last.problem !== null ||
       last.total !== reading.total ||
-      (last.cut !== 0) !== reading.cut;
+      (last.cut !== 0) !== reading.cut ||
+      last.board !== board ||
+      last.statuses !== statuses;
 
     const answered = new Set<string>();
     for (const [place, ticket] of reading.tickets.entries()) {
@@ -149,6 +197,7 @@ export function keepReading(db: Db, of: SourceOf, reading: IssueReading, now: nu
       } else if (
         reading.full &&
         row.stateCategory !== 'done' &&
+        reading.lost?.get(row.ref) !== 'done' &&
         // Not seen for longer than a finished one is shown: it may have been finished since.
         now - row.readAt < DONE_MS
       ) {
@@ -158,28 +207,33 @@ export function keepReading(db: Db, of: SourceOf, reading: IssueReading, now: nu
     const among = (refs: string[]) => and(ofSource(of), inArray(t.boardTickets.ref, refs));
     if (out.length > 0) db.delete(t.boardTickets).where(among(out)).run();
     if (gone.length > 0) db.update(t.boardTickets).set({ goneAt: now }).where(among(gone)).run();
+    const archived = gone.filter((ref) => reading.lost?.get(ref) === 'archived');
+    if (archived.length > 0) {
+      db.update(t.boardTickets).set({ goneWhy: 'archived' }).where(among(archived)).run();
+    }
     if (out.length > 0 || gone.length > 0) changed = true;
     db.update(t.boardTickets)
       .set({ readAt: now })
       .where(and(ofSource(of), isNull(t.boardTickets.goneAt)))
       .run();
 
-    const statuses = new Set(statusesIn(last?.statuses));
-    for (const { state } of reading.tickets) if (state) statuses.add(state);
     saveRead(db, of, {
       readAt: now,
       triedAt: now,
       problem: null,
       total: reading.total,
       cut: reading.cut ? 1 : 0,
-      statuses: JSON.stringify([...statuses].slice(0, MOST_STATUSES)),
+      statuses,
+      board,
     });
     return refresh(db, of, reading.tickets, now) || changed;
   });
 }
 
 /** Brings the work items of these tickets up to date, as a sync would. Makes none. */
-function refresh(db: Db, of: SourceOf, tickets: readonly IssueFacts[], now: number): boolean {
+function refresh(db: Db, of: SourceOf, all: readonly IssueFacts[], now: number): boolean {
+  // A pull request has the numbers of the issues and is none; a draft is not one yet.
+  const tickets = all.filter((x) => x.kind !== PULL_REQUEST && x.kind !== DRAFT_ISSUE);
   const items = matchWorkItems(db, of.source, tickets);
   let changed = false;
   for (const ticket of tickets) {

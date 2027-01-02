@@ -400,6 +400,11 @@ describe('what a ticket gives', () => {
     expect(ticketTitle('PRJ-82', 'PRJ-828 and PRJ-1289 ticket summaries')).toBe(
       'PRJ-82 PRJ-828 and PRJ-1289 ticket summaries',
     );
+    // One line of text that reads as it is written, like a name a person types.
+    expect(ticketTitle('#12', ' Invoices\u200b as\r\nCSV\u202e\u0007 ')).toBe(
+      '#12 Invoices as CSV',
+    );
+    expect(Array.from(ticketTitle('#12', 'x'.repeat(400))).length).toBe(204);
   });
 
   test('the ticket a page names: by its key, or another key of the same issue', () => {

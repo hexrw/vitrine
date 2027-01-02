@@ -14,7 +14,9 @@ export function senderLine(from: SessionSender): {
 } {
   if (from.by === 'self') return { words: CHAT.sentBySelf, title: null, page: null };
   if (!from.title) return { words: CHAT.sentByAnother, title: null, page: from.sessionId };
-  return { words: CHAT.sentBy, title: from.title, page: from.sessionId };
+  // Vitrine's master agent has no page, nor has a session that is gone: each goes by its name.
+  const words = from.sessionId ? CHAT.sentBy : CHAT.sentByName;
+  return { words, title: from.title, page: from.sessionId };
 }
 
 function sentTitle(r: SessionSendRecord): string {

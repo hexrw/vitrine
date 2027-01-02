@@ -6,7 +6,7 @@ import { neverRunRefusal } from '../shared/never-run.ts';
 import { tellBlocked } from './blocked-notices.ts';
 import type { Db } from './db.ts';
 import { raiseQuietly } from './inbox.ts';
-import { clip } from './redact.ts';
+import { clip, excerpt, isWhole } from './redact.ts';
 import {
   callDigest,
   type DeclinedRow,
@@ -37,9 +37,12 @@ export function tellNeverRun(db: Db, call: Refused, line: string, now = Date.now
     },
     { now, once: true },
   );
-  const why = { by: 'vitrine', guard: 'never-run', reason: neverRunRefusal(line) } as const;
+  const why = { by: 'vitrine', guard: 'never-run', reason: neverRunRefusal({ line }) } as const;
   tellBlocked(db, { ...call, ...why }, undefined, now);
 }
+
+/** The most of a folder's path in a notice. */
+const FOLDER_CHARS = 300;
 
 const span = (minutes: number): string => (minutes === 1 ? 'a minute' : `${minutes} minutes`);
 
@@ -49,23 +52,44 @@ export const declinedText = (minutes: number): string =>
   'has not said no. Go on with what needs no permission. If nothing is left without it, say what ' +
   'you wait for and end your turn: the owner may allow it later, and you will be told.';
 
-/** Keeps a prompt declined while the person was away, and tells the Inbox what it was. */
+/** In the Inbox, of a call that is not allowed from there. */
+const ON_CARD =
+  'This is not all it would do, so it is not allowed from here: ask the session to try again and answer its card.';
+/** In place of a grant, for the same call. */
+export const NOT_WHOLE =
+  'The Inbox does not show all it would do: ask the session to try again and answer its card.';
+
+/**
+ * Keeps a prompt declined while the person was away, and tells the Inbox what it was and where.
+ * `target`: the line that is all there is to allow (wholeTarget in desktop.ts), or null. Only what
+ * the notice then shows whole may be allowed from it.
+ */
 export function tellDeclined(
   db: Db,
   call: Refused,
+  target: string | null,
   minutes: number,
   notify?: Notify,
   now = Date.now(),
 ): string {
-  const id = keepDeclined(db, call, now);
+  const line = targetOf(call.tool, call.input) ?? '';
+  const cwd = call.cwd ?? '';
+  const folder = excerpt(cwd, FOLDER_CHARS);
+  const whole = target !== null && isWhole(target, line) && cwd !== '' && isWhole(cwd, folder);
+  const id = keepDeclined(db, call, whole, now);
   raiseQuietly(
     db,
     {
       kind: 'auto-declined',
       title: 'A permission prompt was declined while you were away',
-      body: `${call.tool}: ${clip(targetOf(call.tool, call.input) ?? '', 300)}\nNobody answered it within ${span(minutes)}.`,
+      body: [
+        `${call.tool}: ${line}`,
+        ...(folder ? [`In ${folder}`] : []),
+        `Nobody answered it within ${span(minutes)}.`,
+        ...(whole ? [] : [ON_CARD]),
+      ].join('\n'),
       about: about(db, call.sessionId),
-      key: `auto-declined:${call.sessionId}:${callDigest(call.tool, call.input)}`,
+      key: `auto-declined:${call.sessionId}:${callDigest(call)}`,
     },
     { now },
     notify,
@@ -78,5 +102,5 @@ export function tellDeclined(
 /** What the session is told once the owner allows a declined call. */
 export const allowedPrompt = (row: DeclinedRow): string =>
   `Vitrine: the owner now allows what was declined while nobody was there to answer (${row.tool}` +
-  `${row.target ? `: ${row.target}` : ''}). If it is still needed, make that same call once more: ` +
-  'it will not ask again within the next hour.';
+  `${row.target ? `: ${row.target}` : ''}). If it is still needed, make that same call once more, ` +
+  'in the same folder: it will not ask again within the next hour.';

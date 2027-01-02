@@ -23,6 +23,7 @@ import { macOnlyRoute } from '../src/server/mac-only.ts';
 import {
   MAP_PREVIEWS,
   MapPreviews,
+  MOST_STREAMS,
   mapPreviewRoutes,
   previewsAsked,
 } from '../src/server/map-previews.ts';
@@ -461,6 +462,34 @@ describe('who may ask, and for how many', () => {
     expect(line.endsWith('\n')).toBe(true);
     expect(s.previews.streams).toBe(1);
     await reader.cancel();
+    expect(s.previews.streams).toBe(0);
+  });
+
+  test('of too many streams the oldest ends, and the others go on', async () => {
+    const s = new Setup();
+    const app = new Hono();
+    mapPreviewRoutes(app, s.previews);
+    const row = session();
+    write([L.said(1, 'm1', 'Cart')], row.claudeSessionId ?? '');
+    const open = async () => {
+      const res = await app.request(`${MAP_PREVIEWS}?chat=${row.id}`);
+      const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+      expect((await reader.read()).done).toBe(false);
+      return reader;
+    };
+    const oldest = await open();
+    const others = [];
+    for (let i = 1; i < MOST_STREAMS; i++) others.push(await open());
+    const waits = oldest.read();
+    expect(s.previews.streams).toBe(MOST_STREAMS);
+    others.push(await open());
+    expect((await waits).done).toBe(true);
+    expect(s.previews.streams).toBe(MOST_STREAMS);
+    const next = others.map((reader) => reader.read());
+    append([L.said(2, 'm2', 'More')], row.claudeSessionId ?? '');
+    await s.pass(500);
+    for (const one of next) expect((await one).done).toBe(false);
+    for (const one of others) await one.cancel();
     expect(s.previews.streams).toBe(0);
   });
 

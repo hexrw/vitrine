@@ -77,7 +77,6 @@ const MINUTE = 60_000;
 const DAY_MINUTES = 24 * 60;
 const HOUR = 60 * MINUTE;
 const REPO_URL = 'https://github.com/example/shop';
-const JIRA = 'https://example.atlassian.net/browse';
 const FALLBACK_CLIP = join(import.meta.dir, 'clip.webm');
 
 export interface SeedOptions {
@@ -87,6 +86,8 @@ export interface SeedOptions {
   pid?: number;
   /** Make the video with ffmpeg when it is there (the default); false uses the stored clip. */
   ffmpeg?: boolean;
+  /** The Jira site the sessions' tickets are of: the fake one's where a server asks it (server.ts). */
+  jira?: string;
 }
 
 export interface Seeded {
@@ -873,7 +874,12 @@ function pullRequest(
  */
 export async function seed(
   root: string,
-  { now = Date.now(), pid = 1, ffmpeg: useFfmpeg = true }: SeedOptions = {},
+  {
+    now = Date.now(),
+    pid = 1,
+    ffmpeg: useFfmpeg = true,
+    jira = 'https://example.atlassian.net',
+  }: SeedOptions = {},
 ): Promise<Seeded> {
   const home = join(root, 'vitrine');
   const claude = join(root, 'claude');
@@ -977,13 +983,13 @@ export async function seed(
     }
 
     // The work model: tickets, pull requests and their states.
-    workItem(db, `${JIRA}/${WORK_ITEMS.cart.key}`, {
+    workItem(db, `${jira}/browse/${WORK_ITEMS.cart.key}`, {
       title: WORK_ITEMS.cart.title,
       state: 'In Progress',
       stateCategory: 'in_progress',
       type: 'Bug',
     });
-    workItem(db, `${JIRA}/${WORK_ITEMS.checkout.key}`, {
+    workItem(db, `${jira}/browse/${WORK_ITEMS.checkout.key}`, {
       title: WORK_ITEMS.checkout.title,
       state: 'To Do',
       stateCategory: 'todo',

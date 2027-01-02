@@ -2,10 +2,15 @@
 // one may answer; and by which way it goes (src/core/notice-way.ts). Pure: no store, no process.
 import { describe, expect, test } from 'bun:test';
 import { type WayFacts, wayOf } from '../src/core/notice-way.ts';
-import { answerOf, makeNotice, offerOf } from '../src/core/notices.ts';
+import { answerOf, makeNotice, offerOf, offerOfSystem } from '../src/core/notices.ts';
 import { INBOX_KINDS } from '../src/shared/inbox-kinds.ts';
 import { NOTICE_GROUPS, NOTICES_ON, noticeKindOf, noticeOn } from '../src/shared/notice-kinds.ts';
-import type { AppSettings, ChatRequest, DesktopSession } from '../src/shared/types.ts';
+import type {
+  AppSettings,
+  ChatRequest,
+  DesktopSession,
+  SystemRequest,
+} from '../src/shared/types.ts';
 
 const AT = 1_800_000_000_000;
 const settings = {} as AppSettings;
@@ -72,6 +77,7 @@ describe('what one says', () => {
         { id: 'allow', label: 'Allow once' },
         { id: 'deny', label: 'Deny' },
       ],
+      shows: offer.shows ?? '',
       at: AT,
     });
   });
@@ -192,7 +198,7 @@ describe('what a press may answer', () => {
       { id: 'choice:0', label: 'Postgres' },
       { id: 'choice:1', label: 'SQLite' },
     ]);
-    const given = answerOf(asked(['Postgres', 'SQLite']), offer, 'choice:1', null);
+    const given = answerOf(asked(['Postgres', 'SQLite']), offer, 'choice:1', null, settings);
     expect(given).toEqual({ kind: 'answers', answers: { 'Which database?': 'SQLite' } });
   });
 
@@ -204,11 +210,11 @@ describe('what a press may answer', () => {
     ]) {
       const offer = offerOf(q, settings);
       expect(offer.actions).toEqual([{ id: 'reply', label: 'Reply' }]);
-      expect(answerOf(q, offer, 'reply', '  the second  ')).toEqual({
+      expect(answerOf(q, offer, 'reply', '  the second  ', settings)).toEqual({
         kind: 'answers',
         answers: { 'Which database?': 'the second' },
       });
-      expect(answerOf(q, offer, 'reply', '   ')).toBeNull();
+      expect(answerOf(q, offer, 'reply', '   ', settings)).toBeNull();
     }
   });
 
@@ -220,6 +226,52 @@ describe('what a press may answer', () => {
     for (const r of [two, long, plan]) expect(offerOf(r, settings).actions).toEqual([]);
   });
 
+  test('Allow stands only under the whole command, as the notification shows it', () => {
+    const shown = (target: string) => {
+      const offer = offerOf(request({ target }), settings);
+      const facts = { kind: 'permission', id: 'n', at: AT, session, text: offer.text } as const;
+      return makeNotice({ ...facts, offer }, SAYS);
+    };
+    const plain = `echo ${'a'.repeat(115)}`;
+    expect(shown(plain)).toMatchObject({ body: `Bash: ${plain}`, shows: expect.any(String) });
+    for (const target of [
+      // Its value is left out of a notification.
+      'deploy --token  "abc123"',
+      'deploy --token "abc123"',
+      // Two spaces would stand as one.
+      'grep "a  b" notes.txt',
+      'bun test\u00a0src',
+      // Letters that draw nothing.
+      `bun test${'\u3164'.repeat(20)}src`,
+      `bun test${'\u2800'.repeat(20)}src`,
+      'bun test\ufe0f',
+      'bun test\u200b',
+      'bun test\nbun run build',
+    ]) {
+      expect([target, shown(target).actions]).toEqual([target, []]);
+      expect(shown(target).shows).toBeUndefined();
+    }
+  });
+
+  test('the same for what a session asks the app to do', () => {
+    const open = (target: string) =>
+      offerOfSystem(
+        { id: 's1', action: 'open-url', target, folder: '/srv', state: 'waiting' } as SystemRequest,
+        settings,
+      );
+    const long = `https://shop.example/${'a'.repeat(79)}`;
+    expect(open(long)).toMatchObject({
+      text: `Open an address: ${long}`,
+      shows: expect.any(String),
+    });
+    expect(open(long).actions.map((a) => a.id)).toEqual(['allow', 'deny']);
+    const facts = { kind: 'permission', id: 'n', at: AT, session, text: open(long).text } as const;
+    expect(makeNotice(facts, SAYS).body).toEndWith(long);
+    for (const target of [`${long}${'a'.repeat(21)}`, 'https://shop.example/?token=abc&to=cart']) {
+      expect([target, open(target).actions]).toEqual([target, []]);
+    }
+  });
+
   test('none when the owner turned the buttons off', () => {
     const off = { notificationAnswers: false } as AppSettings;
     expect(offerOf(request({}), off).actions).toEqual([]);
@@ -228,13 +280,17 @@ describe('what a press may answer', () => {
 
   test('a command that changed since, or a button it did not have, answers nothing', () => {
     const offer = offerOf(request({}), settings);
-    expect(answerOf(request({}), offer, 'allow', null)).toEqual({ kind: 'allow' });
-    expect(answerOf(request({}), offer, 'deny', null)).toEqual({ kind: 'deny' });
-    expect(answerOf(request({ target: 'rm -rf build' }), offer, 'allow', null)).toBeNull();
-    expect(answerOf(request({}), offer, 'choice:0', null)).toBeNull();
-    expect(answerOf(request({}), offer, 'reply', 'yes')).toBeNull();
+    expect(answerOf(request({}), offer, 'allow', null, settings)).toEqual({ kind: 'allow' });
+    expect(answerOf(request({}), offer, 'deny', null, settings)).toEqual({ kind: 'deny' });
+    expect(
+      answerOf(request({ target: 'rm -rf build' }), offer, 'allow', null, settings),
+    ).toBeNull();
+    // Another request in the same words is another.
+    expect(answerOf(request({ id: 'r2' }), offer, 'allow', null, settings)).toBeNull();
+    expect(answerOf(request({}), offer, 'choice:0', null, settings)).toBeNull();
+    expect(answerOf(request({}), offer, 'reply', 'yes', settings)).toBeNull();
     const question = offerOf(asked(['a', 'b']), settings);
-    expect(answerOf(asked(['b', 'a']), question, 'choice:0', null)).toBeNull();
+    expect(answerOf(asked(['b', 'a']), question, 'choice:0', null, settings)).toBeNull();
   });
 });
 

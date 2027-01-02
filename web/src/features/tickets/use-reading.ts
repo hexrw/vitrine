@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { readTicketBoard, ticketBoardQuery } from '@/api/ticket-board';
+import { ticketSourcesQuery } from '@/api/tickets';
 import { useTabVisible } from '@/hooks/use-tab-visible';
 import { nextReadIn, opensElsewhere } from '@/lib/ticket-board';
 
@@ -45,6 +46,8 @@ export function useReading(project: string, here: boolean): Reading {
           // What was asked for before this answer came must not put the older tickets back.
           await client.cancelQueries({ queryKey });
           client.setQueryData(queryKey, board);
+          // Ticket sources lists the GitHub Projects this reading found.
+          void client.invalidateQueries({ queryKey: ticketSourcesQuery(project).queryKey });
           setFailed(null);
           refused.current = false;
         } catch (error) {

@@ -1,7 +1,8 @@
 // The worktrees of the owner's projects (docs/worktrees.md). The reads run git commands that change
-// nothing, and `du`; the forge is asked only for a page the owner opened. Removing a worktree, making
-// one again and a project's setup command are the owner's, on this computer: this server's own page
-// with the terminal token, no paired device, no linked computer and no Claude Code session
+// nothing, and `du`. Having the forge asked which branches were merged uses the owner's login, so it
+// is a POST of their page, here or on a paired device. Removing a worktree, making one again and a
+// project's setup command are the owner's, on this computer: this server's own page with the terminal
+// token, no paired device. No linked computer and no Claude Code session does any of these
 // (owner-table.ts, mac-only.ts, computer-may.ts).
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
@@ -39,6 +40,8 @@ import { callerOf, refusalFor } from './gate.ts';
 import { refused } from './skill-routes.ts';
 
 export const WORKTREES_PATH = '/api/worktrees';
+/** The list again, once the forge was asked. */
+const MERGED_PATH = `${WORKTREES_PATH}/merged`;
 const ID = /^[\w-]{1,64}$/;
 
 export interface WorktreeRouteOptions {
@@ -58,8 +61,8 @@ function changeRefused(c: Context, token: () => string): string | null {
     return 'only this board may change worktrees (cross-site request refused)';
   }
   const caller = callerOf(c);
-  if (caller.kind !== 'local')
-    return refusalFor(caller, 'worktrees are changed only from this computer');
+  const may = caller.kind === 'local' || (caller.kind === 'device' && c.req.path === MERGED_PATH);
+  if (!may) return refusalFor(caller, 'worktrees are changed only from this computer');
   if (!sameToken(c.req.raw.headers.get('X-Vitrine-Token'), token())) {
     return 'missing or wrong terminal token';
   }
@@ -121,12 +124,9 @@ export function worktreeRoutes(
     return read.finally(() => reading.delete(key));
   };
 
-  app.get(WORKTREES_PATH, async (c) => {
-    const project = c.req.query('project');
+  const listed = async (c: Context, project: string | undefined, ask: boolean) => {
     if (project !== undefined && !ID.test(project))
       return c.json({ error: 'no such project' }, 404);
-    // Only for a page: a command says so by itself, and a session's request asks nobody else.
-    const ask = c.req.query('merged') === 'ask' && c.req.header('Sec-Fetch-Site') === 'same-origin';
     const checkouts = await list(project, ask);
     const removed = removedTrees(db, deps.now())
       .filter((r) => !project || r.projectId === project)
@@ -137,6 +137,16 @@ export function worktreeRoutes(
       ...(project ? { setup: setupOf(db, project) } : {}),
       now: deps.now(),
     } satisfies WorktreesResponse);
+  };
+
+  app.get(WORKTREES_PATH, (c) => listed(c, c.req.query('project'), false));
+
+  app.post(MERGED_PATH, async (c) => {
+    const { project = null } = await body(c);
+    if (project !== null && typeof project !== 'string') {
+      return c.json({ error: 'expected project: its id, or null for every one' }, 400);
+    }
+    return listed(c, project ?? undefined, true);
   });
 
   app.get(`${WORKTREES_PATH}/size`, async (c) => {

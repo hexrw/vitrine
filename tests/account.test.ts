@@ -147,6 +147,10 @@ describe('which requests are looked at, and for how long an answer is kept', () 
       ['GET', '/api/backup'],
       ['GET', '/api/vault'],
       ['GET', '/api/mail/agent'],
+      // Kept for the owner, and read by a paired device.
+      ['GET', '/api/sessions/s1/review'],
+      ['GET', '/api/sessions/s1/long'],
+      ['GET', '/api/sessions/s1/long/export'],
       ['PATCH', '/api/settings'],
       ['POST', '/api/todo/close'],
     ] as const)
@@ -332,6 +336,8 @@ describe('the server, asked by each', () => {
     ['GET', '/api/backup'],
     ['GET', '/api/vault'],
     ['GET', '/api/mail/agent/boxes'],
+    ['GET', '/api/sessions/s1/review'],
+    ['GET', '/api/sessions/s1/long'],
     ['PATCH', '/api/settings'],
   ] as const;
 

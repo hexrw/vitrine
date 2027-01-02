@@ -27,6 +27,7 @@ import { getSession } from '../store.ts';
 import {
   changeLesson,
   type LessonRow,
+  oneLine,
   proofOf,
   RETURNS,
   returnNote,
@@ -147,7 +148,7 @@ export function proposeShare(
   now = Date.now(),
 ): LessonRow {
   const ref = `l${row.n}`;
-  const text = why?.replace(/\s+/g, ' ').trim() || null;
+  const text = why ? oneLine(why) || null : null;
   if (text && text.length > LESSON_LINE_MAX)
     throw new LongError(`Why is one line of at most ${LESSON_LINE_MAX} characters.`);
   if (text && redact(text) !== text) throw new LongError('That holds what looks like a secret.');
@@ -383,7 +384,7 @@ export function contradictShared(
   why: string,
   now = Date.now(),
 ): LessonRow {
-  const text = why.replace(/\s+/g, ' ').trim();
+  const text = oneLine(why);
   if (!text) throw new LongError('Say what you saw instead (--why).');
   if (text.length > LESSON_LINE_MAX)
     throw new LongError(`Say it in one line of at most ${LESSON_LINE_MAX} characters.`);

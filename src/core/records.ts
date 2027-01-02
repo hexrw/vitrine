@@ -6,6 +6,7 @@
 // changes a record's text, state or fields also stores it as a new version.
 import { and, asc, desc, eq, inArray, isNull, max, type SQL, sql } from 'drizzle-orm';
 import { readSent } from '../shared/sent-from.ts';
+import { typedWords } from '../shared/typed-words.ts';
 import {
   ACTION_KINDS,
   type ActionKind,
@@ -148,12 +149,12 @@ const fail = (message: string): never => {
   throw new RecordError(message);
 };
 
+/** Words of a record. Some are typed into a terminal later, so none of them is a key there. */
 function text(value: unknown, name: string, max = TEXT_MAX): string {
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new RecordError(`${name}: expected some text`);
-  }
-  if (value.length > max) throw new RecordError(`${name}: at most ${max} characters`);
-  return value.trim();
+  const words = typeof value === 'string' ? typedWords(value).trim() : '';
+  if (!words) throw new RecordError(`${name}: expected some text`);
+  if ((value as string).length > max) throw new RecordError(`${name}: at most ${max} characters`);
+  return words;
 }
 
 /** Text or null; '' counts as null. */

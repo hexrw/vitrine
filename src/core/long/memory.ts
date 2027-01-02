@@ -7,6 +7,7 @@
 // the command outside a session. Nothing reads a charter or a lesson to decide what a session may do.
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { CHARTER_MAX, CHARTER_PARTS, dayOf, PROPOSALS_MAX } from '../../shared/long.ts';
+import { seenWords } from '../../shared/seen-words.ts';
 import type { LongAuthor, LongCharterPart, LongMode, LongText } from '../../shared/types.ts';
 import { atomic, type Db, newId } from '../db.ts';
 import { getHosted, hostedIdsOf } from '../hosted.ts';
@@ -357,9 +358,9 @@ export function charterText(
     .join('\n');
 }
 
-/** Lines are the owner's; other runs of spaces, and more than one empty line, are not. */
+/** Lines are the owner's; other runs of spaces, more than one empty line and what no screen shows are not. */
 const tidy = (text: string) =>
-  text
+  seenWords(text)
     .replace(/[^\S\n]+/g, ' ')
     .replace(/ ?\n ?/g, '\n')
     .replace(/\n{3,}/g, '\n\n')

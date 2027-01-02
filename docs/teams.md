@@ -50,7 +50,7 @@ Not to be mixed up with the groups of the Sessions list ([sessions.md](sessions.
 - A session that made a team the owner then ended makes no other for 24 hours.
 - A session making one raises the Inbox kind `team-made`, whose act `endTeam` ends it.
 - `src/server/owner-table.ts` refuses every write under `/api/teams` to a session, with a sentence that names the command. A paired device may use the routes (`DEVICE_MAY`); a linked computer needs the level Work.
-- The allow rules cover the read and the session's own word (`vitrine team`, `team list`, `team on`, `team blocked`, `team done`). `new`, `add`, `leave`, `lead`, `goal`, `dissolve`, `tell`, `assign`, `pause` and `go-on` have none.
+- The allow rules cover the read and the session's own word (`vitrine team`, `team list`, `team on`, `team blocked`, `team done`). Of these `blocked` and `done` also reach the session's own lead, as a report ([below](#messages-tasks-and-reports)), and no other session. `new`, `add`, `leave`, `lead`, `goal`, `dissolve`, `tell`, `assign`, `pause` and `go-on` have none.
 - What a member wrote reaches other sessions as information: `vitrine team` prints that sentence over it, and secrets are taken out as it is stored. A title or a team's name inside a sentence of Vitrine's own cannot close its quotes and is cut at 60 characters (`inQuotes` in `src/core/teams.ts`).
 
 ## Messages, tasks and reports
@@ -96,7 +96,7 @@ One line at its start, and with its next prompt when its team, its part or the l
 | Route | Does |
 |---|---|
 | `GET /api/hosted-sessions` | Sends `teams` (those that stand, in their order) and each record its `team` (id, part, word), both absent while teams are off |
-| `GET /api/teams/:id` | One team with who is in it and who was |
+| `GET /api/teams/:id` | One team with who is in it and who was, and its newest messages. Refused to a session, which has `vitrine team` |
 | `POST /api/teams` | Makes one: `name`, `goal`, `icon`, `members`, `lead` |
 | `PATCH /api/teams/:id` | Its name, goal, icon; `dissolved: false` brings an ended one back with those who were in it at its end, but for those in another team or moved to another computer since |
 | `PUT /api/teams/:id/members` | `add`, `remove`, `lead` (null: none), all of it or nothing; `undo` with `add`: their last stay goes on |

@@ -25,7 +25,7 @@ import { listInbox } from '../src/core/inbox.ts';
 import { limitSwitches } from '../src/core/limit-wake.ts';
 import { makeLong } from '../src/core/long/memory.ts';
 import { recordLink } from '../src/core/session-links.ts';
-import { sendsOf } from '../src/core/session-sends.ts';
+import { PAIR_PER_HOUR, recordSend, sendsOf } from '../src/core/session-sends.ts';
 import { readLive } from '../src/core/sessions.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { startTicketsOf } from '../src/core/tickets/start-ticket.ts';
@@ -299,6 +299,19 @@ describe('vitrine session', () => {
     // A key the command does not know sends nothing, and says nothing.
     expect((await as('session', 'keys', to.id, 'nosuchkey')).code).toBe(2);
     expect(sendsOf(db, sid)).toHaveLength(2);
+    // One session sends another only so many prompts within an hour; the owner's go on.
+    const target = getHosted(db, to.id);
+    if (!target) throw new Error('no record of the target');
+    const { claudeSessionId: sessionId, title } = from;
+    for (let n = 1; n < PAIR_PER_HOUR; n++) {
+      const sender = { by: 'session', sessionId, hostedId: from.id, title } as const;
+      recordSend(db, target, sender, { via: 'prompt', text: `part ${n}` });
+    }
+    const over = await as('session', 'prompt', to.id, 'one more');
+    expect(over.code).toBe(1);
+    expect(over.err).toContain('nothing was sent: this session sent that one 20 prompts within an');
+    expect(sendsOf(db, sid)).toHaveLength(PAIR_PER_HOUR + 1);
+    expect((await run('session', 'prompt', to.id, 'quote')).code).toBe(0);
   });
 
   test('stop and archive from inside another session: done, recorded with the sender, the owner told; switch and attach refused', async () => {

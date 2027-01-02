@@ -1352,7 +1352,9 @@ async function runStartSession(
   // A ticket with no prompt starts on the prompt the server makes from its title: other people's
   // words, so checked as any text the master types; refused, it is a card, never a start at once.
   const ticketStart =
-    proposal.ticket && !proposal.prompt?.trim() ? ticketPromptOf(ctx.db, proposal.ticket) : null;
+    proposal.ticket && !proposal.prompt?.trim()
+      ? ticketPromptOf(ctx.db, proposal.ticket, startFolder(proposal))
+      : null;
   const ticketNever = ticketStart ? ticketRefusal(ticketStart) : null;
   const payload: CardPayload = {
     target: null,

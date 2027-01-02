@@ -24,7 +24,7 @@ What the computer tells the person while they do something else, each like the s
 - **A session Vitrine runs that asks**: a question, a permission, a plan, a dialog of Claude Code's own. New is one that did not ask the same at the look before. One with no request held yet is told at the look after, as the request comes a moment later and says what is asked.
 - **A turn that ended** after 45 seconds or more, with the line that sums up its last message (`resultLine`), or that it may have stopped before the end.
 - **What nobody answered**, once more (`src/server/unanswered.ts`), with the buttons the first one had, and **what waits on a linked computer** (`src/server/link/notices.ts`).
-- **An Inbox notification** of a kind in `notifyKinds` that did not arrive read. By default only a blocker ([blocked.md](blocked.md)). A kind turned on is told from the next look on, not what came before.
+- **An Inbox notification** of a kind in `notifyKinds` that did not arrive read. By default only a blocker ([blocked.md](blocked.md)). A kind turned on is told from the next look on, not what came before. One a session sent carries that session's name and picture, whatever it is about; a click opens what it is about.
 
 A look every 5 seconds, and one second after something changed on this server. A look that finds the store, the daemon's list and the held requests as they were ends there. The first look tells nothing: what asked before was told before. One per session in 30 seconds and six a minute; a question they hold back comes at a later look, a finished turn does not. None through a page or the server for a session whose terminal somebody typed in during the last 10 seconds.
 
@@ -62,9 +62,11 @@ Time-sensitive, which passes a Focus, takes an entitlement of Apple's, so none a
 
 ## A press
 
-The server decides which buttons one has as it makes it: **Allow once** and **Deny** where `wholeOf` (`src/core/desktop.ts`) finds all that is asked on one short line; a single question's choices when there are two to four of at most 40 characters; else **Reply** for a single question that stands in it whole. None with `notificationAnswers` off or `notificationsHide` on, and none through any way but the app on a Mac, where a press can only be the person's.
+The server decides which buttons one has as it makes it: **Allow once** and **Deny** where `wholeOf` (`src/core/desktop.ts`) finds all that is asked on one short line and the notification shows that line letter by letter (`isWhole` in `src/core/redact.ts`: nothing cut, folded, left out or unseen; the Inbox's Allow of a declined prompt goes by the same rule); a single question's choices when there are two to four of at most 40 characters; else **Reply** for a single question that stands in it whole. None with `notificationAnswers` off or `notificationsHide` on, and none through any way but the app on a Mac, where a press can only be the person's.
 
-`POST /api/desktop/notices/:id/press` `{action, text}`, with the app's proof, answers by `ChatLive.respond`, the way of the card. Nothing is sent, and the answer is 409, when the notification is not known, had no such button, or when what is asked is not word for word what it showed; the app then opens the session's page.
+`POST /api/desktop/notices/:id/press` `{action, text, shows}`, with the app's proof, answers by `ChatLive.respond`, the way of the card. Nothing is sent, and the answer is 409, when the notification is not known, had no such button, or when the request it was made for is not the one that is asked, word for word as it showed it; the app then opens the session's page.
+
+**What ties a press to what was read.** `shows` is the server's name for the request and the words shown, made with a key of its own at each start; the app sends back the one of the notification that was pressed. A notification's id is never given to a second request, and one that tells again keeps the request it told of. For the app `replaces` ends with `shows`, so that a newer request never stands under the name of an older one that may still be on the screen. An app that does not send `shows` is answered for by the id.
 
 ## Who may
 

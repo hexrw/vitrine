@@ -1,9 +1,12 @@
 // The Usage page's logic over the usage history (GET /api/usage/history): its ranges, the
 // comparison with the period before, days or weeks for the chart, what drives cost, and the
 // heavy-use mark and notice in words. Plain data only; the words come from glossary-usage.ts.
+
+import { modelName } from '@shared/model-name';
 import type {
   SessionSpendResponse,
   SpendDay,
+  SpendGroup,
   SpendReason,
   SpendTotals,
   UsageHistoryResponse,
@@ -45,7 +48,11 @@ export function changeOf(now: number, before: number): Change | null {
   if (Math.abs(ratio) < 0.03) return { ratio, direction: 'same', text: USAGE.same };
   const pct = Math.round(Math.abs(ratio) * 100);
   return ratio > 0
-    ? { ratio, direction: 'up', text: USAGE.more(pct) }
+    ? {
+        ratio,
+        direction: 'up',
+        text: pct < 1000 ? USAGE.more(pct) : USAGE.times(Math.floor(pct / 100)),
+      }
     : { ratio, direction: 'down', text: USAGE.less(pct) };
 }
 
@@ -64,7 +71,8 @@ export interface Bar {
   from: string;
   to: string;
   total: SpendTotals | null;
-  subagents: SpendTotals | null;
+  /** The days it covers that had any use. */
+  days: SpendDay[];
 }
 
 /** Ranges longer than this are shown a week a bar. */
@@ -86,14 +94,14 @@ export function barsOf(days: readonly SpendDay[], from: string, to: string): Bar
     const key = weekly ? weekStart(day) : day;
     let bar = bars.at(-1);
     if (!bar || bar.key !== key) {
-      bar = { key, from: day, to: day, total: null, subagents: null };
+      bar = { key, from: day, to: day, total: null, days: [] };
       bars.push(bar);
     }
     bar.to = day;
     const d = byDay.get(day);
     if (d) {
       bar.total = add(bar.total, d.total);
-      bar.subagents = add(bar.subagents, d.subagents);
+      bar.days.push(d);
     }
   }
   return bars;
@@ -149,7 +157,26 @@ const trim = (x: number) => (x >= 100 ? String(Math.round(x)) : x.toFixed(1).rep
 
 /** A figure as the page shows it: money, or tokens when cost is not shown. */
 export const figure = (s: SpendTotals, cost: boolean): string =>
-  cost ? money(s.cost) : USAGE.tokens(tokensShort(allTokens(s)));
+  cost ? costWords(s) : USAGE.tokens(tokensShort(allTokens(s)));
+
+/** A cost as the page shows it; "no price known" where the price table knows none of its models. */
+export const costWords = (s: Pick<SpendTotals, 'cost' | 'unpriced'>): string =>
+  priced(s) ? money(s.cost) : USAGE.noPrice;
+
+/** Whether a cost can be said at all: false where the price table knows none of its models. */
+export const priced = (s: Pick<SpendTotals, 'cost' | 'unpriced'>): boolean =>
+  s.cost > 0 || s.unpriced === 0;
+
+/** "$42.00 at list price", or that no price is known. */
+const atListPrice = (s: SpendTotals): string =>
+  priced(s) ? `${costWords(s)} ${USAGE.listPrice}` : costWords(s);
+
+/** The models whose tokens are counted and not priced, by name, the one with the most first. */
+export const unpricedModels = (byModel: readonly SpendGroup[]): string[] =>
+  byModel
+    .filter((g) => g.total.unpriced > 0)
+    .sort((a, b) => b.total.unpriced - a.total.unpriced)
+    .map((g) => modelName(g.key));
 
 /** One thing cost went on, as a share of the whole. */
 export interface Driver {
@@ -242,14 +269,15 @@ export function usageBrief(
   const items: { label: string; value: string }[] = [
     {
       label: USAGE.soFar,
-      value: cost
-        ? USAGE.soFarValue(`${money(spend.total.cost)} ${USAGE.listPrice}`, tokens)
-        : USAGE.tokens(tokens),
+      value: cost ? USAGE.soFarValue(atListPrice(spend.total), tokens) : USAGE.tokens(tokens),
     },
   ];
   if (spend.agents.length > 0) {
     const part = cost
-      ? money(spend.total.cost - spend.main.cost)
+      ? costWords({
+          cost: spend.total.cost - spend.main.cost,
+          unpriced: spend.total.unpriced - spend.main.unpriced,
+        })
       : USAGE.tokens(tokensShort(allTokens(spend.total) - allTokens(spend.main)));
     items.push({
       label: USAGE.subagentsPart,

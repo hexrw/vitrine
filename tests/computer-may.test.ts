@@ -6,6 +6,7 @@ import { LEVELS } from '../src/core/computers.ts';
 import { computerMay, RELAY_MAY, relayMay, relayReach } from '../src/server/computer-may.ts';
 import { atTarget, relayTarget } from '../src/server/link/paths.ts';
 import { MAC_ONLY } from '../src/server/mac-only.ts';
+import { COMPUTER_NEVER } from './gate-routes.ts';
 
 const HOSTED = '/api/hosted-sessions';
 const relayed = (path: string) => `/api/link/relay${path}`;
@@ -178,6 +179,15 @@ describe('the table, cell by cell', () => {
       }
     });
   }
+
+  test('each route named for what is never a computer’s is refused at every level', () => {
+    for (const [what, routes] of COMPUTER_NEVER) {
+      for (const route of routes) {
+        const [method = '', path = ''] = route.split(' ');
+        expect(`${what}: ${route} ${relayReach(method, path)}`).toBe(`${what}: ${route} never`);
+      }
+    }
+  });
 
   test('all that is Mac-only is never a computer’s', () => {
     for (const [methods, path] of MAC_ONLY) {

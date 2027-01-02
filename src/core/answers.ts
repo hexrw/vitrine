@@ -28,7 +28,7 @@ import type {
 import { atomic, type Db } from './db.ts';
 import type { HostedRow } from './hosted.ts';
 import { raiseQuietly } from './inbox.ts';
-import { LATE_CONTEXT_MAX, lateOf, lateText } from './late-answers.ts';
+import { LATE_CONTEXT_MAX, LATE_HEAD, lateOf, lateText } from './late-answers.ts';
 import { unarchive } from './lifecycle.ts';
 import {
   getRecord,
@@ -39,6 +39,7 @@ import {
   versionCounts,
 } from './records.ts';
 import * as t from './schema.ts';
+import { sentByCommand } from './session-sends.ts';
 
 /** Why an answer cannot be given or changed; `status` is the HTTP status it means. */
 export class AnswerError extends Error {
@@ -391,13 +392,13 @@ export function answerPrompt(q: QuestionRecord, late: string | null = null): str
 
 function promptWords(q: QuestionRecord): string {
   if (q.change) {
-    const told = `${CHANGED_HEAD} ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}". ${GO_BY_NEW} ${changedFrom(q)}`;
+    const told = `${CHANGED_HEAD} ${refOf(q)} (record ${q.id}), "${oneLine(q.text, QUOTE_MAX)}". ${GO_BY_NEW} ${changedFrom(q)}`;
     const now = q.answer ?? '';
     return now.includes('\n')
       ? `${told} Their new answer, in their own words:\n\n${now}`
       : `${told} Their new answer: ${now}`;
   }
-  const head = `${PROMPT_HEAD} ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}"`;
+  const head = `${PROMPT_HEAD} ${refOf(q)} (record ${q.id}), "${oneLine(q.text, QUOTE_MAX)}"`;
   const answer = q.answer ?? '';
   return answer.includes('\n')
     ? `${head}. Their answer, in their own words:\n\n${answer}`
@@ -409,11 +410,25 @@ export function promptAnswers(prompt: string): string[] {
   return [...prompt.matchAll(PROMPT_MARK)].flatMap((m) => (m[1] ? [m[1]] : []));
 }
 
+/**
+ * The owner's words alone of a prompt that answerPrompt made: without the question, which the session
+ * wrote, and what follows a late answer. Another prompt as it is; '' when the question itself holds
+ * what an answer begins with, so that the two cannot be told apart.
+ */
+export function answerAlone(prompt: string): string {
+  if (!prompt.startsWith(PROMPT_HEAD) && !prompt.startsWith(CHANGED_HEAD)) return prompt;
+  const [start, other] = prompt.matchAll(/Their (?:new )?answer(?:, in their own words)?:/g);
+  if (!start || other) return '';
+  const answer = prompt.slice(start.index + start[0].length);
+  const late = answer.indexOf(`\n\n${LATE_HEAD}`);
+  return late < 0 ? answer : answer.slice(0, late);
+}
+
 /** What the prompt hook adds to the owner's prompt for the answers that waited for it. */
 export function answersContext(answers: readonly QuestionRecord[]): string | null {
   if (answers.length === 0) return null;
   const lines = answers.map((q) => {
-    const head = `- ${refOf(q)} (record ${q.id}), "${clip(q.text, QUOTE_MAX)}"`;
+    const head = `- ${refOf(q)} (record ${q.id}), "${oneLine(q.text, QUOTE_MAX)}"`;
     return q.change
       ? `${head}: the owner changed their answer. ${changedFrom(q)}\n  Their new answer: ${q.answer ?? ''}`
       : `${head}: ${q.answer ?? ''}`;
@@ -439,7 +454,9 @@ export function takeForPrompt(
   prompt: string,
   now = Date.now(),
 ): string | null {
-  const carried = new Set(promptAnswers(prompt));
+  // Another session may send words that look like an answer: they deliver none.
+  const named = promptAnswers(prompt);
+  const carried = new Set(named.length > 0 && sentByCommand(db, sessionId, prompt) ? [] : named);
   return atomic(db, () => {
     const taken: QuestionRecord[] = [];
     for (const q of undeliveredAnswers(db, sessionId)) {

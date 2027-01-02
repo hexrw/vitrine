@@ -92,10 +92,13 @@ export interface TicketsSearch {
   q?: string;
 }
 
+const isTicketSource = (v: unknown): v is TicketSourceName =>
+  v === 'github' || v === 'gitlab' || v === 'jira';
+
 export function parseTicketsSearch(raw: Record<string, unknown>): TicketsSearch {
   const q = typeof raw.q === 'number' ? String(raw.q) : raw.q;
   return {
-    ...(raw.source === 'github' || raw.source === 'jira' ? { source: raw.source } : {}),
+    ...(isTicketSource(raw.source) ? { source: raw.source } : {}),
     ...(raw.view === 'board' || raw.view === 'list' ? { view: raw.view } : {}),
     ...(typeof q === 'string' && q.trim() ? { q: q.slice(0, 100) } : {}),
   };

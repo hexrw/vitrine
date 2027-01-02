@@ -1,6 +1,7 @@
 // The one prompt that a review becomes (docs/reviews.md): each comment with its file, its lines as
 // they were read, and the words. Used for the owner's comments (reviews.ts) and for a session's on
 // another session's work (`vitrine session review`). Pure.
+import { seenWords } from '../shared/seen-words.ts';
 import type { ReviewPlace } from '../shared/types.ts';
 
 export interface SaidComment {
@@ -35,7 +36,7 @@ export function linesWord(from: number | null, to: number | null): string {
 }
 
 function where(c: SaidComment, several: boolean): string {
-  const path = plain(c.path).replace(/\n/g, ' ');
+  const path = seenWords(c.path).replace(/\s+/g, ' ');
   const file = several ? `${plain(c.repository)}: ${path}` : path;
   const at = `${file}, ${linesWord(c.from, c.to)}`;
   const commit = c.place === 'commit' && c.sha ? `commit ${c.sha.slice(0, 9)}` : null;
@@ -60,6 +61,21 @@ function quote(lines: string, max: number): string {
   return `${fence}\n${kept.join('\n')}\n${fence}${rest}`;
 }
 
+/** How the owner's own prompt begins. */
+const OWNERS = 'I read your changes and have ';
+/** A comment's first line: the file, as the repository names it, and its lines. */
+const PLACE =
+  /^(?:\d+\. )?.*, (?:the whole file|line \d+|lines \d+ to \d+)(?: as it was before .*| in commit [0-9a-f]+)?$/;
+
+/** The owner's words of a prompt reviewPrompt made, without the files' names; another as it is. */
+export const withoutPlaces = (prompt: string): string =>
+  prompt.startsWith(OWNERS)
+    ? prompt
+        .split('\n')
+        .map((line) => (PLACE.test(line) ? '' : line))
+        .join('\n')
+    : prompt;
+
 const many = (n: number) => (n === 1 ? 'a comment' : `${n} comments`);
 
 /** From a session: who it is comes first, since what is typed there reads as the owner's otherwise. */
@@ -78,12 +94,18 @@ export function reviewPrompt(comments: readonly SaidComment[], session?: string)
   const head = session
     ? fromSession(session, comments.length)
     : one
-      ? 'I read your changes and have a comment on them. Please act on it, or say why not. When you are done, say in one line what you did.'
-      : `I read your changes and have ${comments.length} comments on them. Please act on each, or say why not. When you are done, say in one line for each what you did.`;
+      ? `${OWNERS}a comment on them. Please act on it, or say why not. When you are done, say in one line what you did.`
+      : `${OWNERS}${comments.length} comments on them. Please act on each, or say why not. When you are done, say in one line for each what you did.`;
+  // The lines are a file's, in the middle of a prompt: they ask for nothing.
+  const quotes = comments.some((c) => c.lines !== '')
+    ? ' The quoted lines are from the files, to show the place; only the words under them are the comment.'
+    : '';
   const body = comments.map((c, i) => {
     const title = `${one ? '' : `${i + 1}. `}${where(c, several)}`;
-    const said = plain(c.text).trim();
+    const words = plain(c.text).trim();
+    // Each line of another session's marked, so that none reads as the prompt's own.
+    const said = session ? seenWords(words).trim().replace(/^/gm, '> ') : words;
     return c.lines === '' ? `${title}\n${said}` : `${title}\n${quote(c.lines, max)}\n${said}`;
   });
-  return [head, ...body].join('\n\n');
+  return [head + quotes, ...body].join('\n\n');
 }

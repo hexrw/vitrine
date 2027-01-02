@@ -6,6 +6,7 @@ import type {
   Connection,
   ConnectionProvider,
   ConnectionVariable,
+  GitHubProjectRef,
   TicketSourceSettings,
   TicketSourceState,
 } from '@shared/types';
@@ -111,11 +112,18 @@ export function savedHost(answer: { site: { host: string } } | { connection: { h
   return 'site' in answer ? answer.site.host : answer.connection.host;
 }
 
-const NAME = { github: TICKET_SOURCES.github, jira: TICKET_SOURCES.jira } as const;
+/**
+ * The sources worth a word: where the repository is on GitLab, GitHub has nothing to read and its
+ * reason why not says only that.
+ */
+export const sourcesThere = (sources: readonly TicketSourceState[]): TicketSourceState[] =>
+  sources.some((s) => s.source === 'gitlab')
+    ? sources.filter((s) => s.source !== 'github')
+    : [...sources];
 
 /** The line under a ticket source, from the server's answer for the settings as saved. */
 export function sourceLine(state: TicketSourceState, settings: TicketSourceSettings): string {
-  const name = NAME[state.source];
+  const name = TICKET_SOURCES[state.source];
   const set = settings[state.source];
   if (set === false) return TICKET_SOURCES.offLine(name);
   const mode = set === true ? TICKET_SOURCES.on : TICKET_SOURCES.automatic;
@@ -124,6 +132,52 @@ export function sourceLine(state: TicketSourceState, settings: TicketSourceSetti
   }
   const reason = state.reason ?? state.problem?.replace(/\.$/, '') ?? 'it has nothing to search';
   return TICKET_SOURCES.notSearching(mode, name, reason);
+}
+
+/** Of the GitHub Project's choices: none set, none wanted, and one typed in by its address. */
+export const PROJECT_AUTO = 'auto';
+export const PROJECT_ISSUES = 'issues';
+export const PROJECT_ADDRESS = 'address';
+
+/**
+ * What a project's GitHub Project can be: those linked to its repository by their titles, and the
+ * one that is set, whose value is then as it was set.
+ */
+export function projectChoices(
+  set: string | null,
+  linked: readonly GitHubProjectRef[],
+): { value: string; label: string }[] {
+  const same = (a: string, b: string | null) => a.toLowerCase() === b?.toLowerCase();
+  const known = linked.map(({ owner, number, title }) => {
+    const name = `${owner}/${number}`;
+    return {
+      value: set && same(name, set) ? set : name,
+      label: TICKET_SOURCES.projectOption(title, name),
+    };
+  });
+  const other = set && set !== PROJECT_ISSUES && !known.some((c) => c.value === set);
+  return [
+    { value: PROJECT_AUTO, label: TICKET_SOURCES.automaticProject(linked.map((p) => p.title)) },
+    { value: PROJECT_ISSUES, label: TICKET_SOURCES.issuesOnly },
+    ...known,
+    ...(other ? [{ value: set, label: set }] : []),
+    { value: PROJECT_ADDRESS, label: TICKET_SOURCES.byAddress },
+  ];
+}
+
+/**
+ * GitHub switched in Ticket sources. Off takes the field of the GitHub Project away: when no address
+ * was given in it yet, the one that is set stays, and nothing is being typed any more.
+ */
+export function switchGitHub(
+  draft: TicketSourceSettings,
+  on: boolean | null,
+  saved: TicketSourceSettings,
+  byAddress: boolean,
+): { draft: TicketSourceSettings; byAddress: boolean } {
+  return on === false && byAddress && !draft.githubProject
+    ? { draft: { ...draft, github: on, githubProject: saved.githubProject }, byAddress: false }
+    : { draft: { ...draft, github: on }, byAddress };
 }
 
 /**

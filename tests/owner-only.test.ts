@@ -299,6 +299,14 @@ describe('the table', () => {
   });
 
   /** An app of a few routes behind the guard, and how often it looked who asks. */
+  /** Each loosens a check for a session, ends what runs or takes a folder away. */
+  const LOOSENS = [
+    '/api/sessions/:id/long/mode',
+    '/api/sessions/:id/long/bounds',
+    '/api/hosted-sessions/declined/:id/allow',
+    '/api/session-daemon/restart',
+    '/api/worktrees/remove',
+  ];
   const guarded = () => {
     const state = { looks: 0, found: SESSION as ProcessSession | null };
     const few = new Hono();
@@ -313,6 +321,7 @@ describe('the table', () => {
       '/api/hooks/:event',
       '/api/skills/:id/switch',
       '/api/brand/:new',
+      ...LOOSENS,
     ]) {
       few.post(path, (c) => c.json({}));
     }
@@ -423,6 +432,9 @@ describe('the table', () => {
       ['POST', '/api/desktop/answer'],
       ['POST', '/api/desktop/work/claim'],
       ['POST', '/api/desktop/lease'],
+      // A command line from the page: run at once, or for the next worktree.
+      ['POST', '/api/routines/try-check'],
+      ['PUT', '/api/worktrees/setup'],
     ] as const;
     for (const [method, path] of RUNS) few.on(method, path, (c) => c.json({}));
     const page = { Origin: 'http://localhost:4747' };
@@ -451,6 +463,9 @@ describe('the table', () => {
     state.found = SESSION;
     expect(await said('POST', '/api/brand/new')).toEqual([200, null]);
     expect(await said('PATCH', '/api/settings')).toEqual([403, NO_SESSION_SETS]);
+    for (const path of LOOSENS) {
+      expect([path, (await said('POST', path))[0]]).toEqual([path, 403]);
+    }
   });
 });
 

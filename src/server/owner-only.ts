@@ -12,10 +12,11 @@
 // the owner is never locked out. One without a page's headers is told to try again then, since a
 // session can make the trace fail; it can write such a header too, so what gives another computer
 // something here asks for more than the header (GIVES_TRUST, callerTold), and what has the desktop
-// app do something is told that with them as well (hasThingsDone). A caller that hung up before it was looked at is refused: what it asked would be done
-// though nobody waits for the answer. A paired device and a linked computer are no process here and meet their own rules
-// (mac-only.ts, computer-may.ts). Claude Code's hooks come by routes of their own, with the hook secret
-// (chat-routes.ts); the helper and the master act inside this server, by no route.
+// app do something, or takes a command to run, is told that with them as well (hasThingsDone). A
+// caller that hung up before it was looked at is refused: what it asked would be done though nobody
+// waits for the answer. A paired device and a linked computer are no process here and meet their own
+// rules (mac-only.ts, computer-may.ts). Claude Code's hooks come by routes of their own, with the
+// hook secret (chat-routes.ts); the helper and the master act inside this server, by no route.
 import type { Context, Hono } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import {
@@ -51,6 +52,11 @@ const EACH_TIME: ReadonlySet<string> = new Set([
   '/api/computers/code',
   '/api/computers/:id/level',
   '/api/sessions/:id/move',
+  '/api/sessions/:id/long/mode',
+  '/api/sessions/:id/long/bounds',
+  '/api/hosted-sessions/declined/:id/allow',
+  '/api/session-daemon/restart',
+  '/api/worktrees/remove',
   '/api/inbox/read',
   '/api/inbox/dismiss',
   '/api/inbox/restore',
@@ -74,14 +80,21 @@ const told = new WeakSet<Request>();
 /** Whether it was told who made this request: no session. False where the guard did not ask. */
 export const callerTold = (req: Request): boolean => told.has(req);
 
+/** Each takes a command line from the page: one runs it at once, one offers it with each new worktree. */
+const TAKES_COMMANDS: ReadonlySet<string> = new Set([
+  '/api/routines/try-check',
+  '/api/worktrees/setup',
+]);
+
 /**
- * The writes by which the desktop app runs or opens something, or a session is let have it done:
- * code of the owner's choosing runs behind them, and this guard alone stands before it. So their
- * caller is looked at each time too, and one that cannot be told does not pass, with a page's
- * headers either: the owner presses again.
+ * The writes by which the desktop app runs or opens something, a session is let have it done, or
+ * the page gives a command to run: code of the owner's choosing runs behind them, and this guard
+ * alone stands before it. So their caller is looked at each time too, and one that cannot be told
+ * does not pass, with a page's headers either: the owner presses again.
  */
 const hasThingsDone = (method: string, path: string): boolean =>
-  method !== 'GET' && (path.startsWith('/api/system/') || path.startsWith('/api/desktop/'));
+  method !== 'GET' &&
+  (path.startsWith('/api/system/') || path.startsWith('/api/desktop/') || TAKES_COMMANDS.has(path));
 
 /**
  * Whether a request carries what a browser puts on a page's: `Origin` on each write and WebSocket,

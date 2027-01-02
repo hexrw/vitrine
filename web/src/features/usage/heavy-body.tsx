@@ -46,7 +46,10 @@ export default function HeavyBody({
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <Flame
           aria-hidden="true"
-          className={cn('size-4 shrink-0', warning ? 'text-destructive' : 'text-waiting-ink')}
+          className={cn(
+            'size-4 shrink-0',
+            warning ? 'text-level-spent-ink' : 'text-level-near-ink',
+          )}
         />
         <p className="min-w-0 flex-1 font-semibold">{notice.title}</p>
         {compact && notice.reasons.length > 0 && (
@@ -77,13 +80,7 @@ export default function HeavyBody({
       </div>
       <p className="text-muted-foreground text-xs sm:pl-6">{notice.figures}</p>
       {plan && (
-        <p
-          data-plan-limit={plan.tone}
-          className={cn(
-            'text-xs sm:pl-6',
-            plan.tone === 'critical' ? 'text-destructive' : 'text-waiting-ink',
-          )}
-        >
+        <p data-plan-limit={plan.tone} className="text-level-spent-ink text-xs sm:pl-6">
           {plan.text}
         </p>
       )}

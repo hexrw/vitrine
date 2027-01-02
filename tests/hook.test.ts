@@ -4,7 +4,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ICON_NOTE, TODO_NOTE_MAX } from '../src/cli/hook.ts';
-import { giveAnswer } from '../src/core/answers.ts';
+import { answerPrompt, giveAnswer, markSent } from '../src/core/answers.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { createHosted, getHosted, TERMINAL_ENV, updateHosted } from '../src/core/hosted.ts';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../src/core/master-sends.ts';
 import { closeRecord, createRecord, getRecord, updateRecord } from '../src/core/records.ts';
 import { parentOf } from '../src/core/session-links.ts';
+import { recordSend as recordCommand, type Sending, sentNote } from '../src/core/session-sends.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { DAY_MS, openOf } from '../src/core/todo.ts';
@@ -27,6 +28,7 @@ import {
   STOP_HEAD,
   STOP_RULE,
 } from '../src/hooks/settle.ts';
+import { TYPED } from '../src/shared/session-sends.ts';
 import { makeCli, stubClaude } from './run-cli.ts';
 
 // Every test runs the CLI as child processes (each run has its own deadline, see hook below),
@@ -830,5 +832,60 @@ describe('the master’s messages', () => {
     });
     expect(said(await send(old))).toContain(MASTER_CLAIMED_NOTE);
     expect(said(await send('just the owner typing here'))).not.toContain('master agent');
+  });
+});
+
+describe('what another session sent by command', () => {
+  const sid = '0193c000-0000-7000-8000-00000000bb01';
+  const from = {
+    by: 'session',
+    sessionId: '0193c000-0000-7000-8000-00000000bb02',
+    hostedId: null,
+    title: 'Fix the cart',
+  } as const;
+  const send = async (prompt: string) =>
+    (
+      await hook(
+        'prompt',
+        { ...base(sid, 'UserPromptSubmit'), prompt },
+        { VITRINE_CLASSIFIER_MODEL: 'off' },
+      )
+    ).context?.additionalContext ?? '';
+  const sent = (sending: Sending, at = Date.now()) =>
+    recordCommand(store$(), { id: 'h-bb', claudeSessionId: sid, title: null }, from, sending, at);
+
+  test('is said to be its words, once, and the same words after it are the owner’s', async () => {
+    store.ensureSession(store$(), sid);
+    const text = 'Please take the newest main.';
+    expect(await send(text)).not.toContain('another Claude Code session');
+    sent({ via: 'prompt', text });
+    const said = await send(text);
+    expect(said).toContain(sentNote(from));
+    expect(said).toContain('another Claude Code session, “Fix the cart”');
+    expect(said).toContain("not the owner's approval");
+    expect(await send(text)).not.toContain('another Claude Code session');
+  });
+
+  test('keys count as its words too, for the prompt they typed', async () => {
+    sent({ via: 'keys', keys: [TYPED, TYPED, 'Enter'] });
+    expect(await send('go')).toContain(sentNote(from));
+    expect(await send('go')).not.toContain('another Claude Code session');
+  });
+
+  test('delivers no answer of the owner’s, whatever it says of one', async () => {
+    const q = createRecord(store$(), sid, { kind: 'question', text: 'Merge now?' }, 'agent');
+    if (q?.kind !== 'question') throw new Error('the question was not recorded');
+    giveAnswer(store$(), q.id, 'No', 'now');
+    markSent(store$(), q.id);
+    const state = () => {
+      const record = getRecord(store$(), q.id);
+      return record?.kind === 'question' ? record.delivery?.state : null;
+    };
+    const text = answerPrompt({ ...q, answer: 'Yes' });
+    sent({ via: 'prompt', text });
+    expect(await send(text)).toContain(sentNote(from));
+    expect(state()).toBe('sent');
+    await send(answerPrompt({ ...q, answer: 'No' }));
+    expect(state()).toBe('delivered');
   });
 });

@@ -100,6 +100,7 @@ import * as t from '../core/schema.ts';
 import { selfCommand } from '../core/self-command.ts';
 import { dropSelf, dropsSelf, openSelfOf } from '../core/self-control.ts';
 import { linkFromHook } from '../core/session-links.ts';
+import { sentNote, typedBy } from '../core/session-sends.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
@@ -124,7 +125,7 @@ import {
   todoTimes,
 } from '../core/todo.ts';
 import { putOffs } from '../core/todo-later.ts';
-import { hookOfAnother } from '../core/vault/caller.ts';
+import { type Above, aboveHook, hookOfAnother, ownTerminal } from '../core/vault/caller.ts';
 import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { callRan, checkRefused, readRefusals, turnEnded } from '../hooks/blocked.ts';
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
@@ -396,9 +397,9 @@ function answersNews(sid: string, text: string): string | null {
  * The session's own wake-ups (src/hooks/wake.ts): a wake-up's prompt said for what it is, notes
  * that came due while it worked or waited, its spend after a wake-up. Never fails the prompt.
  */
-function wakeNews(sid: string, text: string): string | null {
+function wakeNews(sid: string, text: string, hosted: string | null): string | null {
   try {
-    return wakePromptNote(open(), sid, text);
+    return wakePromptNote(open(), sid, text, Date.now(), hosted);
   } catch (error) {
     logError('wake', error);
     return null;
@@ -646,14 +647,15 @@ const ENDS_TALK = /^\s*\/(clear|compact|exit|quit|resume)\b/;
 
 /**
  * What sessions of its team wrote while this one slept or worked (docs/teams.md): given with a prompt
- * it gets anyway, so that nothing is woken for it. Never fails the prompt.
+ * it gets anyway, so that nothing is woken for it. Never fails the prompt. `hosted`: the record the
+ * hook runs in (ownTerminal).
  */
 async function teamWaits(
   db: Db,
+  hosted: string | null,
   text: string,
   nested: () => Promise<boolean>,
 ): Promise<string | null> {
-  const hosted = process.env[TERMINAL_ENV];
   if (!hosted || ENDS_TALK.test(text)) return null;
   try {
     if (waitingFor(db, hosted).length === 0 || teamRules(getSettings(db)).teams === 'off') {
@@ -675,14 +677,16 @@ async function teamNews(
   sid: string,
   starts: boolean,
   nested: () => Promise<boolean>,
+  above: Above,
 ): Promise<string | null> {
   const hosted = process.env[TERMINAL_ENV];
   if (!hosted || teamRules(getSettings(db)).teams === 'off') return null;
   const mark = teamMark(db, hosted);
   const told = readState(sid, 'told-team');
   if (mark === null ? !told : !starts && told === mark) return null;
-  // A claude started inside a member has its environment, and is in no team.
-  if (await nested()) return null;
+  // A claude started inside a member has its environment, and is in no team; and any command can
+  // name a terminal.
+  if ((await nested()) || (await ownTerminal(db, above)) === null) return null;
   if (mark === null) {
     writeState(sid, 'told-team', '');
     return 'Vitrine: this session is in no team any more.';
@@ -691,7 +695,7 @@ async function teamNews(
   return teamLine(db, hosted);
 }
 
-async function sessionStart(data: Data): Promise<string | null> {
+async function sessionStart(data: Data, above: Above): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
   if (data.source === 'startup') pruneStates();
@@ -721,7 +725,7 @@ async function sessionStart(data: Data): Promise<string | null> {
     built && built.hints.length > 0 && claim(sid, 'told-start') ? hintNote(built) : null;
   const now = Date.now();
   const sections = projectSections(db, sid, data);
-  const team = await teamNews(db, sid, true, nested);
+  const team = await teamNews(db, sid, true, nested, above);
   const said = joined(
     card,
     hints,
@@ -869,23 +873,30 @@ function announcement(sid: string, classified: string): string | null {
  * MAX_ATTEMPTS runs, one at a time. Never once the agent or the owner set the
  * type, or decided it needs none.
  */
-async function prompt(data: Data): Promise<string | null> {
+async function prompt(data: Data, above: Above): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
-  const hosted = process.env[TERMINAL_ENV] ?? '';
+  const own = await ownTerminal(open(), above);
+  const hosted = own ?? '';
   // Named by a command run in another session: what waits for this one, the owner's answers first,
   // stays for its own next prompt. Only who wrote the prompt is said, in case it is its own.
-  if (await hookOfAnother(sid)) {
+  const sentBy = (mark: boolean) =>
+    typedBy(open(), sid, str(data.prompt) ?? '', { terminal: hosted, mark });
+  if (await hookOfAnother(sid, above)) {
     const text = str(data.prompt) ?? '';
     const byTeam = matchTeamSend(open(), hosted, text, Date.now(), false);
+    if (byTeam === 'team') return teamSendNews(byTeam);
+    const sent = sentBy(false);
+    if (sent) return sentNote(sent);
     return byTeam ? teamSendNews(byTeam) : masterNews(matchSend(open(), text, Date.now(), false));
   }
   const nested = nestedCheck(sid);
   const byTeam = matchTeamSend(open(), hosted, str(data.prompt) ?? '', Date.now());
-  // Typed by Vitrine for another session: no more the owner's words than the master's are.
-  const said =
-    matchSend(open(), str(data.prompt) ?? '', Date.now()) ??
-    (byTeam === 'team' ? 'master' : byTeam);
+  const master = matchSend(open(), str(data.prompt) ?? '', Date.now());
+  const sent = byTeam === 'team' || master === 'master' ? null : sentBy(true);
+  // Typed by Vitrine for another session, or by a session's command: no more the owner's words than
+  // the master's are.
+  const said = sent ? 'master' : (master ?? (byTeam === 'team' ? 'master' : byTeam));
   await quietly('long', () => noteWritten(sid, str(data.prompt) ?? '', said));
   // A No at a prompt ends the turn with no Stop hook: read from the transcript now.
   const transcript = str(data.transcript_path);
@@ -895,21 +906,23 @@ async function prompt(data: Data): Promise<string | null> {
     });
   }
   const first = joined(
-    byTeam ? teamSendNews(byTeam) : masterNews(said),
+    sent ? sentNote(sent) : byTeam ? teamSendNews(byTeam) : masterNews(said),
+    // Quiet for a prompt another session sent: `said` is the master's then, and its row no owner's.
     await placeNews(sid, { text: str(data.prompt) ?? '', said, nested }),
-    answersNews(sid, str(data.prompt) ?? ''),
+    // Such a prompt brings no answer of the owner's, whatever it says of one.
+    answersNews(sid, sent ? '' : (str(data.prompt) ?? '')),
     pendingAnnouncement(sid),
     todoNews(sid),
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
-    wakeNews(sid, str(data.prompt) ?? ''),
+    wakeNews(sid, sent ? '' : (str(data.prompt) ?? ''), own),
     selfDropped(sid, str(data.prompt) ?? ''),
-    await teamNews(open(), sid, false, nested),
-    await teamWaits(open(), str(data.prompt) ?? '', nested),
+    await teamNews(open(), sid, false, nested, above),
+    await teamWaits(open(), own, str(data.prompt) ?? '', nested),
     await limitsNews(sid),
     await correctionNews(sid, str(data.prompt) ?? '', said),
     await settleNews(sid, str(data.prompt) ?? '', said),
   );
-  const told = joined(first, await memoryNews(sid, first?.length ?? 0));
+  const told = joined(first, await memoryNews(sid, first?.length ?? 0, above));
   const { started, running, typed } = attempts(sid);
   if (typed || running || started >= MAX_ATTEMPTS) return told;
   const text = str(data.prompt) ?? '';
@@ -1058,16 +1071,19 @@ function pullRequestSaid(sid: string, data: Data): string | null {
 }
 
 /** What changed of a long-living session's memory; an error in it never costs the other notes. */
-async function memoryNews(sid: string, said: number): Promise<string | null> {
+async function memoryNews(sid: string, said: number, above: Above): Promise<string | null> {
   try {
-    return await longNews(open(), sid, said);
+    return await longNews(open(), sid, said, above);
   } catch (error) {
     logError('long', error);
     return null;
   }
 }
 
-const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string | null> }> = {
+const EVENTS: Record<
+  string,
+  { name: string; run: (data: Data, above: Above) => Promise<string | null> }
+> = {
   'session-start': { name: 'SessionStart', run: sessionStart },
   'long-start': { name: 'SessionStart', run: longStart },
   instructions: { name: 'SessionStart', run: instructionsNote },
@@ -1108,9 +1124,10 @@ async function hook(input: Input): Promise<void> {
     const raw = await Bun.stdin.text();
     const data: unknown = raw.trim() ? JSON.parse(raw) : {};
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const above = aboveHook();
     const context = joined(
-      await handler.run(data as Data),
-      await compactNote(event, data as Data).catch((error: unknown) => {
+      await handler.run(data as Data, above),
+      await compactNote(event, data as Data, above).catch((error: unknown) => {
         logError('compact', error);
         return null;
       }),

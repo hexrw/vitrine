@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
@@ -343,6 +343,19 @@ describe('the UI', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
     expect(res.headers.get('Content-Type')).toBe('text/javascript; charset=utf-8');
+  });
+
+  test('a hashed asset is read once, and each answer has all of it', async () => {
+    const files = spyOn(Bun, 'file');
+    const ui = createApp({ db, hub: new ChangeHub(), webRoot: WEB });
+    const path = '/assets/app-1a2b3c.js';
+    const text = async () => (await ui.request(path)).text();
+    const said = await Promise.all([text(), text()]);
+    said.push(await text());
+    const reads = files.mock.calls.filter(([file]) => String(file).endsWith('app-1a2b3c.js'));
+    files.mockRestore();
+    expect(new Set(said)).toEqual(new Set([readFileSync(join(WEB, path), 'utf8')]));
+    expect(reads).toHaveLength(1);
   });
 
   test('a missing file with an extension is a 404', async () => {
