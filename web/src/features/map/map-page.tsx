@@ -659,7 +659,8 @@ export function MapPage(): ReactNode {
     else if (typed !== null) closeSearch();
     else if (picked.size > 0) setPicks(NONE);
     else if (grid) {
-      if (atGrid(camera.now, grid)) all.hide();
+      // Where it flies to counts: a second press on the way back to the tiles leaves them.
+      if (atGrid(camera.goal, grid)) all.hide();
       else all.back();
     } else if (focus && camera.now.zoom >= OPENS_FROM) outOf(focus);
     else if (focus) setFocus(null);

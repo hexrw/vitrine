@@ -155,7 +155,7 @@ test('a press goes closer to the session itself, Escape back to the tiles and th
   await expect(stage(page)).toHaveAttribute('data-map-stage', 'near');
   await expect(tile.locator('[data-map-preview]')).toContainText('Six tests pass.');
   await expect(
-    page.getByRole('textbox', { name: `Message to ${idle?.title}`, includeHidden: true }),
+    page.getByRole('region', { name: `Message to ${idle?.title}` }).getByRole('textbox'),
   ).toBeVisible();
   await expect
     .poll(async () => (await tile.boundingBox())?.width ?? 0)
