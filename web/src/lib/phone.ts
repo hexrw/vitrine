@@ -105,7 +105,6 @@ const PAGE_PATH: Partial<Record<SidebarItem, string>> = {
 export type MoreAction =
   | 'newSession'
   | 'search'
-  | 'palette'
   | 'master'
   | 'helper'
   | 'settings'
@@ -117,10 +116,10 @@ export type MoreEntry =
   | { kind: 'page'; page: SidebarItem; path: string };
 
 /**
- * What the bar's More sheet lists, in two groups. Pages: Search and Settings first, then the pages
- * the mode shows that the bar does not hold (in the column's order) and the Master agent. Actions:
- * New session, the helper, the palette (⌘K at a desk; a phone has no key for it), the theme and
- * Refresh (no stock part gives pull to refresh). The column's rules say which of them show.
+ * What the bar's More sheet lists, in two groups. Pages: Search, which opens the palette as the
+ * rail's does (⌘K at a desk; a phone has no key for it), and Settings first, then the pages the
+ * mode shows that the bar does not hold (in the column's order) and the Master agent. Actions: New
+ * session, the helper, the theme and Refresh (no stock part gives pull to refresh). The column's rules say which of them show.
  */
 export function moreGroups(
   ctx: ModeContext,
@@ -137,7 +136,6 @@ export function moreGroups(
   if (on.master && columnShows('master', ctx)) pages.push({ kind: 'action', id: 'master' });
   const actions: MoreEntry[] = [{ kind: 'action', id: 'newSession' }];
   if (on.helper && columnShows('helper', ctx)) actions.push({ kind: 'action', id: 'helper' });
-  actions.push({ kind: 'action', id: 'palette' });
   // The column's theme button, as its foot offers it.
   if (columnShows('theme', ctx)) actions.push({ kind: 'action', id: 'theme' });
   actions.push({ kind: 'action', id: 'refresh' });

@@ -14,13 +14,13 @@ Keys work while you do not write in a field. In a chat's empty box, press Esc fi
 
 | Key | Does |
 |---|---|
-| ⌘K | The palette: any session, page or action by a few letters |
+| ⌘K | The palette: any session, page or action by a few letters. **Search** in the sidebar opens it too |
 | ⌘J | Ask the helper |
 | ⌘B | Show or hide the list of sessions |
 | ⌘O | **Switch session** |
 | ⌘⇧U | Speak in place of typing |
 | W | The next session that asks you something (in the Calendar, the week) |
-| / | Search, or filter the list you are in |
+| / | The Search page, or filter the list you are in |
 | F | The page's filters |
 | . | The menu of the line you are on, or of the open session |
 | ? | **Keyboard shortcuts** |

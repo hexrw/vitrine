@@ -6,7 +6,7 @@ order: 1610
 keywords: [search, find, find session, look up, where was, which session, search everything]
 ---
 
-**Search** at the top of the sidebar (/ on most pages; on a phone, under **More**), or the palette (⌘K), searches every session Vitrine knows: what was said and asked, titles, notes, folders, branches and tickets. Results link to the session and the place in it. A note, a file or a work record is listed by its own words, with what it is beside them (Note, Decision, Check).
+**Search** at the top of the sidebar opens the palette, as ⌘K does (Ctrl+K off a Mac); on a phone it is **Search and commands**, under **More**. Type a few words: it searches every session Vitrine knows, what was said and asked, titles, notes, folders, branches and tickets, and the app's pages and actions. Its line **Search everything** opens the Search page with your words, which lists everything found and narrows it by kind; / opens that page from most others. Results link to the session and the place in it. A note, a file or a work record is listed by its own words, with what it is beside them (Note, Decision, Check).
 
 In the palette a session is listed once: one of your **Sessions** list opens there, any other on its own page. When nothing matches, the one line left opens the Search page with your words.
 

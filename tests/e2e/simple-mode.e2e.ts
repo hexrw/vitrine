@@ -268,13 +268,18 @@ test('the switch on a short rail, and in a window so narrow that the rail is a d
   await page.goto('/todo');
   await modeSwitch(page).click();
   await expect(icon(page, 'board')).toBeVisible();
-  await page.setViewportSize({ width: 1440, height: 560 });
+  await page.setViewportSize({ width: 1440, height: 600 });
   await expect(icon(page, 'projects')).toHaveCount(0);
   await expect(modeSwitch(page)).toBeInViewport({ ratio: 1 });
   // Lower still it goes in More too, and comes back with the room.
   await page.setViewportSize({ width: 1440, height: 400 });
   await expect(modeSwitch(page)).toHaveCount(0);
-  await expect(await moreEntry(page, 'mode')).toHaveAttribute('aria-pressed', 'true');
+  const inMore = await moreEntry(page, 'mode');
+  await expect(inMore).toHaveAttribute('aria-pressed', 'true');
+  // So does Search, the last of the main places, and opens the palette from there.
+  await expect(icon(page, 'search')).toHaveCount(0);
+  await page.locator('[data-more="palette"]').click();
+  await expect(page.getByRole('dialog').getByRole('combobox')).toBeFocused();
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(modeSwitch(page)).toBeInViewport({ ratio: 1 });

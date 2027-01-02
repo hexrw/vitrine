@@ -10,7 +10,7 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { undoneAfterEachTest } from './after-test.ts';
-import { choosePage, column } from './column.ts';
+import { choosePage, column, paletteButton } from './column.ts';
 import { SESSIONS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
@@ -40,7 +40,7 @@ test('a page that breaks: the error page, its details, Copy details and every wa
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/everything');
-  await expect(column(page).getByRole('link', { name: 'Search everything' })).toBeVisible();
+  await expect(paletteButton(page)).toBeVisible();
   await breakSession(page);
   await page.goto(BROKEN);
 
@@ -149,7 +149,7 @@ test('a part that breaks stays in its part; a part an update replaced offers Rel
 
 test('a page an update left behind offers Reload', async ({ page }) => {
   await page.goto('/everything');
-  await expect(column(page).getByRole('link', { name: 'Search everything' })).toBeVisible();
+  await expect(paletteButton(page)).toBeVisible();
   await page.route('**/assets/storage-route-*.js', (route) => route.fulfill({ status: 404 }));
   await choosePage(page, 'Storage and backup');
   // The router reloads once, the page once more; the file still missing, it asks.
@@ -364,7 +364,7 @@ test('a slow or broken line: what nothing waits for takes nothing with it, and a
     return asked === 1 ? route.abort() : route.continue();
   });
   await page.goto('/everything');
-  const search = column(page).getByRole('link', { name: 'Search everything' });
+  const search = paletteButton(page);
   await expect(search).toBeVisible();
   // A mark on the document: a page that was loaded anew has lost it.
   await page.evaluate(() => document.documentElement.setAttribute('data-same-page', ''));

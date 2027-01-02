@@ -28,7 +28,7 @@ const searchLine = (palette: Locator, words: string) =>
 
 async function openByKey(page: Page): Promise<Locator> {
   // The page listens for the key once it is drawn.
-  await expect(page.getByRole('link', { name: 'Search everything', exact: true })).toBeVisible();
+  await expect(paletteButton(page)).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog');
   await expect(palette.getByRole('combobox')).toBeFocused();
@@ -152,7 +152,10 @@ test.describe('on a phone', () => {
     await page.goto('/sessions');
     await expect(page.locator('html')).toHaveAttribute('data-phone', '');
     await page.locator('nav[data-phone-bar] [data-bar-entry="more"]').tap();
-    await page.locator('[data-phone-more] [data-more-entry="palette"]').tap();
+    // Search there opens it, as the rail's does at a desk, and names no key.
+    const door = page.locator('[data-phone-more] [data-more-entry="search"]');
+    await expect(door).toHaveText('Search and commands');
+    await door.tap();
     const palette = page.getByRole('dialog').filter({ has: page.getByRole('combobox') });
     const field = palette.getByRole('combobox');
     await expect(field).toBeVisible();

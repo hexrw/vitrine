@@ -29,7 +29,7 @@ On the left edge (the sidebar), on every page: **Sessions**, **Map**, **To do**,
 | **Map** | Every session at once, as one picture you can zoom ([The Map](../sessions/the-map.md)) |
 | **To do** | What sessions wait on you for: questions, action items, permission prompts ([To do and questions](../todo/to-do-and-questions.md)) |
 | **Inbox** | What happened and is worth knowing ([The Inbox](../todo/the-inbox.md)) |
-| **Search** | Every session's words, titles and tickets ([Search](../search-and-data/search.md)) |
+| **Search** | Opens the palette (⌘K): every session's words, titles and tickets, and every page and action ([Search](../search-and-data/search.md)) |
 | **Usage** | What your sessions used and cost, and your plan's limits ([Usage and cost](../usage/usage-and-cost.md)) |
 | **Guide** | Under **More pages** at the foot of the sidebar. How to do something in Vitrine: every page of this guide, with a search |
 | **Settings** | At the foot of the sidebar ([Settings](../settings/mode.md)) |
@@ -60,7 +60,7 @@ Hidden pages keep working: opened by their address, such a page says "This page 
 
 ## Finding your way
 
-- The palette (⌘K) lists what needs you, the sessions you used last, and every page and action; type a few letters. It also finds words in everything Vitrine keeps; **Search everything**, under what it found, opens the Search page with them. Enter opens the line highlighted, ⌘Enter opens a session in a new tab.
+- The palette (⌘K, or **Search** in the sidebar) lists what needs you, the sessions you used last, and every page and action; type a few letters. It also finds words in everything Vitrine keeps; **Search everything**, under what it found, opens the Search page with them. Enter opens the line highlighted, ⌘Enter opens a session in a new tab.
 - ? shows the **Keyboard shortcuts** ([all of them](keyboard-shortcuts.md)). In a chat's message box a key is text: press Esc first, with nothing written, and the keys work on the page. I goes back to the box.
 - G then a letter goes to a page: G C Sessions, G I To do, G N the Inbox, G Y Usage, G S Settings. **More pages** shows each page's keys beside its name.
 - ⌘B hides and shows the list of sessions; the pages beside it stay. While it is hidden, **Switch session** in the header (⌘O) lists the sessions.

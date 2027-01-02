@@ -59,6 +59,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { helperOnMac, setHelperOpen } from '@/features/helper/helper-store';
+import { setPaletteOpen } from '@/features/palette/palette-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useMode } from '@/hooks/use-mode';
 import { useRootScale } from '@/hooks/use-root-scale';
@@ -96,6 +97,7 @@ import {
   TODO_PAGE,
   VAULT_PAGE,
 } from '@/lib/glossary-shell';
+import { chordLabel, PALETTE_CHORD } from '@/lib/key-label';
 import { columnShows, partShows } from '@/lib/modes-shell';
 import { ownOrder, sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
@@ -166,12 +168,9 @@ export const NAME: Record<Page, string> = {
   trash: COLUMN.trash,
   guide: COLUMN.guide,
   settings: COLUMN.settings,
-  search: COLUMN.search,
+  search: COLUMN.palette,
   master: MASTER,
 };
-
-/** The word under a main page's icon: its name, Search's shortened. */
-const word = (page: Page): string => (page === 'search' ? COLUMN.searchWord : NAME[page]);
 
 /** Each page's key, as the ? overlay lists it (lib/keymap.ts). */
 const KEYS: Partial<Record<Page, string>> = {
@@ -192,7 +191,6 @@ const KEYS: Partial<Record<Page, string>> = {
   storage: 'G O',
   trash: 'G X',
   settings: 'G S',
-  search: '/',
   master: 'G M',
 };
 
@@ -214,14 +212,19 @@ const RAIL_ITEM =
 /** A main page: its word under the icon, 48 by 44 px. */
 const RAIL_MAIN =
   'h-[2.75rem] w-[3rem] flex-col gap-0.5 text-[0.6875rem] leading-[0.875rem] tracking-[-0.01em]';
+/** Search: a main page's place, as much taller (`SIZE.key`) as the line of its key needs. */
+const RAIL_SEARCH = 'h-[3.25rem] font-normal has-[>svg]:px-0 pointer-coarse:h-[3.25rem]';
 /**
  * The switch between the modes: a main page's height and its word under it, a little wider for the
  * word. On: its knob at the other side and filled, on a light fill (the page in view's is stronger).
  */
 const RAIL_MODE =
   'w-[3.25rem] font-normal has-[>svg]:px-0 pointer-coarse:w-[3.25rem] aria-pressed:bg-fill aria-pressed:text-glass-ink [&_svg]:size-5 aria-pressed:[&_circle]:fill-current';
-/** Their heights, the gap between two and the one over the first, in px at the usual text size. */
-const SIZE = { main: 44, other: 32, coarse: 44, gap: 4, top: 8 };
+/**
+ * Their heights, the line of Search's key, the gap between two and the one over the first, in px at
+ * the usual text size.
+ */
+const SIZE = { main: 44, other: 32, coarse: 44, key: 8, gap: 4, top: 8 };
 /** A count on an icon's corner: a fact, on the frame's own ground. */
 const COUNT =
   'top-0.5 right-0 h-4 min-w-4 rounded-sm px-0.5 font-mono font-normal text-[0.6875rem] leading-none group-data-[collapsible=icon]:flex';
@@ -235,7 +238,7 @@ interface LinkBits {
   children: ReactNode;
 }
 
-/** The link to a page. */
+/** The link to a page; Search is none (`RailSearch`). */
 function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
   switch (page) {
     case 'board':
@@ -282,8 +285,6 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/guide" {...bits} />;
     case 'settings':
       return <Link to="/settings" {...bits} />;
-    case 'search':
-      return <Link to="/search" {...bits} />;
     case 'master':
       return <Link to="/master" {...bits} />;
     default:
@@ -387,6 +388,35 @@ function ColumnResizer({
       onKeyDown={keys}
       className="absolute inset-y-0 -right-1 z-20 w-3 cursor-col-resize outline-none before:absolute before:top-1/2 before:left-1/2 before:h-10 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-foreground/20 before:opacity-0 before:transition-opacity hover:before:opacity-100 focus-visible:before:bg-ring focus-visible:before:opacity-100 group-data-[collapsible=icon]:hidden"
     />
+  );
+}
+
+/**
+ * Search, the last of the main places: no page but the way to the palette, as its key, which stands
+ * small under the word.
+ */
+function RailSearch({ keys, mac, onOpen }: { keys: string; mac: boolean; onOpen: () => void }) {
+  const name = `${COLUMN.palette} (${keys})`;
+  return (
+    <li className="flex">
+      <Tip text={name}>
+        <Button
+          variant="ghost"
+          aria-label={name}
+          aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
+          aria-haspopup="dialog"
+          data-column-icon="search"
+          className={cn(RAIL_ITEM, RAIL_MAIN, RAIL_SEARCH)}
+          onClick={onOpen}
+        >
+          <Search aria-hidden="true" />
+          <span>{COLUMN.searchWord}</span>
+          <kbd className="font-sans text-[0.625rem] text-glass-ink-soft leading-[0.75rem]">
+            {keys}
+          </kbd>
+        </Button>
+      </Tip>
+    </li>
   );
 }
 
@@ -567,7 +597,8 @@ export function AppSidebar({
     trash: path === '/trash',
     guide: path === '/guide',
     settings: path === '/settings',
-    search: path === '/search',
+    // The rail's Search opens the palette; its page is no place on the rail.
+    search: false,
     master: path.startsWith('/master'),
   };
   // In the drawer a destination chosen closes it.
@@ -602,7 +633,7 @@ export function AppSidebar({
   const fit = railFit(
     pages.others,
     pages.main.length,
-    room === null ? null : room - SIZE.top * scale,
+    room === null ? null : room - (SIZE.top + SIZE.key) * scale,
     {
       main: SIZE.main * scale,
       other: (coarse ? SIZE.coarse : SIZE.other) * scale,
@@ -612,7 +643,27 @@ export function AppSidebar({
   );
   const places = modePlaces({ phone: modes.phone, narrow: isMobile, fits: fit.mode });
   const advanced = modes.mode === 'advanced';
+  // The main places the rail has no room for go in More.
+  const mains = pages.main.slice(0, fit.mains);
+  const cut = pages.main.slice(fit.mains);
+  const mac = helperOnMac();
+  const paletteKey = chordLabel(PALETTE_CHORD, mac);
+  const openPalette = () => {
+    close();
+    setPaletteOpen(true);
+  };
   const more: MoreAction[] = [
+    ...(cut.includes('search')
+      ? [
+          {
+            id: 'palette',
+            icon: Search,
+            label: COLUMN.palette,
+            hint: paletteKey,
+            run: openPalette,
+          },
+        ]
+      : []),
     {
       id: 'shortcuts',
       icon: Keyboard,
@@ -658,7 +709,7 @@ export function AppSidebar({
             className={cn(RAIL_ITEM, main && RAIL_MAIN)}
           >
             <Icon aria-hidden="true" />
-            {main && <span>{word(page)}</span>}
+            {main && <span>{NAME[page]}</span>}
           </PageLink>
         </Tip>
         {/* What waits on the owner in the orange pair, what is unread in plain ink; no other page
@@ -703,7 +754,7 @@ export function AppSidebar({
 
   const ThemeIcon = THEMES[theme].icon;
   const themeWords = COLUMN.theme(THEMES[theme].label, THEMES[nextTheme(theme)].label);
-  const helperKey = helperOnMac() ? '⌘J' : 'Ctrl+J';
+  const helperKey = mac ? '⌘J' : 'Ctrl+J';
 
   return (
     <Sidebar collapsible="icon">
@@ -719,7 +770,13 @@ export function AppSidebar({
             {...keys}
           >
             <ul aria-label={COLUMN.pages} className={cn(PART, 'pt-[0.5rem]')}>
-              {pages.main.map(icon)}
+              {mains.map((page) =>
+                page === 'search' ? (
+                  <RailSearch key={page} keys={paletteKey} mac={mac} onOpen={openPalette} />
+                ) : (
+                  icon(page)
+                ),
+              )}
               {fit.shown.map(icon)}
             </ul>
             {places.rail && <RailMode on={advanced} onTurn={modes.turn} />}
@@ -734,7 +791,7 @@ export function AppSidebar({
                 <LimitsBadge className={RAIL_ITEM} />
               </Suspense>
               <More
-                pages={[...fit.more, ...system]}
+                pages={[...cut.filter((page) => page !== 'search'), ...fit.more, ...system]}
                 actions={more}
                 active={active}
                 onChoose={close}
@@ -746,7 +803,7 @@ export function AppSidebar({
                     <Button
                       variant="ghost"
                       aria-label={ASK_HELPER}
-                      aria-keyshortcuts={helperOnMac() ? 'Meta+J' : 'Control+J'}
+                      aria-keyshortcuts={mac ? 'Meta+J' : 'Control+J'}
                       aria-haspopup="true"
                       className={RAIL_ITEM}
                       onClick={() => {

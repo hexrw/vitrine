@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-// Whether the command palette is open: ⌘K, the sidebar's search field and the shortcuts overlay open it.
+// Whether the command palette is open: ⌘K, the sidebar's Search and a phone's open it.
 let open = false;
 let loaded = false;
 const listeners = new Set<() => void>();
