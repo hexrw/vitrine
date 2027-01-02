@@ -26,6 +26,7 @@ import { MASTER_FIRST_LINE, recordSend, sendHash } from '../src/core/master-send
 import { createRecord, getRecord } from '../src/core/records.ts';
 import { agenda } from '../src/core/reminders.ts';
 import * as t from '../src/core/schema.ts';
+import { sendsOf, sentByCommand } from '../src/core/session-sends.ts';
 import { isVitrineFolder, MASTER_FOLDER, syncLive } from '../src/core/sessions.ts';
 import { getSettings, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, setSession } from '../src/core/store.ts';
@@ -3547,6 +3548,50 @@ describe('the real acts on a session through the Agent SDK, on its fake daemon',
     expect(asked).toHaveLength(3);
     expect(asked[2]).not.toHaveProperty('backing');
     await Bun.sleep(300);
+  });
+
+  test('the first prompt of a session it starts at once is its own, never the owner’s words', async () => {
+    writeFileSync(
+      join(root, 'claude', '.claude.json'),
+      JSON.stringify({ projects: { [SHOP]: { hasTrustDialogAccepted: true } } }),
+    );
+    const sid = '0193b000-0000-7000-8000-00000000d0ab';
+    const ids: string[] = [];
+    sdk.creates = (params) => {
+      const made = createHosted(db, {
+        cwd: params.cwd,
+        title: params.title ?? null,
+        state: 'running',
+        origin: 'new',
+        claudeSessionId: sid,
+      });
+      ids.push(made.id);
+      return made;
+    };
+    const real = daemonActs(db, () => {}, sdk.socket);
+    const start = (prompt: string | null, byItself: boolean) =>
+      real.start({
+        cwd: SHOP,
+        title: 'Counter',
+        prompt,
+        model: null,
+        resume: null,
+        trust: false,
+        backing: 'terminal',
+        ...(byItself ? { byItself } : {}),
+      });
+    try {
+      await start('Count the stock twice', true);
+      await start('Count the boxes', false);
+      await start(null, true);
+      expect(sendsOf(db, sid).map((s) => [s.via, s.from])).toEqual([
+        ['new', { by: 'session', sessionId: null, title: 'Vitrine’s master agent' }],
+      ]);
+      expect(sentByCommand(db, sid, 'Count the stock twice')).toBe(true);
+      expect(sentByCommand(db, sid, 'Count the boxes')).toBe(false);
+    } finally {
+      for (const id of ids) deleteHosted(db, id);
+    }
   });
 
   test('an answer to a held request goes where the page’s goes', async () => {

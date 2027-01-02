@@ -721,6 +721,8 @@ const DEFINITIONS: {
     description:
       'A notification on this computer when a session Vitrine runs needs you, or finishes a turn after working a while, with the session’s own icon and colour. A click opens the session.',
     default: true,
+    // What a session asks must reach the owner: none turns that off.
+    session: 'never',
   },
   desktopNotifications: {
     group: 'notifications',

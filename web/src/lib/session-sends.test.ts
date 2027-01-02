@@ -24,7 +24,7 @@ describe('the line above a prompt a session sent', () => {
 
   test('one that is gone keeps its title without a page; one never known has neither', () => {
     expect(senderLine({ ...cart, sessionId: null })).toEqual({
-      words: 'Sent by the session',
+      words: 'Sent by',
       title: 'Fix the cart',
       page: null,
     });

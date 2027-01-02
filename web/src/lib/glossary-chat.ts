@@ -74,6 +74,7 @@ export const CHAT = {
   carryOn: (at: string) => `Vitrine, after the Mac slept mid-response at ${at}`,
   /** A prompt a session sent by command (docs/sessions.md), not the owner's; its title follows. */
   sentBy: 'Sent by the session',
+  sentByName: 'Sent by',
   sentBySelf: 'Sent by this session itself',
   sentByAnother: 'Sent by another session',
   claude: 'Claude',

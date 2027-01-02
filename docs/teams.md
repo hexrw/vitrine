@@ -50,7 +50,7 @@ Not to be mixed up with the groups of the Sessions list ([sessions.md](sessions.
 - A session that made a team the owner then ended makes no other for 24 hours.
 - A session making one raises the Inbox kind `team-made`, whose act `endTeam` ends it.
 - `src/server/owner-table.ts` refuses every write under `/api/teams` to a session, with a sentence that names the command. A paired device may use the routes (`DEVICE_MAY`); a linked computer needs the level Work.
-- The allow rules cover the read and the session's own word (`vitrine team`, `team list`, `team on`, `team blocked`, `team done`). `new`, `add`, `leave`, `lead`, `goal`, `dissolve`, `tell`, `assign`, `pause` and `go-on` have none.
+- The allow rules cover the read and the session's own word (`vitrine team`, `team list`, `team on`, `team blocked`, `team done`). Of these `blocked` and `done` also reach the session's own lead, as a report ([below](#messages-tasks-and-reports)), and no other session. `new`, `add`, `leave`, `lead`, `goal`, `dissolve`, `tell`, `assign`, `pause` and `go-on` have none.
 - What a member wrote reaches other sessions as information: `vitrine team` prints that sentence over it, and secrets are taken out as it is stored. A title or a team's name inside a sentence of Vitrine's own cannot close its quotes and is cut at 60 characters (`inQuotes` in `src/core/teams.ts`).
 
 ## Messages, tasks and reports

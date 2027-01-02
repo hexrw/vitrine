@@ -200,8 +200,9 @@ export const ALLOW_RULES: readonly string[] = [
   // What it has left to do: its own list, which allows it nothing (src/cli/next.ts).
   'Bash(vitrine next *)',
   'Bash(vitrine charter propose *)',
-  // Its team in one read, and this session's own word on its own work (src/cli/team.ts): neither
-  // touches another session. None for `vitrine team *`: new, add, lead, goal and dissolve change
+  // Its team in one read, and this session's own word on its own work (src/cli/team.ts): of these only
+  // `blocked` and `done` reach another session, its own team's lead, as a report that is said to be no
+  // word of the owner's. None for `vitrine team *`: new, add, lead, goal and dissolve change
   // whom the owner sees together, so Claude Code asks as for any command.
   'Bash(vitrine team)',
   'Bash(vitrine team list *)',

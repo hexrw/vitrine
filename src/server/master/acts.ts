@@ -9,6 +9,7 @@ import { deliverNow } from '../../core/answers.ts';
 import type { Db } from '../../core/db.ts';
 import { setKeepAwake } from '../../core/lifecycle.ts';
 import { capRefusal, runningNow, sessionCaps } from '../../core/session-cap.ts';
+import { recordSend, type Sender } from '../../core/session-sends.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { createWorktree } from '../../core/start.ts';
@@ -71,6 +72,14 @@ export interface MasterActs {
   /** The owner's own words typed in (Send as mine), with the chat's refusals. */
   prompt(id: string, text: string): Promise<HostedSession>;
 }
+
+/** The master as who sent a prompt: no session of its own to open, so by its name alone. */
+const MASTER: Sender = {
+  by: 'session',
+  sessionId: null,
+  hostedId: null,
+  title: 'Vitrine’s master agent',
+};
 
 /** The real acts, on the session daemon at `socket`; `notify` tells the pages what changed. */
 export function daemonActs(
@@ -142,23 +151,29 @@ export function daemonActs(
         const over = capRefusal(sessionCaps(settings), running, 'master');
         if (over) throw new Error(over);
       }
+      const prompt = newSessionPrompt(db, {
+        typed: input.prompt,
+        resume: input.resume,
+        ticket: input.ticket ?? null,
+        cwd: input.cwd,
+      });
+      const askedAt = Date.now();
       const session = await call(
         'create',
         {
           cwd: input.cwd,
           title: input.title,
-          prompt: newSessionPrompt(db, {
-            typed: input.prompt,
-            resume: input.resume,
-            ticket: input.ticket ?? null,
-            cwd: input.cwd,
-          }),
+          prompt,
           resume: input.resume,
           ...(input.model ? { model: input.model } : {}),
           ...(backing === 'chat' ? { backing } : {}),
         },
         opts,
       );
+      // Nobody pressed for these words, so they never count as the owner's (ownerSaid, noteWritten).
+      if (input.byItself && prompt) {
+        recordSend(db, session, MASTER, { via: 'new', text: prompt }, askedAt);
+      }
       keepStartTicket(db, session.id, ticketOf(db, input.ticket ?? null, input.cwd));
       if (input.trust && backing === 'terminal') {
         watchTrust(db, session.id, true, opts).catch((error: unknown) =>
