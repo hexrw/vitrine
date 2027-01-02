@@ -697,8 +697,8 @@ export function createApp({
   });
 
   // Before every route: what changes something here is the owner's, not a session's.
-  ownerOnlyRoutes(app, findSession, (sessionId, asked, why) =>
-    refusedRoute(db, sessionId, asked, why, (ids) => hub.notify(ids)),
+  ownerOnlyRoutes(app, findSession, (from, asked, why) =>
+    refusedRoute(db, from, asked, why, (ids) => hub.notify(ids)),
   );
 
   // A session that has moved to another computer is read and changed there: each of its routes here

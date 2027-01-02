@@ -21,6 +21,7 @@ import { matchedRoutes } from 'hono/route';
 import {
   type FindSession,
   type PeerAddress,
+  type ProcessSession,
   sessionByProcess,
   traceUntold,
 } from '../core/vault/caller.ts';
@@ -121,7 +122,7 @@ export type OwnerGuard = (
 ) => Promise<OwnerRefusal | null>;
 
 /** Told of a session's own request that was refused, as `POST /api/settings`, and why. */
-export type OnRefused = (sessionId: string, asked: string, why: string) => void;
+export type OnRefused = (from: ProcessSession, asked: string, why: string) => void;
 
 /**
  * The guard itself. The table is asked first, so what a session may do, a read and a paired device
@@ -144,13 +145,13 @@ export function ownerGuard(
     const eachTime = strict || (EACH_TIME.has(path) && (path === TERMINAL_PATH || !isRead(method)));
     const find = eachTime ? findSession : remembered;
     /** The session the last look found behind the request. */
-    const behind: { session: string | null } = { session: null };
+    const behind: { session: ProcessSession | null } = { session: null };
     /** Who asks; `untold` when that failed: no answer, or one that says a caller still here is gone. */
     const look = async (at: PeerAddress | null) => {
       const seen: { said?: Awaited<ReturnType<FindSession>> } = {};
       const by = await tracedFrom(req, at, async (far) => {
         seen.said = await find(far);
-        if (seen.said && seen.said !== 'gone') behind.session = seen.said.sessionId;
+        if (seen.said && seen.said !== 'gone') behind.session = seen.said;
         return seen.said;
       });
       if (by !== null || at === null) return by;

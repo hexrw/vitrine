@@ -430,8 +430,8 @@ export class TerminalBridge {
 
   constructor(options: TerminalBridgeOptions) {
     this.#options = options;
-    this.#owners = ownerGuard(options.vaultFindSession, undefined, (sessionId, asked, why) =>
-      refusedRoute(options.db, sessionId, asked, why, (ids) => options.hub?.notify(ids)),
+    this.#owners = ownerGuard(options.vaultFindSession, undefined, (from, asked, why) =>
+      refusedRoute(options.db, from, asked, why, (ids) => options.hub?.notify(ids)),
     );
     this.#github = options.github ?? new GitHubAccess();
     // Locked until the owner unlocks it on its page; its record goes to the store.

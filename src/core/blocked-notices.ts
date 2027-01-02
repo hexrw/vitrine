@@ -63,7 +63,7 @@ export function tellBlocked(
 /** A session asked this server for what only the owner does (src/server/owner-only.ts). */
 export function refusedRoute(
   db: Db,
-  sessionId: string,
+  { sessionId, cwd }: { sessionId: string; cwd: string | null },
   asked: string,
   why: string,
   notify?: Notify,
@@ -79,6 +79,7 @@ export function refusedRoute(
         by: 'vitrine',
         guard: 'owner-only',
         reason: why,
+        cwd,
       },
       notify,
     );

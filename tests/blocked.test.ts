@@ -20,6 +20,7 @@ const { open } = await import('../src/core/db.ts');
 const { listInbox } = await import('../src/core/inbox.ts');
 const { tellDeclined, tellNeverRun } = await import('../src/core/refusal-notices.ts');
 const schema = await import('../src/core/schema.ts');
+const { titleNow } = await import('../src/core/session-sends.ts');
 const { listTodo, todoCounts } = await import('../src/core/todo.ts');
 const { callRan, callsIn, checkRefused, readRefusals, turnEnded } = await import(
   '../src/hooks/blocked.ts'
@@ -69,7 +70,13 @@ const refuse = (
   db: Db,
   input: Record<string, unknown>,
   at: number,
-  more: { by?: BlockedBy; guard?: string; callId?: string; sessionId?: string } = {},
+  more: {
+    by?: BlockedBy;
+    guard?: string;
+    callId?: string;
+    sessionId?: string;
+    tool?: string;
+  } = {},
 ) =>
   tellBlocked(
     db,
@@ -695,11 +702,55 @@ describe('Vitrine’s own refusals', () => {
 
   test('a refused route names the route', () => {
     const db = store();
-    refusedRoute(db, 'cart', 'POST /api/settings', 'Only the owner changes a setting.');
+    const from = { sessionId: 'cart', cwd: '/Users/me/shop' };
+    refusedRoute(db, from, 'POST /api/settings', 'Only the owner changes a setting.');
     expect(blocked.blockedEventsOf(db, 'cart').events[0]).toMatchObject({
       target: 'POST /api/settings',
       guard: 'owner-only',
     });
+  });
+});
+
+describe('a session of which a blocker is the first thing kept', () => {
+  const ID = '0f4c2a6e-1111-4222-8333-444455556666';
+  const cwd = '/Users/me/shop';
+  const data = { session_id: ID, cwd, tool_name: 'Bash', tool_input: MERGE };
+  const from = { sessionId: ID, cwd };
+  const own = { what: 'merging pull request 99', needs: 'owner', step: 'say that I may' } as const;
+  const WAYS: Record<string, (db: Db) => void> = {
+    'refused by the check': (db) => {
+      for (const id of ['a', 'b']) checkRefused(db, { ...data, tool_use_id: id, reason: WHY });
+    },
+    'saying so as its turn ends': (db) => {
+      checkRefused(db, { ...data, tool_use_id: 'a', reason: WHY });
+      turnEnded(db, { session_id: ID, cwd, last_assistant_message: 'I cannot merge it.' });
+    },
+    'refused by the server': (db) => {
+      const at = Date.now() - 2 * MIN;
+      refuse(db, { asked: 'POST /api/settings' }, at, { sessionId: ID, tool: 'Vitrine' });
+      refusedRoute(db, from, 'POST /api/settings', 'Only the owner changes a setting.');
+    },
+    'by its own word': (db) => {
+      blocked.recordBlocker(db, ID, own, { cwd });
+    },
+  };
+
+  for (const [way, block] of Object.entries(WAYS)) {
+    test(`goes by its folder, not by the start of its id: ${way}`, () => {
+      const db = store('mail');
+      block(db);
+      expect(blocked.openBlockers(db, ID)).toHaveLength(1);
+      expect(titleNow(db, ID)).toBe('shop');
+    });
+  }
+
+  test('one Vitrine runs has the folder it was started in, wherever it was refused', () => {
+    const db = store('mail');
+    host(db, 'h1', ID);
+    for (const id of ['a', 'b']) {
+      checkRefused(db, { ...data, cwd: `${cwd}/src`, tool_use_id: id, reason: WHY });
+    }
+    expect(titleNow(db, ID)).toBe('shop');
   });
 });
 

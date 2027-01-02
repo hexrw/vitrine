@@ -91,6 +91,7 @@ async function keepRefusal(data: Data, command: string, guard: 'long' | 'slot', 
       guard,
       reason,
       callId: callOf(data),
+      cwd: typeof data.cwd === 'string' ? data.cwd : null,
     });
   } catch (error) {
     logSlotError('blocked', error);

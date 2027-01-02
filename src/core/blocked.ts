@@ -46,6 +46,7 @@ import type {
 import { isOn, leavesSandbox } from './auto-accept.ts';
 import { blockerWords } from './blocked-steps.ts';
 import { atomic, type Db, newId } from './db.ts';
+import { getHosted } from './hosted.ts';
 import { clip, excerpt, isWhole, oneLine, redact } from './redact.ts';
 import { targetOf } from './refusals.ts';
 import * as t from './schema.ts';
@@ -194,6 +195,8 @@ export interface BlockedCall {
   callId?: string | null;
   /** When it was refused; now when absent. */
   at?: number;
+  /** The folder the session works in, as the caller knows it (inStore). */
+  cwd?: string | null;
 }
 
 /** What came of a refusal told: a blocker that is new, or was hit again; nothing when it was known. */
@@ -363,8 +366,26 @@ const reread = (db: Db, id: string): Blocker => {
   return blocker;
 };
 
+/**
+ * The blocker's session in the store, where a blocker may be the first thing kept of it. Its row has
+ * its folder from the start: without one every page, and what it then sends to another session, would
+ * name it by the start of its id.
+ */
+function inStore(
+  db: Db,
+  { sessionId, hostedId }: Pick<EventRow, 'sessionId' | 'hostedId'>,
+  cwd: string | null | undefined,
+): void {
+  const own = hostedId ? getHosted(db, hostedId) : null;
+  ensureSession(db, sessionId, { cwd: own?.cwd ?? cwd ?? null });
+}
+
 /** Makes a blocker of refusals of one action, the newest first. */
-function blockerFrom(db: Db, events: readonly [EventRow, ...EventRow[]]): Blocker {
+function blockerFrom(
+  db: Db,
+  events: readonly [EventRow, ...EventRow[]],
+  cwd: string | null | undefined,
+): Blocker {
   const [last] = events;
   const first = events[events.length - 1] ?? last;
   // The one that tried the least is what it cannot go on without; of several alike the newest.
@@ -372,7 +393,7 @@ function blockerFrom(db: Db, events: readonly [EventRow, ...EventRow[]]): Blocke
     partsIn(b.action).length < partsIn(a.action).length ? b : a,
   );
   const id = newId();
-  ensureSession(db, last.sessionId);
+  inStore(db, last, cwd);
   db.insert(t.blockers)
     .values({
       id,
@@ -448,7 +469,7 @@ export function keepBlocked(db: Db, call: BlockedCall, now = Date.now()): Kept |
       mayBlock({ by: oneOf(BLOCKED_BY, e.refusedBy) ?? 'vitrine', guard: e.guard }),
     );
     if (earlier.length === 0) return { event, blocker: null, fresh: false };
-    const blocker = blockerFrom(db, [row, ...earlier]);
+    const blocker = blockerFrom(db, [row, ...earlier], call.cwd);
     return { event: { ...event, blockerId: blocker.id }, blocker, fresh: true };
   });
 }
@@ -518,6 +539,7 @@ export function blockerAtTurnEnd(
   sessionId: string,
   words: string | null,
   now = Date.now(),
+  cwd: string | null = null,
 ): Blocker | null {
   if (!saysCannot(words)) return null;
   return atomic(db, () => {
@@ -533,7 +555,7 @@ export function blockerAtTurnEnd(
     // The session said it in its own words this turn: one blocker is enough.
     if (openRows(db, ofSession(sessionId)).some((b) => b.lastAt >= last.at)) return null;
     const same = all.filter((e) => e.id !== last.id && sameAction(partsIn(e.action), parts));
-    return blockerFrom(db, [last, ...same]);
+    return blockerFrom(db, [last, ...same], cwd);
   });
 }
 
@@ -602,7 +624,11 @@ export function recordBlocker(
   db: Db,
   sessionId: string,
   given: OwnBlocker,
-  { hostedId = null, now = Date.now() }: { hostedId?: string | null; now?: number } = {},
+  {
+    hostedId = null,
+    now = Date.now(),
+    cwd = null,
+  }: { hostedId?: string | null; now?: number; cwd?: string | null } = {},
 ): { blocker: Blocker; fresh: boolean } {
   const what = line(given.what, WHAT_MAX);
   if (!what) throw new BlockedError('say what is blocked, in one line');
@@ -611,7 +637,7 @@ export function recordBlocker(
   }
   const why = line(given.why, TEXT_MAX);
   const step = line(given.step, TEXT_MAX);
-  ensureSession(db, sessionId);
+  inStore(db, { sessionId, hostedId }, cwd);
   return atomic(db, () => {
     const words = [what, why, step].filter(Boolean).join(' ');
     const event = standing(db, sessionId, now - SAME_MS).find((e) => {

@@ -876,7 +876,7 @@ async function prompt(data: Data): Promise<string | null> {
   const transcript = str(data.transcript_path);
   if (transcript) {
     await quietly('blocked', async () => {
-      readRefusals(open(), sid, transcript);
+      readRefusals(open(), sid, transcript, Date.now(), str(data.cwd));
     });
   }
   const first = joined(

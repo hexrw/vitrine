@@ -26,6 +26,8 @@ A team member's own word `blocked` ([teams.md](teams.md)) is a third thing: it t
 
 Schema 73 made the three tables. Nothing in the session daemon takes part.
 
+A blocker can be the first thing the store keeps of a session, so whoever tells of a refusal says the session's folder too (`cwd`; for one Vitrine runs, the folder of its record). A row with no folder would be named by the start of the session's id on every page and in what it sends to other sessions.
+
 ## How Vitrine sees them
 
 | What | From | Kept as |

@@ -116,7 +116,12 @@ function record(input: Input, what: string): void {
   const db = open();
   const hostedId = hostedFor(db, sid)?.id ?? null;
   const { blocker, fresh } = refusing(() =>
-    recordBlocker(db, sid, { what, why: input.str('why'), needs, step }, { hostedId }),
+    recordBlocker(
+      db,
+      sid,
+      { what, why: input.str('why'), needs, step },
+      { hostedId, cwd: process.cwd() },
+    ),
   );
   if (fresh) tellBlocker(db, blocker);
   console.log(
@@ -145,6 +150,7 @@ export function keepOwnersRefusal(argv: readonly string[], message: string): voi
       by: 'vitrine',
       guard: 'owner-only',
       reason: message,
+      cwd: process.cwd(),
     });
   } catch {
     // The refusal itself was said.

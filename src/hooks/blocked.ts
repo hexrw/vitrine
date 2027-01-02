@@ -50,6 +50,7 @@ export function checkRefused(db: Db, data: Obj, now = Date.now()): void {
       by: 'auto',
       reason: str(data.reason),
       callId: str(data.tool_use_id),
+      cwd: str(data.cwd),
     },
     undefined,
     now,
@@ -78,6 +79,7 @@ export function callRan(db: Db, data: Obj, { failed = false, now = Date.now() } 
       by: 'login',
       reason: `${sign.name}: ${line.trim()}`,
       callId: str(data.tool_use_id),
+      cwd: str(data.cwd),
     },
     undefined,
     now,
@@ -248,10 +250,16 @@ function newLines(db: Db, sessionId: string, path: string, waits: boolean): NewL
  * Keeps what the new part of a transcript says was refused, and lifts what ran after it. Returns how
  * many bytes it read.
  */
-export function readRefusals(db: Db, sessionId: string, path: string, now = Date.now()): number {
+export function readRefusals(
+  db: Db,
+  sessionId: string,
+  path: string,
+  now = Date.now(),
+  cwd: string | null = null,
+): number {
   const waits = standsSince(db, sessionId);
   const { calls, bytes, to } = newLines(db, sessionId, path, waits !== null);
-  if (calls) keepCalls(db, sessionId, calls, waits, now);
+  if (calls) keepCalls(db, sessionId, calls, waits, now, cwd);
   if (to !== null) noteRead(db, sessionId, path, to);
   return bytes;
 }
@@ -262,12 +270,13 @@ function keepCalls(
   { refused, ran }: TranscriptCalls,
   waits: number | null,
   now: number,
+  cwd: string | null,
 ): void {
   const hostedId = hostedFor(db, sessionId)?.id ?? null;
   let from = waits ?? Number.POSITIVE_INFINITY;
   const fresh = new Set<string>();
   for (const { id: callId, ...call } of refused) {
-    const kept = keepBlocked(db, { ...call, sessionId, hostedId, callId }, now);
+    const kept = keepBlocked(db, { ...call, sessionId, hostedId, callId, cwd }, now);
     if (!kept) continue;
     from = Math.min(from, call.at);
     if (kept.fresh && kept.blocker) fresh.add(kept.blocker.id);
@@ -286,7 +295,8 @@ export function turnEnded(db: Db, data: Obj, now = Date.now()): void {
   const sessionId = str(data.session_id);
   if (!sessionId) return;
   const path = str(data.transcript_path);
-  if (path) readRefusals(db, sessionId, path, now);
-  const made = blockerAtTurnEnd(db, sessionId, str(data.last_assistant_message), now);
+  const cwd = str(data.cwd);
+  if (path) readRefusals(db, sessionId, path, now, cwd);
+  const made = blockerAtTurnEnd(db, sessionId, str(data.last_assistant_message), now, cwd);
   if (made) tellBlocker(db, made, undefined, now);
 }
