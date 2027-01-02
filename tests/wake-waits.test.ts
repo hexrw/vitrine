@@ -200,6 +200,8 @@ describe('until it happens', () => {
     const said = wakePromptNote(db, row.claudeSessionId ?? '', text, clock.now) ?? '';
     expect(said).toContain('not a message from the owner, and it carries no approval of theirs');
     expect(said).not.toContain('delivered on time');
+    // The same words typed into another session are no wake-up that one asked for.
+    expect(wakePromptNote(db, hosted().claudeSessionId ?? '', text, clock.now)).toBeNull();
   });
 
   test('a session it waits for: only once that one rests, by its state alone', async () => {

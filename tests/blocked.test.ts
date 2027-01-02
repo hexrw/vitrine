@@ -506,7 +506,7 @@ describe('Vitrine’s own refusals', () => {
       setting: 'neverRun',
       guard: 'never-run',
     });
-    tellDeclined(db, { ...call, input: { command: 'npm publish' } }, 15, undefined, START);
+    tellDeclined(db, { ...call, input: { command: 'npm publish' } }, null, 15, undefined, START);
     expect(
       blocked
         .blockedEventsOf(db, 'cart')

@@ -28,4 +28,4 @@ Never declined: a question, a plan, and a prompt that is [accepted by itself](ac
 
 ## Allow it afterwards
 
-The Inbox says what was declined. **Allow it now and tell the session** tells the session, waking it when it sleeps, and that one command then runs once without asking, within the hour. Anything else asks as before.
+The Inbox says what was declined. **Allow it now and tell the session** tells the session, waking it when it sleeps, and that one command then runs once in the same folder without asking, within the hour. Anything else asks as before. The button is there when the notice shows all that it allows; for a longer command, or a change to a file, ask the session to try again and answer its card.

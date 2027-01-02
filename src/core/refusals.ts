@@ -5,8 +5,10 @@
 //
 // Each is a row of `auto_accepts`, the record of what Vitrine answered for the owner, told apart by
 // `rule`: `never-run:<line>`; or `away:<call>`, then `granted:<until>:<call>` once the owner allowed
-// it, then `allowed:<call>` once the session made that call again. `<call>` is a digest of the tool
-// and its input, so what the owner allows is that one call, once, and nothing like it.
+// it, then `allowed:<call>` once the session made that call again. `<call>` is a digest of the tool,
+// its input and the folder, so what the owner allows is that one call, once, and nothing like it.
+// `away-part:<call>` is one of which the Inbox could not show everything: it is not allowed from
+// there, and asks again when the session tries it once more.
 import { createHash } from 'node:crypto';
 import { and, desc, eq, like, or, sql } from 'drizzle-orm';
 import type { RefusalRecord } from '../shared/types.ts';
@@ -23,6 +25,7 @@ export const GRANT_MS = 60 * 60_000;
 const TARGET_CHARS = 300;
 const NEVER_RUN = 'never-run:';
 const AWAY = 'away:';
+const AWAY_PART = 'away-part:';
 const GRANTED = 'granted:';
 const ALLOWED = 'allowed:';
 
@@ -35,23 +38,29 @@ export function targetOf(tool: string, input: Obj): string | null {
 /** Of a shell command, the words Claude writes about it, which differ each time it is tried. */
 const ABOUT = new Set(['description', 'timeout']);
 
-/** One call, as a digest of its tool and input. */
-export function callDigest(tool: string, input: Obj): string {
+/** A tool's call as the session makes it. */
+export interface Call {
+  tool: string;
+  input: Obj;
+  /** The folder it is made in; absent or null: not known. */
+  cwd?: string | null;
+}
+
+/** One call, as a digest of its tool, its input and its folder. */
+export function callDigest({ tool, input, cwd }: Call): string {
   const kept = Object.entries(input)
     .filter(([key]) => !(typeof input.command === 'string' && ABOUT.has(key)))
     .sort(([a], [b]) => (a < b ? -1 : 1));
   return createHash('sha256')
-    .update(JSON.stringify([tool, kept]))
+    .update(JSON.stringify([tool, kept, cwd ?? null]))
     .digest('hex')
     .slice(0, 32);
 }
 
-export interface Refused {
+export interface Refused extends Call {
   sessionId: string;
   /** The session Vitrine runs, or null. */
   hostedId: string | null;
-  tool: string;
-  input: Obj;
   /** Claude Code's id of the call, where it is known. */
   callId?: string | null;
 }
@@ -67,9 +76,12 @@ function keep(db: Db, { sessionId, hostedId, tool, input }: Refused, rule: strin
 export const keepNeverRun = (db: Db, call: Refused, line: string, at = Date.now()): string =>
   keep(db, call, `${NEVER_RUN}${line}`, at);
 
-/** Keeps a prompt declined while the person was away; its id is what Allow takes. */
-export const keepDeclined = (db: Db, call: Refused, at = Date.now()): string =>
-  keep(db, call, `${AWAY}${callDigest(call.tool, call.input)}`, at);
+/**
+ * Keeps a prompt declined while the person was away; its id is what Allow takes. `whole`: the Inbox
+ * shows all that allowing it means.
+ */
+export const keepDeclined = (db: Db, call: Refused, whole: boolean, at = Date.now()): string =>
+  keep(db, call, `${whole ? AWAY : AWAY_PART}${callDigest(call)}`, at);
 
 /** A session's refusals, newest first (at most `limit`). */
 export function refusalsOf(db: Db, sessionId: string, limit = 100): RefusalRecord[] {
@@ -80,7 +92,7 @@ export function refusalsOf(db: Db, sessionId: string, limit = 100): RefusalRecor
     .where(
       and(
         eq(t.autoAccepts.sessionId, sessionId),
-        or(...[NEVER_RUN, AWAY, GRANTED, ALLOWED].map((kind) => like(rule, `${kind}%`))),
+        or(...[NEVER_RUN, AWAY, AWAY_PART, GRANTED, ALLOWED].map((kind) => like(rule, `${kind}%`))),
       ),
     )
     .orderBy(desc(at), desc(sql`rowid`))
@@ -95,6 +107,12 @@ export function refusalsOf(db: Db, sessionId: string, limit = 100): RefusalRecor
 
 export type DeclinedRow = typeof t.autoAccepts.$inferSelect;
 
+/** Declined, and not allowed since. */
+const isDeclined = ({ rule }: DeclinedRow) => rule.startsWith(AWAY) || rule.startsWith(AWAY_PART);
+
+/** Whether the owner may allow a declined call from the Inbox, which shows all of it. */
+export const mayAllow = ({ rule }: DeclinedRow): boolean => rule.startsWith(AWAY);
+
 /** The newest decline of one call in a session, while the owner has not allowed it; null when none. */
 export function declinedCall(db: Db, sessionId: string, digest: string): DeclinedRow | null {
   const row = db
@@ -104,13 +122,13 @@ export function declinedCall(db: Db, sessionId: string, digest: string): Decline
     .orderBy(desc(t.autoAccepts.at), desc(sql`rowid`))
     .limit(1)
     .get();
-  return row?.rule.startsWith(AWAY) ? row : null;
+  return row && isDeclined(row) ? row : null;
 }
 
-/** A decline by its id that the owner may still allow; null when there is none. */
+/** A decline by its id that the owner has not allowed; null when there is none. */
 export function declinedById(db: Db, id: string): DeclinedRow | null {
   const row = db.select().from(t.autoAccepts).where(eq(t.autoAccepts.id, id)).get();
-  return row?.rule.startsWith(AWAY) ? row : null;
+  return row && isDeclined(row) ? row : null;
 }
 
 const setRule = (db: Db, id: string, rule: string) =>
@@ -125,14 +143,8 @@ export function grantDeclined(db: Db, row: DeclinedRow, now = Date.now()): void 
 export const ungrant = (db: Db, row: DeclinedRow): void => void setRule(db, row.id, row.rule);
 
 /** The owner's Allow a call of a session's falls under now, by its id; null when none does. */
-export function grantFor(
-  db: Db,
-  sessionId: string,
-  tool: string,
-  input: Obj,
-  now = Date.now(),
-): string | null {
-  const digest = callDigest(tool, input);
+export function grantFor(db: Db, sessionId: string, call: Call, now = Date.now()): string | null {
+  const digest = callDigest(call);
   const rows = db
     .select({ id: t.autoAccepts.id, rule: t.autoAccepts.rule })
     .from(t.autoAccepts)
@@ -152,26 +164,27 @@ const obj = (v: unknown): Obj =>
 /** A hook's PermissionRequest as the call it is about; null without a session or a tool. */
 const hookCall = (hook: Obj) =>
   typeof hook.session_id === 'string' && typeof hook.tool_name === 'string'
-    ? { sessionId: hook.session_id, tool: hook.tool_name, input: obj(hook.tool_input) }
+    ? {
+        sessionId: hook.session_id,
+        tool: hook.tool_name,
+        input: obj(hook.tool_input),
+        cwd: typeof hook.cwd === 'string' ? hook.cwd : null,
+      }
     : null;
 
 /** Accepted at once: the owner allowed this very call after it was declined. Else null. */
 export function allowedCall(db: Db, hook: Obj, now = Date.now()): AutoVerdict | null {
   const call = hookCall(hook);
-  if (!call || !grantFor(db, call.sessionId, call.tool, call.input, now)) return null;
+  if (!call || !grantFor(db, call.sessionId, call, now)) return null;
   return { accept: true, rule: ruleOf(call.tool), waitMs: 0 };
 }
 
 /** An accepted call was the owner's Allow, now used up; false when it was not. */
 export function spendAllow(db: Db, hook: Obj, now = Date.now()): boolean {
   const call = hookCall(hook);
-  const id = call && grantFor(db, call.sessionId, call.tool, call.input, now);
+  const id = call && grantFor(db, call.sessionId, call, now);
   if (!call || !id) return false;
-  useGrant(db, id, call.tool, call.input);
+  // The call was made and ran: the Allow is used up.
+  setRule(db, id, `${ALLOWED}${callDigest(call)}`);
   return true;
-}
-
-/** The call was made and ran: the owner's Allow is used up. */
-export function useGrant(db: Db, id: string, tool: string, input: Obj): void {
-  setRule(db, id, `${ALLOWED}${callDigest(tool, input)}`);
 }

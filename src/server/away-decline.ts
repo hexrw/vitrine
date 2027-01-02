@@ -13,11 +13,12 @@ import type { Context, Hono } from 'hono';
 import { cannotSendNow, hostedFor, type PromptSender } from '../core/answers.ts';
 import { verdictFor } from '../core/auto-accept.ts';
 import type { Db } from '../core/db.ts';
+import { wholeTarget } from '../core/desktop.ts';
 import { getHosted } from '../core/hosted.ts';
 import { lookedAt } from '../core/inbox.ts';
 import { unarchive } from '../core/lifecycle.ts';
-import { allowedPrompt, declinedText, tellDeclined } from '../core/refusal-notices.ts';
-import { declinedById, grantDeclined, ungrant } from '../core/refusals.ts';
+import { allowedPrompt, declinedText, NOT_WHOLE, tellDeclined } from '../core/refusal-notices.ts';
+import { declinedById, grantDeclined, mayAllow, ungrant } from '../core/refusals.ts';
 import { getSettings } from '../core/settings.ts';
 import type { ChatRequest, DeclinedAllowResponse, PresenceWord } from '../shared/types.ts';
 import type { ChatLive } from './chat-live.ts';
@@ -114,8 +115,8 @@ export class AwayDecline {
     if (answer.outcome !== 'answered') return false;
     const { sessionId } = request;
     const hostedId = hostedFor(db, sessionId)?.id ?? null;
-    const { tool, input } = call;
-    tellDeclined(db, { sessionId, hostedId, tool, input }, waited, notify, this.#now());
+    const declined = { sessionId, hostedId, ...call };
+    tellDeclined(db, declined, wholeTarget(request), waited, notify, this.#now());
     return true;
   }
 
@@ -127,6 +128,7 @@ export class AwayDecline {
     const { db, sender, notify } = this.#options;
     const row = declinedById(db, id);
     if (!row) return { status: 404, error: 'It is allowed already, or no longer known.' };
+    if (!mayAllow(row)) return { status: 409, error: NOT_WHOLE };
     const hosted = row.hostedId ? getHosted(db, row.hostedId) : null;
     const why = cannotSendNow(hosted, false);
     if (why || !hosted) return { status: 409, error: `The session cannot be told: ${why}.` };
