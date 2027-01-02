@@ -27,6 +27,12 @@ export interface SpendSeries {
 /** The axes' words in the muted ink: the library's own grey is 2.96:1 on a dark card. */
 const TICK = { fill: 'var(--muted-foreground)' } as const;
 
+/** Whether the columns grow in: the app's own Reduce motion setting, else as the system asks. */
+function grows(): boolean | 'auto' {
+  const reduce = document.documentElement.dataset.motion;
+  return reduce === 'on' ? false : reduce === 'off' ? true : 'auto';
+}
+
 const drawn = (bar: SpendBar, at: number | null): number =>
   at === null ? bar.other : (bar.values[at] ?? 0);
 
@@ -131,6 +137,7 @@ export default function SpendChart({
               stroke="var(--card)"
               strokeWidth={1.5}
               maxBarSize={44}
+              isAnimationActive={grows()}
               animationDuration={420}
             />
           ))}
