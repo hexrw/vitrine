@@ -56,7 +56,7 @@ function AnswerLine({ item, gone = false }: { item: TodoItem; gone?: boolean }) 
               event.preventDefault();
               save();
             }}
-            className="max-h-48 min-h-9 resize-none bg-background py-1.5"
+            className="max-h-48 min-h-9 resize-none bg-background py-1.5 phone:min-h-11 phone:py-2.5"
           />
           <div className="flex justify-end gap-1.5">
             <VoiceButton field={field} text={text} className="size-8" />

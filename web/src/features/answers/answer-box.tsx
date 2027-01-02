@@ -292,7 +292,7 @@ export function AnswerComposer({
             event.preventDefault();
             send(primary);
           }}
-          className="max-h-60 min-h-9 resize-none bg-background py-1.5"
+          className="max-h-60 min-h-9 resize-none bg-background py-1.5 phone:min-h-11 phone:py-2.5"
         />
       )}
       {extra}

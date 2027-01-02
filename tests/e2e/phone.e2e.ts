@@ -920,6 +920,8 @@ test('To do: a line opens its detail as a page of its own, Back returns to the l
   // An answer half written is there when its question is opened again; the browser's own Back too.
   await todoLine(page, OPEN_QUESTION).locator('[data-todo-open]').tap();
   const box = detail.getByRole('textbox').first();
+  // The field is as tall as the buttons under it.
+  expect((await box.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await box.fill('Yes, for one release');
   await page.goBack();
   await expect(detail).toHaveCount(0);
