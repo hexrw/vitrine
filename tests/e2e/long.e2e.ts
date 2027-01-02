@@ -12,6 +12,7 @@ import type { ProjectsResponse } from '../../src/shared/types.ts';
 import { undoneAfterEachTest } from './after-test.ts';
 import { startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
+import { openLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
 const afterTest = undoneAfterEachTest();
@@ -112,7 +113,12 @@ test('a session is made long-living, its proposals kept, its lesson edited, and 
 
   await test.step('one is kept in To do', async () => {
     await page.goto('/todo');
-    await page.getByText('Your words, for its charter').first().click();
+    // Its line in the list: the detail beside it, of whichever line is current, says the same words.
+    const proposed = page
+      .getByRole('main')
+      .locator('li[data-automation^="charter:"]')
+      .filter({ hasText: 'Your words, for its charter' });
+    await openLine(page, proposed);
     const kept = page.waitForResponse((r) => r.url().endsWith('/long/charter'));
     await page.getByRole('button', { name: 'Keep', exact: true }).click();
     expect((await kept).status()).toBe(200);
