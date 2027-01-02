@@ -462,6 +462,12 @@ fn start_script(app: &AppHandle, small: Option<Small>) -> tauri::Result<String> 
         .replace("SMALL_HIDES", &hides))
 }
 
+/// How every window's page calls itself to the server (rules::user_agent).
+fn user_agent(app: &AppHandle) -> String {
+    let version = app.package_info().version.to_string();
+    rules::user_agent(&version, cfg!(target_os = "macos"))
+}
+
 /// What becomes of a link that asks for a new window, in every window.
 fn opens(
     app: &AppHandle,
@@ -520,6 +526,7 @@ fn open_window(app: &AppHandle, shown: Shown, visible: bool) -> tauri::Result<()
         // Tauri's own handler takes every drag for itself, a text or a picture out of another
         // program too, and the page hears of none. The app looks on in another way (drops.rs).
         .disable_drag_drop_handler()
+        .user_agent(&user_agent(app))
         .initialization_script(start_script(app, None)?)
         .on_navigation(move |url| {
             let desk = loads.state::<Desk>();

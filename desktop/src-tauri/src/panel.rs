@@ -12,7 +12,7 @@ use tauri::{AppHandle, LogicalPosition, Manager, WebviewUrl, WebviewWindowBuilde
 use crate::front::Program;
 use crate::rules::{self, Area, By, Screen, Small, Turn, Why};
 use crate::waiting::Seen;
-use crate::{downloads, opens, show, start_script, take_keyboard, waiting, Desk};
+use crate::{downloads, opens, show, start_script, take_keyboard, user_agent, waiting, Desk};
 
 /// How a small window is.
 #[derive(Clone, Copy)]
@@ -103,6 +103,7 @@ pub fn make(app: &AppHandle, small: Small) -> tauri::Result<()> {
         .visible_on_all_workspaces(true)
         .skip_taskbar(true)
         .disable_drag_drop_handler()
+        .user_agent(&user_agent(app))
         .initialization_script(start_script(app, Some(small))?)
         .on_navigation(move |url| {
             let desk = loads.state::<Desk>();
