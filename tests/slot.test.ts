@@ -354,12 +354,12 @@ describe('what counts as heavy', () => {
   test('from the configuration: a kind turned off, the owner’s own patterns', () => {
     const config = parseConfig({
       enabled: true,
-      kinds: { build: { on: false }, server: { patterns: ['^make serve( |$)'] } },
+      kinds: { build: { on: false }, server: { patterns: ['^make up( |$)'] } },
     });
     const mine = compile(config);
     expect(classify('npm run build', mine)).toBeNull();
     expect(classify('npm run dev', mine)).toBeNull();
-    expect(classify('make serve', mine)?.kind).toBe('server');
+    expect(classify('make up', mine)?.kind).toBe('server');
     expect(classify('npm ci', mine)?.kind).toBe('install');
   });
 });
@@ -594,9 +594,75 @@ describe('the reaper', () => {
       machine.at += MIN;
       expect(await slot.reap({ force: true })).toBeNull();
     }
+    // It ends, and nobody looked for six minutes: it may have ended just now.
     machine.procs = [];
     machine.at += 6 * MIN;
-    expect(await slot.reap({ force: true })).toMatch(/^nothing heavy was running/);
+    expect(await slot.reap({ force: true })).toBeNull();
+    machine.at += 5 * MIN;
+    expect(await slot.reap({ force: true })).toBeNull();
+    machine.at += MIN;
+    expect(await slot.reap({ force: true })).toMatch(/^nothing heavy was running for 6m/);
+  });
+
+  test('a command of several lines, as ps prints it, keeps the hold while it runs', async () => {
+    const { slot, machine } = slotOn();
+    const loop = "for f in a b; do\n\techo 'file — ž'\n\tbun test $f\ndone";
+    slot.request(who('a'), { kind: 'tests', phrase: 'a test run' }, loop);
+    const mine = shell(1150, loop, machine.at + 200);
+    // What macOS prints for it under LC_ALL=C.
+    mine.command = mine.command
+      .replaceAll('\n', '\\012')
+      .replaceAll('\t', '\\011')
+      .replace('—', 'M-bM^@M^T')
+      .replace('ž', 'M-EM->');
+    machine.procs = [mine];
+    for (let i = 0; i < 20; i++) {
+      machine.at += MIN;
+      expect(await slot.reap({ force: true })).toBeNull();
+    }
+    expect(slot.state().runs[0]?.pgid).toBe(1150);
+  });
+
+  test('file after file never loses the hold, however long each runs and whoever asks between', async () => {
+    const { slot, machine } = slotOn();
+    const run: Heavy = { kind: 'tests', phrase: 'a test run' };
+    for (let i = 0; i < 6; i++) {
+      const command = `bun test tests/${i}.test.ts`;
+      expect(slot.request(who('a'), run, command).outcome).toBe(i === 0 ? 'granted' : 'held');
+      machine.procs = [shell(1160 + i, command, machine.at + 200)];
+      machine.at += MIN / 2;
+      await slot.reap({ force: true });
+      // No pass while it runs on: no server, and nobody else asks for eleven minutes.
+      machine.at += 11 * MIN;
+      machine.procs = [];
+      await slot.reap({ force: true });
+      expect(slot.request(who('b', 300), BUILD, 'npm run build').outcome).toBe('refused');
+      machine.at += 2 * MIN;
+    }
+    expect(slot.state().hold?.session).toBe('a');
+  });
+
+  test('without its claude process known, a running command keeps the hold and is not stopped', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a', null), { kind: 'e2e', phrase: 'an end-to-end run' }, 'playwright test');
+    machine.procs = [shell(1180, 'playwright test', machine.at + 200)];
+    for (let i = 0; i < 10; i++) {
+      machine.at += MIN;
+      expect(await slot.reap({ force: true })).toBeNull();
+    }
+    expect(slot.state().runs[0]?.pgid).toBeNull();
+    const done = await slot.release({ session: 'a' }, 'by its session');
+    expect([done.stopped, machine.signals]).toEqual([[], []]);
+  });
+
+  test('a session started again goes on with its hold under its new process', async () => {
+    const { slot, machine } = slotOn();
+    slot.request(who('a', 300), BUILD, 'npm run build');
+    machine.dead.add(300);
+    expect(slot.request(who('a', 100), BUILD, 'npm run build').outcome).toBe('held');
+    expect(await slot.reap({ force: true })).toBeNull();
+    expect(slot.request(who('a', null), BUILD, 'npm run build').outcome).toBe('held');
+    expect(slot.state().hold?.pid).toBe(100);
   });
 
   test('any hold ends at 3 hours; one whose session is gone ends at once', async () => {
@@ -666,10 +732,25 @@ describe('what a hold records, and what release stops', () => {
     expect(machine.signals).toEqual([]);
   });
 
+  test('holdsCommand knows a command in the characters ps prints for it', () => {
+    const command = "cd x &&\n\tbun test 'é — \u00a0\u001b\u007f'\nls";
+    const mac =
+      "zsh -c eval 'cd x &&\\012\\011bun test '\"'\"'M-CM-) M-bM^@M^T M-B\\240^[^?'\"'\"'\\012ls' < /dev/null";
+    const linux = "zsh -c eval 'cd x &&??bun test '\"'\"'?? ??? ????'\"'\"'?ls' < /dev/null";
+    expect(holdsCommand(mac, command)).toBe(true);
+    expect(holdsCommand(linux, command)).toBe(true);
+    expect(holdsCommand(mac.replace('bun test', 'bun lint'), command)).toBe(false);
+    expect(holdsCommand(linux.replace('?ls', '?cd'), command)).toBe(false);
+  });
+
   test('holdsCommand knows how Claude Code quotes the command', () => {
     expect(holdsCommand(`zsh -c eval 'echo '"'"'hi'"'"''`, "echo 'hi'")).toBe(true);
     expect(holdsCommand(`sh -c eval 'echo '\\''hi'\\'''`, "echo 'hi'")).toBe(true);
     expect(holdsCommand('zsh -c eval npm run dev', 'npm run build')).toBe(false);
+    expect(holdsCommand('zsh -c npm run dev', 'npm run dev')).toBe(true);
+    // A short command's word in another one's is not that command.
+    expect(holdsCommand("zsh -c eval 'grep make Makefile' < /dev/null", 'make')).toBe(false);
+    expect(holdsCommand("zsh -c eval 'make' < /dev/null", 'make')).toBe(true);
   });
 });
 
