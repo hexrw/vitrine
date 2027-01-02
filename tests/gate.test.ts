@@ -401,7 +401,8 @@ describe('refusals in the log', () => {
     expect(traceSummary({ now })).toBeNull();
     expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'darwin')).toBe(
       'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever ' +
-        'made it, and for 30 s after it another account could read the list of sessions',
+        'made it, and for 30 s after it another account that has the terminal token could read ' +
+        'the list of sessions',
     );
     expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'linux')).toBe(
       'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever made it',

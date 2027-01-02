@@ -562,16 +562,24 @@ export interface TakenBy {
   requestIP?: (req: Request) => { address: string; port: number } | null;
 }
 
+/** Where a page reads the terminal token (check 9). */
+const TOKEN_READ = '/api/hosted-sessions/token';
+
 /**
  * Whether a request's trace may rest after one that ran over its limit: a read that neither table
  * keeps for the owner (mac-only.ts, owner-table.ts), and no WebSocket. What is left is what a page
  * asks for all the time, as the list of sessions; the backup, the vault and the owner's chats are
- * traced as a write is.
+ * traced as a write is. So is the terminal token: the bridge's other reads want it, so that nobody
+ * comes by them through a rest, and a page asks for it once.
  */
 function mayRest(req: Request): boolean {
   if (!READS.has(req.method.toUpperCase()) || req.headers.has('upgrade')) return false;
   const { pathname } = new URL(req.url);
-  return !macOnlyRoute('GET', pathname) && !ownersRead(pathname);
+  return (
+    !macOnlyRoute('GET', pathname) &&
+    !ownersRead(pathname) &&
+    !pathForms(pathname).includes(TOKEN_READ)
+  );
 }
 
 /** The far end of each request's connection, as first seen. */
@@ -1045,7 +1053,7 @@ export function traceSummary(
     'that request passed for yours, whoever made it';
   if (platform === 'linux') return over;
   const rest = `${TRACE_REST_MS / 1000} s`;
-  return `${over}, and for ${rest} after it another account could read the list of sessions`;
+  return `${over}, and for ${rest} after it another account that has the terminal token could read the list of sessions`;
 }
 
 /**
