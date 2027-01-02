@@ -6,10 +6,12 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { SESSIONS } from './fixture.ts';
 import { hostedHeaders, hostedSessions, startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
 
+const afterTest = undoneAfterEachTest();
 test.beforeAll(resetState);
 // The terminal's text is read from the page, which a drawing of WebGL's does not hold.
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
@@ -144,6 +146,7 @@ test('Sessions says Blocked and leads to the list; an answer reaches the session
     data: { cwd, title: 'Release the cart', cols: 100, rows: 30 },
   });
   const { session } = (await made.json()) as HostedSessionResponse;
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
   const claudeId = async () =>
     (await hostedSessions(page)).find((s) => s.id === session.id)?.claudeSessionId ?? '';
   await expect.poll(claudeId).not.toBe('');
@@ -159,71 +162,67 @@ test('Sessions says Blocked and leads to the list; an answer reaches the session
     hasTouch: true,
     viewport: { width: 393, height: 852 },
   });
-  try {
-    await refuse('call-5', 'call-6');
-    await page.setViewportSize({ width: 393, height: 852 });
-    await page.goto('/sessions');
-    const needs = page.locator('[data-needs]', { hasText: 'Blocked · Release the cart' });
-    await expect(needs).toContainText('running terraform apply');
-    await page.getByRole('button', { name: 'View', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Blocked: what was refused' }).click();
-    await expect(page).toHaveURL(/\/blocked$/);
-    // A page of its own in the phone's More and the sidebar's, with how many are blocked now.
-    const small = await phone.newPage();
-    await small.goto('/sessions');
-    await small.getByRole('button', { name: 'More', exact: true }).click();
-    const entry = small.locator('[data-more-entry="blocked"]');
-    await expect(entry).toContainText(/Blocked now: \d+$/);
-    await entry.click();
-    await expect(small).toHaveURL(/\/blocked$/);
-    await small.close();
+  afterTest(() => phone.close());
+  await refuse('call-5', 'call-6');
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/sessions');
+  const needs = page.locator('[data-needs]', { hasText: 'Blocked · Release the cart' });
+  await expect(needs).toContainText('running terraform apply');
+  await page.getByRole('button', { name: 'View', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Blocked: what was refused' }).click();
+  await expect(page).toHaveURL(/\/blocked$/);
+  // A page of its own in the phone's More and the sidebar's, with how many are blocked now.
+  const small = await phone.newPage();
+  await small.goto('/sessions');
+  await small.getByRole('button', { name: 'More', exact: true }).click();
+  const entry = small.locator('[data-more-entry="blocked"]');
+  await expect(entry).toContainText(/Blocked now: \d+$/);
+  await entry.click();
+  await expect(small).toHaveURL(/\/blocked$/);
+  await small.close();
 
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByRole('button', { name: 'More pages', exact: true }).click();
-    const more = page.getByRole('list', { name: 'More pages' });
-    await expect(more.getByRole('link', { name: /^Blocked/ })).toContainText(/\d+$/);
-    await page.keyboard.press('Escape');
-    await page.goto(`/sessions/${session.id}`);
-    const card = page.getByRole('region', { name: title });
-    // The title is short; the whole line stands under it, and in the words the button sends.
-    await expect(card.locator('[data-blocker-refused]')).toContainText(`cd ${cwd} && terraform`);
-    await expect(card.locator('[data-blocker-words]')).toContainText(`cd ${cwd} && terraform`);
-    await card.getByRole('textbox').fill('Leave it, write the notes first');
-    await card.getByRole('textbox').press('Enter');
-    await expect(page.getByText('Told the session')).toBeVisible();
-    await expect(card).toHaveCount(0);
-    await expect(page.locator('.xterm-rows')).toContainText('Leave it, write the notes first');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: 'More pages', exact: true }).click();
+  const more = page.getByRole('list', { name: 'More pages' });
+  await expect(more.getByRole('link', { name: /^Blocked/ })).toContainText(/\d+$/);
+  await page.keyboard.press('Escape');
+  await page.goto(`/sessions/${session.id}`);
+  const card = page.getByRole('region', { name: title });
+  // The title is short; the whole line stands under it, and in the words the button sends.
+  await expect(card.locator('[data-blocker-refused]')).toContainText(`cd ${cwd} && terraform`);
+  await expect(card.locator('[data-blocker-words]')).toContainText(`cd ${cwd} && terraform`);
+  await card.getByRole('textbox').fill('Leave it, write the notes first');
+  await card.getByRole('textbox').press('Enter');
+  await expect(page.getByText('Told the session')).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('.xterm-rows')).toContainText('Leave it, write the notes first');
 
-    // On a phone, by touch, the band keeps to the screen over the chat, with a long command as well.
-    const long = `deploy --file=${'environments/production/'.repeat(4)}cart.tfvars`;
-    for (const id of ['call-8', 'call-9']) {
-      await asSession(page, ['hook', 'permission-denied'], refused(long, id, sid), sid);
-    }
-    const chat = await phone.newPage();
-    await chat.goto(`/sessions/${session.id}`);
-    const band = chat.getByRole('region', { name: 'Blocked: running deploy' });
-    await expect(band).toBeVisible();
-    for (const part of [band, band.getByRole('textbox')]) {
-      const box = await part.boundingBox();
-      expect(box && box.x >= 0 && box.x + box.width <= 393, JSON.stringify(box)).toBe(true);
-    }
-    await expect(chat.getByRole('textbox', { name: 'Message Claude' })).toBeInViewport();
-    await chat.close();
-    await page
-      .getByRole('region', { name: 'Blocked: running deploy' })
-      .getByRole('button', { name: 'Not a blocker' })
-      .click();
-
-    // Refused again after the answer, it stands again; Allow it sends the words it shows.
-    await refuse('call-7');
-    await expect(card).toBeVisible();
-    await card.getByRole('button', { name: 'Allow it' }).click();
-    await expect(card).toHaveCount(0);
-    await expect(page.locator('.xterm-rows')).toContainText('You may do this now, then go on:');
-  } finally {
-    await phone.close();
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  // On a phone, by touch, the band keeps to the screen over the chat, with a long command as well.
+  const long = `deploy --file=${'environments/production/'.repeat(4)}cart.tfvars`;
+  for (const id of ['call-8', 'call-9']) {
+    await asSession(page, ['hook', 'permission-denied'], refused(long, id, sid), sid);
   }
+  const chat = await phone.newPage();
+  await chat.goto(`/sessions/${session.id}`);
+  const band = chat.getByRole('region', { name: 'Blocked: running deploy' });
+  await expect(band).toBeVisible();
+  for (const part of [band, band.getByRole('textbox')]) {
+    const box = await part.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 393, JSON.stringify(box)).toBe(true);
+  }
+  await expect(chat.getByRole('textbox', { name: 'Message Claude' })).toBeInViewport();
+  await chat.close();
+  await page
+    .getByRole('region', { name: 'Blocked: running deploy' })
+    .getByRole('button', { name: 'Not a blocker' })
+    .click();
+
+  // Refused again after the answer, it stands again; Allow it sends the words it shows.
+  await refuse('call-7');
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: 'Allow it' }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('.xterm-rows')).toContainText('You may do this now, then go on:');
 });
 
 test('on a phone the band fits, and its field is reached without scrolling sideways', async ({
