@@ -14,7 +14,7 @@ import { hostedReplies } from '../../core/replies.ts';
 import { sessionReport } from '../../core/reports.ts';
 import * as t from '../../core/schema.ts';
 import type { HelperSessionState } from '../../shared/types.ts';
-import { type Found, when } from '../helper/tools.ts';
+import { blockedWords, type Found, when } from '../helper/tools.ts';
 
 export const DIGEST_MAX = 600;
 /** The most sessions digested: those running, sleeping or active lately, the newest first. */
@@ -93,7 +93,7 @@ function signatureOf(f: Found, now: number): string {
     f.row.state,
     h?.status ?? f.card?.status ?? null,
     f.row.at,
-    h?.waitingFor ?? f.card?.needs?.text ?? null,
+    h?.waitingFor ?? f.card?.needs?.text ?? blockedWords(h),
     f.cacheUntil !== null && f.cacheUntil > now ? f.cacheUntil : null,
     h?.context?.tokens ?? null,
     h?.heavy?.step ?? null,
@@ -143,7 +143,7 @@ export function makeDigest(db: Db, f: Found, now: number): Digest {
           ? (f.card?.status ?? null)
           : null,
     ...(h && !hasTerminal(h) ? { runs: 'sdk' as const } : {}),
-    waitsFor: clip(h?.waitingFor ?? f.card?.needs?.text ?? null, 120),
+    waitsFor: clip(h?.waitingFor ?? f.card?.needs?.text ?? blockedWords(h), 120),
     goal: clip(goal, 120),
     openQuestions: f.card?.openQuestions ?? 0,
     openActions: f.card?.openActions ?? 0,

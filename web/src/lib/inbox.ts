@@ -364,9 +364,13 @@ export function stripNotices(
   list: readonly InboxNotification[],
   sessionId: string,
 ): InboxNotification[] {
-  return list
-    .filter((n) => n.sessionId === sessionId && n.readAt === null && n.severity === 'warning')
-    .sort((a, b) => b.latestAt - a.latestAt);
+  return (
+    list
+      // A blocker has a band of its own on the same pages.
+      .filter((n) => n.kind !== 'blocked')
+      .filter((n) => n.sessionId === sessionId && n.readAt === null && n.severity === 'warning')
+      .sort((a, b) => b.latestAt - a.latestAt)
+  );
 }
 
 /** A raise of a warning: one toast each, however many tabs or refreshes see it. */

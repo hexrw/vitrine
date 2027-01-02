@@ -56,6 +56,10 @@ export const NO_SESSION_ANSWERS = refusal(
   'answers a permission prompt, a question or a plan here',
   'it waits for them in the chat and in To do; what they told you in the chat is recorded with vitrine human "<their words>" --asked --re q1',
 );
+export const NO_SESSION_UNBLOCKS = refusal(
+  'answers or dismisses a blocker, and reads what was refused across sessions',
+  'vitrine blocked --list shows this session’s own, and vitrine blocked --clear takes back one it recorded itself',
+);
 export const NO_SESSION_ACCEPTS = refusal(
   'switches accepting a session’s prompts by itself',
   'ask them to, in the session’s menu',
@@ -282,6 +286,12 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ...owner(NO_SESSION_DRAFTS, ['GET', `${ONE}/chat/kept-draft`], ['PUT', `${ONE}/chat/kept-draft`]),
   // The terminal's unsent text, taken out of its box.
   ...owner(NO_SESSION_DRAFTS, ['POST', `${ONE}/chat/draft/take`]),
+  ...owner(
+    NO_SESSION_UNBLOCKS,
+    ['GET', '/api/blocked'],
+    ['POST', `${HOSTED}/blockers/:id/answer`],
+    ['POST', `${HOSTED}/blockers/:id/dismiss`],
+  ),
   // A held request's card, a question on record, Claude Code's own dialog, the master's card.
   ...owner(
     NO_SESSION_ANSWERS,

@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedSession, Milestone, SessionCard, TodoDialog, TodoItem } from '@shared/types';
+import type {
+  HostedSession,
+  Milestone,
+  SessionCard,
+  TodoBlocker,
+  TodoDialog,
+  TodoItem,
+} from '@shared/types';
 import { marksOf } from './card-mark';
 import {
   type HomeTodo,
@@ -33,6 +40,21 @@ describe('needs you', () => {
     const cards = needsCards({ items: [item('q2'), item('a1')], dialogs: [dialog('s1')] });
     expect(cards.map((c) => c.key)).toEqual(['dialog-s1', 'q2', 'a1']);
     expect(cards.map((c) => c.kind)).toEqual(['dialog', 'item', 'item']);
+  });
+
+  test('what blocks a session stands above everything, and its line holds the session up', () => {
+    const blocker = { id: 'b1', what: 'merging', by: 'rule', guard: null, why: null, since: NOW };
+    const entry = { blocker, session: { id: 's2' } } as unknown as TodoBlocker;
+    const cards = needsCards({ items: [item('a1')], dialogs: [dialog('s1')], blockers: [entry] });
+    expect(cards.map((c) => c.key)).toEqual(['blocker-b1', 'dialog-s1', 'a1']);
+    const first = needsLines(cards.slice(0, 1), [], [])[0];
+    expect(first).toMatchObject({
+      what: 'Blocked',
+      text: 'merging: a permission rule refused',
+      session: 's2',
+      at: NOW,
+    });
+    expect(first && holdsUp(first)).toBe(true);
   });
 
   test('a question its session went on without is not among them', () => {

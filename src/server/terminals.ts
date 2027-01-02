@@ -18,6 +18,7 @@
 // connections (/api/connections, connection-routes.ts), which take an API token.
 import { isAbsolute, resolve } from 'node:path';
 import { type Context, Hono } from 'hono';
+import { refusedRoute } from '../core/blocked-notices.ts';
 import { CloneError } from '../core/clone.ts';
 import { type Db, storeVersion } from '../core/db.ts';
 import { recordDeviceAction, recordDeviceOpening } from '../core/devices.ts';
@@ -146,9 +147,10 @@ import { afterSleepRoutes } from './after-sleep-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
 import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
 import { type AwayDecline, awayDeclineRoutes } from './away-decline.ts';
+import { blockerBridgeRoutes } from './blocked-routes.ts';
 import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
-import { chatBridgeRoutes, locator } from './chat-routes.ts';
+import { chatBridgeRoutes, locator, promptSession } from './chat-routes.ts';
 import { claudeHere } from './claude-here.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
 import { COMPOSIO_AGENT_PREFIX, composioAgentRoutes } from './composio-agent-routes.ts';
@@ -428,7 +430,9 @@ export class TerminalBridge {
 
   constructor(options: TerminalBridgeOptions) {
     this.#options = options;
-    this.#owners = ownerGuard(options.vaultFindSession);
+    this.#owners = ownerGuard(options.vaultFindSession, undefined, (sessionId, asked, why) =>
+      refusedRoute(options.db, sessionId, asked, why, (ids) => options.hub?.notify(ids)),
+    );
     this.#github = options.github ?? new GitHubAccess();
     // Locked until the owner unlocks it on its page; its record goes to the store.
     this.#vault =
@@ -1174,6 +1178,10 @@ export class TerminalBridge {
     if (this.#options.afterSleep) afterSleepRoutes(app, this.#options.afterSleep, facts);
     // What was declined while the owner was away: their Allow.
     if (this.#options.awayDecline) awayDeclineRoutes(app, this.#options.awayDecline);
+    // What a session cannot go on without: the owner's answer, typed into it, and Dismiss.
+    const tell = (ids: string[]) => this.#options.hub?.notify(ids);
+    const typed = (id: string, text: string) => promptSession(db, id, text, { socket });
+    blockerBridgeRoutes(app, db, { prompt: typed, notify: tell }, jsonBody);
     // A session's sleep or archive of its own, still to come: the owner's Cancel.
     if (this.#options.selfControl) selfControlRoutes(app, this.#options.selfControl);
 

@@ -36,6 +36,7 @@ import { fileUrl } from '@/lib/files';
 import { stamp } from '@/lib/format';
 import { HOME } from '@/lib/glossary-home';
 import {
+  cardSession,
   type HomeLine,
   holdsUp,
   homeMark,
@@ -53,7 +54,7 @@ import {
   wallTiles,
   workingNow,
 } from '@/lib/home';
-import { hostedTitle, rowTitle } from '@/lib/hosted';
+import { blockerNow, hostedTitle, rowTitle } from '@/lib/hosted';
 import type { MarkOf } from '@/lib/icons';
 import { longIds } from '@/lib/long-start';
 import { pageShows } from '@/lib/modes';
@@ -63,6 +64,7 @@ import { doesNow, rowFailed } from '@/lib/session-row';
 import { sessionMark } from '@/lib/session-tint';
 import { shortAgo, stateOf } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
+import { BlockerStrip } from '../blocked/blocker-strip';
 import { looking } from './looking';
 import { CardFace, cardLink } from './session-card';
 import { StateMark } from './state-mark';
@@ -320,6 +322,15 @@ function NeedsYou({
                 {card(
                   <span aria-hidden="true" className="size-7 shrink-0 pointer-coarse:size-11" />,
                 )}
+                {open && line.card?.kind === 'blocker' && (
+                  <div className="pt-2 pb-3 pl-(--list-indent)">
+                    <BlockerStrip
+                      blocker={line.card.entry.blocker}
+                      hostedId={line.card.entry.session.hostedId ?? null}
+                      className="max-w-3xl"
+                    />
+                  </div>
+                )}
                 {open && line.card?.kind === 'system' && (
                   <div className="pt-2 pb-3 pl-(--list-indent)">
                     <SystemAskCard ask={line.card.ask} className="max-w-3xl" />
@@ -357,8 +368,7 @@ function sourceOf(line: HomeLine): { name: string; to: 'terminal' | 'page' | 'to
   if (line.todo) return { name: todoSecond(line) ?? '', to: 'todo', id: line.todo.key };
   // Named by its session already.
   if (line.check) return { name: todoSecond(line) ?? '', to: 'page', id: line.check.id };
-  const from =
-    line.card?.kind === 'item' ? line.card.item.session : (line.card?.dialog.session ?? null);
+  const from = line.card ? cardSession(line.card) : null;
   const words = from
     ? sessionLabel(from)
     : line.hosted
@@ -466,7 +476,12 @@ function NeedsLine({
         <CardFace
           mark={mark}
           picked={mark === null && line.todo && <KindSign icon={SIGN[line.todo.kind]} />}
-          state={<StateShape shape={still ? 'waiting' : 'idle'} label={line.what} />}
+          state={
+            <StateShape
+              shape={card?.kind === 'blocker' ? 'blocked' : still ? 'waiting' : 'idle'}
+              label={line.what}
+            />
+          }
           age={line.at !== null && <time>{shortAgo(line.at, now)}</time>}
           second={
             source.name === '' ? null : (
@@ -640,7 +655,12 @@ function StoppedOrDue({ lines, now }: { lines: readonly HomeLine[]; now: number 
                 mark={sessionMark(hosted, rowTitle(hosted).name)}
                 long={hosted.long}
                 state={
-                  <StateMark state={stateOf(hosted)} failed={rowFailed(hosted, now)} label={what} />
+                  <StateMark
+                    state={stateOf(hosted)}
+                    failed={rowFailed(hosted, now)}
+                    blocked={blockerNow(hosted) !== null}
+                    label={what}
+                  />
                 }
                 name={hostedTitle(hosted)}
                 to={{ hosted: hosted.id }}

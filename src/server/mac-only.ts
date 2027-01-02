@@ -199,6 +199,7 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // The Inbox, To do, records, items, trash, reminders, suggestions.
   ['all', '/api/inbox'],
   ['all', '/api/inbox/*'],
+  ['GET', '/api/blocked'],
   ['all', '/api/todo'],
   ['all', '/api/todo/*'],
   ['all', '/api/records/*'],

@@ -236,6 +236,7 @@ export function TodoPage() {
   const rest: Omit<TodoOpen, 'groups'> = {
     asks: dialogs,
     screens,
+    blockers: data?.blockers ?? [],
     system: asks.flatMap((a) => a.system ?? []),
     automation: data?.automation ?? [],
     reminders: data?.reminders ?? [],

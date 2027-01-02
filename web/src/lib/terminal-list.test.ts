@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { CacheStatus, HostedSession, ProjectRef } from '@shared/types';
+import type { CacheStatus, HostedSession, ProjectRef, SessionBlocker } from '@shared/types';
 import { askingCount, hostedTitle, keyAt, rowTitle } from './hosted';
 import {
   aliveCount,
@@ -901,5 +901,51 @@ describe('when the filters let nothing through', () => {
     });
     // Other filters too: one Clear filters for all of them.
     expect(noneShown({ ...NO_FILTERS, quick: 'archived', query: 'cart' }).quickOnly).toBeNull();
+  });
+});
+
+describe('a blocked session', () => {
+  const blocker = {
+    id: 'b1',
+    what: 'merging pull request 99',
+    by: 'auto',
+    guard: null,
+    why: '[Merge Without Review]',
+    since: 50,
+    more: 0,
+  } as unknown as SessionBlocker;
+  const row = (over: Partial<HostedSession>) =>
+    ({
+      id: 'h1',
+      title: 'Ship it',
+      cwd: '/x/shop',
+      state: 'running',
+      status: 'busy',
+      viewers: 0,
+      archivedAt: null,
+      blocker,
+      ...over,
+    }) as unknown as HostedSession;
+  const LINE = 'Blocked: merging pull request 99: the safety check refused';
+
+  test('outranks working, resting and sleeping, and its row says what and who refused', () => {
+    for (const s of [row({}), row({ status: 'idle' }), row({ state: 'sleeping', status: null })]) {
+      expect(stateOf(s)).toBe('needs');
+      expect(rowDetail(s, true)).toEqual({ text: LINE, tone: 'needs' });
+      expect(barState(s)).toBe('Blocked');
+    }
+    expect(askingCount([row({}), row({ blocker: null })])).toBe(1);
+  });
+
+  test('a question it asks right now comes first; an archived one is not blocked', () => {
+    expect(rowDetail(row({ status: 'waiting', waitingFor: 'input needed' }), true).text).not.toBe(
+      LINE,
+    );
+    expect(stateOf(row({ state: 'sleeping', status: null, archivedAt: 5 }))).toBe('sleeping');
+  });
+
+  test('is news until the person looked at it since', () => {
+    expect(unseen(row({}), 10, 0)).toBe(true);
+    expect(unseen(row({}), 60, 0)).toBe(false);
   });
 });

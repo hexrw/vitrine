@@ -18,6 +18,7 @@ The line under it says by which way it came. If nothing shows, see "When none co
 ## What you are told of
 
 - A session asks a question, has a plan for you, or waits for you to allow something.
+- A session is blocked: something it needs was refused or is missing ([A blocked session](../sessions/blocked-sessions.md)).
 - A session ends its turn after working 45 seconds or more.
 - Something you did not answer is still waiting ([When nobody answers](../chat/when-nobody-answers.md)).
 - Something begins to wait on a linked computer while you are at this one.

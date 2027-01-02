@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { HostedSession, LongWord, SessionsNowResponse, TodoDialog } from '@shared/types';
+import type {
+  HostedSession,
+  LongWord,
+  SessionBlocker,
+  SessionsNowResponse,
+  TodoDialog,
+} from '@shared/types';
 import { CONTEXT } from './glossary-context';
 import { LIFECYCLE, STOPPED_EARLY, TERMINAL } from './glossary-terminal';
 import {
@@ -53,6 +59,23 @@ const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   activeAt: 1,
   statusAt: null,
   ...over,
+});
+
+test('what blocks it comes before what it does, and its details say how often it was refused today', () => {
+  const blocker = { what: 'merging pull request 99', by: 'auto', guard: null, why: null };
+  const s = hosted({
+    state: 'running',
+    status: 'busy',
+    blocker: blocker as unknown as SessionBlocker,
+    blockedToday: 2,
+  });
+  const words = 'Blocked: merging pull request 99: the safety check refused';
+  expect(secondLine(s, rowLine(s, null, true, NOW), NOW)).toEqual({ text: words, tone: 'waiting' });
+  const crashed = { ...s, state: 'sleeping', status: null, exitReason: 'crashed' } as HostedSession;
+  expect(secondLine(crashed, rowLine(crashed, null, true, NOW), NOW)?.text).toBe(words);
+  const details = rowDetails(s, {}, null, true, NOW);
+  expect(details[0]).toBe(words);
+  expect(details).toContain('2 refusals today');
 });
 
 test('files another session changes too: after what it does now, alone while idle, never over what it asks', () => {

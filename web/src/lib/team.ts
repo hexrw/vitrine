@@ -11,6 +11,7 @@ import type {
   TeamPause,
 } from '@shared/types';
 import { TEAM } from './glossary-team';
+import { blockerNow } from './hosted';
 import type { MarkOf } from './icons';
 import { isArchived } from './lifecycle';
 import type { NewSessionSeed } from './new-session';
@@ -65,7 +66,8 @@ export const teamHead = (brief: TeamBrief, shown: readonly HostedSession[]): Tea
   brief,
   shown: shown.length,
   working: shown.filter((s) => stateOf(s) === 'working').length,
-  blocked: shown.filter(isBlocked).length,
+  // By its own word to the team, or by what Vitrine knows it cannot go on without.
+  blocked: shown.filter((s) => isBlocked(s) || blockerNow(s) !== null).length,
 });
 
 /**

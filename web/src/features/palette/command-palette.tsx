@@ -48,6 +48,7 @@ import {
   MoonStar,
   MousePointerClick,
   Network,
+  OctagonAlert,
   PanelLeft,
   Pause,
   Play,
@@ -132,6 +133,7 @@ import {
   SWITCHER,
   TODO_PAGE,
 } from '@/lib/glossary';
+import { REFUSED } from '@/lib/glossary-blocked';
 import { COMPUTERS_PALETTE } from '@/lib/glossary-computers';
 import { SESSION_DAEMON_PALETTE } from '@/lib/glossary-daemon';
 import { PAGE_ACTION } from '@/lib/glossary-menus';
@@ -560,6 +562,13 @@ export default function CommandPalette({
       icon: Search,
       hint: hintOf('search'),
       run: then(() => void navigate({ to: '/search', search: asked ? { q: asked } : {} })),
+    },
+    {
+      id: 'blocked',
+      label: REFUSED.palette,
+      words: REFUSED.paletteWords,
+      icon: OctagonAlert,
+      run: then(() => void navigate({ to: '/blocked' })),
     },
     {
       id: 'days',

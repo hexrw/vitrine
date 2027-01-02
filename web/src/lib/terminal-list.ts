@@ -1,6 +1,7 @@
 // The Sessions page's list: which sessions show (the filters), in what order, under which group
 // heading, which are new since the owner last looked, where the keys go next, and how the view is
 // remembered. Plain data in, plain data out; loaded with the Sessions page only.
+import { blockedLine } from '@shared/blocked-words';
 import { projectKeyOf } from '@shared/map-regions';
 import type { HostedSession, TeamBrief, WorkItemRef } from '@shared/types';
 import { cacheAlive, compareCache } from './cache';
@@ -8,7 +9,7 @@ import { formatDate } from './format';
 import { NEEDS_YOU } from './glossary';
 import { TEAM } from './glossary-team';
 import { TERMINAL } from './glossary-terminal';
-import { folderName, hostedLook, hostedTitle, waitingWords } from './hosted';
+import { blockerNow, folderName, hostedLook, hostedTitle, waitingWords } from './hosted';
 import {
   archivedWords,
   DEFAULT_LIMITS,
@@ -40,6 +41,8 @@ export const STATE_KEYS: readonly StateKey[] = [
 ];
 
 export function stateOf(s: HostedSession): StateKey {
+  // Blocked outranks working, resting and sleeping: it waits on the owner.
+  if (blockerNow(s)) return 'needs';
   if (s.state !== 'running' && s.liveElsewhere) return 'elsewhere';
   if (s.state !== 'running') return 'sleeping';
   if (hostedLook(s).needsYou) return 'needs';
@@ -570,7 +573,9 @@ export function unseen(s: HostedSession, seenAt: number | undefined, since: numb
   if (s.state !== 'running' || s.viewers > 0) return false;
   const look = hostedLook(s);
   let at: number | null = null;
-  if (look.needsYou) at = s.status === 'waiting' ? (s.statusAt ?? null) : s.startedAt;
+  const blocker = blockerNow(s);
+  if (blocker) at = blocker.since;
+  else if (look.needsYou) at = s.status === 'waiting' ? (s.statusAt ?? null) : s.startedAt;
   else if (s.status === 'idle' && s.statusAt) {
     at = s.statusAt - (s.startedAt ?? 0) < START_GRACE_MS ? null : s.statusAt;
   }
@@ -612,6 +617,8 @@ export function rowDetail(
 ): RowDetail {
   const look = hostedLook(s);
   const join = (parts: readonly (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+  const blocker = blockerNow(s);
+  if (blocker) return { text: blockedLine(blocker), tone: 'needs' };
   if (look.needsYou) return { text: join([look.label, waitingWords(s)]), tone: 'needs' };
   const waking = wakeWords(s);
   if (waking) return { text: waking, tone: 'plain' };
@@ -666,6 +673,7 @@ export function barState(
   limits: LifecycleLimits = DEFAULT_LIMITS,
 ): string {
   const { label } = hostedLook(s);
+  if (blockerNow(s)) return label;
   if (s.state === 'running' && s.status === 'busy') {
     // Since its status began (Claude Code's own time), once there is a whole minute to say.
     const span = s.statusAt ? now - s.statusAt : 0;

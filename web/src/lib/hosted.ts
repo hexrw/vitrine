@@ -1,11 +1,13 @@
 // Hosted sessions (Claude Code in Vitrine's own terminals) as the pages show them: their names,
 // folders and states, the folders a new one may start in, and which changes are worth a
 // notification. Plain data in, plain data out.
+
+import { BLOCKED } from '@shared/blocked-words';
 import { COMMAND_NOT_FOUND } from '@shared/claude-missing';
 import { folderName } from '@shared/map-regions';
 import { asksInShell, asksTrust } from '@shared/needs-you';
 import { givenTitle, titleGiven } from '@shared/session-title';
-import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
+import type { HostedSession, SessionBlocker, SessionCard, SessionStatus } from '@shared/types';
 import { ASKING } from './glossary';
 import { LIFECYCLE, TERMINAL } from './glossary-terminal';
 import { CLAUDE_TITLE_CUT, markCut } from './names';
@@ -138,8 +140,19 @@ export const screenAsk = (
   s: Pick<HostedSession, 'state' | 'status' | 'dialog' | 'dialogText'>,
 ): string => (asksTrust(s) ? TERMINAL.asksTrust : (s.dialogText ?? TERMINAL.waitsInShell));
 
+/**
+ * What a session cannot go on without, while nothing else of it waits for an answer right now: then
+ * it is blocked, whether it works, rests or sleeps (docs/blocked.md). Null for an archived one.
+ */
+export function blockerNow(s: HostedSession): SessionBlocker | null {
+  if (!s.blocker || s.archivedAt != null) return null;
+  const asks = s.state === 'running' && (s.status === 'waiting' || asksTrust(s) || asksInShell(s));
+  return asks ? null : s.blocker;
+}
+
 /** How a record's state reads: Claude's own status while it runs, sleeping (or waking) after. */
 export function hostedLook(s: HostedSession): HostedLook {
+  if (blockerNow(s)) return { dot: 'waiting', label: BLOCKED, needsYou: true };
   if (s.state === 'running') {
     if (s.status === 'waiting') return { dot: 'waiting', label: ASKING, needsYou: true };
     // Before Claude has a status: its folder trust dialog, or the login shell, waits on the owner.

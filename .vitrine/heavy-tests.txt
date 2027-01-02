@@ -11,6 +11,7 @@ tests/answers.test.ts
 tests/ask.test.ts
 tests/backup.test.ts
 tests/batch.test.ts
+tests/blocked-cli.test.ts
 tests/branch.test.ts
 tests/bun-pin.test.ts
 tests/capture-video.test.ts
@@ -33,6 +34,7 @@ tests/computer-routes.test.ts
 tests/computer.test.ts
 tests/connections-cli.test.ts
 tests/connections.test.ts
+tests/daemon-client.test.ts
 tests/daemon-restart-live.test.ts
 tests/desktop-routes.test.ts
 tests/diff.test.ts

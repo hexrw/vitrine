@@ -52,6 +52,8 @@ export interface Refused {
   hostedId: string | null;
   tool: string;
   input: Obj;
+  /** Claude Code's id of the call, where it is known. */
+  callId?: string | null;
 }
 
 function keep(db: Db, { sessionId, hostedId, tool, input }: Refused, rule: string, at: number) {

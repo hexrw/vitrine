@@ -6,7 +6,9 @@
 // phone, one at a time: the list, then the terminal. Only the terminal on screen holds a
 // connection. Opening a sleeping session wakes it (use-wake-on-open.ts); Done archives the open
 // session or the rows chosen, after the Done dialog's look at what they leave open.
+
 import { AUTO_ACCEPT_KINDS } from '@shared/auto-accept-words';
+import { blockerLine } from '@shared/blocked-words';
 import type { AutoAcceptVia, HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -146,6 +148,7 @@ import { homeShows, needsCards } from '@/lib/home';
 import {
   askingCount,
   automaticTitle,
+  blockerNow,
   hostedLook,
   hostedTitle,
   sawSession,
@@ -206,6 +209,7 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { nextWakeUp, wokenWords } from '@/lib/wake-ups';
+import { BlockerStrip } from '../blocked/blocker-strip';
 import { PausedAll } from '../long/paused-all';
 import { usePauseAll } from '../long/use-pause';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
@@ -1211,10 +1215,12 @@ export function TerminalsPage({
   const doingOf = (s: HostedSession) =>
     s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
   const doing = current ? doingOf(current) : null;
+  const blocker = current ? blockerNow(current) : null;
   // The bar's facts after the state: what it waits on, what it does now, or where it runs, its
   // project and its folder where that says more (the whole path is the tooltip's).
   const barDetails = current
-    ? (look?.needsYou && waitingWords(current)) ||
+    ? (blocker && blockerLine(blocker)) ||
+      (look?.needsYou && waitingWords(current)) ||
       restart?.words ||
       doing?.words ||
       [projectLabel(current), rowPlace(current, true)].filter(Boolean).join(' · ')
@@ -1675,6 +1681,7 @@ export function TerminalsPage({
             />
             <StateMark
               state={stateOf(current)}
+              blocked={blockerNow(current) !== null}
               label={look.label}
               // The title's button has its own room before the words: the mark stands by them.
               className={switcherInBar ? '-mr-1 ml-1' : 'mx-1'}
@@ -1729,6 +1736,7 @@ export function TerminalsPage({
                           barIdle && 'sr-only',
                           current.state === 'running' &&
                             current.status === 'busy' &&
+                            !blocker &&
                             'text-(--icon-green)',
                         )}
                       >
@@ -1977,6 +1985,7 @@ export function TerminalsPage({
               </DropdownMenu>
             )}
           </div>
+          <BlockerStrip blocker={blocker} hostedId={current.id} className="mx-2 mt-2" />
           <NoticeStrip sessionId={current.claudeSessionId} className="mx-2 mt-2" />
           <HeavyNotice
             sessionId={current.claudeSessionId}

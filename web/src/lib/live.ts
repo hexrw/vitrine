@@ -37,6 +37,7 @@ export const LIVE_KEYS = [
   'slot',
   'machine-load',
   'suggestions',
+  'blocked',
   'computers',
   'system',
   'map',

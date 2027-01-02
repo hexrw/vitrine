@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { TEAM } from '@/lib/glossary-team';
-import { hostedLook, hostedTitle } from '@/lib/hosted';
+import { blockerNow, hostedLook, hostedTitle } from '@/lib/hosted';
 import type { MenuEntry } from '@/lib/row-menu';
 import { blockedWords, chipWords, headWords, isLead, teamHead, teammates } from '@/lib/team';
 import { stateOf } from '@/lib/terminal-list';
@@ -68,7 +68,11 @@ export function TeamMark({ session, sessions, teams }: TeamProps) {
               title={blockedWords(s) ?? undefined}
               className="text-foreground no-underline aria-[current]:bg-fill"
             >
-              <StateMark state={stateOf(s)} label={hostedLook(s).label} />
+              <StateMark
+                state={stateOf(s)}
+                blocked={blockerNow(s) !== null}
+                label={hostedLook(s).label}
+              />
               <span className="min-w-0 flex-1 truncate">{hostedTitle(s)}</span>
               <span className="sr-only">{hostedLook(s).label}</span>
               {s.team?.word === 'blocked' && (
@@ -123,7 +127,7 @@ export function TeamSheet({ session, sessions, teams }: TeamProps) {
       icons={{ openTeam: Users }}
       mark={(entry) => {
         const s = entry.arg ? byId.get(entry.arg) : undefined;
-        return s ? <StateMark state={stateOf(s)} /> : null;
+        return s ? <StateMark state={stateOf(s)} blocked={blockerNow(s) !== null} /> : null;
       }}
       run={(id, arg) => {
         if (id === 'openTeam') void navigate({ to: '/team/$id', params: { id: team.brief.id } });

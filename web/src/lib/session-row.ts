@@ -5,6 +5,7 @@
 // about it is in the row's details (rowDetails: its tooltip, its description for a screen reader) and
 // on the session's own bar. No state rests on colour alone: the marks differ in shape
 // (components/state-shape.tsx), and each has its word. Plain data in, plain data out.
+import { refusedToday } from '@shared/blocked-words';
 import type {
   HostedSession,
   SessionInboxMark,
@@ -125,8 +126,9 @@ export function secondLine(
   now: number,
   asks: string | null = null,
 ): { text: string; tone: 'plain' | 'waiting' | 'blocked' } | null {
-  if (rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   const state = stateOf(s);
+  // What blocks it is said even of one that stopped with an error.
+  if (state !== 'needs' && rowFailed(s, now)) return { text: endedLabel(s), tone: 'plain' };
   if (state === 'needs') return { text: asks ?? line.text, tone: 'waiting' };
   const blocked = isArchived(s) ? null : blockedWords(s);
   if (blocked) return { text: blocked, tone: 'blocked' };
@@ -374,6 +376,7 @@ export function rowDetails(
     s.stoppedEarly ? `${stoppedRow(s)}. ${STOPPED_EARLY.why}` : null,
     s.continuedIn ? FRESH.row(s.continuedIn.title) : null,
     s.lastWords ? TERMINAL.saidLast(s.lastWords) : null,
+    s.blockedToday ? refusedToday(s.blockedToday) : null,
     ...teamFacts(s),
     overlapSentence(s.overlaps),
     rowPlace(s, byProject),

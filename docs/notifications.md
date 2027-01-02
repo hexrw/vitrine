@@ -24,7 +24,7 @@ What the computer tells the person while they do something else, each like the s
 - **A session Vitrine runs that asks**: a question, a permission, a plan, a dialog of Claude Code's own. New is one that did not ask the same at the look before. One with no request held yet is told at the look after, as the request comes a moment later and says what is asked.
 - **A turn that ended** after 45 seconds or more, with the line that sums up its last message (`resultLine`), or that it may have stopped before the end.
 - **What nobody answered**, once more (`src/server/unanswered.ts`), with the buttons the first one had, and **what waits on a linked computer** (`src/server/link/notices.ts`).
-- **An Inbox notification** of a kind in `notifyKinds` that did not arrive read. None is by default.
+- **An Inbox notification** of a kind in `notifyKinds` that did not arrive read. By default only a blocker ([blocked.md](blocked.md)). A kind turned on is told from the next look on, not what came before.
 
 A look every 5 seconds, and one second after something changed on this server. A look that finds the store, the daemon's list and the held requests as they were ends there. The first look tells nothing: what asked before was told before. One per session in 30 seconds and six a minute; a question they hold back comes at a later look, a finished turn does not. None through a page or the server for a session whose terminal somebody typed in during the last 10 seconds.
 

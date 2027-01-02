@@ -5,6 +5,7 @@ import type {
   SessionCard,
   SystemAsk,
   TodoAutomation,
+  TodoBlocker,
   TodoDialog,
   TodoImprovements,
   TodoItem,
@@ -22,6 +23,7 @@ import {
   lineMark,
   lineSessionId,
   openSections,
+  saidByCard,
   searchLines,
   stepLine,
   type TodoOpen,
@@ -112,6 +114,12 @@ const OPEN: TodoOpen = {
   automation: [
     { key: 'missed:m', kind: 'missed', title: 'Morning brief', why: 'The Mac slept', at: NOW },
   ],
+  blockers: [
+    {
+      blocker: { id: 'b1', what: 'merging pull request 99', by: 'auto', guard: null, since: NOW },
+      session: session('blk', { name: 'Ship it' }),
+    },
+  ] as unknown as TodoBlocker[],
   screens: [{ id: 'h1', title: 'Print the labels', cwd: '/x' } as unknown as HostedSession],
   system: [ASKED],
   reminders: [
@@ -126,10 +134,25 @@ const OPEN: TodoOpen = {
   waitingGone: [answered('q3', 'g')],
 };
 
+describe('a blocker’s line', () => {
+  const line = openSections(OPEN, NOW)[0]?.lines[0];
+
+  test('says what and who refused, whose it is, and has the stop sign', () => {
+    if (line?.kind !== 'blocker') throw new Error('no blocker first');
+    expect(line.key).toBe('blocker-b1');
+    const look = lineLook(line, NOW);
+    expect(look.text).toBe('merging pull request 99: the safety check refused');
+    expect([look.shape, look.second, look.at]).toEqual(['blocked', 'Ship it', NOW]);
+    expect(lineSessionId(line)).toBe('blk');
+    expect(saidByCard(line)).toBe(true);
+  });
+});
+
 describe('the open view’s sections', () => {
   test('what stands still first, then the items, then what can wait', () => {
     const sections = openSections(OPEN, NOW);
     expect(sections.map((s) => s.key)).toEqual([
+      'blockers',
       'asks',
       'system',
       'automation',
@@ -147,7 +170,7 @@ describe('the open view’s sections', () => {
   });
 
   test('the count is the lines that wait: answers on their way do not', () => {
-    expect(countLines(openSections(OPEN, NOW))).toBe(9);
+    expect(countLines(openSections(OPEN, NOW))).toBe(10);
   });
 
   test('a question its session went on without stands apart, says with what, and is not counted', () => {
@@ -160,7 +183,7 @@ describe('the open view’s sections', () => {
       ['w'],
     ]);
     expect(sections.find((s) => s.key === 'session-s')?.lines.map((l) => l.key)).toEqual(['a']);
-    expect(countLines(sections)).toBe(8);
+    expect(countLines(sections)).toBe(9);
     const look = lineLook({ kind: 'item', key: 'w', item: quiet }, NOW, false);
     expect(look.second).toBe('Went on with: Kept it under the items');
     // Alone in its group, it leaves no empty heading behind.
@@ -170,7 +193,7 @@ describe('the open view’s sections', () => {
 
   test('nothing listed, no section', () => {
     const none = { asks: [], screens: [], system: [], automation: [], reminders: [], groups: [] };
-    const rest = { checks: [], improvements: [], waiting: [], waitingGone: [] };
+    const rest = { blockers: [], checks: [], improvements: [], waiting: [], waitingGone: [] };
     expect(openSections({ ...none, ...rest }, NOW)).toEqual([]);
   });
 
@@ -386,7 +409,7 @@ describe('the field over the list', () => {
   });
 
   test('empty, it keeps everything', () => {
-    expect(found('  ').length).toBe(11);
+    expect(found('  ').length).toBe(12);
   });
 });
 

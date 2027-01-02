@@ -109,7 +109,8 @@ export class AwayDecline {
     const call = chat.callOf(request.id);
     if (!call) return false;
     const waited = Math.max(1, Math.round((this.#now() - request.at) / MINUTE));
-    const answer = await chat.respond(request.id, { kind: 'deny', message: declinedText(waited) });
+    const message = declinedText(waited);
+    const answer = await chat.respond(request.id, { kind: 'deny', message }, { away: true });
     if (answer.outcome !== 'answered') return false;
     const { sessionId } = request;
     const hostedId = hostedFor(db, sessionId)?.id ?? null;

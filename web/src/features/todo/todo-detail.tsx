@@ -40,6 +40,7 @@ import { canPutOff } from '@/lib/todo-later';
 import { itemKind, lineText, saidByCard, type TodoLine } from '@/lib/todo-lines';
 import { opensHere, type TodoAction } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
+import { BlockerStrip } from '../blocked/blocker-strip';
 import { type ReminderActs, reminderFacts, SnoozeButton } from '../reminders/reminder-rows';
 import { AutomationParts } from './automation-detail';
 import { LaterButton } from './later-button';
@@ -218,6 +219,19 @@ function Parts({
           </Button>
         </div>
       );
+    case 'blocker':
+      return (
+        <>
+          <BlockerStrip
+            blocker={line.entry.blocker}
+            hostedId={line.entry.session.hostedId ?? null}
+            className="max-w-3xl"
+          />
+          <div className={ACT_ROW}>
+            <OpenSessionButton id={line.entry.session.id} hostedId={line.entry.session.hostedId} />
+          </div>
+        </>
+      );
     case 'system':
       return (
         <>
@@ -335,6 +349,13 @@ function Facts({ line, now }: { line: TodoLine; now: number }): ReactNode {
       );
     case 'screen':
       return <span className="text-foreground">{hostedTitle(line.hosted)}</span>;
+    case 'blocker':
+      return (
+        <>
+          <Source session={line.entry.session} />
+          <span>{ago(line.entry.blocker.since, now)}</span>
+        </>
+      );
     case 'system':
       return (
         <>

@@ -136,6 +136,8 @@ export interface ChatLiveOptions {
   auto?: (input: Obj) => AutoVerdict | null;
   /** A request was accepted by itself: keep it, say so (its hook input and the rule). */
   onAuto?: (input: Obj, rule: AutoAcceptRule) => void;
+  /** The owner said no to a permission prompt, with what they added (docs/blocked.md). */
+  onDenied?: (sessionId: string, call: HeldCall, message: string | null) => void;
 }
 
 let requestCounter = 0;
@@ -372,8 +374,10 @@ export class ChatLive {
   readonly #pending = new Set<string>();
   /** The sessions run through the Agent SDK, by their Claude session's id. */
   readonly #sdk = new Map<string, SdkSource>();
-  readonly #options: Required<Omit<ChatLiveOptions, 'notify' | 'status' | 'auto' | 'onAuto'>> &
-    Pick<ChatLiveOptions, 'notify' | 'status' | 'auto' | 'onAuto'>;
+  readonly #options: Required<
+    Omit<ChatLiveOptions, 'notify' | 'status' | 'auto' | 'onAuto' | 'onDenied'>
+  > &
+    Pick<ChatLiveOptions, 'notify' | 'status' | 'auto' | 'onAuto' | 'onDenied'>;
   #poll: ReturnType<typeof setInterval> | null = null;
   #closed = false;
   /** When this object began: what it heard is since then (the server's start). */
@@ -393,6 +397,7 @@ export class ChatLive {
       status: options.status,
       auto: options.auto,
       onAuto: options.onAuto,
+      onDenied: options.onDenied,
     };
   }
 
@@ -568,9 +573,20 @@ export class ChatLive {
   }
 
   /** The owner's answer to a held request of either kind of session. */
-  async respond(requestId: string, given: ChatAnswer): Promise<ChatAnswerResponse> {
+  async respond(
+    requestId: string,
+    given: ChatAnswer,
+    /** Vitrine answers while nobody is there (away-decline.ts), which keeps that itself. */
+    { away = false }: { away?: boolean } = {},
+  ): Promise<ChatAnswerResponse> {
+    const asked = given.kind === 'deny' && !away && this.requests().find((r) => r.id === requestId);
+    const call = asked && asked.kind === 'permission' ? this.callOf(requestId) : null;
     const source = this.#sdkHolding(requestId);
-    return source ? source.answer(requestId, given) : this.answer(requestId, given);
+    const result = await (source ? source.answer(requestId, given) : this.answer(requestId, given));
+    if (asked && call && given.kind === 'deny' && result.outcome === 'answered') {
+      this.#options.onDenied?.(asked.sessionId, call, given.message ?? null);
+    }
+    return result;
   }
 
   /** The call a held request is about; null once it is over. */

@@ -43,6 +43,7 @@ export const PALETTE = {
   'list-layout': 'advanced',
   'tickets-group': 'advanced',
   'sessions-group': 'advanced',
+  blocked: 'both',
   terminals: 'both',
   'new-session': 'both',
   'next-needs': 'both',

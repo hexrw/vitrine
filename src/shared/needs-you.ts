@@ -19,6 +19,8 @@ export interface NeedsYou {
   automation?: number;
   /** Batches of improvements to decide. */
   improvements?: number;
+  /** What sessions cannot go on without (docs/blocked.md); only where the server counts them. */
+  blockers?: number;
   /** All of them: the number "Needs you" shows. */
   count: number;
 }
@@ -94,8 +96,9 @@ export function needsYou(
   );
   const checks = sessionsToCheck(sessions).length;
   if (!more) return { asking, items: open, checks, count: asking + open + checks };
-  const { reminders, automation, improvements } = more;
+  const { reminders, automation, improvements, blockers } = more;
   const items = Math.max(0, open - more.later);
-  const count = asking + items + checks + reminders + automation + improvements;
-  return { asking, items, checks, reminders, automation, improvements, count };
+  const count = asking + items + checks + reminders + automation + improvements + (blockers ?? 0);
+  const counted = { asking, items, checks, reminders, automation, improvements, count };
+  return blockers === undefined ? counted : { ...counted, blockers };
 }

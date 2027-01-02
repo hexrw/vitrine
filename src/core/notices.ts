@@ -176,6 +176,8 @@ function whatOf({ kind, workedMs, early }: NoticeFacts): string {
       return 'Still waits for you';
     case 'computer':
       return 'Needs you';
+    case 'blocked':
+      return 'Blocked';
     case 'test':
       return 'This is a test';
     default:
@@ -190,6 +192,7 @@ const URGENT: ReadonlySet<NoticeKind> = new Set([
   'waiting',
   'again',
   'computer',
+  'blocked',
 ]);
 
 const pageOf = (session: DesktopSession): string =>

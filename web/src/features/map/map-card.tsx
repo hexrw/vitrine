@@ -190,7 +190,8 @@ export const MapCard = memo(function MapCard({
       }
     >
       {/* Its mark says that it waits or works: these are for what it asks or does. */}
-      {withoutState(said.text, node.word) || said.text}
+      {/* Blocked is said in the word too: a shape alone would be passed over. */}
+      {(node.shape !== 'blocked' && withoutState(said.text, node.word)) || said.text}
     </p>
   );
   return (
