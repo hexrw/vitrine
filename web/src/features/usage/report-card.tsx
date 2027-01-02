@@ -83,6 +83,11 @@ function PartFace({
 const ROW =
   'flex w-full min-w-0 items-center rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-12';
 
+/** A part's place; a project's keeps the same room at its right, with its link or without one. */
+const PART = 'grid min-w-0 items-center gap-0.5';
+const PART_LINKED =
+  'grid-cols-[minmax(0,1fr)_1.5rem] pointer-coarse:grid-cols-[minmax(0,1fr)_2.75rem]';
+
 /** The parts, most first: the chart's key and its figures. */
 function PartList({
   split,
@@ -116,7 +121,7 @@ function PartList({
         asChild
         variant="ghost"
         size="icon-xs"
-        className="shrink-0 text-muted-foreground pointer-coarse:size-11"
+        className="text-muted-foreground pointer-coarse:size-11"
       >
         <Link
           to="/p/$id"
@@ -127,13 +132,11 @@ function PartList({
           <ArrowUpRight aria-hidden="true" />
         </Link>
       </Button>
-    ) : split === 'project' ? (
-      <span className="w-6 shrink-0 pointer-coarse:w-11" />
     ) : null;
   return (
     <ul data-usage-parts={split} className="grid content-start gap-0.5">
       {shown.map((p) => (
-        <li key={p.key || '-'} className="flex min-w-0 items-center gap-0.5">
+        <li key={p.key || '-'} className={cn(PART, split === 'project' && PART_LINKED)}>
           <button
             type="button"
             aria-pressed={only.has(p.key)}
@@ -153,7 +156,7 @@ function PartList({
       ))}
       {rest.length > 0 && (
         <li className="min-w-0">
-          <div className="flex items-center gap-0.5">
+          <div className={cn(PART, split === 'project' && PART_LINKED)}>
             <button
               type="button"
               aria-expanded={open}
@@ -176,12 +179,11 @@ function PartList({
                 {...face({ ...others, cost: rest.reduce((sum, p) => sum + p.cost, 0) })}
               />
             </button>
-            {split === 'project' && <span className="w-6 shrink-0 pointer-coarse:w-11" />}
           </div>
           {open && (
             <ul className="grid">
               {rest.map((p) => (
-                <li key={p.key || '-'} className="flex min-w-0 items-center gap-0.5">
+                <li key={p.key || '-'} className={cn(PART, split === 'project' && PART_LINKED)}>
                   <span className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pr-2 pl-[1.625rem] text-sm">
                     <span className="min-w-0 truncate" title={p.label}>
                       {p.label}

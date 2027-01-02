@@ -131,7 +131,7 @@ function Tile({
           {name}
         </Name>
       </div>
-      <div className="order-3 ml-auto grid justify-items-end @min-[30rem]/usage:order-none @min-[30rem]/usage:ml-0 @min-[30rem]/usage:justify-items-start">
+      <div className="order-3 grid w-24 shrink-0 justify-items-end @min-[30rem]/usage:order-none @min-[30rem]/usage:w-auto @min-[30rem]/usage:justify-items-start">
         <p className="whitespace-nowrap font-semibold text-base tabular-nums leading-6 @min-[30rem]/usage:mt-1 @min-[30rem]/usage:text-xl @min-[40rem]/usage:text-2xl @min-[40rem]/usage:leading-8">
           {figure}
         </p>

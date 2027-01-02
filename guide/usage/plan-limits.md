@@ -26,7 +26,7 @@ A bar is green while there is room, gold when it runs out before its reset or is
 | **Old reading** | The figures are more than an hour old (a day for the week) and say nothing certain about now. Press **Read now** |
 | **Never read** | Vitrine knows of it and has no figures yet. Log in to Claude Code as it once and press **Read now**, or let your account switcher read it |
 
-When two windows disagree, the worse one counts, and the line under the word names it.
+When two windows disagree, the worse one counts, and its bar has the colour of the word.
 
 "Active when last read" in place of **active now**: Claude Code told Vitrine more than an hour ago who it is logged in as, so it may be another by now.
 
