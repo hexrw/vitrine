@@ -115,8 +115,15 @@ describe('two computers', () => {
   let held: HeldBack;
   let notices: LinkNotices;
 
+  /** Every server's lease so far: one that was cut off took its timer with it, here it is stopped. */
+  const leases: DesktopLease[] = [];
+  const stopAll = () => {
+    for (const one of leases.splice(0)) one.stop();
+  };
+
   const begin = () => {
     lease = new DesktopLease(home, () => now);
+    leases.push(lease);
     lease.settle();
     const self = { presence: async () => ({ word: atHome, kind: 'own' as const }) };
     held = new HeldBack({ db: home, self, lease, now: () => now });
@@ -141,14 +148,14 @@ describe('two computers', () => {
     other = store(HOME, 'work');
   });
   beforeEach(() => {
-    lease?.stop();
+    stopAll();
     now += 86_400_000;
     [atHome, atOther, level, line, answers, shows] = ['away', 'here', 'work', true, true, true];
     setSettings(home, { systemNotifications: true });
     setSettings(other, { systemNotifications: true });
     begin();
   });
-  afterAll(() => lease.stop());
+  afterAll(stopAll);
 
   /** As the daemon asks the store at each notice. */
   const daemonSpeaks = () => getSettings(home).sessionNotifications !== false;
