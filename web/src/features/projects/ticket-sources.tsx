@@ -302,7 +302,12 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
                   setDraft((d) => ({ ...d, jiraSite: next === sites[0] ? null : next }))
                 }
               >
-                <SelectTrigger id={ids.site} size="sm" className="w-full">
+                <SelectTrigger
+                  id={ids.site}
+                  size="sm"
+                  // A long address ends in an ellipsis, as a Project's title does (github-project-choice.tsx).
+                  className="w-full *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
