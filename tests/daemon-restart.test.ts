@@ -56,10 +56,14 @@ import { settingOf } from '../src/shared/settings-registry.ts';
 import type { DaemonWaitWhy, HostedSession, InboxNotification } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-daemon-restart-'));
-process.env.VITRINE_HOME = HOME;
-process.env.CLAUDE_CONFIG_DIR = join(HOME, 'claude');
-// No daemon answers here, whatever runs on this machine.
-process.env.VITRINE_SESSIONS_SOCKET = join(HOME, 'none.sock');
+const ENV = {
+  VITRINE_HOME: HOME,
+  CLAUDE_CONFIG_DIR: join(HOME, 'claude'),
+  // No daemon answers here, whatever runs on this machine.
+  VITRINE_SESSIONS_SOCKET: join(HOME, 'none.sock'),
+};
+const before = Object.fromEntries(Object.keys(ENV).map((key) => [key, process.env[key]]));
+Object.assign(process.env, ENV);
 
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -82,6 +86,10 @@ beforeEach(() => {
 });
 afterAll(() => {
   db.sqlite.close();
+  for (const [key, value] of Object.entries(before)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   rmSync(HOME, { recursive: true, force: true });
 });
 

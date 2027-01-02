@@ -9,9 +9,9 @@
 // system notification, as what it would show goes into a log nobody keeps
 // (src/server/notice-sender.ts); a test that reads them names a log of its own.
 //
-// And it puts HOME and its like back before each file of a run of several
-// (tests/own-environment.ts). A preload's own `afterAll` would not do: Bun runs it once, after the
-// last file.
+// And it puts the whole environment back before each file of a run of several, as it is once the
+// names above are set (tests/own-environment.ts). A preload's own `afterAll` would not do: Bun runs
+// it once, after the last file.
 import { devNull, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { heavyReason, mayRunHeavy, ROOT, refusal } from './heavy.ts';
