@@ -383,6 +383,7 @@ A session has a shell and the `vitrine` command, so it can type into another ses
 |---|---|
 | Who runs the command, the record, the match with the chat's prompt, the notice | `src/core/session-sends.ts`, table `session_sends` (a migration of its own) |
 | The commands' part: record, send, tell | `src/cli/sent-by.ts` |
+| The owner's own prompts, whose rows say where they were written ([sent-from.md](sent-from.md)) | `src/core/sent-from.ts` |
 | Key names, for the notice and the page | `src/shared/session-sends.ts` |
 | The chat's line and the Activity's | `web/src/lib/session-sends.ts` |
 

@@ -165,4 +165,4 @@ With the phone paired and a session that works on the Mac. The simulator does fo
 
 ## Not built
 
-Notifications while the app is closed (Apple's push service), buttons on them, Face ID, the share sheet, downloads of files from the page and the app's own pairing (the page's pairing screen is used). The server does not yet read ` VitrineApp/` in the user agent.
+Notifications while the app is closed (Apple's push service), buttons on them, Face ID, the share sheet, downloads of files from the page and the app's own pairing (the page's pairing screen is used). The server reads ` VitrineApp/` in the user agent only to say where the owner wrote a message from ([sent-from.md](sent-from.md)).

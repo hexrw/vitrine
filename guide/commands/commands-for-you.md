@@ -15,7 +15,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine guide <words>` | Searches this guide; `--read <id>` prints a page, `--list` every page |
 | `vitrine doctor` | Checks the install ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)) |
 | `vitrine daemon status` | Which version of the session daemon runs, and what its restart waits for |
-| `vitrine presence` | Whether you are at this computer now, as agents ask before they show a window or start long heavy work, what this computer is (**This computer** in **Settings**, **Sessions**), and how loaded it is ([When this machine is under load](../slot/when-the-machine-is-loaded.md)) |
+| `vitrine presence` | Whether you are at this computer now, as agents ask before they show a window or start long heavy work, what this computer is (**This computer** in **Settings**, **Sessions**), and how loaded it is ([When this machine is under load](../slot/when-the-machine-is-loaded.md)). Also where you wrote your last message from, `--from` in one word ([Where you write from](../chat/where-you-write-from.md)) |
 | `vitrine worktrees` | Which git worktrees of your projects can go, and why the others cannot; `--conflicts` lists files two sessions change ([See which worktrees can go](../projects/worktrees.md)) |
 | `vitrine limits` | A line for each of your Claude subscriptions: usable now or not, how much of its 5-hour window and week is used, when they reset ([Plan limits](../usage/plan-limits.md)) |
 | `vitrine usage` | How much of your plan's limits is used, when each runs out at this rate, and whether work that starts by itself waits ([Plan limits](../usage/plan-limits.md)) |
