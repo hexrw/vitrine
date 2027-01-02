@@ -2904,3 +2904,49 @@ describe('upgrading to the board of a project’s tickets', () => {
     again.sqlite.close();
   });
 });
+
+describe('upgrading to what sessions were refused', () => {
+  // The refusals and the blockers (src/core/blocked.ts), one step of new tables alone.
+  const SCHEMA = 73;
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('blocked_events'));
+  const TABLES = [
+    ['blockers', schema.blockers],
+    ['blocked_events', schema.blockedEvents],
+  ] as const;
+
+  test('the step has its place and makes only its two tables', () => {
+    expect(STEP).toBe(SCHEMA - 1);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains them, and a second run keeps what they hold', () => {
+    const path = join(HOME, 'before-blocked.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `${TABLES.map(([name]) => `DROP TABLE ${name};`).join(' ')} PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    for (const [name, table] of TABLES) {
+      expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+    }
+    up.sqlite.exec(`INSERT INTO blockers (id, session_id, what) VALUES ('b-1', 's-1', 'merging');
+       INSERT INTO blocked_events (id, session_id, call_id) VALUES ('e-1', 's-1', 'call-1');
+       INSERT INTO blocked_events (id, session_id) VALUES ('e-2', 's-1'), ('e-3', 's-1');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT what, needs, made_by, count FROM blockers').all()).toEqual([
+      { what: 'merging', needs: 'owner', made_by: 'session', count: 1 },
+    ]);
+    // One refusal heard of twice is one row; those without a call's id are as many as they are.
+    expect(again.sqlite.query('SELECT COUNT(*) AS n FROM blocked_events').get()).toEqual({ n: 3 });
+    const twice =
+      "INSERT INTO blocked_events (id, session_id, call_id) VALUES ('e-4', 's-1', 'call-1')";
+    expect(() => again.sqlite.exec(twice)).toThrow(/UNIQUE/);
+    again.sqlite.close();
+  });
+});
