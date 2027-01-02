@@ -432,7 +432,7 @@ test('routines and held wake-ups wait on To do: a proposal shown whole before Ac
       key: 'proposed:r1',
       kind: 'proposed',
       title: 'Morning brief',
-      why: 'A session proposed it. Every weekday at 09:00, in /srv/shop.',
+      why: 'Every weekday at 09:00, in /srv/shop. A session proposed it.',
       at,
       routineId: 'r1',
     },

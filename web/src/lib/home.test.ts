@@ -285,16 +285,18 @@ describe('what waits, one line each', () => {
       'Run docker compose up?',
       'Waits for you: input needed',
       'Keep it?',
-      'Waiting for your check: Read only',
+      's3',
     ]);
-    // What is decided on To do is named first, what it is and why it waits come under it.
+    // A session to check and what is decided on To do are named first; what it is and why it waits
+    // come under it.
+    expect(lines.slice(3).map(todoSecond)).toEqual(['Waiting for your check · Read only']);
     const todo = {
       automation: [
         {
           kind: 'proposed',
           id: 'r1',
           title: 'Weekly check',
-          why: 'A session proposed it',
+          why: 'On demand, in /srv/shop. A session proposed it.',
           at: NOW,
         },
       ],
@@ -302,7 +304,10 @@ describe('what waits, one line each', () => {
     } as unknown as HomeTodo;
     const decided = needsLines([], [], [], todo);
     expect(decided.map(lineTitle)).toEqual(['Weekly check', 'Improvements: 3 changes to decide']);
-    expect(decided.map(todoSecond)).toEqual(['Proposed routine · A session proposed it', null]);
+    expect(decided.map(todoSecond)).toEqual([
+      'Proposed routine · On demand, in /srv/shop. A session proposed it.',
+      null,
+    ]);
     // What a session stands still for wears the diamond, the rest a ring.
     expect(lines.map(holdsUp)).toEqual([true, true, false, false]);
   });

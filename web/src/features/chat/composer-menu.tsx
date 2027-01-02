@@ -180,7 +180,8 @@ export function ComposerMenu({
           </span>
         )}
         {choice.hint && (
-          <span className="min-w-0 max-w-[35%] shrink truncate font-mono text-xs text-muted-foreground">
+          // After what it does, and the first to give way: what it does starts in one column.
+          <span className="order-last min-w-0 shrink-[99] truncate font-mono text-xs text-muted-foreground">
             {choice.hint}
           </span>
         )}

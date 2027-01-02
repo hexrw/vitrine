@@ -104,7 +104,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
 import { onBranched } from '@/features/branch/branch-store';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
-import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
+import { PaneSwitch, type PaneView, usePaneView, VIEW_ICONS } from '@/features/chat/pane-switch';
 import { SdkPanel } from '@/features/chat/sdk-panel';
 import { useComputerRows } from '@/features/computers/use-computer-rows';
 import { PartBoundary } from '@/features/errors/error-host';
@@ -1932,6 +1932,7 @@ export function TerminalsPage({
                 >
                   <SheetEntries<SessionView>
                     heading={PHONE.views}
+                    icons={VIEW_ICONS}
                     entries={viewEntries(
                       paneView,
                       Boolean(current.claudeSessionId),

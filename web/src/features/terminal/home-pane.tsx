@@ -355,20 +355,20 @@ const SIGN: Record<NonNullable<HomeLine['todo']>['kind'], LucideIcon> = {
 function sourceOf(line: HomeLine): { name: string; to: 'terminal' | 'page' | 'todo'; id: string } {
   // A routine, a held wake-up, a reminder and a batch of improvements are decided on To do.
   if (line.todo) return { name: todoSecond(line) ?? '', to: 'todo', id: line.todo.key };
+  // Named by its session already.
+  if (line.check) return { name: todoSecond(line) ?? '', to: 'page', id: line.check.id };
   const from =
     line.card?.kind === 'item' ? line.card.item.session : (line.card?.dialog.session ?? null);
   const words = from
     ? sessionLabel(from)
-    : line.check
-      ? displayTitle(line.check)
-      : line.hosted
-        ? rowTitle(line.hosted)
-        : { ticket: null, name: '' };
+    : line.hosted
+      ? rowTitle(line.hosted)
+      : { ticket: null, name: '' };
   const name = [words.ticket, words.name].filter(Boolean).join(' ');
   const hosted = line.hosted?.id ?? from?.hostedId ?? null;
   return hosted
     ? { name, to: 'terminal', id: hosted }
-    : { name, to: 'page', id: line.check?.id ?? from?.id ?? line.session };
+    : { name, to: 'page', id: from?.id ?? line.session };
 }
 
 /**

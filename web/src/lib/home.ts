@@ -338,6 +338,8 @@ export const LINE_CAP = 8;
  */
 export function lineTitle(line: HomeLine): string {
   if (line.todo) return line.todo.title;
+  // The session whose checks wait, as To do names the line.
+  if (line.check) return displayTitle(line.check).name;
   // What a session asks to have done here names itself: "Open an address: http://localhost:5173/".
   if (line.card && line.card.kind !== 'dialog') return line.text ?? line.what;
   const asks = line.card?.kind === 'dialog' ? asksNow(line.card.dialog) : null;
@@ -345,8 +347,8 @@ export function lineTitle(line: HomeLine): string {
 }
 
 /**
- * Under the name of what is decided on To do: what kind it is, then why it waits. Null for a batch
- * of improvements, whose name says both.
+ * Under the name of what is decided on To do, and of a session whose checks wait: what kind it is,
+ * then why it waits. Null for a batch of improvements, whose name says both.
  */
 export const todoSecond = (line: HomeLine): string | null =>
   line.todo?.kind === 'improvement' ? null : [line.what, line.text].filter(Boolean).join(' · ');

@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { VIEW_ICONS } from '@/features/chat/pane-switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { openLong } from '@/features/long/long-store';
@@ -311,6 +312,7 @@ export function SessionMenu({
           {hosted && (
             <SheetEntries<SessionView>
               heading={PHONE.views}
+              icons={VIEW_ICONS}
               entries={viewEntries('overview', true, noTerminal(hosted))}
               run={(view) => {
                 if (view !== 'overview') panes.open(view);

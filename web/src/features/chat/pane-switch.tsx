@@ -21,6 +21,13 @@ import { cn } from '@/lib/utils';
 
 export type PaneView = SessionDefaultView;
 
+/** Each view's sign, on the switch and in a phone's menus. */
+export const VIEW_ICONS = {
+  overview: LayoutGrid,
+  chat: MessageSquare,
+  terminal: SquareTerminal,
+} as const;
+
 const isView = (raw: string | null): raw is PaneView => raw === 'chat' || raw === 'terminal';
 
 /**
@@ -119,7 +126,7 @@ export function PaneSwitch({
           title={view === 'overview' ? CHAT.overview : `${CHAT.overview} (${CHAT.overviewKey})`}
           className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
         >
-          <LayoutGrid aria-hidden="true" />
+          <VIEW_ICONS.overview aria-hidden="true" />
           <span className={WORDS}>{CHAT.overview}</span>
         </ToggleGroupItem>
       )}
@@ -131,7 +138,7 @@ export function PaneSwitch({
         title={keyOf('chat') ? `${CHAT.chat} (${CHAT.switchKey})` : CHAT.chat}
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
       >
-        <MessageSquare aria-hidden="true" />
+        <VIEW_ICONS.chat aria-hidden="true" />
         <span className={WORDS}>{CHAT.chat}</span>
       </ToggleGroupItem>
       {terminal && (
@@ -142,7 +149,7 @@ export function PaneSwitch({
           title={keyOf('terminal') ? `${CHAT.terminal} (${CHAT.switchKey})` : CHAT.terminal}
           className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
         >
-          <SquareTerminal aria-hidden="true" />
+          <VIEW_ICONS.terminal aria-hidden="true" />
           <span className={WORDS}>{CHAT.terminal}</span>
         </ToggleGroupItem>
       )}
