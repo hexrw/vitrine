@@ -352,7 +352,7 @@ test('the Overview answers its questions in place, by click and by keyboard, and
     await expect(questions).toHaveCSS('border-top-width', '1px');
     await expect(
       todoRow(page, block, byClick).getByRole('button', { name: 'Mark answered' }),
-    ).toHaveAttribute('data-variant', 'ghost');
+    ).toHaveAttribute('data-variant', 'outline');
 
     // By click: the option fills the field, the button sends it; the row leaves the block.
     const clicked = todoRow(page, block, byClick);

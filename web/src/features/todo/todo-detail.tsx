@@ -6,7 +6,7 @@ import type { SessionCard, TodoView } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { Check, ExternalLink, RotateCcw, SquareTerminal, Undo2, X } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
-import { UNDER_ROW } from '@/components/group-list';
+import { MORE_ON_PAGE, UNDER_ROW } from '@/components/group-list';
 import { MoreButton, type RowMenuControl } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
@@ -94,7 +94,7 @@ function Parts({
       name={lineText(line)}
       expanded={acts.menu.isOpenFor(line)}
       onOpen={(button) => acts.menu.openAt(line, button, 'button')}
-      className="pointer-coarse:size-11"
+      className={cn('pointer-coarse:size-11', MORE_ON_PAGE)}
     />
   );
   switch (line.kind) {

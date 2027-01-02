@@ -159,7 +159,7 @@ function Goal({ text }: { text: string }) {
         data-touch=""
         title={text}
         onClick={openRow('goal')}
-        className={cn(ROW_LINK, 'min-w-0 font-semibold')}
+        className={cn(ROW_LINK, 'min-w-0 text-left font-semibold')}
       >
         <span className="block truncate phone:line-clamp-2 phone:whitespace-normal">{text}</span>
       </button>

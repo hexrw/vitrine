@@ -916,7 +916,12 @@ export default function ChatView({
         }}
         data-code-root=""
         // Room for a scrollbar at both sides: the column stays in the middle, over the box's own.
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges] sm:@max-xl/pane:px-3"
+        // In a page of its own (a session's), a scroll past its end goes on in the page: on a phone
+        // it takes most of the window, and a finger would find no way out of it.
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto px-3 [overflow-anchor:none] sm:px-6 sm:[scrollbar-gutter:stable_both-edges] sm:@max-xl/pane:px-3',
+          labelled && 'overscroll-contain',
+        )}
       >
         <ConversationColumn
           className={cn(

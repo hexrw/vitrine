@@ -1504,6 +1504,8 @@ export default function CommandPalette({
                   const said = hit.snippet && !hit.inTitle && (
                     <HitSnippet snippet={hit.snippet} highlights={hit.highlights} />
                   );
+                  // Without an excerpt its second line says whose it is.
+                  const under = said || (card && displayTitle(card).name);
                   if (mark)
                     return (
                       <CommandItem
@@ -1514,13 +1516,13 @@ export default function CommandPalette({
                         data-href={hitHref(hit)}
                         onSelect={() => openHit(hit)}
                         style={cardTint(mark)}
-                        className={pickCard(!!said)}
+                        className={pickCard(!!under)}
                       >
                         <CardFace
                           mark={mark}
                           state={card && <StatusDot status={card.status} />}
                           age={card && <time>{shortAgo(lastActive(card), now)}</time>}
-                          second={said || undefined}
+                          second={under || undefined}
                         >
                           <PickTitle place={hitKind(hit)}>{hit.title ?? 'Untitled'}</PickTitle>
                         </CardFace>

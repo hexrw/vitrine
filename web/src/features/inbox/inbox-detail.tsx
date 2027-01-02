@@ -271,7 +271,7 @@ export function NoticeDetail({
             <Button
               size="sm"
               variant="ghost"
-              className={TOUCH}
+              className={cn(TOUCH, MORE_ON_PAGE)}
               title={withKey(n.readAt ? INBOX.markUnread : INBOX.markRead, 'inbox.read')}
               onClick={() => actions.read(n, n.readAt === null)}
             >

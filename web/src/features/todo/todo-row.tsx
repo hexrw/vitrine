@@ -74,7 +74,7 @@ export function TodoRow({
     <Button
       key="close"
       size="sm"
-      variant={asks || ended ? 'ghost' : 'secondary'}
+      variant={asks ? 'outline' : ended ? 'ghost' : 'secondary'}
       disabled={busy}
       onClick={() => act('close')}
     >
@@ -86,7 +86,7 @@ export function TodoRow({
     <Button
       key="drop"
       size="sm"
-      variant={ended && !asks ? 'secondary' : 'ghost'}
+      variant={asks ? 'outline' : ended ? 'secondary' : 'ghost'}
       disabled={busy}
       onClick={() => act('drop')}
     >

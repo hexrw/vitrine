@@ -923,7 +923,11 @@ test('To do: a line opens its detail as a page of its own, Back returns to the l
   for (const name of ['Later', 'Drop']) {
     await expect(detail.getByRole('button', { name, exact: true })).toHaveCount(0);
   }
-  await detail.getByRole('button', { name: /: more$/ }).tap();
+  await expect(detail.getByRole('button', { name: /: more$/ })).toHaveCount(0);
+  await page
+    .locator('header[data-app-header]')
+    .getByRole('button', { name: /: more$/ })
+    .tap();
   await expect(sheet.locator('[data-sheet-entry="drop"]')).toBeVisible();
   await expect(sheet.locator('[data-sheet-entry="later"]').first()).toBeVisible();
   await settled(page);

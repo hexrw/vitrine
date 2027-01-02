@@ -1137,6 +1137,14 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
 .dark .grouped {
   --code-bg: var(--group-nested);
 }
+/* What waits on the owner floats, in a group too: its lines are those of what floats, and a command
+   in it stands on the ground it has in the chat. */
+[data-card-tone="waiting"] {
+  --border: var(--glass-line);
+}
+.dark [data-card-tone="waiting"] {
+  --code-bg: #232326;
+}
 
 /*
  * A card inside a card: its own fill, which in dark is what tells them apart (its edge stays the

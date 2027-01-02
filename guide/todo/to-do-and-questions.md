@@ -67,7 +67,7 @@ On a session's **Overview**, open **Verified** in the index: what was checked an
 
 ## Put something off
 
-**Later** on an item puts it off for an hour, until this evening, tomorrow morning or Monday morning, or until a time you pick; several selected go together. It leaves the list and the count, waits under **Later** beside **Open** and **Closed**, and comes back by itself, saying since when. It also comes back when its session changes it. **Bring back** ends the wait now. A dialog, or a question a session is stopped at, cannot be put off. On a phone **Later** and **Drop** are in the menu beside an item's buttons (the three dots), which opens from the list too: hold a finger on the line.
+**Later** on an item puts it off for an hour, until this evening, tomorrow morning or Monday morning, or until a time you pick; several selected go together. It leaves the list and the count, waits under **Later** beside **Open** and **Closed**, and comes back by itself, saying since when. It also comes back when its session changes it. **Bring back** ends the wait now. A dialog, or a question a session is stopped at, cannot be put off. On a phone **Later** and **Drop** are in the menu at the top of the item's page (the three dots), which opens from the list too: hold a finger on the line.
 
 ## Keys
 
