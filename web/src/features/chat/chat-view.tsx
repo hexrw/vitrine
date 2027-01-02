@@ -502,21 +502,30 @@ export default function ChatView({
     return () => observer.disconnect();
   }, []);
 
-  // Folded calls can leave the rows read shorter than the view, and an older page can come into a
-  // fold without moving the top away: no scroll then asks for the next one, so it is asked here.
-  const folded = rows.some((r) => r.kind === 'fold');
+  // The observer tells of a top that comes near, not of one that never was far: rows read that are
+  // shorter than the view or little more (folded calls, a few with long outputs), an older page that
+  // came into a fold, a scroll in the moment the rows were drawn. So it is looked at again here.
   // biome-ignore lint/correctness/useExhaustiveDependencies: atEnd is a ref; again as a page comes (held)
   useEffect(() => {
-    if (!active || !folded || start > 0 || older !== 'idle' || (held?.from ?? null) === null)
-      return;
-    const timer = window.setTimeout(() => {
-      const box = scroller.current;
-      if (!box || box.clientHeight === 0) return;
-      const short = box.scrollHeight - box.clientHeight < 1;
-      if (short || (!atEnd.current && box.scrollTop < 600)) growRef.current();
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [active, folded, start, older, held]);
+    const box = scroller.current;
+    const whole = start === 0 && (held?.from ?? null) === null;
+    if (!box || !active || whole || older !== 'idle') return;
+    let timer: number | undefined;
+    const look = () => {
+      timer ??= window.setTimeout(() => {
+        timer = undefined;
+        if (box.clientHeight === 0) return;
+        const short = box.scrollHeight - box.clientHeight < 1;
+        if (short || (!atEnd.current && box.scrollTop < 600)) growRef.current();
+      }, 150);
+    };
+    look();
+    box.addEventListener('scroll', look, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      box.removeEventListener('scroll', look);
+    };
+  }, [active, start, older, held]);
 
   // ------------------------------------------------------------------ find
 

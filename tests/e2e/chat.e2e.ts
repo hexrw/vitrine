@@ -7,6 +7,7 @@
 // page shows the moment it comes, with the row being read kept where it was; on the session's own
 // page, Show asks for it at once, its newest part only.
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
   appendFileSync,
   existsSync,
@@ -32,6 +33,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
+import { hostedHeaders } from './hosted.ts';
 import { resetState } from './reset.ts';
 import { pillOnChosen } from './segmented.ts';
 import { changeAnswer } from './whole-answer.ts';
@@ -562,6 +564,93 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }
   expect(problems).toEqual([]);
+});
+
+test('little more read than the view holds: going up still brings what came before', async ({
+  page,
+}) => {
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path ?? '';
+  const claude = `e2e7c0de-${randomBytes(2).toString('hex')}-4000-8000-000000000002`;
+  const folder = join(
+    dirname(dirname(shop)),
+    'claude/projects',
+    shop.replace(/[^A-Za-z0-9-]/g, '-'),
+  );
+  mkdirSync(folder, { recursive: true });
+  const base = { sessionId: claude, cwd: shop, isSidechain: false, parentUuid: null };
+  const output = 'a line of the output\n'.repeat(700);
+  const said = (uuid: string, content: object[]) =>
+    line({
+      ...base,
+      type: 'assistant',
+      uuid,
+      timestamp: iso(1),
+      message: { id: `msg_${uuid}`, role: 'assistant', model: 'claude-haiku-5-5', content },
+    });
+  // A sentence, then twelve commands, which fold into one line: parts are read until they fill the
+  // view, and are then little higher than it.
+  const parts = Array.from({ length: 50 }, (_, i) => String(i + 1).padStart(2, '0'));
+  const transcript = join(folder, `${claude}.jsonl`);
+  writeFileSync(
+    transcript,
+    parts
+      .map((part) => {
+        const calls = Array.from({ length: 12 }, (_, n) => `toolu_${part}_${n}`);
+        return [
+          said(`t-${part}`, [{ type: 'text', text: `Part ${part} of the work.` }]),
+          ...calls.flatMap((id) => [
+            said(`a-${id}`, [
+              { type: 'tool_use', id, name: 'Bash', input: { command: `echo ${id}` } },
+            ]),
+            line({
+              ...base,
+              type: 'user',
+              uuid: `r-${id}`,
+              timestamp: iso(1),
+              message: {
+                role: 'user',
+                content: [{ type: 'tool_result', tool_use_id: id, content: output }],
+              },
+            }),
+          ]),
+        ].join('');
+      })
+      .join(''),
+  );
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Long outputs', resume: claude, cols: 100, rows: 30 },
+  });
+  const { session } = (await res.json()) as HostedSessionResponse;
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/sessions/${session.id}`);
+    await page
+      .getByRole('radiogroup', { name: 'Chat or terminal' })
+      .getByRole('radio', { name: 'Chat' })
+      .click();
+    const chat = page.locator('[data-chat-view]');
+    await expect(chat.getByText('Part 50 of the work.')).toBeVisible();
+    const box = chat.locator(':scope > div').first();
+    await expect
+      .poll(() => box.evaluate((e) => e.scrollHeight - e.clientHeight), { message: 'it scrolls' })
+      .toBeGreaterThan(50);
+    expect(await box.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThan(600);
+    await page.waitForTimeout(400);
+    // Each turn of the wheel reaches the top of what is there, up to the very first part.
+    await box.hover();
+    await expect
+      .poll(async () => {
+        await page.mouse.wheel(0, -4000);
+        return chat.getByText('Part 01 of the work.').count();
+      })
+      .toBe(1);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+    rmSync(transcript, { force: true });
+  }
 });
 
 test('a long conversation: an older page shows as it comes, the row being read stays put', async ({
