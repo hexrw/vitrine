@@ -14,7 +14,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir`, `--sdk` or `--terminal` for what it runs in, `--carry-on` to go on after a plan limit, `--long` for a long-living one. Run by a session it is capped, and held while this machine is critical (`--wait` waits; [When this machine is under load](../slot/when-the-machine-is-loaded.md)). While the rest of the 5-hour window is kept for you, it starts at the reset by itself ([Plan limits](../usage/plan-limits.md)) |
 | `vitrine session attach <id>` | Shows it in this terminal; Ctrl+\ detaches; not from inside a session |
 | `vitrine session review <id> -m "<file>:12-18 <comment>"` | Comments on lines another session changed, sent to it as one prompt that says it is not from you; without `-m` it lists what that session changed |
-| `vitrine session prompt <id> "<text>"` | Types a prompt and submits it (`--wait` until the turn ends) |
+| `vitrine session prompt <id> "<text>"` | Types a prompt and submits it (`--wait` until the turn ends). From inside a session, the other one is told who wrote it, and takes at most 20 such prompts an hour from it |
 | `vitrine session keys <id> esc` | Presses keys: enter, esc, tab, up, ctrl-c, y… |
 | `vitrine session wait <id> --until idle` | Waits until it is idle, waits on you, or exited |
 | `vitrine session read <id>` | Prints its screen as text (`--conversation` without the input box) |

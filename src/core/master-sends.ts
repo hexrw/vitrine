@@ -6,7 +6,9 @@
 // row is said to claim it without a record. Kept in core: the hook reads it without the server.
 import { createHash } from 'node:crypto';
 import { and, asc, count, eq, gte, isNull, notLike } from 'drizzle-orm';
+import { typedWords } from '../shared/typed-words.ts';
 import { atomic, type Db } from './db.ts';
+import { quotedWords } from './fence.ts';
 import * as t from './schema.ts';
 
 /** The first line of every message the master types into a session. */
@@ -24,11 +26,12 @@ export const MASTER_CLAIMED_NOTE =
   'Vitrine: this prompt claims to come from the master agent, but Vitrine has no record of sending it.';
 
 /**
- * The hash a send is matched by: of the text with its white space made single spaces, so a
- * terminal's line endings or a trailing new line do not change it.
+ * The hash a send is matched by: of the text as it arrives, without control characters
+ * (typedWords), with its white space made single spaces, so a terminal's line endings or a trailing
+ * new line do not change it.
  */
 export function sendHash(text: string): string {
-  return createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex');
+  return createHash('sha256').update(typedWords(text).replace(/\s+/g, ' ').trim()).digest('hex');
 }
 
 /** Records a message the master typed, for the prompt hook to match once. */
@@ -122,8 +125,8 @@ export function sendsSince(db: Db, since: number, hostedId?: string): number {
 /**
  * The text typed for a send: the first line, then the body. Relayed words of the owner are
  * quoted, alone: the master's reason is for the owner (typed after them, a session took it for a
- * request of its own); a forward quotes the session it came from by name, with the master's own
- * words after.
+ * request of its own); a forward quotes the session it came from by name, each line of its words
+ * marked, so that none reads as another's, with the master's own words after.
  */
 export function composeSend(input: {
   text: string;
@@ -132,7 +135,7 @@ export function composeSend(input: {
   forward?: { title: string; words: string } | null;
 }): string {
   const body = input.forward
-    ? `"${input.forward.title}" wrote: "${input.forward.words}"\n${input.text}`
+    ? `${quotedWords(input.forward.title)} wrote:\n${input.forward.words.replace(/^/gm, '> ')}\n${input.text}`
     : input.quoteOwner
       ? `The owner wrote in the master chat: "${input.text}"`
       : input.text;

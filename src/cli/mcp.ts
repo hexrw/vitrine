@@ -32,6 +32,7 @@ import { getSettings } from '../core/settings.ts';
 import { ensureSession } from '../core/store.ts';
 import { terminalToken } from '../daemon/paths.ts';
 import { ASK_ENV } from '../hooks/ask-guard.ts';
+import { typedWords } from '../shared/typed-words.ts';
 import type {
   ComposioAgentCallResponse,
   ComposioAgentTool,
@@ -245,7 +246,8 @@ function str(value: unknown, name: string, max: number, required = false): strin
     throw new InputError(`${name}: expected text`);
   }
   if (value.length > max) throw new InputError(`${name}: at most ${max} characters`);
-  return value;
+  // What is asked comes back in a prompt with its answer: no character of it is a key there.
+  return typedWords(value);
 }
 
 function list(value: unknown, name: string, max: number): unknown[] {

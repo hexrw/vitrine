@@ -99,6 +99,7 @@ import * as t from '../core/schema.ts';
 import { selfCommand } from '../core/self-command.ts';
 import { dropSelf, dropsSelf, openSelfOf } from '../core/self-control.ts';
 import { linkFromHook } from '../core/session-links.ts';
+import { sentNote, typedBy } from '../core/session-sends.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
@@ -860,28 +861,35 @@ async function prompt(data: Data): Promise<string | null> {
   const hosted = process.env[TERMINAL_ENV] ?? '';
   // Named by a command run in another session: what waits for this one, the owner's answers first,
   // stays for its own next prompt. Only who wrote the prompt is said, in case it is its own.
+  const sentBy = (mark: boolean) =>
+    typedBy(open(), sid, str(data.prompt) ?? '', { terminal: hosted, mark });
   if (await hookOfAnother(sid)) {
     const text = str(data.prompt) ?? '';
     const byTeam = matchTeamSend(open(), hosted, text, Date.now(), false);
+    if (byTeam === 'team') return teamSendNews(byTeam);
+    const sent = sentBy(false);
+    if (sent) return sentNote(sent);
     return byTeam ? teamSendNews(byTeam) : masterNews(matchSend(open(), text, Date.now(), false));
   }
   const nested = nestedCheck(sid);
   const byTeam = matchTeamSend(open(), hosted, str(data.prompt) ?? '', Date.now());
-  // Typed by Vitrine for another session: no more the owner's words than the master's are.
-  const said =
-    matchSend(open(), str(data.prompt) ?? '', Date.now()) ??
-    (byTeam === 'team' ? 'master' : byTeam);
+  const master = matchSend(open(), str(data.prompt) ?? '', Date.now());
+  const sent = byTeam === 'team' || master === 'master' ? null : sentBy(true);
+  // Typed by Vitrine for another session, or by a session's command: no more the owner's words than
+  // the master's are.
+  const said = sent ? 'master' : (master ?? (byTeam === 'team' ? 'master' : byTeam));
   await quietly('long', () => noteWritten(sid, str(data.prompt) ?? '', said));
   // A No at a prompt ends the turn with no Stop hook: read from the transcript now.
   const transcript = str(data.transcript_path);
   if (transcript) await quietly('blocked', async () => readRefusals(open(), sid, transcript));
   const first = joined(
-    byTeam ? teamSendNews(byTeam) : masterNews(said),
-    answersNews(sid, str(data.prompt) ?? ''),
+    sent ? sentNote(sent) : byTeam ? teamSendNews(byTeam) : masterNews(said),
+    // Such a prompt brings no answer of the owner's, whatever it says of one.
+    answersNews(sid, sent ? '' : (str(data.prompt) ?? '')),
     pendingAnnouncement(sid),
     todoNews(sid),
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
-    wakeNews(sid, str(data.prompt) ?? ''),
+    wakeNews(sid, sent ? '' : (str(data.prompt) ?? '')),
     selfDropped(sid, str(data.prompt) ?? ''),
     await teamNews(open(), sid, false, nested),
     await teamWaits(open(), str(data.prompt) ?? '', nested),

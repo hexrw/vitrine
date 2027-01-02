@@ -14,6 +14,8 @@ import {
   answersContext,
   deliverNow,
   giveAnswer,
+  hostedFor,
+  markSent,
   promptAnswers,
   takeForPrompt,
 } from '../src/core/answers.ts';
@@ -35,6 +37,7 @@ import { RICH_LIMITS } from '../src/core/question-rich.ts';
 import { askQuestions } from '../src/core/questions.ts';
 import { createRecord, getRecord, openQuestionCounts } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
+import { recordSend } from '../src/core/session-sends.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { listTodo, putOffTodo, todoCounts } from '../src/core/todo.ts';
@@ -225,6 +228,27 @@ describe('what a session notes on its own question', () => {
     expect(() => asked('x'.repeat(1501))).toThrow('questions[0].remember: at most 1500 characters');
   });
 
+  test('no character of a question, its options or its note is a key where it is typed', () => {
+    const keys = 'Which\u001b[201~\u0015 one\rnow?';
+    const words = 'Which[201~ one\nnow?';
+    const [asked] = askInputOf({
+      questions: [
+        { question: keys, default: keys, remember: keys, options: [{ label: keys, tip: keys }] },
+      ],
+    });
+    expect(asked).toMatchObject({ text: words, remember: words });
+    const sid = session('keys');
+    const q = createRecord(
+      db,
+      sid,
+      { kind: 'question', text: keys, options: [keys, 'No'], defaultAction: keys },
+      'agent',
+    );
+    if (!q) throw new Error('no question');
+    expect(q).toMatchObject({ text: words, options: [words, 'No'], defaultAction: words });
+    expect(noteQuestion(db, sid, q.id, 'remember', keys).remember?.text).toBe(words);
+  });
+
   test('no field of a record’s input sets them', () => {
     const sid = session('fields');
     for (const field of ['remember', 'wentOn']) {
@@ -345,6 +369,22 @@ describe('what a session is sent', () => {
     // The prompt hook knows the answer it carries, and adds nothing to it again.
     expect(promptAnswers(text)).toEqual([q.id]);
     expect(takeForPrompt(db, sid, text)).toBeNull();
+    expect(reread(q.id).delivery?.state).toBe('delivered');
+  });
+
+  test('another session’s words that look like an answer deliver none', () => {
+    const sid = session('alike', true);
+    const q = ask(sid, 'May I merge?', MIN);
+    giveAnswer(db, q.id, 'No', 'now');
+    markSent(db, q.id);
+    const alike = answerPrompt({ ...reread(q.id), answer: 'Yes' });
+    const target = hostedFor(db, sid);
+    if (!target) throw new Error('not hosted');
+    const from = { by: 'session', sessionId: 'other', hostedId: null, title: 'Other' } as const;
+    recordSend(db, target, from, { via: 'prompt', text: alike });
+    takeForPrompt(db, sid, alike, NOW);
+    expect(reread(q.id).delivery?.state).toBe('sent');
+    takeForPrompt(db, sid, answerPrompt(reread(q.id)), NOW);
     expect(reread(q.id).delivery?.state).toBe('delivered');
   });
 

@@ -6,6 +6,7 @@
 // (answers.ts): this is the text that comes after it, said to be Vitrine's, never the owner's.
 import { desc, eq } from 'drizzle-orm';
 import { type Late, lateness, spanWords, timesWords } from '../shared/late-answer.ts';
+import { typedWords } from '../shared/typed-words.ts';
 import type { QuestionRecord, SessionNote, WorkRecord } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import { RICH_LIMITS } from './question-rich.ts';
@@ -31,7 +32,7 @@ export type NoteKind = 'remember' | 'wentOn';
 /** The note as it is stored; refused when it is empty or over its limit, never cut. */
 export function sessionNote(kind: NoteKind, text: string, now = Date.now()): SessionNote {
   const name = kind === 'remember' ? 'remember' : 'went-on';
-  const trimmed = text.trim();
+  const trimmed = typedWords(text).trim();
   if (!trimmed) throw new RecordError(`${name}: expected some text`);
   const most = RICH_LIMITS[kind];
   if (trimmed.length > most) {
@@ -183,6 +184,9 @@ export const LATE_RULE =
   'say in one or two lines what changing costs, then follow the owner’s answer unless it is ' +
   'impossible, and say so.';
 
+/** How what follows a late answer begins. */
+export const LATE_HEAD = 'Vitrine: this answer comes late (';
+
 /**
  * What a late answer brings after the owner's words: when it was asked and what became of the
  * session since, the whole question, the session's own notes, what it recorded meanwhile, and what
@@ -201,7 +205,7 @@ export function lateText(
   const since = recordedSince(db, q);
   const build = (cut: Cut, whole: boolean) =>
     [
-      `Vitrine: this answer comes late (${ref}): ${lateWords(late)}. What follows is from Vitrine and ` +
+      `${LATE_HEAD}${ref}): ${lateWords(late)}. What follows is from Vitrine and ` +
         'from your own notes, not the owner’s words.',
       ...asked(q, cut),
       ...(whole ? [] : [`The question is cut here; all of it: vitrine action ${ref}`]),

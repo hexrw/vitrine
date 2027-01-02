@@ -482,9 +482,24 @@ describe('what it says', () => {
     );
     expect(text).toContain('The computer slept 02:10 to 06:40.');
     expect(text).toContain('Your last response was cut off');
-    expect(text).toContain('These helpers ended without finishing: the tests of the cart.');
+    expect(text).toContain('These helpers ended without finishing: "the tests of the cart".');
     expect(text).toContain('On battery');
     expect(text).toContain('80% of today’s budget is used.');
+  });
+
+  test('none of it is a key in the terminal it is typed into, whosever words it holds', () => {
+    const keys = 'Look\u001b[201~\u0015 at\tit\r\u007fnow';
+    const left = { kind: 'next', item: step(7, { text: keys }), more: 0 } as const;
+    const once = { n: 1, max: 40 };
+    for (const text of [
+      nudgeText(left, once, { ...quiet, lost: [keys] }),
+      nudgeText({ kind: 'criterion', ref: 'c1', text: keys, more: 0 }, once, quiet),
+      handOffText(left),
+      compactFocus(left),
+    ]) {
+      expect(text).toContain('Look[201~ at it now');
+      expect(text).not.toMatch(/[^\P{Cc}\n]/u);
+    }
   });
 
   test('nor does what Vitrine types after a compaction or a restart', () => {

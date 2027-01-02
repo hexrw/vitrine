@@ -192,6 +192,11 @@ describe('the steps', () => {
     ).toContain('still to come');
   });
 
+  test('is kept as words alone: no character of it is a key where it is typed', () => {
+    expect(add('Look\u001b[201~\u0015 at\tit').text).toBe('Look[201~ at it');
+    expect(refusal(() => add('\u001b\u0003'))).toContain('needs words');
+  });
+
   test('refuses an empty, a repeated, a long and a secret one, one too many, and another’s', () => {
     add('One');
     expect(refusal(() => add('  '))).toContain('needs words');

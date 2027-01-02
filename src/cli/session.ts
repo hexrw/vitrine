@@ -50,12 +50,19 @@ import {
   teamCap,
 } from '../core/session-cap.ts';
 import { withThreads } from '../core/session-links.ts';
-import { runsInside, senderOf, titleNow } from '../core/session-sends.ts';
+import {
+  PAIR_PER_HOUR,
+  pairRefusal,
+  runsInside,
+  senderOf,
+  titleNow,
+} from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { mayStartByItself, type PlanAsk } from '../core/start-gate.ts';
 import { tellHeld } from '../core/start-held.ts';
 import { ensureSession } from '../core/store.ts';
+import { teamMessagesDay } from '../core/team-messages.ts';
 import { startedByTeam } from '../core/team-money.ts';
 import {
   addStarted,
@@ -511,6 +518,7 @@ async function newCommand(input: Input): Promise<void> {
     resume,
     ticket,
     start: !input.flag('no-start'),
+    cwd: folder,
   });
   const long = longWanted(input, settings.longDefault === true);
   const team = teamAsked(input, settings);
@@ -523,7 +531,7 @@ async function newCommand(input: Input): Promise<void> {
     model,
     backing,
     team: team.join,
-    ticket: ticketOf(open(), ticket),
+    ticket: ticketOf(open(), ticket, folder),
   });
   const askedAt = Date.now();
   const session = await daemon(() =>
@@ -539,7 +547,7 @@ async function newCommand(input: Input): Promise<void> {
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
   );
-  keepStartTicket(open(), session.id, ticketOf(open(), ticket));
+  keepStartTicket(open(), session.id, ticketOf(open(), ticket, folder));
   const started = getHosted(open(), session.id);
   if (input.flag('carry-on')) setLimitSwitch(open(), session.id, true);
   if (started) sentFirst(open(), started, prompt, askedAt);
@@ -971,6 +979,12 @@ async function typePrompt(db: Db, row: HostedRow, text: string, input: Input): P
   const timeout = timeoutMs(input);
   const acceptMs = Math.max(0, (input.num('accept-timeout') ?? ACCEPT_DEFAULT_S) * 1000);
   const claudeBefore = row.claudeSessionId;
+  const sender = senderOf(db, row);
+  const over = pairRefusal(db, row, sender, {
+    hour: PAIR_PER_HOUR,
+    day: teamMessagesDay(getSettings(db)),
+  });
+  if (over) die(over, 1);
   await daemon(async () => {
     try {
       await sendAs(db, row, { via: 'prompt', text }, () =>
