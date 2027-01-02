@@ -1,8 +1,18 @@
 // What the Map's bar says and does (map-page.tsx): how many work and wait, or how many are chosen for
-// one message; the search, the zoom, Fit, and Show with the lines, Tidy up and the way to the list. A phone's
+// one message; All screens, the search, the zoom, Fit, and Show with the lines, Tidy up and the way to the list. A phone's
 // bar holds the half of it: what waits as its mark and a number, each button as its icon, and
 // while several are chosen nothing but what is done with them.
-import { LayoutGrid, List, Maximize, Minus, Plus, Search, Waypoints, X } from 'lucide-react';
+import {
+  Grid3x3,
+  LayoutGrid,
+  List,
+  Maximize,
+  Minus,
+  Plus,
+  Search,
+  Waypoints,
+  X,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { StateShape } from '@/components/state-shape';
 import { Button } from '@/components/ui/button';
@@ -103,6 +113,8 @@ export function MapActions({
   phone,
   camera,
   empty,
+  screens,
+  onScreens,
   kinds,
   more,
   onKinds,
@@ -117,6 +129,9 @@ export function MapActions({
   camera: MapCamera;
   /** No session is on the map. */
   empty: boolean;
+  /** All screens show. */
+  screens: boolean;
+  onScreens: () => void;
   /** The lines that show for the whole map. */
   kinds: ReadonlySet<Relation>;
   /** So many of them are left out. */
@@ -135,6 +150,18 @@ export function MapActions({
   return (
     // Under a finger each has its 44 px.
     <div className={cn('flex items-center', phone ? 'gap-3' : 'gap-1')}>
+      <Button
+        size={phone ? 'icon-sm' : 'sm'}
+        variant={screens ? 'secondary' : 'ghost'}
+        aria-label={MAP.screens}
+        aria-pressed={screens}
+        title={screens ? MAP.screensBack : MAP.screensAbout}
+        disabled={empty && !screens}
+        onClick={onScreens}
+      >
+        <Grid3x3 aria-hidden="true" />
+        {!phone && <span className="@max-md/pane:hidden">{MAP.screens}</span>}
+      </Button>
       <Button size="icon-sm" variant="ghost" aria-label={MAP.search} onClick={onSearch}>
         <Search aria-hidden="true" />
       </Button>

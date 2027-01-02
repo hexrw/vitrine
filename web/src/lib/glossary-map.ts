@@ -26,6 +26,16 @@ export const MAP = {
   found: (n: number) => (n === 0 ? 'Nothing found' : count(n, 'session', 'sessions')),
   clearSearch: 'Clear the search',
 
+  screens: 'All screens',
+  screensAbout: 'Show every session’s screen at once (A)',
+  screensBack: 'Back to the map (A)',
+  /** Where not all of them fit: `n` stand in the window. */
+  shown: (n: number, of: number) => `${n} of ${of} shown`,
+  shownFirst: (n: number, of: number) =>
+    `${n} of ${of} shown: the ones that need you, then the most recent`,
+  /** On a tile whose screen was not looked at for a while: `3m`. */
+  stillFrom: (ago: string) => `As of ${ago} ago`,
+
   fit: 'Fit',
   fitAbout: 'Show the whole map',
   zoomIn: 'Zoom in',
@@ -95,7 +105,7 @@ export const MAP = {
   /** The list a screen reader gets, and its headings. */
   listName: 'Sessions on the map',
   listHelp:
-    'Arrow keys go to the nearest session that way, Enter goes closer and then opens it, W goes to the next one that waits for you. X chooses several, I then writes to all of them. Alt and an arrow key moves a session in its region, with Shift its whole region.',
+    'Arrow keys go to the nearest session that way, Enter goes closer and then opens it, W goes to the next one that waits for you, A shows all screens at once. X chooses several, I then writes to all of them. Alt and an arrow key moves a session in its region, with Shift its whole region.',
   heading: (kind: 'team' | 'project' | 'computer', name: string, n: number, waits: number) =>
     [
       `${name}, ${kind}`,

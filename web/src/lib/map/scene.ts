@@ -88,6 +88,9 @@ export interface MapRegion extends Spot {
   paused: boolean;
   /** When a linked computer that cannot be reached was last seen. */
   lastSeenAt: number | null;
+  /** Where all screens show: its head's height and the space beside its tiles, on the map. */
+  head?: number;
+  pad?: number;
 }
 
 export interface Scene {

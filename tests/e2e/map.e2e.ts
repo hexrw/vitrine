@@ -24,6 +24,11 @@ import { mapRows } from './map-rows.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+// With a few sessions the map would open with all screens, which have a spec of their own
+// (map-screens.e2e.ts). The next file starts from the seed again.
+test.beforeAll(async ({ request }) => {
+  await request.patch('/api/settings', { data: { mapAllScreens: false } });
+});
 
 const MANY = 300;
 const MOST_CARDS = 120;

@@ -2298,6 +2298,8 @@ export interface AppSettings {
   teamWakes?: boolean;
   /** The lines the Map draws between sessions while none is chosen: `started`, `files`. */
   mapLines?: ('started' | 'files')[];
+  /** The Map opens with every session's screen while each tile can be read. Default true. */
+  mapAllScreens?: boolean;
   /**
    * Percent of the 5-hour window used on every account from which work that starts by itself waits
    * for the reset (src/core/plan-share.ts); 0: never. Default 85.

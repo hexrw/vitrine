@@ -1067,6 +1067,16 @@ const DEFINITIONS: {
     ],
     maxItems: 2,
   },
+  mapAllScreens: {
+    group: 'sessions',
+    of: 'person',
+    section: 'Map',
+    type: 'boolean',
+    label: 'The map opens with all screens',
+    description:
+      'Every session’s screen at once, side by side, while the window has room to read them. With more sessions the Map opens as the map. Key A turns from one to the other.',
+    default: true,
+  },
   longDefault: {
     group: 'sessions',
     of: 'computer',

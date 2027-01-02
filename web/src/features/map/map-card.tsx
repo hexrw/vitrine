@@ -13,11 +13,14 @@ import { loadMapPreview } from '@/lazy';
 import { MAP } from '@/lib/glossary-map';
 import { withoutState } from '@/lib/map/phone';
 import { type MapNode, relationsInWords, type Scene } from '@/lib/map/scene';
+import { lettersFor, type Shown } from '@/lib/map/still';
 import { kindOffer } from '@/lib/session-kind';
 import { shortAgo } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
+import { MapStill } from './map-still';
 import { type Preview, type Previews, usePreview } from './use-previews';
 import type { Said } from './use-said';
+import { type Stills, useStill } from './use-stills';
 
 const MapPreview = lazy(loadMapPreview);
 
@@ -50,6 +53,10 @@ interface MapCardProps {
   picking: boolean;
   /** What it shows live; null: it is not among the nearest, or has nothing yet. */
   preview: Preview | null;
+  /** Where all screens show: its screen, small; null: the map shows, or there is nothing yet. */
+  still: Shown | null;
+  /** How long ago that was looked at, once that is a while. */
+  aged: string | null;
   /** It takes a message from here. */
   takes: boolean;
   /** What it asks is up beside it. */
@@ -84,6 +91,8 @@ const same = (a: MapCardProps, b: MapCardProps): boolean =>
   a.node.color === b.node.color &&
   a.node.mark.icon?.name === b.node.mark.icon?.name &&
   a.preview === b.preview &&
+  a.still === b.still &&
+  a.aged === b.aged &&
   a.takes === b.takes &&
   a.asking === b.asking &&
   a.acts === b.acts;
@@ -121,6 +130,8 @@ export const MapCard = memo(function MapCard({
   picked,
   picking,
   preview,
+  still,
+  aged,
   takes,
   asking,
   acts,
@@ -135,6 +146,9 @@ export const MapCard = memo(function MapCard({
   // What waits says what it asks as soon as there is a line for it.
   const asks = waits && said && wide >= 140;
   const live = near && preview !== null;
+  // Its screen, live or as it was last: the rest of the card is what stands round that.
+  const screen = live || still !== null;
+  const small = !live && still !== null && wide < 320;
   const prompt = node.session?.firstPrompt?.trim();
   const first = prompt && (
     // Whole lines only: what stands over and under it may leave room for half a one.
@@ -153,11 +167,11 @@ export const MapCard = memo(function MapCard({
   const tight = live && !picking && wide < 330 && (chosen ? 'hidden' : 'group-hover/map:hidden');
   const name = (
     <span
-      title={live ? [ticket, title].filter(Boolean).join(' ') : undefined}
+      title={screen ? [ticket, title].filter(Boolean).join(' ') : undefined}
       className={cn(
         'min-w-0 font-[500]',
-        live
-          ? 'flex-1 truncate text-sm leading-[1.125rem]'
+        screen
+          ? cn('flex-1 truncate leading-[1.125rem]', small ? 'text-xs' : 'text-sm')
           : roomy
             ? 'line-clamp-2 flex-1 text-sm leading-[1.125rem]'
             : 'line-clamp-2 break-words text-xs leading-4',
@@ -168,23 +182,25 @@ export const MapCard = memo(function MapCard({
           : { WebkitLineClamp: Math.max(2, Math.floor((high - 40) / 16) - (asks ? 1 : 0)) }
       }
     >
-      {ticket && <span className={cn('font-normal text-muted-foreground', tight)}>{ticket} </span>}
+      {ticket && !small && (
+        <span className={cn('font-normal text-muted-foreground', tight)}>{ticket} </span>
+      )}
       {title}
     </span>
   );
-  const words = said && (two || asks) && (!live || waits || said.tone === 'failed') && (
+  const words = said && (two || asks) && (!screen || waits || said.tone === 'failed') && (
     <p
       className={cn(
         'text-xs leading-4',
-        live ? 'line-clamp-2 min-w-0 flex-1' : '',
-        !live && (near ? 'line-clamp-4' : two ? 'line-clamp-2' : 'line-clamp-1 break-all'),
+        screen ? cn('min-w-0 flex-1', small ? 'line-clamp-1' : 'line-clamp-2') : '',
+        !screen && (near ? 'line-clamp-4' : two ? 'line-clamp-2' : 'line-clamp-1 break-all'),
         // Under the title, not under the icon.
-        roomy && !live && 'pl-[calc(var(--session-icon)+0.375rem)]',
+        roomy && !screen && 'pl-[calc(var(--session-icon)+0.375rem)]',
         TONE[said.tone],
       )}
       // As many lines as the card has room for under a title of two.
       style={
-        near || !two
+        near || !two || screen
           ? undefined
           : { WebkitLineClamp: Math.max(2, Math.floor((high - (roomy ? 58 : 76)) / 16)) }
       }
@@ -251,16 +267,21 @@ export const MapCard = memo(function MapCard({
           {roomy && node.lead && <span>{MAP.lead}</span>}
           <LongMark long={node.long} />
           <StateShape shape={node.shape} />
-          {wide >= 140 && <span>{shortAgo(node.at, now)}</span>}
+          {wide >= (small ? 240 : 140) && <span>{shortAgo(node.at, now)}</span>}
         </span>
       </div>
       {!roomy && name}
-      {!live && words}
+      {!screen && words}
       <div data-map-room="" className="min-h-0 flex-1 overflow-hidden">
-        {!live && (near || (wide >= 250 && !said)) && first}
+        {!live && still && <MapStill still={still} letters={lettersFor(wide)} aged={aged} />}
+        {!screen && (near || (wide >= 250 && !said)) && first}
         {live && node.session && (
           // The first time its code is still on its way: what stood there stays until then.
-          <Suspense fallback={first}>
+          <Suspense
+            fallback={
+              still ? <MapStill still={still} letters={lettersFor(wide)} aged={aged} /> : first
+            }
+          >
             <MapPreview
               preview={preview}
               sessionId={node.session.claudeSessionId ?? ''}
@@ -286,6 +307,8 @@ export const MapCard = memo(function MapCard({
         </div>
       )}
       {live && !waits && words}
+      {/* A tile has no button: a press on it goes closer, and there it has. */}
+      {!live && screen && words && <div className="flex min-w-0 items-end">{words}</div>}
       {live && takes && (
         // The box itself lies over this line once the session is in focus (map-front.tsx). While
         // several are chosen none is written to alone; its room stays, or every chat would move.
@@ -308,7 +331,7 @@ export const MapCard = memo(function MapCard({
           {MAP.message}
         </button>
       )}
-      {near && !live && (
+      {near && !screen && (
         <div className="flex min-w-0 items-end gap-2">
           <p className="line-clamp-2 min-w-0 flex-1 text-muted-foreground text-xs leading-4">
             {facts.join(' · ')}
@@ -392,6 +415,8 @@ interface PlacedProps
   scene: Scene;
   said: (node: MapNode) => Said | null;
   previews: Previews;
+  /** Where all screens show: what each tile shows. */
+  stills: Stills | null;
   /** Whether it takes a message from here. */
   takes: (node: MapNode) => boolean;
 }
@@ -401,11 +426,15 @@ const Placed = memo(function Placed({
   scene,
   said,
   previews,
+  stills,
   takes,
   ...card
 }: PlacedProps): ReactNode {
   const { node, near } = card;
   const preview = usePreview(previews, near ? (node.session?.id ?? null) : null);
+  const id = node.session?.id ?? null;
+  const still = useStill(stills, id);
+  const since = stills && id ? stills.agedFrom(id, card.now) : null;
   const facts = near
     ? [
         node.project,
@@ -414,7 +443,15 @@ const Placed = memo(function Placed({
       ].filter((fact): fact is string => !!fact)
     : NO_FACTS;
   return (
-    <MapCard {...card} said={said(node)} facts={facts} preview={preview} takes={takes(node)} />
+    <MapCard
+      {...card}
+      said={said(node)}
+      facts={facts}
+      preview={preview}
+      still={still}
+      aged={since === null ? null : shortAgo(since, card.now)}
+      takes={takes(node)}
+    />
   );
 });
 

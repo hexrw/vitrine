@@ -447,6 +447,7 @@ const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof 
         'sessionStoppedEarly',
         'sessionDefaultView',
         'mapLines',
+        'mapAllScreens',
         'chatHookNotes',
         'usageShowCost',
       ],

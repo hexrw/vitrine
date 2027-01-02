@@ -102,11 +102,14 @@ export interface MapSearch {
   at?: string;
   /** A session's key on the map: `s:<hosted session>`. */
   to?: string;
+  /** All screens show; `at` is then where the map is behind them. */
+  all?: true;
 }
 
 export function parseMapSearch(raw: Record<string, unknown>): MapSearch {
-  const { at, to } = raw;
+  const { at, to, all } = raw;
   return {
+    ...(all === true || all === 'true' || all === 1 || all === '1' ? { all: true } : {}),
     ...(typeof at === 'string' && /^-?\d{1,7},-?\d{1,7},\d{1,3}(\.\d)?$/.test(at) ? { at } : {}),
     ...(typeof to === 'string' && /^[sc]:[\w:/-]{1,160}$/.test(to) ? { to } : {}),
   };
