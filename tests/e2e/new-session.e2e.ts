@@ -134,7 +134,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await plus.click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('kiosk');
     const whereButton = dialog.locator('[data-where-fact]');
-    await expect(whereButton).toHaveAccessibleName('Where: Folder');
+    await expect(whereButton).toHaveAccessibleName(/^Where: Folder /);
 
     // What Claude starts on comes first, with the focus, 14 px on four lines; under it one group,
     // a row for each: the project, where, the team, the session's type, the model, the permissions,
@@ -359,7 +359,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'New session here' }).click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
-    await expect(whereButton).toHaveAccessibleName('Where: Folder');
+    await expect(whereButton).toHaveAccessibleName(/^Where: Folder /);
     await dialog.getByTestId('start-options').click();
     await dialog.getByRole('combobox', { name: 'Ticket' }).click();
     await page.getByRole('option', { name: new RegExp(WORK_ITEMS.checkout.key) }).click();

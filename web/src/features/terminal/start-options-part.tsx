@@ -279,7 +279,7 @@ function TypeRow({ state, prompt }: { state: ReturnType<typeof useStartOptions>;
         <SelectTrigger
           size="sm"
           aria-label={LONG.type}
-          aria-describedby={`${id}-about`}
+          aria-describedby={state.long ? `${id}-about` : undefined}
           className={ROW_SELECT}
         >
           <RowName>{LONG.type}</RowName>
@@ -309,9 +309,12 @@ function TypeRow({ state, prompt }: { state: ReturnType<typeof useStartOptions>;
           ))}
         </SelectContent>
       </Select>
-      <p id={`${id}-about`} className="px-(--group-pad) pb-2.5 text-muted-foreground text-xs">
-        {chosen.about}
-      </p>
+      {/* The usual one needs no words: the list has them. */}
+      {state.long && (
+        <p id={`${id}-about`} className="px-(--group-pad) pb-2.5 text-muted-foreground text-xs">
+          {chosen.about}
+        </p>
+      )}
       {state.long && (
         <div className="grid gap-1.5 px-(--group-pad) pb-3">
           <Label htmlFor={`${id}-purpose`}>{LONG.purpose}</Label>

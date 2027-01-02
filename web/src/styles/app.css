@@ -1090,6 +1090,15 @@ html:not([data-phone]) [data-variant][data-size]:not([data-slot="badge"]) {
   --tw-ring-offset-width: 2px;
   --tw-ring-offset-shadow: 0 0 0 2px var(--card);
 }
+/* Tabs in a box are a segmented control: its track and its thumb. */
+[data-slot="tabs-list"][data-variant="default"] {
+  background: var(--segment);
+}
+[data-slot="tabs-list"][data-variant="default"] [data-slot="tabs-trigger"][data-state="active"] {
+  border-color: transparent;
+  background: var(--segment-thumb);
+  box-shadow: var(--segment-shadow);
+}
 /* A tab not chosen holds 4.5:1 on its list in light: the registry's ink at 60% read 4.2:1. */
 [data-slot="tabs-list"][data-variant="default"]
   [data-slot="tabs-trigger"][data-state="inactive"]:not(:hover) {
