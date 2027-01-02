@@ -45,7 +45,7 @@ import {
 import { computerMay, relayMay } from '../src/server/computer-may.ts';
 import { MAC_ONLY_SETTINGS, macOnlyRoute } from '../src/server/mac-only.ts';
 import { ownerOnlyRoutes } from '../src/server/owner-only.ts';
-import { NO_SESSION_TEAMS } from '../src/server/owner-table.ts';
+import { NO_SESSION_READS_TEAMS, NO_SESSION_TEAMS } from '../src/server/owner-table.ts';
 import { teamRoutes } from '../src/server/team-routes.ts';
 import type { ComputerLevel, TeamResponse } from '../src/shared/types.ts';
 import { LOOPBACK } from './device-request.ts';
@@ -561,7 +561,7 @@ describe('the routes', () => {
     ]);
   });
 
-  test('a session is refused every write, with the command it has, and nothing changes', async () => {
+  test('a session is refused every write and the page’s read, with the command it has, and nothing changes', async () => {
     const id = createTeam(db, { name: 'Checkout', members: [cart.id] }, OWNER);
     const asSession = new Hono();
     ownerOnlyRoutes(asSession, async () => ({
@@ -592,8 +592,8 @@ describe('the routes', () => {
     expect(NO_SESSION_TEAMS).toContain('vitrine team');
     expect(teamView(db, id, 12)).toEqual(before);
     expect(listTeams(db)).toHaveLength(1);
-    // Reading one is no power over anybody: `vitrine team` prints the same.
-    expect((await from('GET', path))[0]).toBe(200);
+    // It holds what was written to every one in it, which `vitrine team` does not print.
+    expect(await from('GET', path)).toEqual([403, NO_SESSION_READS_TEAMS]);
   });
 
   test('a phone may use them; a linked computer only where it may Work', () => {

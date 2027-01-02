@@ -65,6 +65,8 @@ const OWNERS_ACTIONS = 'system_actions';
  * and what was recorded of its work, the owner's corrections in their words among it (facts.ts).
  */
 const LONG_TABLES = ['long_texts', 'long_events'] as const;
+/** What was written to the sessions of every team: a session gets its own with a prompt. */
+const TEAM_MESSAGES = 'team_messages';
 /** SQLite's own table of the file's raw pages, where it is built in: every row, under no table's name. */
 const RAW_PAGES = /sqlite_dbpage/i;
 
@@ -235,6 +237,11 @@ export function checkStatement(
   if (long) {
     return {
       error: `${long} is not read inside a Claude Code session: it holds what the owner told each long-living session. vitrine charter and vitrine lesson look show this one's`,
+    };
+  }
+  if (inSession && sql.toLowerCase().includes(TEAM_MESSAGES)) {
+    return {
+      error: `${TEAM_MESSAGES} is not read inside a Claude Code session: it holds what was written to every team's sessions. vitrine team shows this one's team`,
     };
   }
   if (RAW_PAGES.test(sql)) {

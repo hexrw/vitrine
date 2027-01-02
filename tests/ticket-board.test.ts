@@ -21,7 +21,7 @@ import { linkWorkItemPullRequest, upsertPullRequest } from '../src/core/work.ts'
 import { computerMay, relayMay } from '../src/server/computer-may.ts';
 import { macOnlyRoute } from '../src/server/mac-only.ts';
 import { ownerOnlyRoutes } from '../src/server/owner-only.ts';
-import { NO_SESSION_ASKS_TRACKERS } from '../src/server/owner-table.ts';
+import { NO_SESSION_ASKS_TRACKERS, sessionRefusal } from '../src/server/owner-table.ts';
 import { ticketBoardRoutes } from '../src/server/ticket-board-routes.ts';
 import type {
   ComputerLevel,
@@ -808,6 +808,10 @@ describe('the routes', () => {
     const res = await at(...post('{}'));
     expect([res.status, await res.json()]).toEqual([403, { error: NO_SESSION_ASKS_TRACKERS }]);
     expect([asked.github, asked.jira]).toEqual([[], []]);
+    // New session's search asks the trackers too; the project's own tickets are the store's.
+    const start = '/api/hosted-sessions/start/:project/tickets';
+    expect(sessionRefusal('GET', `${start}/search`)).toBe(NO_SESSION_ASKS_TRACKERS);
+    expect(sessionRefusal('GET', start)).toBeNull();
   });
 
   test('a paired device and a linked computer may do neither', () => {

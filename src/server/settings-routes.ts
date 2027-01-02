@@ -45,7 +45,8 @@ export interface SettingsRouteOptions {
  * Why a change is refused, or null: its own pages or no browser (Host is the gate's,
  * src/server/gate.ts), and this machine, a paired device (not on a Mac-only route: the gate
  * refused it before this) or, from outside, the board access token. The Inbox's raise route takes
- * the same check, and so do the data and the backup (app.ts).
+ * the same check, and so do the reads of the data and the backup (app.ts), of a session's review
+ * comments (review-routes.ts) and of its memory (long-routes.ts).
  */
 export function writeRefused(
   c: Context,

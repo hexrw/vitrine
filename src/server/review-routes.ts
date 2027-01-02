@@ -2,7 +2,8 @@
 // "comments on changes"). The comments are on the board's app; sending types into the session, so it
 // is on the terminal bridge, with its token. Who may call them: the owner and a paired device. A
 // Claude Code session and a linked computer are refused by the gate (owner-table.ts,
-// computer-may.ts), the reading of comments included.
+// computer-may.ts), the reading of comments included; from outside they are read with the board
+// access token, since what is not sent yet is among them.
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { findHosted } from '../core/hosted.ts';
@@ -18,10 +19,12 @@ import {
   reviewNotSent,
   reviewSent,
 } from '../core/reviews.ts';
+import { secret } from '../core/secrets.ts';
 import { getSession } from '../core/store.ts';
 import { DaemonError } from '../daemon/client.ts';
 import type { ReviewCommentRequest, ReviewPlace, ReviewResponse } from '../shared/types.ts';
 import { promptSession } from './chat-routes.ts';
+import { writeRefused } from './settings-routes.ts';
 
 type Body = Record<string, unknown>;
 
@@ -94,7 +97,14 @@ function commentOf(body: Body): ReviewCommentRequest {
 export function reviewRoutes(
   app: Hono,
   db: Db,
-  { notify }: { notify: (sessionId: string) => void },
+  {
+    notify,
+    boardToken = () => secret('boardToken'),
+  }: {
+    notify: (sessionId: string) => void;
+    /** The board access token; the secrets' when not given. */
+    boardToken?: () => string | undefined;
+  },
 ): void {
   const answer = (c: Context, act?: (id: string) => Promise<void> | void) =>
     reviewAnswer(c, async (): Promise<ReviewResponse> => {
@@ -107,7 +117,10 @@ export function reviewRoutes(
       return readReview(db, session.id, { brief: !act && c.req.query('brief') === '1' });
     });
 
-  app.get('/api/sessions/:id/review', (c) => answer(c));
+  app.get('/api/sessions/:id/review', (c) => {
+    const no = writeRefused(c, boardToken, 'comments on a session’s changes are read');
+    return no ? c.json({ error: no }, 403) : answer(c);
+  });
   app.post('/api/sessions/:id/review/comments', (c) =>
     answer(c, async (id) => addComment(db, id, commentOf(await bodyOf(c)))),
   );

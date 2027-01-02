@@ -8806,7 +8806,7 @@ export interface MasterCard {
     /**
      * start, for a ticket with no prompt: the first message the server makes from the setting
      * `ticketStartPrompt` and the ticket (src/core/ticket-start.ts), shown in place of `prompt`;
-     * a press makes it again as it starts. Absent from older servers.
+     * a press sends these words, whatever the ticket is called by then. Absent from older servers.
      */
     ticketPrompt?: string | null;
     /** What it will run in, asked for by name; absent: the setting startBacking decides. */
@@ -12418,6 +12418,11 @@ export interface SystemNotice {
   /** Where a click goes, a path of this server. */
   to: string;
   actions: NoticeAction[];
+  /**
+   * The name of the request and of the words it shows, on one with buttons: a press says it, and
+   * answers nothing when something else is asked by then.
+   */
+  shows?: string;
   at: number;
 }
 
@@ -13898,8 +13903,9 @@ export interface WorktreeRemoved {
 }
 
 /**
- * GET /api/worktrees (?project=ID; ?merged=ask asks the forge which pull requests are merged): the
- * worktrees of each project that has any beside its main checkout.
+ * GET /api/worktrees (?project=ID): the worktrees of each project that has any beside its main
+ * checkout. POST /api/worktrees/merged (WorktreesMergedRequest; the owner's) answers the same once
+ * the forge was asked which pull requests are merged.
  */
 export interface WorktreesResponse {
   checkouts: WorktreeCheckout[];
@@ -13907,6 +13913,11 @@ export interface WorktreesResponse {
   /** With a project: its command for a new worktree, null when none is set. */
   setup?: string | null;
   now: number;
+}
+
+export interface WorktreesMergedRequest {
+  /** Null, or absent: every project's. */
+  project?: string | null;
 }
 
 /** GET /api/worktrees/size?project=ID&path=PATH: what a worktree takes, counted when asked. */

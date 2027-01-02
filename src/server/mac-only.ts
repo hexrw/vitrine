@@ -192,7 +192,7 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['all', '/api/improve/*'],
   ['all', '/api/routines'],
   ['all', '/api/routines/*'],
-  // Teams: their page, making one, who is in it. Nothing of it does anything to a session.
+  // Teams: their page, making one, who is in it; a message or a pause there is a prompt or a stop.
   ['GET', '/api/teams/:id'],
   ['writes', '/api/teams'],
   ['writes', '/api/teams/*'],
@@ -244,6 +244,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/worktrees'],
   ['GET', '/api/worktrees/size'],
   ['GET', '/api/worktrees/overlaps'],
+  // The same list once GitHub was asked which branches were merged: it changes nothing here.
+  ['POST', '/api/worktrees/merged'],
   // Where each session stands on the map: their ids, and who started whom.
   ['GET', '/api/map'],
   // Putting them elsewhere there, which moves nothing but the picture.

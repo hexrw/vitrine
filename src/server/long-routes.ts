@@ -2,7 +2,7 @@
 // with its proposals, the lessons and the export. All of it is the owner's (src/server/owner-table.ts):
 // a session has `vitrine charter` and `vitrine lesson`, which only propose and only write its own
 // notes. A paired device may do all of it but turn the mode on, which is decided at the computer that
-// runs the session.
+// runs the session. From outside it is read with the board access token.
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import { getHosted, hostedIdsOf } from '../core/hosted.ts';
@@ -38,6 +38,7 @@ import { scoreOf } from '../core/long/score.ts';
 import { shareLesson, unshareLesson } from '../core/long/share.ts';
 import { undoLast } from '../core/long/undo.ts';
 import { getRoutine, ROUTINE_ID } from '../core/routines.ts';
+import { secret } from '../core/secrets.ts';
 import { getSession } from '../core/store.ts';
 import { guardInstalled, installGuard } from '../hooks/guard-install.ts';
 import { CHARTER_PARTS } from '../shared/long.ts';
@@ -53,6 +54,7 @@ import type {
 import { callerOf } from './gate.ts';
 import { refreshGuard } from './long/keeper.ts';
 import { sessionSpendUsd } from './scheduler.ts';
+import { writeRefused } from './settings-routes.ts';
 
 const AT = '/api/sessions/:id/long';
 
@@ -107,7 +109,13 @@ export function longRoutes(
   {
     notify,
     spend = (sessionId) => sessionSpendUsd(db, sessionId),
-  }: { notify: (sessions?: string[]) => void; spend?: (sessionId: string) => number },
+    boardToken = () => secret('boardToken'),
+  }: {
+    notify: (sessions?: string[]) => void;
+    spend?: (sessionId: string) => number;
+    /** The board access token; the secrets' when not given. */
+    boardToken?: () => string | undefined;
+  },
 ): void {
   /**
    * A Claude session's id, a hosted record's before Claude has started in it, or a routine's, whose
@@ -169,6 +177,12 @@ export function longRoutes(
         throw error;
       }
     };
+  /** A read: the owner's words to the session and its handoffs, for no caller from outside. */
+  const reading = (work: (c: Context) => Response) =>
+    saying((c) => {
+      const no = writeRefused(c, boardToken, 'a session’s memory is read');
+      return no ? c.json({ error: no }, 403) : work(c);
+    });
   const changed = (c: Context, who: Whose) => {
     notify(who.sessionId ? [who.sessionId] : undefined);
     return answer(c, who);
@@ -177,7 +191,7 @@ export function longRoutes(
 
   app.get(
     AT,
-    saying((c) => answer(c, whose(id(c)))),
+    reading((c) => answer(c, whose(id(c)))),
   );
 
   app.post(
@@ -319,7 +333,7 @@ export function longRoutes(
 
   app.get(
     `${AT}/lessons/:lesson`,
-    saying((c) => {
+    reading((c) => {
       const row = findLesson(db, known(whose(id(c))).id, c.req.param('lesson') ?? '');
       return c.json({ versions: versionsOf(db, row.id) } satisfies LongLessonVersionsResponse);
     }),
@@ -376,7 +390,7 @@ export function longRoutes(
 
   app.get(
     `${AT}/score`,
-    saying((c) => {
+    reading((c) => {
       const memory = memoryFor(sessionOf(id(c)));
       const score = memory ? scoreOf(db, memory) : null;
       return c.json({ score } satisfies LongScoreResponse);
@@ -385,7 +399,7 @@ export function longRoutes(
 
   app.get(
     `${AT}/export`,
-    saying((c) => {
+    reading((c) => {
       const who = whose(id(c));
       const text = memoryMarkdown(db, known(who), { title: who.title });
       const name = `${
