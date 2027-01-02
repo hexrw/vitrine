@@ -1,7 +1,8 @@
 // Which of the store's work items are a board's tickets, and which tickets were removed for good
 // (docs/tickets-board.md). Mostly the same `ref`. An issue of a repository may be there under two
 // more: as its project's own key (WEB-142 is issue #142, issue-keys.ts), and with the repository's
-// name in other capitals; those are matched by the repository and the number.
+// name in other capitals; those are matched by the repository and the number. A Jira key is one
+// site's: PRJ-12 of another site with a project PRJ is another ticket.
 import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { TicketSourceName } from '../../shared/types.ts';
 import type { Db } from '../db.ts';
@@ -19,11 +20,14 @@ function issueOf(ref: string): { host: string; scope: string; number: number } |
 const issueId = (host: string, scope: string, n: number) =>
   `${host.toLowerCase()}/${scope.toLowerCase()}#${n}`;
 
+const siteOf = (url: string | null): string | null =>
+  URL.parse(url ?? '')?.host.toLowerCase() ?? null;
+
 /** The work items of these tickets, by the ticket's ref. */
 export function matchWorkItems(
   db: Db,
   source: TicketSourceName,
-  tickets: readonly { ref: string }[],
+  tickets: readonly { ref: string; url: string | null }[],
 ): Map<string, WorkItemRow[]> {
   const out = new Map<string, WorkItemRow[]>();
   if (tickets.length === 0) return out;
@@ -45,7 +49,12 @@ export function matchWorkItems(
         ),
       )
       .all();
-    for (const row of rows) add(row.ref, row);
+    const sites = new Map(tickets.map((x) => [x.ref, siteOf(x.url)]));
+    for (const row of rows) {
+      const site = sites.get(row.ref);
+      // One named by its key alone has no site yet.
+      if (!site || row.host === null || row.host.toLowerCase() === site) add(row.ref, row);
+    }
     return out;
   }
   const byIssue = new Map<string, string>();
