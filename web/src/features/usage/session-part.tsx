@@ -19,12 +19,14 @@ import {
   measure,
   money,
   percentOf,
+  priced,
   reasonWords,
   tokensShort,
 } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
 import { inksOf } from './colours';
 import { Key, ShareBar } from './share-bar';
+import { UnpricedNote } from './unpriced-note';
 
 const SHOWN_AGENTS = 8;
 
@@ -175,7 +177,9 @@ export function SessionPart({
             <span className="font-semibold text-2xl tabular-nums leading-8">
               {figure(data.total, cost)}
             </span>
-            {cost && <span className="text-muted-foreground">{USAGE.listPrice}</span>}
+            {cost && priced(data.total) && (
+              <span className="text-muted-foreground">{USAGE.listPrice}</span>
+            )}
             <span className="fact">{USAGE.tokens(tokensShort(allTokens(data.total)))}</span>
             <span className="fact">{duration(data.total.workMs)}</span>
             {data.agents.length > 0 && (
@@ -183,6 +187,7 @@ export function SessionPart({
             )}
             <HeavyMark heavy={data.heavy} />
           </p>
+          <UnpricedNote byModel={data.byModel} cost={cost} />
           {cost && data.usual && data.usual.cost > 0 && (
             <UsualBar own={data.total.cost} usual={data.usual.cost} />
           )}

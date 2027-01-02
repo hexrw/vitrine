@@ -12,7 +12,14 @@ import { forgetCutoff, pruneHistory } from '../src/core/history.ts';
 import { encodeCwd, indexSession } from '../src/core/indexer.ts';
 import * as t from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
-import { dayCosts, readSessionSpend, tokensOf, usageHistory } from '../src/core/spend.ts';
+import {
+  addRow,
+  dayCosts,
+  noSpendTotals,
+  readSessionSpend,
+  tokensOf,
+  usageHistory,
+} from '../src/core/spend.ts';
 import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../src/shared/types.ts';
@@ -390,6 +397,32 @@ describe('what the API answers', () => {
     ]) {
       expect((await app.request(`/api/usage/history?${bad}`)).status).toBe(400);
     }
+  });
+});
+
+describe('what a row costs', () => {
+  const row = (model: string) => {
+    const total = noSpendTotals();
+    const none = { cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, cacheRewrite: 0, webSearch: 0 };
+    addRow(total, {
+      model,
+      rate: '',
+      replies: 1,
+      input: 1000,
+      output: 2000,
+      toolCalls: 0,
+      workMs: 0,
+      ...none,
+    });
+    return total;
+  };
+
+  test('a model with a price costs something; one without is unpriced, never free', () => {
+    // 1,000 in and 2,000 out: 0.004 + 0.04 and 0.002 + 0.02.
+    expect(row('claude-opus-5-6')).toMatchObject({ unpriced: 0 });
+    expect(row('claude-opus-5-6').cost).toBeCloseTo(0.044, 9);
+    expect(row('claude-sonnet-5-6').cost).toBeCloseTo(0.022, 9);
+    expect(row('claude-opus-9')).toMatchObject({ cost: 0, unpriced: 3000, output: 2000 });
   });
 });
 

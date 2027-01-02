@@ -91,7 +91,13 @@ export const USAGE = {
     'No session kept for these days: per-session usage goes after the retention set in Settings.',
   keptFrom: (day: string) =>
     `Sessions and subagents are kept from ${day}; earlier days are totals only.`,
-  unpriced: (n: string) => `${n} tokens of models without a list price are counted, not priced.`,
+  /** In place of a cost, where no model it is of has a price. */
+  noPrice: 'no price known',
+  /** Under a cost that leaves some models out (features/usage/unpriced-note.tsx). */
+  noPriceFor: (models: readonly string[]) =>
+    models.length === 1
+      ? `No price known for ${models[0]}: its cost is not counted.`
+      : `No price known for ${models.slice(0, -1).join(', ')} and ${models.at(-1)}: their cost is not counted.`,
   // One session's part of the page (?session=).
   sessionPart: 'This session',
   sessionBack: 'All sessions',

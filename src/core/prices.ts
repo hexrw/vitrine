@@ -22,7 +22,7 @@
 
 export const PRICES_SOURCE = 'https://platform.claude.com/docs/en/about-claude/pricing';
 /** When the table below was last checked against PRICES_SOURCE. */
-export const PRICES_CHECKED = '2026-12-11';
+export const PRICES_CHECKED = '2027-01-02';
 
 export const CACHE_WRITE_5M = 1.25;
 export const CACHE_WRITE_1H = 2;
@@ -52,6 +52,8 @@ const PRICES: Record<string, ModelPrice> = {
   'claude-mythos-5-1': { name: 'Mythos 5.1', input: 10, output: 50, cacheRead: 0.025 },
   'claude-fable-5':    { name: 'Fable 5',    input: 10, output: 50, cacheRead: 0.1 },
   'claude-mythos-5':   { name: 'Mythos 5',   input: 10, output: 50, cacheRead: 0.1 },
+  // Opus 5.6 and Sonnet 5.6: PRICES_SOURCE, read on 2027-01-02.
+  'claude-opus-5-6':   { name: 'Opus 5.6',   input: 4,  output: 20, cacheRead: 0.05, fast: { input: 8, output: 40 } },
   'claude-opus-5-5':   { name: 'Opus 5.5',   input: 4,  output: 20, cacheRead: 0.05, fast: { input: 8, output: 40 } },
   'claude-opus-5':     { name: 'Opus 5',     input: 5,  output: 25, cacheRead: 0.1, fast: { input: 10, output: 50 } },
   'claude-opus-4-8':   { name: 'Opus 4.8',   input: 5,  output: 25, cacheRead: 0.1 },
@@ -60,6 +62,7 @@ const PRICES: Record<string, ModelPrice> = {
   'claude-opus-4-5':   { name: 'Opus 4.5',   input: 5,  output: 25, cacheRead: 0.1 },
   'claude-opus-4-1':   { name: 'Opus 4.1',   input: 15, output: 75, cacheRead: 0.1 },
   'claude-opus-4':     { name: 'Opus 4',     input: 15, output: 75, cacheRead: 0.1 },
+  'claude-sonnet-5-6': { name: 'Sonnet 5.6', input: 2,  output: 10, cacheRead: 0.05 },
   'claude-sonnet-5-5': { name: 'Sonnet 5.5', input: 2,  output: 10, cacheRead: 0.05 },
   'claude-sonnet-5':   { name: 'Sonnet 5',   input: 2,  output: 10, cacheRead: 0.1 },
   'claude-sonnet-4-6': { name: 'Sonnet 4.6', input: 3,  output: 15, cacheRead: 0.1 },

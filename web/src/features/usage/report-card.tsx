@@ -19,6 +19,7 @@ import { Chips } from '../session/insights/parts';
 import { inksOf } from './colours';
 import { Key, ShareBar, WholeBar } from './share-bar';
 import type { SpendSeries } from './spend-chart';
+import { NothingDrawn } from './unpriced-note';
 
 const SpendChart = lazy(loadSpendChart);
 
@@ -289,7 +290,7 @@ export function ReportCard({
         )}
       </div>
       {shown.length === 0 ? (
-        <p className="py-6 text-center text-muted-foreground text-sm">{USAGE.nothing}</p>
+        <NothingDrawn data={data} cost={cost} className="py-6 text-center" />
       ) : (
         <div
           className={cn(

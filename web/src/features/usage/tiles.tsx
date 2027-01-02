@@ -21,7 +21,7 @@ import {
   type Bar,
   type Change,
   changeOf,
-  money,
+  costWords,
   percentOf,
   tokensShort,
 } from '@/lib/usage-history';
@@ -193,7 +193,7 @@ export function Tiles({
     change: changeOf(allTokens(data.total), allTokens(before.total)),
   };
   const lead = cost
-    ? { figure: money(data.total.cost), change: changeOf(data.total.cost, before.total.cost) }
+    ? { figure: costWords(data.total), change: changeOf(data.total.cost, before.total.cost) }
     : tokens;
   const of: Measure = cost ? 'cost' : 'tokens';
   const spark = sparkOf(bars, of);

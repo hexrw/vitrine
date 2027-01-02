@@ -55,7 +55,7 @@ import {
 } from '@/lib/overview';
 import { criteriaMet } from '@/lib/rows';
 import { duration, sessionStart } from '@/lib/timeline';
-import { money } from '@/lib/usage-history';
+import { costWords } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
 import { stateLine, verifiedView } from '@/lib/verified';
 import { pullRequestChips, type StatusChip, workItemChips, worstChip } from '@/lib/work-status';
@@ -533,7 +533,7 @@ export function Overview({
   const workMs = spend?.total.workMs ?? activity?.facts?.workMs ?? 0;
   const cost =
     spend || workMs > 0
-      ? ANSWER.cost(spend && showCost ? money(spend.total.cost) : null, duration(workMs))
+      ? ANSWER.cost(spend && showCost ? costWords(spend.total) : null, duration(workMs))
       : null;
   const archiveAfterDays = useQuery(settingsQuery).data?.settings.sessionArchiveAfterDays ?? 30;
   // Archived: a quiet line with Bring back. Opening the page leaves it archived.

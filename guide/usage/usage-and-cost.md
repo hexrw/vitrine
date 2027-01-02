@@ -10,7 +10,7 @@ The **Usage** page (an icon in the sidebar, or under **More pages** when it has 
 
 ## What it shows
 
-- The large figure: **Cost at list price** for today, 7 or 30 days, or a **Custom** range you pick, against the period before, with the models it ran on as one coloured bar. Beside it **Tokens**, **Sessions** and **Working time**, each with its days as small columns.
+- The large figure: **Cost at list price** for today, 7 or 30 days, or a **Custom** range you pick, against the period before, with the models it ran on as one coloured bar. A model whose price Vitrine does not know is named under it: its tokens are counted, its cost is not. Beside it **Tokens**, **Sessions** and **Working time**, each with its days as small columns.
 - **Plan limits**: how the subscription in use stands, its 5-hour window and its week. Press it for [every subscription](plan-limits.md).
 - The chart: what each day went to (each week, for a long range), **split by** project, model or kind of subagent. The list beside it is its key: press a name to draw only that one, several to compare them, **Show all** to go back. The dashed line is an average day. The arrow beside a project opens it.
 - **Most expensive sessions** and **Most expensive subagents**; click one for **This session**: its own conversation, its subagents, its models and **Why it costs this**.

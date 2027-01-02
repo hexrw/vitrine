@@ -53,6 +53,7 @@ import { SessionPart } from './session-part';
 import { Key, ShareBar, WholeBar } from './share-bar';
 import { Tiles, TilesLoading } from './tiles';
 import { TimeSection } from './time-section';
+import { NothingDrawn, UnpricedNote } from './unpriced-note';
 
 /** What says that a list has nothing in it, where its group would be. */
 const NOTHING = 'card px-3 py-2.5 text-muted-foreground text-sm';
@@ -119,7 +120,7 @@ function Drivers({ data }: { data: UsageHistoryResponse }) {
         {USAGE.driversTitle}
       </h2>
       {drivers.length === 0 ? (
-        <p className="mt-2 text-muted-foreground text-sm">{USAGE.nothing}</p>
+        <NothingDrawn data={data} cost className="mt-2" />
       ) : (
         <>
           <WholeBar
@@ -449,6 +450,7 @@ export function UsagePage() {
         </div>
 
         {answered && <Tiles data={data} bars={bars} cost={cost} days={range.days} />}
+        {data && <UnpricedNote byModel={data.byModel} cost={cost} className="px-3" />}
         {!data && !error && <TilesLoading cost={cost} />}
 
         {/* How much of the plan is left: whether the spend could be read or not. */}
@@ -523,9 +525,6 @@ export function UsagePage() {
             <div className="grid max-w-3xl gap-1 text-pretty px-3 text-muted-foreground text-xs">
               {cost ? <p>{USAGE.listPriceNote(data.prices.checked)}</p> : <p>{USAGE.tokensOnly}</p>}
               {range.from < data.sessionsFrom && <p>{USAGE.keptFrom(data.sessionsFrom)}</p>}
-              {data.total.unpriced > 0 && cost && (
-                <p>{USAGE.unpriced(tokensShort(data.total.unpriced))}</p>
-              )}
             </div>
           </>
         )}
