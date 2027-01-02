@@ -14,6 +14,7 @@ import {
 import { parseMasterEarlierSearch } from './route-search';
 
 const DAY = 86_400_000;
+const HOUR = DAY / 24;
 const NOW = new Date(2027, 0, 2, 12).getTime();
 const one = (over: Partial<MasterEarlier> = {}): MasterEarlier => ({
   id: 'c1',
@@ -28,11 +29,15 @@ const one = (over: Partial<MasterEarlier> = {}): MasterEarlier => ({
 describe('when it is deleted', () => {
   test('whole days, a day begun counting as one; due is today', () => {
     expect(daysLeft(NOW + 7 * DAY, NOW)).toBe(7);
-    expect(daysLeft(NOW + 2 * DAY + 1, NOW)).toBe(3);
-    expect(daysLeft(NOW + 1, NOW)).toBe(1);
+    expect(daysLeft(NOW + 2 * DAY + HOUR, NOW)).toBe(3);
+    expect(daysLeft(NOW + HOUR, NOW)).toBe(1);
     expect(daysLeft(NOW, NOW)).toBe(0);
     // Due, and the next sweep has not come by yet.
     expect(daysLeft(NOW - DAY, NOW)).toBe(0);
+  });
+
+  test('left a moment ago it has its seven days, also where the page’s clock is behind', () => {
+    expect(daysLeft(NOW + 7 * DAY + 59_000, NOW)).toBe(7);
   });
 
   test('in words', () => {

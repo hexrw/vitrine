@@ -5,10 +5,12 @@ import { EARLIER_TEXT } from './glossary-master';
 import type { MenuEntry } from './row-menu';
 
 const DAY = 86_400_000;
+/** The page's clock ticks seldom, and a phone's own may be a little off the server's. */
+const BEHIND = 5 * 60_000;
 
 /** Whole days until it is deleted, a day begun counting as one; 0 once it is due. */
 export const daysLeft = (deleteAt: number, now: number): number =>
-  Math.max(0, Math.ceil((deleteAt - now) / DAY));
+  Math.max(0, Math.ceil((deleteAt - now - BEHIND) / DAY));
 
 /** "Deleted in 3 days". */
 export const deletedIn = (deleteAt: number, now: number): string =>
