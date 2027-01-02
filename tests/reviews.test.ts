@@ -20,6 +20,7 @@ import { sessionFiles } from '../src/core/removal.ts';
 import {
   CUT_OFF,
   claimReview,
+  diffSince,
   reviewNotSent,
   reviewSent,
   settleReviews,
@@ -35,6 +36,7 @@ import type {
   ReviewCommentRequest,
   ReviewResponse,
 } from '../src/shared/types.ts';
+import { LOOPBACK } from './device-request.ts';
 import { child } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(realpathSync(tmpdir()), 'vitrine-reviews-'));
@@ -82,11 +84,12 @@ let db: Db;
 let app: ReturnType<typeof createApp>;
 
 const call = async <T>(method: string, path: string, body?: unknown, status = 200): Promise<T> => {
-  const r = await app.request(path, {
+  const init = {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  };
+  const r = await app.request(path, init, LOOPBACK);
   const json = (await r.json()) as T;
   expect({ status: r.status, json }).toEqual({ status, json: expect.anything() });
   return json;
@@ -283,6 +286,16 @@ describe('a session on a branch', () => {
     expect(await standing(REPO)).toBe(before);
   });
 
+  test('asked twice at once, the files are looked at once; asked later, again', async () => {
+    const id = (await review()).last?.id ?? '';
+    const [one, two] = await Promise.all([diffSince(db, BRANCH, id), diffSince(db, BRANCH, id)]);
+    expect(one.files.length).toBeGreaterThan(0);
+    expect(two).toBe(one);
+    expect(await diffSince(db, BRANCH, id)).not.toBe(one);
+    const said = await Promise.all([review(), review()]);
+    expect(said[1].last).toEqual(said[0].last);
+  });
+
   test('a second round is written on what changed since the first', async () => {
     const id = (await review()).last?.id ?? '';
     const r = await say({
@@ -476,5 +489,13 @@ describe('who is refused', () => {
 
   test.each(routes)('a linked computer, at every level: %s %s', (method, path) => {
     expect(relayReach(method, path)).toBe('never');
+  });
+
+  test('a caller from outside without the board access token: what is not sent is not shown', async () => {
+    const path = `/api/sessions/${BRANCH}/review`;
+    const headers = { 'X-Forwarded-For': '192.0.2.7' };
+    const away = await app.request(path, { headers }, LOOPBACK);
+    expect([away.status, await away.json()]).toEqual([403, { error: expect.any(String) }]);
+    expect((await app.request(path, {}, LOOPBACK)).status).toBe(200);
   });
 });

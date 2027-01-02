@@ -10,7 +10,7 @@ import type {
   WorktreeUndoResponse,
 } from '../shared/types.ts';
 import { type Db, newId } from './db.ts';
-import { gitAct, gitEnv } from './git.ts';
+import { gitAct, gitEnv, gitRead, gitTreeEnv } from './git.ts';
 import { HostedError } from './hosted.ts';
 import { runCommand } from './run.ts';
 import { type GitAnswer, treesOnDisk } from './worktree-git.ts';
@@ -24,13 +24,24 @@ const REMOVE_MS = 30 * 60_000;
 const ADD_MS = 5 * 60_000;
 
 export interface RemoveDeps extends WorktreeDeps {
-  /** Runs one git command that changes the repository. */
-  act(cwd: string, args: readonly string[], timeoutMs: number): Promise<GitAnswer>;
+  /**
+   * Runs one git command that changes the repository. `without`: the folder whose hooks and filters
+   * do not run with it, as in the reading before; absent, the repository's own do.
+   */
+  act(
+    cwd: string,
+    args: readonly string[],
+    timeoutMs: number,
+    without?: string,
+  ): Promise<GitAnswer>;
   sizes: WorktreeSizes;
 }
 
-export const actWithGit: RemoveDeps['act'] = async (cwd, args, timeoutMs) => {
-  const ran = await runCommand(gitAct(args), { cwd, env: gitEnv(), timeoutMs });
+export const actWithGit: RemoveDeps['act'] = async (cwd, args, timeoutMs, without) => {
+  const env = without === undefined ? gitEnv() : await gitTreeEnv(without);
+  if (!env) return { code: null, out: '', err: 'its settings cannot be read' };
+  const argv = without === undefined ? gitAct(args) : gitRead(args);
+  const ran = await runCommand(argv, { cwd, env, timeoutMs });
   return { code: ran.code, out: ran.out, err: ran.failed ?? ran.err };
 };
 
@@ -95,6 +106,7 @@ export const removeWorktree = (
       checkout,
       ['worktree', 'remove', ...force, '--', tree.path],
       REMOVE_MS,
+      tree.path,
     );
     if (gone.code !== 0) {
       throw new HostedError(`git did not remove it: ${lastLine(gone.err)}`, 409);
@@ -106,7 +118,7 @@ export const removeWorktree = (
       // Only while it is on the commit that was found merged; git refuses one checked out elsewhere.
       const now = await deps.git(checkout, ['rev-parse', '--verify', `refs/heads/${branch}`]);
       if (now.code === 0 && now.out.trim() === head) {
-        const deleted = await deps.act(checkout, ['branch', '-D', '--', branch], ADD_MS);
+        const deleted = await deps.act(checkout, ['branch', '-D', '--', branch], ADD_MS, checkout);
         branchDeleted = deleted.code === 0;
       }
     }

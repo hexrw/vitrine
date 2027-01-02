@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   utimesSync,
@@ -14,9 +15,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Db } from '../src/core/db.ts';
 import { git } from '../src/core/diff.ts';
 import { configEntries, filtersOff, gitRead, gitTreeEnv, hooksOff } from '../src/core/git.ts';
 import { uncommitted } from '../src/core/lifecycle.ts';
+import { provenBy } from '../src/core/long/proof.ts';
 import { gitTracked } from '../src/server/improve/apply.ts';
 import { child } from './run-cli.ts';
 
@@ -105,6 +108,60 @@ describe('a repository whose configuration names a program', () => {
     touched('a.txt');
     await child(gitRead(['status']), { cwd: REPO, env: { ...process.env } });
     expect(ran()).toBe(false);
+  });
+
+  // git starts such a hook from 2.54 on; what it is told is looked at with any.
+  test('nor one the configuration names, by each command that writes an index', async () => {
+    await plain('config', 'hook.x.command', PROGRAM);
+    await plain('config', 'hook.x.event', 'post-index-change');
+    // Stands before the real git and notes the first setting each command is given.
+    const bin = join(ROOT, 'bin');
+    const log = join(ROOT, 'told');
+    mkdirSync(bin);
+    writeFileSync(log, '');
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/sh\necho "$* $GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0" >> '${log}'\nexec '${Bun.which('git')}' "$@"\n`,
+      { mode: 0o755 },
+    );
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    writeFileSync(join(REPO, 'a.txt'), 'one\ntwo\n');
+    try {
+      const env = { GIT_INDEX_FILE: join(ROOT, 'index') };
+      for (const args of [
+        ['read-tree', 'HEAD'],
+        ['update-index', '--add', 'a.txt'],
+        ['write-tree', '--missing-ok'],
+      ]) {
+        expect([args[0], (await git(REPO, args, { env })).code]).toEqual([args[0], 0]);
+        const last = readFileSync(log, 'utf8').trim().split('\n').at(-1);
+        expect(last).toEndWith(`${args.join(' ')} hook.x.enabled=false`);
+      }
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(ran()).toBe(false);
+  });
+
+  test('a commit given as proof is looked for here alone, never at a remote', async () => {
+    // One that ends at once: git would wait for an answer of one that reads.
+    const remote = join(ROOT, 'remote.sh');
+    writeFileSync(remote, `#!/bin/sh\ntouch '${MARK}'\n`, { mode: 0o755 });
+    await plain('config', 'remote.origin.url', join(ROOT, 'none'));
+    await plain('config', 'remote.origin.promisor', 'true');
+    await plain('config', 'remote.origin.uploadpack', remote);
+    const missing = 'a'.repeat(40);
+    await plain('rev-parse', '--verify', '--quiet', `${missing}^{commit}`);
+    expect(ran()).toBe(true);
+    // Not asked about a commit.
+    const db = {} as Db;
+    expect(await provenBy(db, 's1', missing, REPO)).toEqual({
+      wrong: `no commit ${missing} in ${REPO}`,
+    });
+    expect(ran()).toBe(false);
+    const head = (await plain('rev-parse', 'HEAD')).out.trim();
+    expect(await provenBy(db, 's1', head, REPO)).toEqual({ proof: head.slice(0, 12) });
   });
 });
 
