@@ -1985,11 +1985,11 @@ export function TerminalsPage({
               </DropdownMenu>
             )}
           </div>
-          {/* At most half of the pane, scrolling inside: the chat under it stays usable. */}
+          {/* A part of the pane at most, scrolling inside: the chat under it stays usable. */}
           <BlockerStrip
             blocker={blocker}
             hostedId={current.id}
-            className="max-h-1/2 shrink-0 overflow-y-auto px-2 pt-2 pb-1"
+            className="max-h-3/5 shrink-0 overflow-y-auto px-2 pt-2 pb-1"
           />
           <NoticeStrip sessionId={current.claudeSessionId} className="mx-2 mt-2" />
           <HeavyNotice

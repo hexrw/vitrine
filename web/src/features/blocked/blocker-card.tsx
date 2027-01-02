@@ -142,6 +142,27 @@ export default function BlockerCard({
       </p>
       {hostedId !== null && (
         <form onSubmit={submit} className="grid min-w-0 gap-2">
+          {/* Before the field: on a phone the card scrolls, and this is in sight without it. */}
+          {yes && (
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+              <p id={ready} data-blocker-words="" className={LINE}>
+                <span className="font-semibold">{BLOCKER.sends(yes.label)}: </span>
+                {yes.words}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={cn('justify-self-start', TOUCH)}
+                data-blocker-say=""
+                aria-describedby={ready}
+                disabled={busy}
+                onClick={() => send(yes.words)}
+              >
+                {yes.label}
+              </Button>
+            </div>
+          )}
           <label htmlFor={field} className="sr-only">
             {BLOCKER.answerLabel}
           </label>
@@ -165,31 +186,8 @@ export default function BlockerCard({
               {BLOCKER.send}
             </Button>
             <Steps b={b} />
-            {!yes && rest}
+            {rest}
           </div>
-          {yes && (
-            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-              <p id={ready} data-blocker-words="" className={LINE}>
-                <span className="font-semibold">{BLOCKER.sends(yes.label)}: </span>
-                {yes.words}
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className={TOUCH}
-                  data-blocker-say=""
-                  aria-describedby={ready}
-                  disabled={busy}
-                  onClick={() => send(yes.words)}
-                >
-                  {yes.label}
-                </Button>
-                {rest}
-              </div>
-            </div>
-          )}
         </form>
       )}
       {hostedId === null && (

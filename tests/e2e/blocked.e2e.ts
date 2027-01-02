@@ -62,7 +62,12 @@ const record = (page: Page) =>
   ]);
 
 /** What the hook is told when auto mode's check refuses a call. */
-const refused = (command: string, id: string, sid: string = SESSIONS.cart.id) =>
+const refused = (
+  command: string,
+  id: string,
+  sid: string = SESSIONS.cart.id,
+  reason = '[Merge Without Review]',
+) =>
   JSON.stringify({
     session_id: sid,
     hook_event_name: 'PermissionDenied',
@@ -70,7 +75,7 @@ const refused = (command: string, id: string, sid: string = SESSIONS.cart.id) =>
     tool_name: 'Bash',
     tool_input: { command },
     tool_use_id: id,
-    reason: '[Merge Without Review]',
+    reason,
   });
 
 const band = (page: Page) => page.getByRole('region', { name: `Blocked: ${WHAT}` });
@@ -235,12 +240,16 @@ test('on a phone the band fits, and its field is reached without scrolling sidew
 
 test('Allow it sends the words above it, and is not there for a command that is cut', async ({
   page,
+  browser,
 }) => {
   await page.setViewportSize({ width: 393, height: 852 });
   const { head, cleanup } = await startThread(page, 'b10c6ed0', 'Ship the cart', []);
   const refuse = async (command: string, calls: string[]) => {
     for (const id of calls) {
-      const stdin = refused(command, id, head.claude);
+      // As long as the check's own sentences are.
+      const why =
+        '[Merge Without Review] Merging a pull request that nobody approved changes the shared branch.';
+      const stdin = refused(command, id, head.claude, why);
       await asSession(page, ['hook', 'permission-denied'], stdin, head.claude);
     }
   };
@@ -265,6 +274,17 @@ test('Allow it sends the words above it, and is not there for a command that is 
     const [above, below] = [await shown.boundingBox(), await allow.boundingBox()];
     expect(above && below && above.y + above.height <= below.y).toBe(true);
     expect(await shown.evaluate((p) => p.scrollWidth <= p.clientWidth)).toBe(true);
+    // Over the chat of a phone the button is in sight with its words, before anything is scrolled.
+    const phone = await browser.newContext({
+      hasTouch: true,
+      viewport: { width: 393, height: 852 },
+    });
+    const chat = await phone.newPage();
+    await chat.goto(`/sessions/${head.hosted}`);
+    const over = chat.getByRole('region', { name: 'Blocked: merging pull request 42' });
+    await expect(over.locator('[data-blocker-words]')).toBeInViewport({ ratio: 1 });
+    await expect(over.getByRole('button', { name: 'Allow it' })).toBeInViewport({ ratio: 1 });
+    await phone.close();
     const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/answer'));
     await allow.click();
     expect((await sent).postDataJSON()).toMatchObject({ text: words });
