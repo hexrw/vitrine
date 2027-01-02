@@ -16,7 +16,7 @@ To find one session on it, open its menu in the Sessions list and choose **Open 
 
 ## Look around and zoom
 
-- From far each session is a tile in its icon's colour. An orange diamond and an orange edge say that it waits for you.
+- From far each session is a tile in its icon's colour. An orange diamond and an orange edge say that it waits for you; a stop sign, that it is blocked ([A blocked session](blocked-sessions.md)).
 - Closer each is a card with its title and what it asks or does. From near you see what it is doing right now.
 - Move with two fingers or by dragging. Zoom with a pinch or the mouse wheel. **Fit** shows the whole map again.
 - Click a session to choose it, click it twice to go to it, and once more twice to open it. Back brings you to where you were.

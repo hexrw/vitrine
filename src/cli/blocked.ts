@@ -167,7 +167,7 @@ export const BLOCKED: CommandSpec[] = [
     ],
     examples: [
       'vitrine blocked "merging pull request 99" --why "the safety check refused it" --needs owner --step "say: you may merge pull request 99"',
-      'vitrine blocked "reading the error reports" --needs login --step "run `gh auth login` in a terminal"',
+      "vitrine blocked 'reading the error reports' --needs login --step 'run `gh auth login` in a terminal'",
       'vitrine blocked --clear 1a2b3c4d',
       'vitrine blocked --list',
     ],
@@ -182,7 +182,7 @@ export const BLOCKED: CommandSpec[] = [
       {
         name: 'step',
         type: 'string',
-        help: 'the exact step that lifts it: a word to say, a `command`, the name of a setting',
+        help: 'the exact step that lifts it: a word to say, the name of a setting, or a command in backticks, which the owner can copy (the whole in single quotes)',
       },
       { name: 'clear', type: 'string', metavar: 'ID', help: 'it is lifted: this blocker clears' },
       { name: 'list', type: 'boolean', help: 'what blocks, and what was refused' },

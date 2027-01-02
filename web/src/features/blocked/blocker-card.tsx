@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { useNow } from '@/hooks/use-now';
+import { enterMeans } from '@/lib/composing';
 import { ago, stamp } from '@/lib/format';
 import { BLOCKER } from '@/lib/glossary-blocked';
 import { cn } from '@/lib/utils';
@@ -105,8 +106,7 @@ export default function BlockerCard({
             className="min-h-9 max-w-[75ch] py-1.5 pointer-coarse:min-h-11"
             onChange={(event) => write(event.target.value)}
             onKeyDown={(event) => {
-              const go = event.key === 'Enter' && (event.metaKey || event.ctrlKey);
-              if (!go || event.nativeEvent.isComposing) return;
+              if (enterMeans(event.nativeEvent) !== 'send') return;
               event.preventDefault();
               send(text);
             }}

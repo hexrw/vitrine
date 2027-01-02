@@ -35,6 +35,7 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | `/skills/plugins/{-$plugin}` | Plugins: what the marketplaces Claude Code knows offer, one plugin open beside the list (see [skills.md](skills.md#plugins-and-marketplaces)) | `routes/plugins-route.tsx`, `features/skills/plugins-page.tsx` |
 | `/trash` | Trash | `features/trash/` |
 | `/guide` | The user guide: its pages by section, a search (`?q=`), one page (`?page=<id>&part=<heading>`) (see [guide.md](guide.md), "The page") | `routes/guide-route.tsx`, `features/guide/` |
+| `/blocked` | What was refused across sessions, by who refused and by session (`?by=`, `?session=`), with the blockers that stand on top ([blocked.md](blocked.md)) | `routes/blocked-route.tsx`, `features/blocked/` |
 | `/data` | The database browser | `features/database/` |
 | `/storage` | Disk use | `features/storage/` |
 
