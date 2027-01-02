@@ -142,6 +142,25 @@ interface Entry {
 const UUID_FORM = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const isUuid = (value: string): value is UUID => UUID_FORM.test(value);
 
+const READ_ALREADY = 'no such prompt is waiting: it was read, withdrawn or never sent';
+
+/**
+ * What Claude Code says of a prompt it was given: `queued` while it waits in its own queue, then
+ * `started`, `completed` or `cancelled`. The SDK hands the line on; its types (0.3.337) lack it.
+ */
+function lifecycleOf(message: unknown): { uuid: string; waits: boolean } | null {
+  const said = obj(message);
+  if (said?.type !== 'command_lifecycle' || typeof said.command_uuid !== 'string') return null;
+  return { uuid: said.command_uuid, waits: said.state === 'queued' };
+}
+
+/** The SDK's call that takes a prompt back from Claude Code's queue, which its types lack too. */
+function takeBackOf(query: Query | null): ((uuid: string) => Promise<boolean>) | null {
+  const call: unknown = query && Reflect.get(query, 'cancelAsyncMessage');
+  if (typeof call !== 'function') return null;
+  return async (uuid) => (await Reflect.apply(call, query, [uuid])) === true;
+}
+
 // ------------------------------------------------------------- the requests
 
 /**
@@ -460,6 +479,10 @@ export class SdkRuntime {
   #stderr = '';
 
   #queue: Entry[] = [];
+  /** Read by the SDK while a turn ran, and waiting in Claude Code's own queue since. */
+  #handed: Entry[] = [];
+  /** Claude Code says what becomes of each prompt, so what it was handed is known to wait. */
+  #saysLifecycle = false;
   #inputOver = false;
   #wakeInput: (() => void) | null = null;
 
@@ -515,7 +538,7 @@ export class SdkRuntime {
     return {
       turn: this.#turn,
       pending: this.#held.size,
-      queued: this.#queue.length,
+      queued: this.#handed.length + this.#queue.length,
       mode: this.#mode,
       model: this.#model,
       sessionId: this.#sessionId,
@@ -543,7 +566,8 @@ export class SdkRuntime {
     }
     const id = uuid ?? randomUUID();
     if (!isUuid(id)) return refused(`not a uuid: ${id}`);
-    if (this.#queue.some((entry) => entry.message.uuid === id)) return refused('queued already');
+    if (this.#waiting().some((entry) => entry.message.uuid === id))
+      return refused('queued already');
     const urgency = priority ?? (this.#turn ? 'next' : null);
     const entry: Entry = {
       message: {
@@ -563,9 +587,14 @@ export class SdkRuntime {
     return { ok: true, uuid: id };
   }
 
-  /** The prompts the SDK has not read; what the CLI holds after reading them is not here. */
+  /** What Claude has not taken up, the oldest first: in Claude Code's queue, then in this one. */
+  #waiting(): Entry[] {
+    return [...this.#handed, ...this.#queue];
+  }
+
+  /** The prompts Claude has not taken up yet. */
   queued(): QueuedPrompt[] {
-    return this.#queue.map(({ message, at }) => ({
+    return this.#waiting().map(({ message, at }) => ({
       uuid: message.uuid,
       priority: message.priority === 'now' || message.priority === 'next' ? message.priority : null,
       content: message.message.content,
@@ -573,19 +602,36 @@ export class SdkRuntime {
     }));
   }
 
-  /** Takes back a prompt that was not read yet. */
-  withdraw(uuid: string): Done {
+  /** Takes back a prompt Claude has not taken up yet; Claude Code is asked for one it holds. */
+  async withdraw(uuid: string): Promise<Done> {
     const at = this.#queue.findIndex((entry) => entry.message.uuid === uuid);
-    if (at < 0) return refused('no such prompt is waiting: it was read, withdrawn or never sent');
-    this.#queue.splice(at, 1);
-    this.#changed();
+    if (at >= 0) {
+      this.#queue.splice(at, 1);
+      this.#changed();
+      return { ok: true };
+    }
+    if (!this.#handed.some((entry) => entry.message.uuid === uuid)) return refused(READ_ALREADY);
+    const said = await this.#ask(async (query) => (await takeBackOf(query)?.(uuid)) ?? false);
+    if (!said.ok) return said;
+    if (!said.value) return refused(READ_ALREADY);
+    this.#takenUp(uuid);
     return { ok: true };
+  }
+
+  /** One that waited in Claude Code's queue no longer does. */
+  #takenUp(uuid: string): void {
+    const left = this.#handed.filter((entry) => entry.message.uuid !== uuid);
+    if (left.length === this.#handed.length) return;
+    this.#handed = left;
+    this.#changed();
   }
 
   async *#input(): AsyncGenerator<SDKUserMessage, void> {
     while (!this.#inputOver) {
       const entry = this.#queue.shift();
       if (entry) {
+        // Handed over in a turn it waits there until that turn takes it up, or the next one.
+        if (this.#turn && this.#saysLifecycle && takeBackOf(this.#query)) this.#handed.push(entry);
         this.#turn = true;
         this.#changed();
         yield entry.message;
@@ -676,7 +722,7 @@ export class SdkRuntime {
     if (method === 'interrupt') return this.interrupt();
     const call = controlCall(method, args);
     const changesFiles = method === 'rewindFiles' && !readsOnly(method, args);
-    if (changesFiles && (this.#turn || this.#queue.length > 0)) return refused(REWIND_WORKS);
+    if (changesFiles && (this.#turn || this.#waiting().length > 0)) return refused(REWIND_WORKS);
     return typeof call === 'string' ? refused(call) : this.#ask(call);
   }
 
@@ -771,6 +817,12 @@ export class SdkRuntime {
 
   /** What the state takes from a message. */
   #read(message: SDKMessage): void {
+    const prompt = lifecycleOf(message);
+    if (prompt) {
+      this.#saysLifecycle = true;
+      if (!prompt.waits) this.#takenUp(prompt.uuid);
+      return;
+    }
     switch (message.type) {
       case 'system':
         // One `init` comes with every turn: the settings in effect, not a start.
@@ -797,6 +849,7 @@ export class SdkRuntime {
       case 'result':
         // With prompts still in the CLI's queue the next turn follows at once.
         this.#turn = (message.queued_turn_count ?? 0) > 0;
+        if (!this.#turn) this.#handed = [];
         this.#error = turnError(message);
         return;
       default:

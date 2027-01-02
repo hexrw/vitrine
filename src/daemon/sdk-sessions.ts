@@ -917,9 +917,9 @@ export class SdkSessions {
     }
     if (method === 'sdkWithdraw') {
       const uuid = text('uuid');
-      return this.#answered(() => {
+      return this.#answered(async () => {
         const { entry, runtime } = this.#running(id);
-        const done = runtime.withdraw(uuid);
+        const done = await runtime.withdraw(uuid);
         if (done.ok) entry.sent.delete(uuid);
         return done;
       });
