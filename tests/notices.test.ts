@@ -274,7 +274,7 @@ describe('by which way', () => {
 });
 
 describe('the kinds', () => {
-  test('what is told today stays on; what only the Inbox had is off', () => {
+  test('what is told today stays on; of what the Inbox has only a blocker is on', () => {
     expect(NOTICES_ON).toEqual([
       'question',
       'permission',
@@ -283,7 +283,7 @@ describe('the kinds', () => {
       'again',
       'computer',
     ]);
-    expect(NOTICE_GROUPS.filter((g) => g.inbox).every((g) => !g.on)).toBe(true);
+    expect(NOTICE_GROUPS.filter((g) => g.inbox && g.on).map((g) => g.id)).toEqual(['blocked']);
     expect(noticeOn('waiting')).toBe(true);
     expect(noticeOn('waiting', [])).toBe(false);
     expect(noticeOn('limits')).toBe(false);
