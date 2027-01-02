@@ -137,7 +137,7 @@ function SortHeader({
   );
 }
 
-const NUM = 'px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap';
+const NUM = 'px-3 text-right tabular-nums whitespace-nowrap';
 
 /** `most`: the longest working time of the rows, which its small bar is measured by; none in the total. */
 function Cells({ row, most }: { row: UsageRow; most?: number }) {
