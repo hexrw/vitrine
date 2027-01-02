@@ -1847,6 +1847,54 @@ test('the end of a conversation stays in view while the message box grows; read 
   }
 });
 
+test.describe('on a phone', () => {
+  test.use({
+    viewport: { width: 393, height: 852 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  });
+
+  test('a text put into the message box at once: the end stays in view, and Speak takes a tap', async ({
+    page,
+  }) => {
+    const hosted = await hostedWith(page, 'Rye', (base) => commands(base, 'rye', 30, 4));
+    try {
+      await page.goto(`/sessions/${hosted.session.id}?pane=chat`);
+      const chat = page.locator('[data-chat-view]');
+      await expect(chat.locator('[data-chat-rows]')).toContainText('rye-0030', { timeout: 20_000 });
+      await chatAtRest(chat);
+      const view = chat.locator(':scope > div').first();
+      // The focus takes the bar away and the text makes the box taller, both in one moment.
+      await chat.locator('[data-chat-input]').fill('one\ntwo\nthree\nfour\nfive\nsix');
+      const below = () =>
+        view.evaluate(async (el) => {
+          for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+          return Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
+        });
+      expect(await below()).toBeLessThan(2);
+      await expect(page.locator('html')).toHaveAttribute('data-phone-bar', 'hidden');
+      // Nor does it go as the whole text is replaced by another of as many lines.
+      await page.waitForTimeout(500);
+      await chat.locator('[data-chat-input]').fill('six\nfive\nfour\nthree\ntwo\none');
+      await page.waitForTimeout(500);
+      expect(await below()).toBeLessThan(2);
+      await expect(chat.getByRole('button', { name: 'Jump to the end' })).toHaveCount(0);
+      // The button stands under the text, wholly drawn and pressed where it stands.
+      const met = await chat.getByRole('button', { name: /^Speak/ }).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [0.2, 0.5, 0.8].map((at) =>
+          el.contains(document.elementFromPoint(r.left + r.width * at, r.top + r.height * at)),
+        );
+      });
+      expect(met).toEqual([true, true, true]);
+    } finally {
+      await hosted.remove();
+    }
+  });
+});
+
 test('writing: the / menu and @ files, chosen by keys and by mouse, put the right text in the box', async ({
   page,
 }) => {
