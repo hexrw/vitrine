@@ -28,6 +28,10 @@ export interface Reading {
 
 /** Closer to the end than this is at the end. */
 const AT_END_PX = 48;
+/** What takes a click in a conversation. */
+const PRESSABLE = 'button, a[href], summary, [role="button"]';
+/** How long after the press ended its click may still come (a finger's is a task of its own). */
+const CLICK_MS = 80;
 
 // The page: the document, or on a phone the page's region (hooks/page-scroll.ts), which is a box.
 const areaOf = (box: HTMLElement | null, page: boolean): HTMLElement | null =>
@@ -37,6 +41,13 @@ const viewOf = (area: HTMLElement, page: boolean): { top: number; bottom: number
   page && area === document.scrollingElement
     ? { top: 0, bottom: window.innerHeight }
     : area.getBoundingClientRect();
+
+/** Where an element stands in the view now. */
+const placeOf = (row: Element, area: HTMLElement, page: boolean): Reading => ({
+  row,
+  top: row.getBoundingClientRect().top - viewOf(area, page).top,
+  scrollTop: area.scrollTop,
+});
 
 /**
  * The row being read: the first that starts inside the view, or the one cut by its top when that
@@ -62,9 +73,7 @@ function rowAtTop(area: HTMLElement, page: boolean, list: HTMLElement | null): R
         ? next
         : cut
       : cut;
-  return row
-    ? { row, top: row.getBoundingClientRect().top - view.top, scrollTop: area.scrollTop }
-    : null;
+  return row ? placeOf(row, area, page) : null;
 }
 
 export function useFollowEnd({
@@ -87,6 +96,9 @@ export function useFollowEnd({
   const reading = useRef<Reading | null>(null);
   // Where the view last put itself to show the end.
   const followed = useRef<number | null>(null);
+  // The button or link held down now. It stays under the pointer whatever comes below it: moved
+  // between the press and the release, the click would go to neither of the two places.
+  const pressed = useRef<Reading | null>(null);
   const [showJump, setShowJump] = useState(false);
   const jumpShown = useRef(false);
   const jumpable = (on: boolean) => {
@@ -99,6 +111,15 @@ export function useFollowEnd({
   const hold = () => {
     const at = area();
     if (!at) return;
+    const held = pressed.current;
+    if (held?.row.isConnected && Math.abs(at.scrollTop - held.scrollTop) < 1) {
+      const moved = held.row.getBoundingClientRect().top - viewOf(at, page).top - held.top;
+      if (Math.abs(moved) < 1) return;
+      at.scrollTop += moved;
+      pressed.current = { ...held, scrollTop: at.scrollTop };
+      if (atEnd.current) followed.current = at.scrollTop;
+      return;
+    }
     if (atEnd.current) {
       at.scrollTop = at.scrollHeight;
       followed.current = at.scrollTop;
@@ -149,9 +170,33 @@ export function useFollowEnd({
       : (box?.current ?? null);
     const scrolled = () => scrollRef.current();
     target?.addEventListener('scroll', scrolled, { passive: true });
+    let ending: number | undefined;
+    const press = (event: PointerEvent) => {
+      const on = event.target instanceof Element ? event.target.closest(PRESSABLE) : null;
+      const at = areaOf(box?.current ?? null, page);
+      if (!on || !at || !list.current?.contains(on)) return;
+      window.clearTimeout(ending);
+      pressed.current = placeOf(on, at, page);
+    };
+    // Its click, if it is one, comes after this and is handled first (onClickCapture).
+    const release = () => {
+      if (!pressed.current) return;
+      window.clearTimeout(ending);
+      ending = window.setTimeout(() => {
+        pressed.current = null;
+        holdRef.current();
+      }, CLICK_MS);
+    };
+    content?.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
     return () => {
       resized.disconnect();
       target?.removeEventListener('scroll', scrolled);
+      window.clearTimeout(ending);
+      content?.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
     };
   }, [page]);
 
@@ -160,11 +205,8 @@ export function useFollowEnd({
     const at = area();
     if (!at) return;
     atEnd.current = false;
-    reading.current = {
-      row,
-      top: row.getBoundingClientRect().top - viewOf(at, page).top,
-      scrollTop: at.scrollTop,
-    };
+    pressed.current = null;
+    reading.current = placeOf(row, at, page);
   };
 
   // A step opened or closed, or an output shown whole (anything that says it expands).

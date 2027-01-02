@@ -1396,6 +1396,49 @@ test('room: hiding the sidebar gives the chat the pane at 1440, by the bar, the 
   expect(problems).toEqual([]);
 });
 
+test('a row stays under the pointer while it is pressed, whatever comes below it', async ({
+  page,
+}) => {
+  const hosted = await hostedWith(page, 'Spelt', (base) => reading(base, 'spelt', 30));
+  try {
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const diff = chat.locator('[data-diff] .tok-keyword').first();
+    await expect(diff).toBeVisible({ timeout: 15_000 });
+    const scroller = chat.locator(':scope > div').first();
+    const fromEnd = () =>
+      scroller.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+    const row = chat.getByRole('button', { name: 'Show details: shop: get item' });
+    /** Presses the row and lets more come below it, as an answer being written does. */
+    const pressWhileMoreComes = async (px: number) => {
+      const at = await row.boundingBox();
+      if (!at) throw new Error('the row has no place');
+      await page.mouse.move(at.x + 40, at.y + at.height / 2);
+      await page.mouse.down();
+      await chat.evaluate(async (el, more) => {
+        const last = el.querySelector<HTMLElement>('[data-chat-rows] > li:last-child');
+        if (last) last.style.paddingBottom = `${more}px`;
+        for (let n = 0; n < 3; n++) await new Promise((done) => requestAnimationFrame(done));
+      }, px);
+      expect(Math.abs(((await row.boundingBox())?.y ?? 0) - at.y)).toBeLessThan(2);
+    };
+    await expect.poll(fromEnd).toBeLessThan(2);
+
+    // Let go elsewhere: nothing opens, and the end is followed again.
+    await pressWhileMoreComes(120);
+    await page.mouse.move(700, 300);
+    await page.mouse.up();
+    await expect.poll(fromEnd).toBeLessThan(2);
+    await expect(row).toHaveAttribute('aria-expanded', 'false');
+
+    await pressWhileMoreComes(240);
+    await page.mouse.up();
+    await expect(row).toHaveAttribute('aria-expanded', 'true');
+  } finally {
+    await hosted.remove();
+  }
+});
+
 test('reading: a call shows it opens, JSON laid out, a diff with Copy in the code colours, the way to the end at 390, an empty chat says where to write', async ({
   page,
   context,
