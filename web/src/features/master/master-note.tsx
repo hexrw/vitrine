@@ -3,6 +3,7 @@
 import type { MasterNote } from '@shared/types';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { useReadOnly } from '@/features/conversation/read-only';
 import { NOTE } from '@/lib/glossary-master';
 import { longNote, noteTitle } from '@/lib/master';
 import { cn } from '@/lib/utils';
@@ -87,6 +88,7 @@ export function NoteReply({
   onReply: () => void;
   className?: string;
 }) {
+  if (useReadOnly()) return null;
   return (
     <Button
       size="sm"

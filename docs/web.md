@@ -24,6 +24,7 @@ Defined in `web/src/router.tsx`; search params are parsed by `validateSearch` fu
 | `/usage/limits` | Plan limits: every Claude subscription's state, shares and resets ([usage.md](usage.md#the-screen)) | `features/usage/limits-page.tsx` |
 | `/settings` | Settings, one group at a time (`?group=`), a search over all of them (`?q=`) | `features/settings/` |
 | `/master` | The master agent's chat: every session known, managed by cards and by @ (see [master.md](master.md)); gone while the `master` setting is off | `routes/master-route.tsx`, `features/master/` |
+| `/master/earlier` | The master's earlier conversations, and one of them to read (`?id=`) ([master.md](master.md#earlier-conversations)) | `routes/master-earlier-route.tsx`, `features/master/earlier-page.tsx` |
 | `/inbox` | The Inbox: notifications newest first by day, what it lists in the address (`show`, `q`, `kind`, `severity`, `session`, `group`; `open`, a notice's page on a phone); see [inbox.md](inbox.md) | `routes/inbox-route.tsx`, `features/inbox/` |
 | `/todo` | To do: everything that waits on the owner as a list with its detail ([To do, the frame](#to-do-the-frame)), what was put off (`?view=later`) and the closed view (`?view=closed`), filtered (`kind`, `group`; `item`, the line whose detail shows, a page of its own on a phone) | `routes/todo-route.tsx`, `features/todo/` |
 | `/panel` | The needs-you panel: what waits on the owner, one at a time, without the column and the bars ("The needs-you panel") | `routes/panel-route.tsx`, `features/panel/` |

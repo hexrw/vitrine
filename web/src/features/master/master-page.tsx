@@ -47,7 +47,7 @@ import { focusIsFree, useArrivalFocus } from '@/features/terminal/use-arrival-fo
 import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { MASTER } from '@/lib/glossary';
-import { CHECKIN_TEXT, MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
+import { CHECKIN_TEXT, EARLIER_TEXT, MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
 import { actsSwitchOn, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
 import { checkInLine } from '@/lib/master-checkins';
 import { MASTER_DRAFT, masterBox } from '@/lib/prompt-box';
@@ -261,6 +261,9 @@ export function MasterPage(): ReactNode {
                 {MASTER_TEXT.newConversation}
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
+                <Link to="/master/earlier">{EARLIER_TEXT.title}</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
                 <Link to="/master/memory">{MEMORY_TEXT.title}</Link>
               </DropdownMenuItem>
               <DropdownMenuCheckboxItem
@@ -308,6 +311,15 @@ export function MasterPage(): ReactNode {
             <EmptyState text={MASTER_TEXT.empty} className="pl-[var(--chat-gutter,1.75rem)]">
               {/* Said once, before the first message; then it is in the page's menu. */}
               <p className="text-muted-foreground text-xs">{MASTER_TEXT.writes}</p>
+              {/* Where the one before went, once New conversation has emptied the page. */}
+              <Button
+                asChild
+                variant="link"
+                size="sm"
+                className="h-auto justify-self-start p-0 text-link text-xs phone:min-h-11"
+              >
+                <Link to="/master/earlier">{EARLIER_TEXT.title}</Link>
+              </Button>
             </EmptyState>
             <MasterArrival sessions={hostedList} now={now} />
           </>

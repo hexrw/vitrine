@@ -123,6 +123,7 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   improvementMenu: 'improvement',
   changeMenu: 'change',
   memoryMenu: 'memory',
+  earlierMenu: 'earlier',
   ticketMenu: 'ticket',
 };
 

@@ -335,6 +335,8 @@ export const USING_BROWSER = DOING.browser;
 export const HELPER = 'Helper';
 /** The master's Memory page, as the palette names it; its own words are in glossary-master.ts. */
 export const MASTER_MEMORY = 'Master memory';
+/** The master's earlier conversations, as the palette names them. */
+export const MASTER_EARLIER = 'Earlier master conversations';
 /** The master's one-off check-in, as the Master page's button and the palette name it. */
 export const CHECK_IN_NOW = 'Check in now';
 /** What a failed Check in now says before why. */

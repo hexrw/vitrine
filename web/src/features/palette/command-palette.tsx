@@ -24,6 +24,7 @@ import {
   FolderKanban,
   GitBranch,
   HardDrive,
+  History,
   Inbox,
   Keyboard,
   KeyRound,
@@ -124,6 +125,7 @@ import {
   MAP_PAGE,
   MAP_TIDY,
   MASTER,
+  MASTER_EARLIER,
   MASTER_MEMORY,
   NEEDS_YOU,
   PALETTE_NAME,
@@ -720,6 +722,13 @@ export default function CommandPalette({
             words: 'master memory remember forget preferences decisions rules notes pin export',
             icon: Brain,
             run: then(() => void navigate({ to: '/master/memory' })),
+          },
+          {
+            id: 'master-earlier',
+            label: MASTER_EARLIER,
+            words: 'master earlier old past previous conversations history continue resume deleted',
+            icon: History,
+            run: then(() => void navigate({ to: '/master/earlier' })),
           },
           {
             // The master's one-off check-in (docs/master.md, "Check-ins"); its calls load on use.
