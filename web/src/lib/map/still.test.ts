@@ -44,8 +44,10 @@ test('a still says its age from a minute on', () => {
   expect(agedFrom(1000, 61_001)).toBe(1000);
 });
 
-test('letters grow with the tile, between 6 and 12 px', () => {
-  expect([160, 200, 320, 900].map(lettersFor)).toEqual([6, 6, 8, 12]);
+test('letters grow with the tile, up to 12 px, and a chat’s are larger than a terminal’s', () => {
+  const sizes = (as: Shown['t']) => [160, 200, 320, 900].map((wide) => lettersFor(wide, as));
+  expect(sizes('screen')).toEqual([6, 6, 8, 12]);
+  expect(sizes('chat')).toEqual([6, 7, 11, 12]);
 });
 
 describe('the picture of lines', () => {

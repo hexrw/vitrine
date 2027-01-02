@@ -31,17 +31,31 @@ function viewAt(
   was: MapView,
   moving: boolean,
 ): MapView {
-  const cam = camera.now;
-  const part = seenOf(cam, camera.size);
+  const { now: cam, goal } = camera;
+  // Among all screens a flight to a tile is laid out at its start as it is where it ends, and only
+  // scaled on the way: laid out as it goes, the tile's words swell to three times their size and jump
+  // back as it lands.
+  const into = grid !== null && goal.zoom > cam.zoom;
+  const part = seenOf(into ? goal : cam, camera.size);
   const level = grid
-    ? gridLevel(cam.zoom, grid, most === 'mid')
+    ? gridLevel(into ? goal.zoom : cam.zoom, grid, most === 'mid')
     : levelAt(was === START ? null : was.level, cam.zoom, seen(scene.nodes, part).length, most);
   // While the fingers move, cards are only scaled; at rest their letters are set anew. In the grid as
   // a whole they are laid out at its own size, whatever that is.
   const whole = grid !== null && atGrid(cam, grid);
-  const step = moving && was.cards.length > 0 ? was.step : whole ? cam.zoom : textStep(cam.zoom);
+  const step = into
+    ? textStep(goal.zoom)
+    : moving && was.cards.length > 0
+      ? was.step
+      : whole
+        ? cam.zoom
+        : textStep(cam.zoom);
   let cards: readonly string[] = [];
-  if (level !== 'far') {
+  if (into && level !== 'far') {
+    // Those round the one it goes to; the others stay what they are until it has landed.
+    const next = cardsFor(scene.nodes, part, 0, FRESH).map((n) => n.key);
+    cards = [...new Set([...was.cards, ...next])];
+  } else if (level !== 'far') {
     const margin = readyAround(camera.size.width) / cam.zoom;
     const next = cardsFor(scene.nodes, part, margin, MOST_CARDS).map((n) => n.key);
     cards = moving ? aFewNew(new Set(was.cards), next, FRESH) : next;

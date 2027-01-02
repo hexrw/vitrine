@@ -7,7 +7,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { MapPreviewEvent, MapStill } from '../../src/shared/types.ts';
 import { keysReady } from './keys.ts';
-import { mapRows } from './map-rows.ts';
+import { type MapRows, mapRows } from './map-rows.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
@@ -31,8 +31,9 @@ interface Asked {
 }
 
 /** The page with so many sessions; what they show is answered here. */
-async function open(page: Page, count: number, at = '') {
+async function open(page: Page, count: number, at = '', change?: (rows: MapRows) => void) {
   const rows = mapRows(count);
+  change?.(rows);
   const asked: Asked = { stills: [], live: [] };
   const idsOf = (url: string) => {
     const q = new URL(url).searchParams;
@@ -151,6 +152,20 @@ test('a press goes closer to the session itself, Escape back to the tiles and th
   const idle = list.sessions.find((s) => s.status === 'idle' && s.state === 'running');
   const tile = page.locator(`[data-map-card="s:${idle?.id}"]`);
   const small = await tile.boundingBox();
+  // On the way the tile's words only grow to their size there: never past it, to jump back.
+  await expect(tile.locator('[data-map-still]')).toBeVisible();
+  await tile.evaluate((el: HTMLElement) => {
+    const look = () => {
+      const words = el.querySelector('[data-map-preview] p, [data-map-still] p');
+      if (words) {
+        const scale = el.getBoundingClientRect().width / el.offsetWidth;
+        const size = Number.parseFloat(getComputedStyle(words).fontSize) * scale;
+        el.dataset.largest = String(Math.max(Number(el.dataset.largest ?? 0), size));
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
   await tile.click({ position: { x: 60, y: 60 } });
   await expect(stage(page)).toHaveAttribute('data-map-stage', 'near');
   await expect(tile.locator('[data-map-preview]')).toContainText('Six tests pass.');
@@ -160,6 +175,9 @@ test('a press goes closer to the session itself, Escape back to the tiles and th
   await expect
     .poll(async () => (await tile.boundingBox())?.width ?? 0)
     .toBeGreaterThan((small?.width ?? 0) * 1.5);
+  const largest = Number(await tile.getAttribute('data-largest'));
+  expect(largest).toBeGreaterThan(12);
+  expect(largest).toBeLessThanOrEqual(18);
 
   await keysReady(page);
   await page.keyboard.press('Escape');
@@ -332,5 +350,34 @@ test.describe('on a phone', () => {
     expect(asked.live.at(-1)).toHaveLength(1);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBeLessThanOrEqual(393);
+  });
+
+  test('a small tile asks for the icon that was chosen for its session', async ({ page }) => {
+    const asked: string[] = [];
+    await page.route(/\/api\/icons\?names=/, (route) => {
+      const names = (new URL(route.request().url()).searchParams.get('names') ?? '').split(',');
+      asked.push(...names);
+      const drawing = {
+        body: '<circle cx="12" cy="12" r="9" fill="currentColor"/>',
+        width: 24,
+        height: 24,
+      };
+      const icons = Object.fromEntries(names.map((name) => [name, drawing]));
+      return route.fulfill({ json: { icons, pending: [] } });
+    });
+    // All screens at once: no row and no card on the page has drawn these before.
+    await open(page, 24, '?all=true', ({ list }) => {
+      for (const [i, s] of list.sessions.entries()) {
+        s.icon = { name: `tabler:number-${i}`, color: 'teal', by: 'owner' };
+      }
+    });
+    await expect(grid(page)).toBeVisible();
+    // Down the tiles, each as it comes into the window.
+    await expect
+      .poll(async () => {
+        await stage(page).dispatchEvent('wheel', { deltaY: 200, clientX: 200, clientY: 400 });
+        return new Set(asked).size;
+      })
+      .toBe(24);
   });
 });

@@ -276,13 +276,19 @@ export const MapCard = memo(function MapCard({
       {!roomy && name}
       {!screen && words}
       <div data-map-room="" className="min-h-0 flex-1 overflow-hidden">
-        {!live && still && <MapStill still={still} letters={lettersFor(wide)} aged={aged} />}
+        {!live && still && (
+          <MapStill still={still} letters={lettersFor(wide, still.t)} aged={aged} />
+        )}
         {!screen && (near || (wide >= 250 && !said)) && first}
         {live && node.session && (
           // The first time its code is still on its way: what stood there stays until then.
           <Suspense
             fallback={
-              still ? <MapStill still={still} letters={lettersFor(wide)} aged={aged} /> : first
+              still ? (
+                <MapStill still={still} letters={lettersFor(wide, still.t)} aged={aged} />
+              ) : (
+                first
+              )
             }
           >
             <MapPreview

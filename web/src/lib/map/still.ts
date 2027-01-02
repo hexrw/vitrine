@@ -44,10 +44,11 @@ export const agedFrom = (at: number, now: number): number | null =>
 
 /**
  * A tile's letters, in px: small ones, so that it holds about as much as a window does, and larger as
- * the tile is.
+ * the tile is. A terminal's rows have their width; a chat's words go on in the next line, so they can
+ * be larger and read.
  */
-export const lettersFor = (wide: number): number =>
-  Math.round(Math.max(6, Math.min(12, wide / 40)) * 4) / 4;
+export const lettersFor = (wide: number, as: Shown['t']): number =>
+  Math.round(Math.max(6, Math.min(12, wide / (as === 'chat' ? 29 : 40))) * 4) / 4;
 
 /** One line of the picture: how far in it begins and ends, from 0 to 1, and who wrote it. */
 export interface Bar {
