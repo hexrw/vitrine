@@ -509,19 +509,21 @@ export async function runCard(
           else if (s.where.folder) cwd = await newWorktree(acts, s, s.where.folder);
         }
         if (!cwd) throw new Error('no folder to start it in');
+        // The message the card shows is the one sent, also one made from its ticket.
+        const prompt = card.kind === 'start' ? s.prompt || s.ticketPrompt || null : null;
         started = await acts.start({
           cwd,
           title: s.title,
-          prompt: card.kind === 'start' ? s.prompt : null,
+          prompt,
           model: s.model,
           resume: card.kind === 'resume' ? (s.resume ?? null) : null,
           trust: s.project !== null,
-          // With no prompt, a session for a ticket starts on it (src/core/ticket-start.ts).
+          // The session's own ticket, and its first message on a card that holds none.
           ...(card.kind === 'start' && s.ticket ? { ticket: s.ticket } : {}),
           ...(s.backing ? { backing: s.backing } : {}),
           ...(by === 'right-away' ? { byItself: true } : {}),
         });
-        text = s.prompt;
+        text = prompt;
         // Started right away: its Undo stops and archives it, until someone writes to it.
         if (by === 'right-away') {
           const own = card.kind === 'start' && (s.prompt || s.ticket) ? 1 : 0;

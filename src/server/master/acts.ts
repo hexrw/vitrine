@@ -151,6 +151,7 @@ export function daemonActs(
             typed: input.prompt,
             resume: input.resume,
             ticket: input.ticket ?? null,
+            cwd: input.cwd,
           }),
           resume: input.resume,
           ...(input.model ? { model: input.model } : {}),
@@ -158,7 +159,7 @@ export function daemonActs(
         },
         opts,
       );
-      keepStartTicket(db, session.id, ticketOf(db, input.ticket ?? null));
+      keepStartTicket(db, session.id, ticketOf(db, input.ticket ?? null, input.cwd));
       if (input.trust && backing === 'terminal') {
         watchTrust(db, session.id, true, opts).catch((error: unknown) =>
           console.warn(

@@ -1666,7 +1666,7 @@ describe('sending to sessions', () => {
     expect(fwd).toMatchObject({ kind: 'send', state: 'open' });
     expect(fwd?.why).toMatch(/forward/);
     expect(fwd?.send?.text).toBe(
-      typed(`"Docs sweep" wrote: "${INJECTION}"\nDoes this touch billing?`),
+      typed(`“Docs sweep” wrote:\n> ${INJECTION}\nDoes this touch billing?`),
     );
     expect(board?.state).toBe('failed');
     expect(board?.send?.targets[0]?.refused).toMatch(/does not run/);
@@ -2268,11 +2268,15 @@ describe('acting right away', () => {
     );
     expect(card?.start?.prompt ?? null).toBeNull();
     expect(answers.at(-1)?.text).toContain('reaches the never list');
-    // The owner's press starts it as a ticket's card always has: the message made at the start.
+    // The owner's press sends the message the card shows, whatever the ticket is called by then.
+    db.update(t.workItems)
+      .set({ title: 'Something else', updatedAt: NOW + 1 })
+      .where(eq(t.workItems.key, 'SHOP-41'))
+      .run();
     await master.press(card?.id ?? '');
     expect(done.map((d) => d.act)).toEqual(['start']);
     const input = done[0]?.arg as StartInput;
-    expect([input.prompt ?? null, input.ticket]).toEqual([null, 'SHOP-41']);
+    expect([input.prompt, input.ticket]).toEqual([card?.start?.ticketPrompt ?? '?', 'SHOP-41']);
     // A title with no such words: started at once, its message on the done line.
     done = [];
     script = calling([['start_session', { folder: SHOP, ticket: 'SHOP-42' }]], 'ok');

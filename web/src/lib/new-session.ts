@@ -5,6 +5,7 @@
 // and whether to trust the folder; the worktrees and tickets in the order the dialog lists them.
 // The Resume tab's list is in resume-list.ts.
 import { insideFolder as inside, type WhereChoice } from '@shared/start-where';
+import { oneLine } from '@shared/ticket-start';
 import type {
   HostedSession,
   HostedTicket,
@@ -252,7 +253,7 @@ const keyWord = (text: string, key: string) => {
  * already (one taken whole from a session naming two tickets) as it is.
  */
 export const ticketTitle = (key: string, title: string | null | undefined): string => {
-  const text = title?.trim();
+  const text = oneLine(title ?? '', 200);
   if (!text) return key;
   return keyWord(text, key) ? text : `${key} ${text}`;
 };

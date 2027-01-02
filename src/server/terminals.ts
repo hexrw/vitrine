@@ -887,6 +887,7 @@ export class TerminalBridge {
         resume,
         ticket: body.ticket,
         start: typeof body.startWork === 'boolean' ? body.startWork : null,
+        cwd,
       });
       const session = await call(
         'create',
@@ -904,7 +905,7 @@ export class TerminalBridge {
         opts,
       );
       // The ticket named is the session's own from here on, whatever its name or folder read as.
-      keepStartTicket(db, session.id, ticketOf(db, body.ticket));
+      keepStartTicket(db, session.id, ticketOf(db, body.ticket, cwd));
       if (team) addStarted(db, team, session.id, prompt, settings);
       if (typeof body.limitCarryOn === 'boolean') {
         setLimitSwitch(db, session.id, body.limitCarryOn);
