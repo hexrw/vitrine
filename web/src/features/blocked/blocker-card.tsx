@@ -1,7 +1,8 @@
-// What a session cannot go on without, whole (docs/blocked.md): what, why in the refuser's words, the
-// step that lifts it, and the owner's answer, which goes to the session as a prompt of theirs. The
-// buttons are for the steps that are known: the words that lift it, the command to copy, the setting
-// to open. The band on the session's page, To do's detail and the home pane draw this one card.
+// What a session cannot go on without, whole (docs/blocked.md): what, the refused command, why in the
+// refuser's words, the step that lifts it, and the owner's answer, which goes to the session as a
+// prompt of theirs. The buttons are for the steps that are known: the words that lift it, which
+// stand above their button whole, the command to copy, the setting to open. The band on the
+// session's page, To do's detail, the home pane and the list across sessions draw this one card.
 import { refuserName } from '@shared/blocked-words';
 import type { Blocker, SessionBlocker } from '@shared/types';
 import { Link } from '@tanstack/react-router';
@@ -13,12 +14,15 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { useNow } from '@/hooks/use-now';
+import { cardWords } from '@/lib/blocker-words';
 import { enterMeans } from '@/lib/composing';
 import { ago, stamp } from '@/lib/format';
 import { BLOCKER } from '@/lib/glossary-blocked';
 import { cn } from '@/lib/utils';
 
 const TOUCH = 'pointer-coarse:h-11';
+/** A line of the card, never cut: a long word of a command breaks where the card ends. */
+const LINE = 'max-w-[75ch] whitespace-pre-wrap [overflow-wrap:anywhere]';
 
 /** What was typed and not sent, by blocker: the card may leave the page and come back. */
 const drafts = new Map<string, string>();
@@ -37,6 +41,7 @@ export default function BlockerCard({
 }) {
   const now = useNow();
   const field = useId();
+  const ready = useId();
   const [text, setText] = useState(() => drafts.get(b.id) ?? '');
   const answer = useAnswerBlocker();
   const dismiss = useDismissBlocker();
@@ -63,7 +68,7 @@ export default function BlockerCard({
     BLOCKER.often(b.count),
     b.madeBy === 'vitrine' ? BLOCKER.byVitrine : BLOCKER.bySession,
   ].filter(Boolean);
-  const { say } = b;
+  const { refused, part, send: yes } = cardWords(b);
   return (
     <CardFrame
       as="section"
@@ -74,6 +79,12 @@ export default function BlockerCard({
       title={titled ? <span className="break-words">{BLOCKER.title(b.what)}</span> : undefined}
       className={cn('text-sm', className)}
     >
+      {refused && (
+        <p data-blocker-refused="" className={LINE}>
+          <span className="font-semibold">{BLOCKER.refused}: </span>
+          <code className="font-mono text-xs">{refused}</code>
+        </p>
+      )}
       {b.why && (
         <p data-blocker-why="" className="max-w-[75ch] whitespace-pre-wrap break-words">
           <span className="sr-only">{BLOCKER.why}: </span>
@@ -84,6 +95,11 @@ export default function BlockerCard({
         <p data-blocker-step="" className="max-w-[75ch] whitespace-pre-wrap break-words">
           <span className="font-semibold">{BLOCKER.step}: </span>
           {b.step}
+        </p>
+      )}
+      {part && (
+        <p data-blocker-part="" className={LINE}>
+          {BLOCKER.part}
         </p>
       )}
       <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs">
@@ -116,22 +132,28 @@ export default function BlockerCard({
               <Send aria-hidden="true" />
               {BLOCKER.send}
             </Button>
-            {say && (
+            <Steps b={b} />
+          </div>
+          {yes && (
+            <div className="grid justify-items-start gap-2">
+              <p id={ready} data-blocker-words="" className={LINE}>
+                <span className="font-semibold">{BLOCKER.sends(yes.label)}: </span>
+                {yes.words}
+              </p>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 className={TOUCH}
                 data-blocker-say=""
-                title={say}
+                aria-describedby={ready}
                 disabled={busy}
-                onClick={() => send(say)}
+                onClick={() => send(yes.words)}
               >
-                {BLOCKER.say[b.needs]}
+                {yes.label}
               </Button>
-            )}
-            <Steps b={b} />
-          </div>
+            </div>
+          )}
         </form>
       )}
       <div className="flex flex-wrap items-center gap-2">

@@ -22,6 +22,7 @@ A team member's own word `blocked` ([teams.md](teams.md)) is a third thing: it t
 | `src/cli/blocked.ts` | `vitrine blocked`; what a command refuses a session (`keepOwnersRefusal`) |
 | `src/server/blocked-routes.ts` | The two lists; the owner's answer and Dismiss |
 | `web/src/features/blocked/`, `web/src/lib/blocked.ts`, `glossary-blocked.ts`, `web/src/api/blocked.ts` | The band, the card, the section, the page |
+| `web/src/lib/blocker-words.ts` | What the card says of the refusal, and what its button sends |
 
 Schema 73 made both tables. Nothing in the session daemon takes part.
 
@@ -61,6 +62,18 @@ Never: the owner's own No, and the heavy slot, which another session frees.
 
 A session's `vitrine blocked` about a refusal Vitrine saw takes on its action, so that it clears by itself. It is about one (`aboutSame`) when they share two telling words (by their first four letters) or numbers, or every one that the session's words have; where both name numbers, one must be the same. A single shared number or word is chance: "run 99" is not about a folder named `shop-99`. Joined to none, it has no ready words; about a blocker Vitrine made it is that blocker, in the session's words.
 
+## The yes
+
+What the card's button sends goes to the session as the owner's own prompt, and the safety check reads it as permission. So it is a yes only to what stands on the card:
+
+- The blocker holds the refused call as the refuser saw it (`refused`), under the title, which may be the session's own words.
+- The words (`say`) name all of that call, and stand whole above the button, on a phone too.
+- There are none when one line does not show the whole call (`wholeCall`): it was cut, a line end was folded, a secret is hidden, it holds characters that nobody sees, it runs outside the sandbox or in the background, or its tool's target is not all there is to allow (an edit, a connector's tool). The card says so, and the owner answers in words. Nor is such a command offered to copy.
+- Title, reason, command, step, words and refuser are those of one refusal (`toldBy`); a session's own blocker keeps the session's title, reason and step. While the blocker stands, another form of the action changes them only when it tries less; once answered and refused again, they are those of the new refusal.
+- The button is called by who refused, never by what the session says it needs. "I signed in" lets the session do nothing it was refused, so it is there for a command that is cut too.
+
+One card draws it everywhere: the session's page, the home pane, To do and the list across sessions, on a paired device and a linked computer alike. The Inbox's notice and the system's notification offer no answer; the notice names the refused call.
+
 ## What clears one
 
 | Who | How | Afterwards |
@@ -90,4 +103,4 @@ Nothing stored holds a secret: targets, parts and reasons go through `redact`.
 
 ## Tests
 
-`tests/blocked.test.ts` (rules, hooks, routes), `tests/blocked-cli.test.ts` (the command and the hooks as processes: heavy), `web/src/lib/blocked.test.ts`, `tests/e2e/blocked.e2e.ts`.
+`tests/blocked.test.ts` (rules, hooks, routes), `tests/blocked-cli.test.ts` (the command and the hooks as processes: heavy), `web/src/lib/blocked.test.ts`, `web/src/lib/blocker-words.test.ts`, `tests/e2e/blocked.e2e.ts`.
