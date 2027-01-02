@@ -320,6 +320,48 @@ describe('status', () => {
       else process.env.VITRINE_TOKEN_HELPERS = helpers;
     }
   });
+
+  test('a login a tool keeps is asked for a plain host, one in a variable only for its own', async () => {
+    const bin = mkdtempSync(join(HOME, 'bin-'));
+    const asked = join(bin, 'asked');
+    const tool = (name: string, variable: string) =>
+      writeFileSync(
+        join(bin, name),
+        `#!/bin/sh\necho "$*" >> "${asked}"\necho "\${${variable}:-}"\n`,
+        { mode: 0o755 },
+      );
+    tool('gh', 'GH_ENTERPRISE_TOKEN');
+    tool('glab', 'GITLAB_TOKEN');
+    const before = { ...process.env };
+    Object.assign(process.env, {
+      PATH: `${bin}:/usr/bin:/bin`,
+      GH_ENTERPRISE_TOKEN: 'example-github-login',
+      GH_HOST: 'github.example.com',
+      GITLAB_TOKEN: 'example-gitlab-login',
+    });
+    delete process.env.GITLAB_HOST;
+    delete process.env.GL_HOST;
+    delete process.env.VITRINE_TOKEN_HELPERS;
+    try {
+      const { github, gitlab } = machineCredentials();
+      expect(await github('github.example.com')).toMatchObject({ token: 'example-github-login' });
+      expect(await github('github.example.org')).toBeNull();
+      expect(await gitlab('gitlab.com')).toMatchObject({ token: 'example-gitlab-login' });
+      expect(await gitlab('git.example.org')).toBeNull();
+      const count = () => readFileSync(asked, 'utf8').trim().split('\n').length;
+      expect(count()).toBe(4);
+      for (const host of ['a.example#.github.com', 'a.example\\.github.com', 'me@a.example', '']) {
+        expect(await github(host)).toBeNull();
+        expect(await gitlab(host)).toBeNull();
+      }
+      expect(count()).toBe(4);
+    } finally {
+      for (const name of Object.keys(process.env)) {
+        if (!(name in before)) delete process.env[name];
+      }
+      Object.assign(process.env, before);
+    }
+  });
 });
 
 describe('the endpoints', () => {

@@ -9,6 +9,7 @@
 // time.
 import type { CredentialSource } from '../../shared/types.ts';
 import { readConnections } from '../connections.ts';
+import { isHost } from '../forge.ts';
 import { runCommand } from '../run.ts';
 import { hostOf, type SecretName, secret, secretStatus, siteSecrets } from '../secrets.ts';
 
@@ -57,19 +58,45 @@ class NoAnswer extends Error {}
  * Runs a command that prints a token; its output never leaves this function but as the value.
  * Rejects with NoAnswer when it has not finished within `timeoutMs` (it is stopped then).
  */
-async function helperToken(cmd: string[], timeoutMs: number): Promise<string | null> {
+async function helperToken(
+  cmd: string[],
+  timeoutMs: number,
+  env: Record<string, string | undefined>,
+): Promise<string | null> {
   if (process.env.VITRINE_TOKEN_HELPERS === 'off') return null;
   const tool = cmd[0];
   if (!tool || !Bun.which(tool, { PATH: process.env.PATH })) return null;
   const ran = await runCommand(cmd, {
     timeoutMs,
     stderr: 'ignore',
-    env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' },
+    env: { ...env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' },
   });
   if (ran.timedOut) throw new NoAnswer();
   if (ran.code !== 0) return null;
   const token = ran.out.trim();
   return /^[\w.~+/=-]{8,}$/.test(token) ? token : null;
+}
+
+/** The variables a tool takes a login from for whatever host it is asked about. */
+const ANY_HOST = {
+  gh: ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'],
+  glab: ['GITLAB_TOKEN', 'GITLAB_ACCESS_TOKEN', 'OAUTH_TOKEN'],
+};
+
+/**
+ * The environment a tool is asked in about `host`: a login in such a variable belongs to one host,
+ * the one the tool's own variable names (gitlab.com for glab without it), so for any other host it
+ * is left out. A login for another host is connected in Settings, or kept by the tool itself.
+ */
+function helperEnv(tool: 'gh' | 'glab', host: string): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...process.env };
+  const named = tool === 'gh' ? env.GH_HOST : (env.GITLAB_HOST ?? env.GL_HOST ?? 'gitlab.com');
+  const own = named
+    ?.toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '');
+  if (own !== host) for (const name of ANY_HOST[tool]) delete env[name];
+  return env;
 }
 
 function sourceOf(name: SecretName): CredentialSource | null {
@@ -182,15 +209,18 @@ export function machineCredentials({
     github: (host) =>
       githubLogin(host) ??
       later(`github ${host}`, async (): Promise<Credential | null> => {
+        // A host may come from a repository's remote or a link somebody wrote.
+        if (!isHost(host)) return null;
         const cmd = ['gh', 'auth', 'token', '--hostname', host];
-        const token = await helperToken(cmd, helperTimeoutMs);
+        const token = await helperToken(cmd, helperTimeoutMs, helperEnv('gh', host));
         return token ? { token, source: 'gh' as const } : null;
       }),
     gitlab: (host) =>
       gitlabLogin(host) ??
       later(`gitlab ${host}`, async (): Promise<GitLabCredential | null> => {
+        if (!isHost(host)) return null;
         const cmd = ['glab', 'config', 'get', 'token', '--host', host];
-        const token = await helperToken(cmd, helperTimeoutMs);
+        const token = await helperToken(cmd, helperTimeoutMs, helperEnv('glab', host));
         return token ? { token, source: 'glab' as const, api: `https://${host}/api/v4` } : null;
       }),
     // Read afresh: a site connected or removed in Settings counts at once.

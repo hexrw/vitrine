@@ -69,7 +69,9 @@ rm -f "$OUT"
 cd "$ROOT"
 [ -z "$TARGET" ] || set -- "--target=$TARGET"
 [ -z "$APART" ] || set -- "$@" --external @anthropic-ai/claude-agent-sdk --define VITRINE_SDK_APART=true
-"$BUN" build --compile --minify --define "VITRINE_COMMIT=\"$COMMIT\"" "$@" src/cli/main.ts --outfile "$OUT"
+# The program is started in folders that are not its own (a hook runs in the repository a session
+# works in), so it takes nothing from a `.env` or a `bunfig.toml` there.
+"$BUN" build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --define "VITRINE_COMMIT=\"$COMMIT\"" "$@" src/cli/main.ts --outfile "$OUT"
 
 if [ "$(uname -s)" = Darwin ] && [ -n "$SIGN" ]; then
   if ! SIGNED=$(codesign --force --sign - --identifier vitrine "$OUT" 2>&1 &&

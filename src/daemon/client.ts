@@ -1,5 +1,6 @@
 // Talking to the session daemon over its socket: one-off calls, and attached connections that
 // stream a session's terminal (the `vitrine session attach` client and the web server's bridge).
+import { typedWords } from '../shared/typed-words.ts';
 import { socketPath } from './paths.ts';
 import {
   type Calls,
@@ -181,12 +182,22 @@ export async function call<M extends Method>(
       }),
     timeoutMs,
   );
-  conn.send({ t: 'call', id: 1, method, params });
+  conn.send({ t: 'call', id: 1, method, params: asText(method, params) });
   const result = await answer;
   clearTimeout(timer);
   conn.close();
   if (!result.ok) throw new DaemonError(result.error, result.status);
   return result.value as Calls[M]['result'];
+}
+
+/**
+ * A prompt goes out as text alone, whoever sends it, so that a daemon of an older build types no key
+ * either. What presses keys on purpose has a call of its own (`send`).
+ */
+function asText<M extends Method>(method: M, params: Calls[M]['params']): Calls[M]['params'] {
+  if (method !== 'prompt') return params;
+  const prompt = params as Calls['prompt']['params'];
+  return { ...prompt, text: typedWords(prompt.text) } as Calls[M]['params'];
 }
 
 /**

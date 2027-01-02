@@ -453,6 +453,17 @@ function parseRange(header: string | null, size: number): Range {
   return { start, end: last === '' ? size - 1 : Math.min(Number(last), size - 1) };
 }
 
+/** What a browser shows itself, whatever the file holds: a picture that is no drawing, sound, a PDF. */
+const SHOWN = /^(?:image\/(?!svg)|video\/|audio\/|application\/pdf\b)/;
+
+/** What a stored file may do once it is opened as a page of its own: never act as this site. */
+function storedPolicy(mime: string): string | null {
+  // A stored page may run its own scripts.
+  if (mime.startsWith('text/html') || mime.startsWith('image/svg')) return 'sandbox allow-scripts';
+  // Any other kind of document (XML is one) runs nothing. A PDF's viewer does not open in a sandbox.
+  return SHOWN.test(mime) ? null : "default-src 'none'; sandbox";
+}
+
 /** A stored file, with Range support. */
 function sendStored(c: Context, path: string, download: boolean): Response {
   const size = statSync(path).size;
@@ -463,10 +474,8 @@ function sendStored(c: Context, path: string, download: boolean): Response {
     'Cache-Control': 'private, max-age=3600',
     'X-Content-Type-Options': 'nosniff',
   });
-  if (mime.startsWith('text/html') || mime.startsWith('image/svg')) {
-    // Stored pages may run their own scripts, but never as this site.
-    headers.set('Content-Security-Policy', 'sandbox allow-scripts');
-  }
+  const policy = storedPolicy(mime);
+  if (policy) headers.set('Content-Security-Policy', policy);
   if (download) {
     const name = basename(path).replace(/["\\\r\n]/g, '_');
     headers.set('Content-Disposition', `attachment; filename="${name}"`);

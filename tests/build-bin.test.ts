@@ -22,3 +22,10 @@ test('compile, sign, verify, then run: in that order, on macOS', () => {
   expect(steps.filter(([, at]) => at < 0)).toEqual([]);
   expect(steps.toSorted((a, b) => a[1] - b[1])).toEqual(steps);
 });
+
+test('the program reads no .env and no bunfig.toml of the folder it is started in', () => {
+  const compile = script.split('\n').filter((line) => line.includes('build --compile'));
+  expect(compile).toHaveLength(1);
+  expect(compile[0]).toContain(' --no-compile-autoload-dotenv ');
+  expect(compile[0]).toContain(' --no-compile-autoload-bunfig ');
+});

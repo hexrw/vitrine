@@ -12,6 +12,13 @@ export function forgeOfHost(host: string): ProjectForge {
   return 'other';
 }
 
+/** A host in an address, for the patterns below: a name or an IP address, with its port. */
+const HOST = '(?:[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?|\\[[0-9a-f:.]+\\])(?::\\d{1,5})?';
+const ONLY_HOST = new RegExp(`^${HOST}$`, 'i');
+
+/** Whether a text is a host and nothing more, so that an address made with it goes to that host. */
+export const isHost = (text: string): boolean => ONLY_HOST.test(text);
+
 // ------------------------------------------------------------------- remotes
 
 export interface RemoteInfo {
@@ -41,7 +48,7 @@ export function parseRemote(raw: string | null | undefined): RemoteInfo | null {
     if (!scp?.[2] || !scp[3] || scp[2].length < 2) return null;
     const host = scp[2].toLowerCase();
     const repoPath = cleanPath(scp[3]);
-    if (!repoPath.includes('/')) return null;
+    if (!isHost(host) || !repoPath.includes('/')) return null;
     const user = scp[1] ? `${scp[1]}@` : '';
     return { forge: forgeOfHost(host), host, repoPath, url: `${user}${host}:${scp[3]}` };
   }
@@ -56,7 +63,7 @@ export function parseRemote(raw: string | null | undefined): RemoteInfo | null {
   const web = scheme === 'https' || scheme === 'http';
   const host = (web ? url.host : url.hostname).toLowerCase();
   const repoPath = cleanPath(decodeURIComponent(url.pathname));
-  if (!host || !repoPath.includes('/')) return null;
+  if (!isHost(host) || !repoPath.includes('/')) return null;
   // Tokens live in the user part of http(s) remotes; ssh keeps its user name only.
   const user = !web && url.username ? `${url.username}@` : '';
   const port = url.port ? `:${url.port}` : '';
@@ -82,14 +89,14 @@ export interface PullRequestAddress {
 
 const SEG = '[^/\\s?#]+';
 const TAIL = '(?:[/?#]\\S*)?$';
-const GITHUB_PULL = new RegExp(`^(https?)://(${SEG})/(${SEG}/${SEG})/pull/(\\d+)${TAIL}`, 'i');
+const GITHUB_PULL = new RegExp(`^(https?)://(${HOST})/(${SEG}/${SEG})/pull/(\\d+)${TAIL}`, 'i');
 const GITLAB_MR = new RegExp(
-  `^(https?)://(${SEG})/((?:${SEG}/)+?${SEG})/-/merge_requests/(\\d+)${TAIL}`,
+  `^(https?)://(${HOST})/((?:${SEG}/)+?${SEG})/-/merge_requests/(\\d+)${TAIL}`,
   'i',
 );
 // Before GitLab 12 merge requests lived at /group/repo/merge_requests/N.
 const GITLAB_MR_OLD = new RegExp(
-  `^(https?)://([^/\\s?#]*gitlab[^/\\s?#]*)/((?:${SEG}/)+?${SEG})/merge_requests/(\\d+)${TAIL}`,
+  `^(https?)://([a-z0-9._-]*gitlab[a-z0-9._-]*(?::\\d{1,5})?)/((?:${SEG}/)+?${SEG})/merge_requests/(\\d+)${TAIL}`,
   'i',
 );
 
@@ -152,18 +159,18 @@ export interface WorkItemAddress {
 }
 
 const JIRA = new RegExp(
-  `^(https?)://(${SEG})((?:/${SEG})*?)/browse/([A-Za-z][A-Za-z0-9_]+-\\d+)${TAIL}`,
+  `^(https?)://(${HOST})((?:/${SEG})*?)/browse/([A-Za-z][A-Za-z0-9_]+-\\d+)${TAIL}`,
   'i',
 );
 const JIRA_SELECTED =
-  /^(https?):\/\/([^/\s?#]+\.atlassian\.net)\/\S*[?&]selectedIssue=([A-Za-z][A-Za-z0-9_]+-\d+)/i;
+  /^(https?):\/\/([a-z0-9.-]+\.atlassian\.net)\/\S*[?&]selectedIssue=([A-Za-z][A-Za-z0-9_]+-\d+)/i;
 const LINEAR = new RegExp(
   `^https://linear\\.app/(${SEG})/issue/([A-Za-z][A-Za-z0-9]*-\\d+)${TAIL}`,
   'i',
 );
-const FORGE_ISSUE = new RegExp(`^(https?)://(${SEG})/(${SEG}/${SEG})/issues/(\\d+)${TAIL}`, 'i');
+const FORGE_ISSUE = new RegExp(`^(https?)://(${HOST})/(${SEG}/${SEG})/issues/(\\d+)${TAIL}`, 'i');
 const GITLAB_ISSUE = new RegExp(
-  `^(https?)://(${SEG})/((?:${SEG}/)+?${SEG})/-/(?:issues|work_items)/(\\d+)${TAIL}`,
+  `^(https?)://(${HOST})/((?:${SEG}/)+?${SEG})/-/(?:issues|work_items)/(\\d+)${TAIL}`,
   'i',
 );
 
