@@ -7,16 +7,20 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
   ProjectsResponse,
+  TicketBoardResponse,
   TicketSourceSettings,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { PULL_REQUESTS, SESSIONS, TICKET_BOARD_SEED, WORK_ITEMS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
 import { setJira } from './jira.ts';
 import { keysReady } from './keys.ts';
 import { resetState } from './reset.ts';
+import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 const MORE_ISSUES = TICKET_BOARD_SEED.jira.map((issue) => ({ ...issue }));
 test.beforeAll(() => setJira({ issues: MORE_ISSUES }));
@@ -301,15 +305,77 @@ test('the project’s heading in the Sessions list leads to the board', async ({
   });
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
-  try {
-    await page.goto('/sessions');
-    await page.locator(`[data-group-heading="p:${project?.id}"]`).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open its tickets' }).click();
-    await expect(page).toHaveURL(new RegExp(`/p/${project?.id}/tickets$`));
-    await expect(ticket(page, RECEIPTS)).toBeVisible();
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  await page.goto('/sessions');
+  await page.locator(`[data-group-heading="p:${project?.id}"]`).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Open its tickets' }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${project?.id}/tickets$`));
+  await expect(ticket(page, RECEIPTS)).toBeVisible();
+});
+
+test('six statuses are a board from 1280 px on: it scrolls in itself, the page never does', async ({
+  page,
+}) => {
+  const names = ['To Do', 'Ready', 'In Progress', 'In Review', 'In Test', 'Blocked'];
+  await page.route(/\/api\/projects\/[^/]+\/tickets(\/read)?$/, (route) =>
+    changeAnswer<TicketBoardResponse>(route, (body) => {
+      const one = body.tickets.find((t) => t.ref === WORK_ITEMS.checkout.key);
+      if (!one) return body;
+      return {
+        ...body,
+        sources: body.sources.map((source) =>
+          source.source === 'jira'
+            ? {
+                ...source,
+                columns: names.map((name) => ({ id: `own:${name}`, name, stage: 'work' })),
+              }
+            : source,
+        ),
+        tickets: names.map((name, i) => ({
+          ...one,
+          ref: `SHOP-${900 + i}`,
+          key: `SHOP-${900 + i}`,
+          title: `${name}: the totals are rounded once per region and not once per line`,
+          column: `own:${name}`,
+        })),
+      };
+    }),
+  );
+  const first = column(page, 'own:To Do');
+  const last = column(page, 'own:Blocked');
+  const scroller = page.locator('[data-board-scroll]');
+  const left = async (at: Locator) => Math.round((await at.boundingBox())?.x ?? -1);
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await openBoard(page, '?source=jira');
+  await expect(board(page)).toHaveAttribute('data-ticket-view', 'columns');
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+  // None is narrower than its least width, and a title has its two lines there.
+  expect((await last.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(176);
+  expect((await title(page, 'SHOP-905').boundingBox())?.height ?? 0).toBeGreaterThan(30);
+
+  // At the far end the first column still stands at the left edge, and the last one is whole.
+  const before = await left(first);
+  await scroller.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(last.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  await expect(first.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  expect(Math.abs((await left(first)) - before)).toBeLessThanOrEqual(1);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+  // An arrow leads to a card the first column hid: it comes out from under it.
+  await title(page, 'SHOP-900').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(title(page, 'SHOP-901')).toBeFocused();
+  const edge = await first.evaluate((el) => el.getBoundingClientRect().right);
+  await expect.poll(() => left(ticket(page, 'SHOP-901'))).toBeGreaterThanOrEqual(Math.floor(edge));
+
+  // Narrower than that they are the list, as before; wide enough, all stand whole.
+  await page.setViewportSize({ width: 1180, height: 860 });
+  await expect(board(page)).toHaveAttribute('data-ticket-view', 'list');
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await expect(board(page)).toHaveAttribute('data-ticket-view', 'columns');
+  await expect(scroller).toHaveCount(0);
 });
 
 test('a paired device keeps the heading without a link, and the board says where it opens', async ({

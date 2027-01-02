@@ -14,6 +14,7 @@ import type {
   ProjectsResponse,
   RecordResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import {
   CART_GOAL,
   CART_ITEMS,
@@ -27,6 +28,7 @@ import { resetState } from './reset.ts';
 import { todoLine } from './todo-frame.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 const index = (page: Page) => page.getByRole('tablist', { name: 'On this page' });
 const entry = (page: Page, name: string) =>
@@ -183,83 +185,80 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
   });
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
-  try {
-    const claudeId = async () =>
-      (
-        (await (
-          await page.request.get('/api/hosted-sessions', { headers })
-        ).json()) as HostedSessionsResponse
-      ).sessions.find((s) => s.id === session.id)?.claudeSessionId ?? null;
-    await expect.poll(claudeId).not.toBeNull();
-    const sid = (await claudeId()) ?? '';
-    await expect
-      .poll(async () => (await page.request.get(`/api/sessions/${sid}`)).status())
-      .toBe(200);
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  const claudeId = async () =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.find((s) => s.id === session.id)?.claudeSessionId ?? null;
+  await expect.poll(claudeId).not.toBeNull();
+  const sid = (await claudeId()) ?? '';
+  await expect
+    .poll(async () => (await page.request.get(`/api/sessions/${sid}`)).status())
+    .toBe(200);
 
-    // Its page is the Overview, chosen in the switch beside its title.
+  // Its page is the Overview, chosen in the switch beside its title.
+  await page.goto(`/s/${sid}`);
+  const switcher = views(page);
+  await expect(switcher.getByRole('radio', { name: 'Overview' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(switcher.getByRole('radio')).toHaveText(['Overview', 'Chat', 'Terminal']);
+  // Hosted, its terminal is the switch's Terminal: no Terminal section on the page.
+  await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0);
+
+  // T opens the view this browser showed last (the seeded default: the terminal).
+  await page.keyboard.press('t');
+  await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
+  const bar = views(page);
+  await expect(bar.getByRole('radio', { name: 'Terminal' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+
+  // The terminal takes the focus once, as it attaches: the keys below come after that.
+  await expect(page.locator('[data-terminal] .xterm-helper-textarea')).toBeFocused();
+  // The arrows of the session's bar, a toolbar (Home is its first button), then Space:
+  // Overview, back on its page.
+  await bar.getByRole('radio', { name: 'Terminal' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(bar.getByRole('radio', { name: 'Chat' })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(bar.getByRole('radio', { name: 'Overview' })).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page).toHaveURL(new RegExp(`/s/${sid}$`));
+
+  // From the Overview, Chat: the Sessions page in that view. The address changes before the
+  // route's loader and cross-fade let the Overview replace the Sessions page, whose bar has the
+  // same name: wait for the Overview's own switch, the one where Overview is chosen.
+  const overview = views(page).getByRole('radio', { name: 'Overview' });
+  await expect(overview).toHaveAttribute('aria-checked', 'true');
+  await overview.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(views(page).getByRole('radio', { name: 'Chat' })).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
+  await expect(views(page).getByRole('radio', { name: 'Chat' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+
+  // The switch has one form and one place: nothing moves under the pointer between the views.
+  const place = () =>
+    page.locator('[data-pane-switch]').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x), width: Math.round(r.width) };
+    });
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/sessions/${session.id}`);
+    await expect(views(page).getByRole('radio', { name: 'Chat' })).toBeVisible();
+    const inPane = await place();
     await page.goto(`/s/${sid}`);
-    const switcher = views(page);
-    await expect(switcher.getByRole('radio', { name: 'Overview' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(switcher.getByRole('radio')).toHaveText(['Overview', 'Chat', 'Terminal']);
-    // Hosted, its terminal is the switch's Terminal: no Terminal section on the page.
-    await expect(page.getByRole('region', { name: 'Terminal', exact: true })).toHaveCount(0);
-
-    // T opens the view this browser showed last (the seeded default: the terminal).
-    await page.keyboard.press('t');
-    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
-    const bar = views(page);
-    await expect(bar.getByRole('radio', { name: 'Terminal' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-
-    // The terminal takes the focus once, as it attaches: the keys below come after that.
-    await expect(page.locator('[data-terminal] .xterm-helper-textarea')).toBeFocused();
-    // The arrows of the session's bar, a toolbar (Home is its first button), then Space:
-    // Overview, back on its page.
-    await bar.getByRole('radio', { name: 'Terminal' }).focus();
-    await page.keyboard.press('ArrowLeft');
-    await expect(bar.getByRole('radio', { name: 'Chat' })).toBeFocused();
-    await page.keyboard.press('ArrowLeft');
-    await expect(bar.getByRole('radio', { name: 'Overview' })).toBeFocused();
-    await page.keyboard.press('Space');
-    await expect(page).toHaveURL(new RegExp(`/s/${sid}$`));
-
-    // From the Overview, Chat: the Sessions page in that view. The address changes before the
-    // route's loader and cross-fade let the Overview replace the Sessions page, whose bar has the
-    // same name: wait for the Overview's own switch, the one where Overview is chosen.
-    const overview = views(page).getByRole('radio', { name: 'Overview' });
     await expect(overview).toHaveAttribute('aria-checked', 'true');
-    await overview.focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(views(page).getByRole('radio', { name: 'Chat' })).toBeFocused();
-    await page.keyboard.press('Space');
-    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
-    await expect(views(page).getByRole('radio', { name: 'Chat' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-
-    // The switch has one form and one place: nothing moves under the pointer between the views.
-    const place = () =>
-      page.locator('[data-pane-switch]').evaluate((el) => {
-        const r = el.getBoundingClientRect();
-        return { x: Math.round(r.x), width: Math.round(r.width) };
-      });
-    for (const width of [1440, 1280]) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/sessions/${session.id}`);
-      await expect(views(page).getByRole('radio', { name: 'Chat' })).toBeVisible();
-      const inPane = await place();
-      await page.goto(`/s/${sid}`);
-      await expect(overview).toHaveAttribute('aria-checked', 'true');
-      await expect.poll(place).toEqual(inPane);
-    }
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+    await expect.poll(place).toEqual(inPane);
   }
 });
 
@@ -282,18 +281,15 @@ test('a thread: a session’s page lists its branches, a branch’s says what it
   const HEAD = 'Page thread the cart layout';
   const BRANCH = 'Page thread the wide one';
   const thread = await startThread(page, 'e2e7b4eb', HEAD, [BRANCH]);
-  try {
-    await page.goto(`/s/${thread.head.claude}`);
-    const line = page.locator('[data-thread-line]');
-    await expect(line.getByRole('list', { name: 'Branches' })).toBeVisible({ timeout: 15_000 });
-    await line.getByRole('link', { name: BRANCH }).click();
-    await expect(page).toHaveURL(new RegExp(`/s/${thread.branches[0]?.claude}`));
-    await expect(line).toContainText(`Branched from ${HEAD}`);
-    await line.getByRole('link', { name: HEAD }).click();
-    await expect(page).toHaveURL(new RegExp(`/s/${thread.head.claude}`));
-  } finally {
-    await thread.cleanup();
-  }
+  afterTest(() => thread.cleanup());
+  await page.goto(`/s/${thread.head.claude}`);
+  const line = page.locator('[data-thread-line]');
+  await expect(line.getByRole('list', { name: 'Branches' })).toBeVisible({ timeout: 15_000 });
+  await line.getByRole('link', { name: BRANCH }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${thread.branches[0]?.claude}`));
+  await expect(line).toContainText(`Branched from ${HEAD}`);
+  await line.getByRole('link', { name: HEAD }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${thread.head.claude}`));
 });
 
 test('the Overview answers its questions in place, by click and by keyboard, and To do follows', async ({
@@ -315,71 +311,70 @@ test('the Overview answers its questions in place, by click and by keyboard, and
     }),
     await addRecord(page, { kind: 'question', text: byKey, options: ['200', '500'] }),
   ];
-  try {
-    await page.goto(`/s/${SESSIONS.checkout.id}`);
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.checkout.name);
-    const block = needs(page);
-    const story = page.getByRole('main').locator('[data-story]');
-    const step = (text: string) =>
-      story.locator('[data-story-step="question"]').filter({ hasText: text });
-
-    // One answer box per question, in the answer block: the story's step has none, and its
-    // Answer above moves focus to the block's field.
-    await expect(step(byKey)).toBeVisible();
-    await expect(story.locator('[data-answer-box]')).toHaveCount(0);
-    await expect(todoRow(page, block, byKey).locator('[data-answer-box]')).toHaveCount(1);
-    await step(byKey).getByRole('button', { name: 'Answer above' }).click();
-    await expect(todoRow(page, block, byKey).getByRole('textbox')).toBeFocused();
-
-    // Claude Code's own dialog, on a session Vitrine does not run: its options as plain words and
-    // the one line saying why only its terminal answers it; no box to type in.
-    const dialog = block.locator('[data-dialog-box]');
-    await expect(dialog).toContainText(OPEN_QUESTION);
-    await expect(dialog).toContainText(
-      'Vitrine does not run this session here: answer it in its own terminal.',
-    );
-    await expect(dialog).toContainText('Remove it');
-    await expect(dialog.getByRole('textbox')).toHaveCount(0);
-
-    // By click: the option fills the field, the button sends it; the row leaves the block.
-    const clicked = todoRow(page, block, byClick);
-    await clicked.getByRole('button', { name: 'In the email', exact: true }).click();
-    await expect(clicked.getByRole('textbox')).toHaveValue('In the email');
-    await clicked.getByRole('button', { name: /^Send with the next prompt/ }).click();
-    await expect(clicked).toHaveCount(0);
-
-    // By keyboard: Enter on an option fills the field and moves there; Enter sends it.
-    const keyed = todoRow(page, block, byKey);
-    await keyed.getByRole('button', { name: '200', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    const field = keyed.getByRole('textbox');
-    await expect(field).toBeFocused();
-    await expect(field).toHaveValue('200');
-    await page.keyboard.press('Enter');
-    await expect(keyed).toHaveCount(0);
-
-    // Answered there: both wait for the next prompt, and the story's steps say the answers.
-    await expect(page.locator('[data-waiting-answers]')).toContainText(
-      /answers waiting to be sent with the next prompt/,
-    );
-    await expect(step(byClick)).toContainText('In the email');
-    await expect(step(byKey)).toContainText('200');
-    await expect(step(byKey).getByRole('button', { name: 'Answer above' })).toHaveCount(0);
-
-    // Gone from To do's open list.
-    await page.goto('/todo');
-    await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
-    await expect(todoLine(page, OPEN_QUESTION)).toBeVisible();
-    await expect(todoLine(page, byClick)).toHaveCount(0);
-    await expect(todoLine(page, byKey)).toHaveCount(0);
-    expect(errors).toEqual([]);
-  } finally {
+  afterTest(async () => {
     // Withdrawn (open again), then dropped: To do's counts in later specs stay as seeded.
     for (const id of ids) {
       await page.request.delete(`/api/hosted-sessions/answers/${id}`, { headers });
     }
     await page.request.post('/api/todo/close', { data: { ids, state: 'dropped' } });
-  }
+  });
+  await page.goto(`/s/${SESSIONS.checkout.id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(SESSIONS.checkout.name);
+  const block = needs(page);
+  const story = page.getByRole('main').locator('[data-story]');
+  const step = (text: string) =>
+    story.locator('[data-story-step="question"]').filter({ hasText: text });
+
+  // One answer box per question, in the answer block: the story's step has none, and its
+  // Answer above moves focus to the block's field.
+  await expect(step(byKey)).toBeVisible();
+  await expect(story.locator('[data-answer-box]')).toHaveCount(0);
+  await expect(todoRow(page, block, byKey).locator('[data-answer-box]')).toHaveCount(1);
+  await step(byKey).getByRole('button', { name: 'Answer above' }).click();
+  await expect(todoRow(page, block, byKey).getByRole('textbox')).toBeFocused();
+
+  // Claude Code's own dialog, on a session Vitrine does not run: its options as plain words and
+  // the one line saying why only its terminal answers it; no box to type in.
+  const dialog = block.locator('[data-dialog-box]');
+  await expect(dialog).toContainText(OPEN_QUESTION);
+  await expect(dialog).toContainText(
+    'Vitrine does not run this session here: answer it in its own terminal.',
+  );
+  await expect(dialog).toContainText('Remove it');
+  await expect(dialog.getByRole('textbox')).toHaveCount(0);
+
+  // By click: the option fills the field, the button sends it; the row leaves the block.
+  const clicked = todoRow(page, block, byClick);
+  await clicked.getByRole('button', { name: 'In the email', exact: true }).click();
+  await expect(clicked.getByRole('textbox')).toHaveValue('In the email');
+  await clicked.getByRole('button', { name: /^Send with the next prompt/ }).click();
+  await expect(clicked).toHaveCount(0);
+
+  // By keyboard: Enter on an option fills the field and moves there; Enter sends it.
+  const keyed = todoRow(page, block, byKey);
+  await keyed.getByRole('button', { name: '200', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  const field = keyed.getByRole('textbox');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('200');
+  await page.keyboard.press('Enter');
+  await expect(keyed).toHaveCount(0);
+
+  // Answered there: both wait for the next prompt, and the story's steps say the answers.
+  await expect(page.locator('[data-waiting-answers]')).toContainText(
+    /answers waiting to be sent with the next prompt/,
+  );
+  await expect(step(byClick)).toContainText('In the email');
+  await expect(step(byKey)).toContainText('200');
+  await expect(step(byKey).getByRole('button', { name: 'Answer above' })).toHaveCount(0);
+
+  // Gone from To do's open list.
+  await page.goto('/todo');
+  await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
+  await expect(todoLine(page, OPEN_QUESTION)).toBeVisible();
+  await expect(todoLine(page, byClick)).toHaveCount(0);
+  await expect(todoLine(page, byKey)).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test('the Overview marks an action item done in place; the Work list reopens it from its menu', async ({
@@ -394,45 +389,40 @@ test('the Overview marks an action item done in place; the Work list reopens it 
     actionKind: 'message',
     where: 'https://example.com/shop/pull/12',
   });
-  try {
-    await page.goto(`/s/${SESSIONS.checkout.id}`);
-    const block = needs(page);
-    const row = todoRow(page, block, title);
-    await expect(row).toBeVisible();
-    const menu = page.getByRole('menu');
+  afterTest(() => page.request.post('/api/todo/close', { data: { ids: [id], state: 'dropped' } }));
+  await page.goto(`/s/${SESSIONS.checkout.id}`);
+  const block = needs(page);
+  const row = todoRow(page, block, title);
+  await expect(row).toBeVisible();
+  const menu = page.getByRole('menu');
 
-    // Its "more" button: the link to open and the text to copy are in its menu, as on To do.
-    await row.getByRole('button', { name: `${title}: more` }).click();
-    await expect(menu).toHaveAccessibleName(`Actions for ${title}`);
-    await expect(menu.getByRole('menuitem', { name: 'Open the link' })).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: 'Copy the text' })).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: 'Open the session page' })).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await expect(menu).toHaveCount(0);
+  // Its "more" button: the link to open and the text to copy are in its menu, as on To do.
+  await row.getByRole('button', { name: `${title}: more` }).click();
+  await expect(menu).toHaveAccessibleName(`Actions for ${title}`);
+  await expect(menu.getByRole('menuitem', { name: 'Open the link' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Copy the text' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Open the session page' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
 
-    // Mark done: it leaves the answer block.
-    await row.getByRole('button', { name: 'Mark done' }).click();
-    await expect(row).toHaveCount(0);
+  // Mark done: it leaves the answer block.
+  await row.getByRole('button', { name: 'Mark done' }).click();
+  await expect(row).toHaveCount(0);
 
-    // The Work list holds it, done; a right-click on it offers Reopen, which brings it back.
-    await page
-      .getByRole('tablist', { name: 'On this page' })
-      .getByRole('tab', { name: /^Work/ })
-      .click();
-    const actions = page
-      .getByRole('main')
-      .getByRole('region', { name: 'Action items', exact: true });
-    const toggle = actions.getByRole('button', { name: /^Action items/ }).first();
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-    const record = actions.locator(`[data-record="${id}"]`);
-    await expect(record).toContainText('done');
-    await record.click({ button: 'right' });
-    await expect(menu).toHaveAccessibleName(`Actions for ${title}`);
-    await menu.getByRole('menuitem', { name: 'Reopen' }).click();
-    await expect(todoRow(page, needs(page), title)).toBeVisible();
-    await expect(record.getByRole('button', { name: 'Mark done' })).toBeVisible();
-    expect(errors).toEqual([]);
-  } finally {
-    await page.request.post('/api/todo/close', { data: { ids: [id], state: 'dropped' } });
-  }
+  // The Work list holds it, done; a right-click on it offers Reopen, which brings it back.
+  await page
+    .getByRole('tablist', { name: 'On this page' })
+    .getByRole('tab', { name: /^Work/ })
+    .click();
+  const actions = page.getByRole('main').getByRole('region', { name: 'Action items', exact: true });
+  const toggle = actions.getByRole('button', { name: /^Action items/ }).first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const record = actions.locator(`[data-record="${id}"]`);
+  await expect(record).toContainText('done');
+  await record.click({ button: 'right' });
+  await expect(menu).toHaveAccessibleName(`Actions for ${title}`);
+  await menu.getByRole('menuitem', { name: 'Reopen' }).click();
+  await expect(todoRow(page, needs(page), title)).toBeVisible();
+  await expect(record.getByRole('button', { name: 'Mark done' })).toBeVisible();
+  expect(errors).toEqual([]);
 });

@@ -17,6 +17,7 @@ A spec drives the built app in Chromium against a real server and a real session
 | The server's answer, changed on its way to the page | `changeAnswer` (`whole-answer.ts`), never `route.fetch()` and `.json()`: a page that holds an answer gets a 304 with no body |
 | A scheduled moment without waiting | the test clock ([testing.md](../testing.md#the-e2e-server-and-seed)) |
 | A second Vitrine, for linked computers | `second-server.ts` |
+| To take away what the test made | `undoneAfterEachTest` (`after-test.ts`), never a request in `finally`: past the time limit it fails at once, and the report names it instead of the step that hung |
 
 6. **Run it alone.** Both lines are heavy; the second needs a `web/dist` built from the code you test:
 

@@ -3,9 +3,11 @@
 // keys; the Memory page from the Master page's menu lists them; Edit by the mouse, Pin and Delete
 // by the keys; a new conversation's first answer uses the pinned memory; 390 px, light and dark.
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { undoneAfterEachTest } from './after-test.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message the master' });
 const card = (page: Page, text: string) =>
@@ -46,11 +48,8 @@ test('the memory: Remembered with Undo, a rule kept by Keep, the Memory page by 
   expect(
     (await page.request.patch('/api/settings', { data: { masterOwnRules: false } })).ok(),
   ).toBe(true);
-  try {
-    await keepAndPage(page, problems);
-  } finally {
-    await page.request.patch('/api/settings', { data: { masterOwnRules: true } });
-  }
+  afterTest(() => page.request.patch('/api/settings', { data: { masterOwnRules: true } }));
+  await keepAndPage(page, problems);
 });
 
 async function keepAndPage(page: Page, problems: string[]) {

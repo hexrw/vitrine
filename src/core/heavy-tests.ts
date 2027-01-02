@@ -18,6 +18,34 @@ const MAX_BYTES = 256 * 1024;
 const RUNNER =
   /^(?:(?:npm|pnpm|yarn|bun|deno|node) (?:run )?(?:--)?test(?::\S+)?|vitest(?: run)?|jest|mocha|pytest|python3? -m pytest)(?= |$)/;
 
+/** What a package script's name says it runs, when its text is not read. */
+const SCRIPT = '(?:run )?(?:test|e2e)(?::\\S+)?';
+const LISTING = '--(?:collect-only|co|listTests|list)(?= |$)';
+
+/**
+ * Commands of test runners that list what would run and run none of it, each by that runner's own
+ * option. Not here, because they have none: `bun test`, `node --test`, `cypress run`. Nor what
+ * compiles the project before it lists: `cargo test -- --list`, `swift test list`.
+ */
+const LISTS: readonly RegExp[] = [
+  /^(?:pytest|python3? -m pytest)(?= ).* --(?:collect-?only|co|setup-plan|fixtures|fixtures-per-test|markers)(?= |$)/,
+  /^jest(?= ).* --(?:listTests|showConfig)(?= |$)/,
+  /^vitest list(?= |$)/,
+  /^mocha(?= ).* --dry-run(?= |$)/,
+  /^playwright test(?= ).* --list(?= |$)/,
+  /^deno test(?= ).* --no-run(?= |$)/,
+  // What follows `-args` is the tests' own.
+  /^go test(?= )(?:(?! -args ).)* (?:-n|--?list(?:=\S+)?)(?= |$)/,
+  /^gradlew?(?= ).* (?:-m|--dry-run)(?= |$)/,
+  // A package script hands its options on; npm only those after `--`. The script's own text, where
+  // it can be read, still decides (repo-scripts.ts). `bun test` is Bun's runner, not a script.
+  new RegExp(`^npm ${SCRIPT} (?:.* )?-- (?:.* )?${LISTING}`),
+  new RegExp(`^(?:pnpm|yarn|bun(?! test )) ${SCRIPT} (?:.* )?${LISTING}`),
+];
+
+/** Whether a command, as `normalise` leaves it, only lists tests. */
+export const onlyLists = (command: string): boolean => LISTS.some((rule) => rule.test(command));
+
 /** Runners' options whose value is the next word, which is no file. */
 const VALUED = new Set(
   (

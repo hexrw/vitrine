@@ -45,15 +45,19 @@ export const modesTemplate = (modes: readonly ColumnMode[]): string =>
     .map((mode) => (mode === 'open' ? 'minmax(0,1fr)' : `${RAIL / 16}rem`))
     .join(' ');
 
+/** How wide the columns are side by side with every open one `min` px wide, the gaps included. */
+export function modesWidth(modes: readonly ColumnMode[], min: number): number {
+  const open = modes.filter((mode) => mode === 'open').length;
+  const rails = modes.filter((mode) => mode === 'rail').length;
+  return open * min + rails * RAIL + Math.max(0, open + rails - 1) * COLUMN_GAP;
+}
+
 /**
  * Whether the columns stand side by side in `width` px with every open one at least a card
  * (`min` px) wide; when they do not, they stack and the page never scrolls sideways.
  */
-export function modesFit(modes: readonly ColumnMode[], width: number, min: number): boolean {
-  const open = modes.filter((mode) => mode === 'open').length;
-  const rails = modes.filter((mode) => mode === 'rail').length;
-  return open * min + rails * RAIL + Math.max(0, open + rails - 1) * COLUMN_GAP <= width;
-}
+export const modesFit = (modes: readonly ColumnMode[], width: number, min: number): boolean =>
+  modesWidth(modes, min) <= width;
 
 /** The same for the board's columns, one per status. */
 export const columnTemplate = (modes: Record<SessionStatus, ColumnMode>): string =>

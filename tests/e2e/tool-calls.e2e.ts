@@ -24,11 +24,13 @@ import type {
   ProjectsResponse,
   SessionCallsResponse,
 } from '../../src/shared/types.ts';
+import { undoneAfterEachTest } from './after-test.ts';
 import { CART_AGENT, SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 import { changeAnswer } from './whole-answer.ts';
 
 test.beforeAll(resetState);
+const afterTest = undoneAfterEachTest();
 
 /** The bar's "more" menu's Activity: where the panel is on a phone, its button folded away. */
 async function openActivityFromMenu(page: Page) {
@@ -143,141 +145,136 @@ test('the Activity panel follows a session as it works: calls, a browser, a capt
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
 
-  try {
-    // The fake claude tells its Claude session id; its transcript sits in the seeded Claude folder.
-    let claudeId: string | null = null;
-    await expect
-      .poll(async () => {
-        const { sessions } = (await (
-          await page.request.get('/api/hosted-sessions', { headers })
-        ).json()) as HostedSessionsResponse;
-        claudeId = sessions.find((s) => s.id === session.id)?.claudeSessionId ?? null;
-        return claudeId;
-      })
-      .not.toBe(null);
-    const claude = join(dirname(dirname(shop)), 'claude');
-    expect(existsSync(join(claude, 'sessions'))).toBe(true);
-    const file = join(claude, 'projects', shop.replace(/[^A-Za-z0-9-]/g, '-'), `${claudeId}.jsonl`);
-    mkdirSync(dirname(file), { recursive: true });
-    const append = (...lines: unknown[]) =>
-      appendFileSync(file, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+  afterTest(() => page.request.delete(`/api/hosted-sessions/${session.id}`, { headers }));
+  // The fake claude tells its Claude session id; its transcript sits in the seeded Claude folder.
+  let claudeId: string | null = null;
+  await expect
+    .poll(async () => {
+      const { sessions } = (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse;
+      claudeId = sessions.find((s) => s.id === session.id)?.claudeSessionId ?? null;
+      return claudeId;
+    })
+    .not.toBe(null);
+  const claude = join(dirname(dirname(shop)), 'claude');
+  expect(existsSync(join(claude, 'sessions'))).toBe(true);
+  const file = join(claude, 'projects', shop.replace(/[^A-Za-z0-9-]/g, '-'), `${claudeId}.jsonl`);
+  mkdirSync(dirname(file), { recursive: true });
+  const append = (...lines: unknown[]) =>
+    appendFileSync(file, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
 
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/sessions/${session.id}`);
-    await expect(page.locator('[data-terminal-bar]')).toBeVisible();
-    await page.locator('[data-activity-toggle]').click();
-    const panel = page.getByRole('complementary', { name: 'Activity' });
-    await expect(panel.getByText('No tool calls yet.')).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/sessions/${session.id}`);
+  await expect(page.locator('[data-terminal-bar]')).toBeVisible();
+  await page.locator('[data-activity-toggle]').click();
+  const panel = page.getByRole('complementary', { name: 'Activity' });
+  await expect(panel.getByText('No tool calls yet.')).toBeVisible();
 
-    // A call appended to the transcript shows without a reload: running, then done.
-    append(use('t1', 'Bash', { command: LONG, description: 'Run the cart test' }));
-    const call = panel.locator('[data-call="t1"]');
-    await expect(call).toContainText('Ran bun test tests/cart.test.ts');
-    await expect(call.locator('[data-call-state]')).toHaveAttribute('data-call-state', 'running');
-    append(result('t1', '(pass) a removed coupon drops out of the total\n 1 pass'));
-    await expect(call.locator('[data-call-state]')).toHaveAttribute('data-call-state', 'done');
-    // Its input and the start of its result open under it, as text.
-    await call.getByRole('button').first().click();
-    await expect(call.getByText('1 pass', { exact: false })).toBeVisible();
-    await expect(call.getByText('Run the cart test', { exact: true })).toBeVisible();
+  // A call appended to the transcript shows without a reload: running, then done.
+  append(use('t1', 'Bash', { command: LONG, description: 'Run the cart test' }));
+  const call = panel.locator('[data-call="t1"]');
+  await expect(call).toContainText('Ran bun test tests/cart.test.ts');
+  await expect(call.locator('[data-call-state]')).toHaveAttribute('data-call-state', 'running');
+  append(result('t1', '(pass) a removed coupon drops out of the total\n 1 pass'));
+  await expect(call.locator('[data-call-state]')).toHaveAttribute('data-call-state', 'done');
+  // Its input and the start of its result open under it, as text.
+  await call.getByRole('button').first().click();
+  await expect(call.getByText('1 pass', { exact: false })).toBeVisible();
+  await expect(call.getByText('Run the cart test', { exact: true })).toBeVisible();
 
-    // The session drives a browser: the mark on its bar and its row, the steps, the capture.
-    append(
-      use('t2', devtools('navigate_page'), { type: 'url', url: 'http://localhost:4000/cart' }),
-      result('t2', 'Successfully navigated to http://localhost:4000/cart.'),
-      use('t3', devtools('take_screenshot'), {}),
-      result('t3', [
-        { type: 'text', text: 'Took a screenshot of the current page.' },
-        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } },
-      ]),
-    );
-    await expect(panel.locator('[data-call="t2"]')).toContainText('Opened localhost:4000/cart');
-    await expect(page.locator('[data-terminal-bar] [data-browser-badge]')).toBeVisible();
-    const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    // The row says it in its description: its line has room for one warning only.
-    const row = list.locator('[data-session-link][data-active="true"]');
-    await expect(row).toHaveAccessibleDescription(/Using a browser/);
-    await panel.getByRole('tab', { name: /^Browser/ }).click();
-    await expect(panel.getByRole('link', { name: 'localhost:4000/cart' })).toBeVisible();
-    await expect(panel.getByText('Took a screenshot').first()).toBeVisible();
-    await panel.locator('[data-capture]').first().click();
-    const large = page.getByRole('dialog').getByRole('img');
-    await expect(large).toBeVisible();
-    await expect.poll(() => loaded(large)).toBe(true);
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+  // The session drives a browser: the mark on its bar and its row, the steps, the capture.
+  append(
+    use('t2', devtools('navigate_page'), { type: 'url', url: 'http://localhost:4000/cart' }),
+    result('t2', 'Successfully navigated to http://localhost:4000/cart.'),
+    use('t3', devtools('take_screenshot'), {}),
+    result('t3', [
+      { type: 'text', text: 'Took a screenshot of the current page.' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } },
+    ]),
+  );
+  await expect(panel.locator('[data-call="t2"]')).toContainText('Opened localhost:4000/cart');
+  await expect(page.locator('[data-terminal-bar] [data-browser-badge]')).toBeVisible();
+  const list = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+  // The row says it in its description: its line has room for one warning only.
+  const row = list.locator('[data-session-link][data-active="true"]');
+  await expect(row).toHaveAccessibleDescription(/Using a browser/);
+  await panel.getByRole('tab', { name: /^Browser/ }).click();
+  await expect(panel.getByRole('link', { name: 'localhost:4000/cart' })).toBeVisible();
+  await expect(panel.getByText('Took a screenshot').first()).toBeVisible();
+  await panel.locator('[data-capture]').first().click();
+  const large = page.getByRole('dialog').getByRole('img');
+  await expect(large).toBeVisible();
+  await expect.poll(() => loaded(large)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // What Claude Code keeps: a goal, plan mode with a plan waiting, a background command. The
-    // State section and the marks follow the transcript without a reload.
-    append(
-      attachment({ type: 'goal_status', met: false, sentinel: true, condition: GOAL }),
-      prompt('plan the coupon fix', 'plan'),
-      use('t4', 'ExitPlanMode', { plan: '# Coupon fix\n\n1. Round **after** the discount.' }),
-      use('t5', 'Bash', {
-        command: 'bun run dev',
-        description: 'Start the shop',
-        run_in_background: true,
-      }),
-      result('t5', 'Command running in background with ID: bg1.', { backgroundTaskId: 'bg1' }),
-    );
-    const state = panel.getByRole('region', { name: 'What Claude Code keeps for this session' });
-    const goal = state.locator('[data-state-group="goal"]');
-    await expect(goal).toContainText(GOAL);
-    await expect(goal).toContainText('Active');
-    await expect(state.locator('[data-state-group="plan"]')).toContainText(
-      'Waiting for approval · Plan mode on',
-    );
-    await expect(state.locator('[data-state-group="background"]')).toContainText(
-      '1 command running',
-    );
-    const bar = page.locator('[data-terminal-bar]');
-    await expect(bar.locator('[data-state-mark="goal"]')).toHaveAttribute('title', `Goal: ${GOAL}`);
-    await expect(bar.locator('[data-state-mark="plan"]')).toBeVisible();
-    await expect(bar.locator('[data-state-mark="background"]')).toBeVisible();
-    await expect(row).toHaveAccessibleDescription(new RegExp(`Goal: ${GOAL}`));
-    // The plan opens as Markdown, by keyboard.
-    const planRow = state.locator('[data-state-group="plan"] > button');
-    await planRow.focus();
-    await page.keyboard.press('Enter');
-    await expect(planRow).toHaveAttribute('aria-expanded', 'true');
-    await expect(state.locator('[data-state-group="plan"] strong')).toHaveText('after');
-    // The goal is met: the section says so, and the row's mark goes.
-    append(
-      attachment({
-        type: 'goal_status',
-        met: true,
-        condition: GOAL,
-        reason: 'The cart test passes.',
-        iterations: 2,
-        durationMs: 60_000,
-        tokens: 4000,
-      }),
-    );
-    await expect(goal).toContainText('Achieved · 2 turns');
-    await expect(bar.locator('[data-state-mark="goal"]')).toHaveCount(0);
+  // What Claude Code keeps: a goal, plan mode with a plan waiting, a background command. The
+  // State section and the marks follow the transcript without a reload.
+  append(
+    attachment({ type: 'goal_status', met: false, sentinel: true, condition: GOAL }),
+    prompt('plan the coupon fix', 'plan'),
+    use('t4', 'ExitPlanMode', { plan: '# Coupon fix\n\n1. Round **after** the discount.' }),
+    use('t5', 'Bash', {
+      command: 'bun run dev',
+      description: 'Start the shop',
+      run_in_background: true,
+    }),
+    result('t5', 'Command running in background with ID: bg1.', { backgroundTaskId: 'bg1' }),
+  );
+  const state = panel.getByRole('region', { name: 'What Claude Code keeps for this session' });
+  const goal = state.locator('[data-state-group="goal"]');
+  await expect(goal).toContainText(GOAL);
+  await expect(goal).toContainText('Active');
+  await expect(state.locator('[data-state-group="plan"]')).toContainText(
+    'Waiting for approval · Plan mode on',
+  );
+  await expect(state.locator('[data-state-group="background"]')).toContainText('1 command running');
+  const bar = page.locator('[data-terminal-bar]');
+  await expect(bar.locator('[data-state-mark="goal"]')).toHaveAttribute('title', `Goal: ${GOAL}`);
+  await expect(bar.locator('[data-state-mark="plan"]')).toBeVisible();
+  await expect(bar.locator('[data-state-mark="background"]')).toBeVisible();
+  await expect(row).toHaveAccessibleDescription(new RegExp(`Goal: ${GOAL}`));
+  // The plan opens as Markdown, by keyboard.
+  const planRow = state.locator('[data-state-group="plan"] > button');
+  await planRow.focus();
+  await page.keyboard.press('Enter');
+  await expect(planRow).toHaveAttribute('aria-expanded', 'true');
+  await expect(state.locator('[data-state-group="plan"] strong')).toHaveText('after');
+  // The goal is met: the section says so, and the row's mark goes.
+  append(
+    attachment({
+      type: 'goal_status',
+      met: true,
+      condition: GOAL,
+      reason: 'The cart test passes.',
+      iterations: 2,
+      durationMs: 60_000,
+      tokens: 4000,
+    }),
+  );
+  await expect(goal).toContainText('Achieved · 2 turns');
+  await expect(bar.locator('[data-state-mark="goal"]')).toHaveCount(0);
 
-    // Open stays open across a reload (this browser remembers it).
-    await page.reload();
-    await expect(page.getByRole('complementary', { name: 'Activity' })).toBeVisible();
-    await expect(
-      page.getByRole('complementary', { name: 'Activity' }).locator('[data-call="t3"]'),
-    ).toBeVisible();
+  // Open stays open across a reload (this browser remembers it).
+  await page.reload();
+  await expect(page.getByRole('complementary', { name: 'Activity' })).toBeVisible();
+  await expect(
+    page.getByRole('complementary', { name: 'Activity' }).locator('[data-call="t3"]'),
+  ).toBeVisible();
 
-    // A phone: the panel is a sheet from the bottom; long commands never widen anything.
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('complementary', { name: 'Activity' })).toHaveCount(0);
-    // On a phone the bar's Activity button folds into its menu (docs/web.md, "The header").
-    await openActivityFromMenu(page);
-    const sheet = page.getByRole('dialog', { name: 'Activity' });
-    await expect(sheet.locator('[data-call="t1"]')).toBeVisible();
-    await expect(sheet.locator('[data-state-group="goal"]')).toBeVisible();
-    await expect.poll(() => noOverflow(page)).toEqual({ page: true, panel: true, lines: true });
-    await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
-    expect(problems).toEqual([]);
-  } finally {
-    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  // A phone: the panel is a sheet from the bottom; long commands never widen anything.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('complementary', { name: 'Activity' })).toHaveCount(0);
+  // On a phone the bar's Activity button folds into its menu (docs/web.md, "The header").
+  await openActivityFromMenu(page);
+  const sheet = page.getByRole('dialog', { name: 'Activity' });
+  await expect(sheet.locator('[data-call="t1"]')).toBeVisible();
+  await expect(sheet.locator('[data-state-group="goal"]')).toBeVisible();
+  await expect.poll(() => noOverflow(page)).toEqual({ page: true, panel: true, lines: true });
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  expect(problems).toEqual([]);
 });
 
 test("a session page's Activity: the calls, a subagent's browser steps under its Agent call", async ({
@@ -371,120 +368,119 @@ test('self-compaction: its settings; Claude compacts its session, the panel and 
   expect(res.status()).toBe(201);
   const { session } = (await res.json()) as HostedSessionResponse;
   let freshId = '';
-  try {
-    let claudeId = '';
-    await expect
-      .poll(async () => {
-        const { sessions } = (await (
-          await page.request.get('/api/hosted-sessions', { headers })
-        ).json()) as HostedSessionsResponse;
-        claudeId = sessions.find((s) => s.id === session.id)?.claudeSessionId ?? '';
-        return claudeId;
-      })
-      .not.toBe('');
-    // `vitrine` as the session's Bash tool runs it: in its folder, with its environment.
-    const root = dirname(dirname(shop));
-    const vitrine = (args: string[]) =>
-      promisify(execFile)(
-        join(process.cwd(), 'scripts', 'pinned-bun'),
-        [join(process.cwd(), 'src', 'cli', 'main.ts'), ...args],
-        {
-          cwd: shop,
-          env: {
-            PATH: process.env.PATH ?? '',
-            // The daemon's socket may sit in the temporary folder, as the server's does.
-            ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
-            HOME: root,
-            VITRINE_HOME: join(root, 'vitrine'),
-            CLAUDE_CONFIG_DIR: join(root, 'claude'),
-            VITRINE_PROVIDER_SYNC: 'off',
-            VITRINE_TERMINAL: session.id,
-            CLAUDE_CODE_SESSION_ID: claudeId,
-            VITRINE_COMPACT_SETTLE_MS: '300',
-          },
-        },
-      );
-    // The handoff from a file in the working folder; Vitrine saves it in the handoffs folder.
-    writeFileSync(
-      join(shop, 'handoff-draft.md'),
-      '# Handoff: coupon work\n\n## Next\n1. Review the pull request\n',
-    );
-    const FOCUS = 'coupon form: pull request open, review next';
-    const asked = await vitrine([
-      'compact',
-      FOCUS,
-      '--continue',
-      '--handoff-file',
-      'handoff-draft.md',
-    ]);
-    expect(asked.stdout).toContain('Handoff saved:');
-    expect(asked.stdout).toContain('Compaction scheduled');
-
-    // Beside its terminal: the compaction among the calls, by Claude, and in the Context group.
-    await page.goto(`/sessions/${session.id}`);
-    await page.locator('[data-activity-toggle]').click();
-    const panel = page.getByRole('complementary', { name: 'Activity' });
-    const entry = panel.locator('[data-compact-entry="compaction"]');
-    await expect(entry).toContainText('Compacted by Claude', { timeout: 30_000 });
-    await expect(entry).toContainText(FOCUS);
-    await expect(entry).toContainText('continued from the handoff', { timeout: 30_000 });
-    const context = panel.locator('[data-state-group="context"]');
-    await expect(context).toContainText('1 compaction');
-    await context.getByRole('button').first().click();
-    await expect(context).toContainText('by Claude, through vitrine compact');
-
-    // A phone: the panel is a sheet, the entry fits the screen, and its link opens the handoff
-    // on the session's page.
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openActivityFromMenu(page);
-    const sheet = page.getByRole('dialog', { name: 'Activity' });
-    const small = sheet.locator('[data-compact-entry="compaction"]');
-    await small.scrollIntoViewIfNeeded();
-    await expect(small).toBeVisible();
-    await expect
-      .poll(() =>
-        small.evaluate((el) => {
-          const root = document.scrollingElement;
-          return (
-            (root ? root.scrollWidth <= root.clientWidth : true) &&
-            el.getBoundingClientRect().right <= window.innerWidth
-          );
-        }),
-      )
-      .toBe(true);
-    await small.getByRole('link', { name: 'Handoff' }).click();
-    await expect(page).toHaveURL(new RegExp(`/s/${claudeId}#handoffs$`));
-    const handoffs = page.getByRole('main').getByRole('region', { name: 'Handoffs' });
-    await expect(handoffs).toBeVisible();
-    const open = handoffs.getByRole('button', { name: /^Handoffs/ });
-    if ((await open.getAttribute('aria-expanded')) === 'false') await open.click();
-    await expect(handoffs.getByText('Handoff before compaction').first()).toBeVisible();
-
-    // The page's Context block, still at a phone's width: how often it was compacted, and for a
-    // session in a terminal why nobody can say what fills it.
-    const block = page.getByRole('main').getByRole('region', { name: 'Context', exact: true });
-    await expect(block).toContainText('Compacted once');
-    await expect(block).toContainText('type /context in its terminal');
-    // Start fresh from its handoff: what the new one will know and not know, then its own view.
-    await block.getByRole('button', { name: 'Start fresh from the handoff…' }).click();
-    const dialog = page.getByRole('dialog', { name: /^Start fresh from the handoff of/ });
-    await expect(dialog).toContainText('The conversation itself');
-    await dialog.getByRole('button', { name: 'Start fresh' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(page).toHaveURL(/\/sessions\/[\w-]+/);
-    const { sessions } = (await (
-      await page.request.get('/api/hosted-sessions', { headers })
-    ).json()) as HostedSessionsResponse;
-    const made = sessions.find((s) => s.title === 'Coupon work that grew long (fresh)');
-    freshId = made?.id ?? '';
-    expect(freshId).not.toBe('');
-    expect(page.url()).toContain(freshId);
-    // The one before stays, and names the one it was continued in.
-    await page.goto(`/s/${claudeId}`);
-    await expect(page.locator('[data-continued-in]')).toContainText('(fresh)');
-    expect(problems).toEqual([]);
-  } finally {
+  afterTest(async () => {
     if (freshId) await page.request.delete(`/api/hosted-sessions/${freshId}`, { headers });
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
-  }
+  });
+  let claudeId = '';
+  await expect
+    .poll(async () => {
+      const { sessions } = (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse;
+      claudeId = sessions.find((s) => s.id === session.id)?.claudeSessionId ?? '';
+      return claudeId;
+    })
+    .not.toBe('');
+  // `vitrine` as the session's Bash tool runs it: in its folder, with its environment.
+  const root = dirname(dirname(shop));
+  const vitrine = (args: string[]) =>
+    promisify(execFile)(
+      join(process.cwd(), 'scripts', 'pinned-bun'),
+      [join(process.cwd(), 'src', 'cli', 'main.ts'), ...args],
+      {
+        cwd: shop,
+        env: {
+          PATH: process.env.PATH ?? '',
+          // The daemon's socket may sit in the temporary folder, as the server's does.
+          ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+          HOME: root,
+          VITRINE_HOME: join(root, 'vitrine'),
+          CLAUDE_CONFIG_DIR: join(root, 'claude'),
+          VITRINE_PROVIDER_SYNC: 'off',
+          VITRINE_TERMINAL: session.id,
+          CLAUDE_CODE_SESSION_ID: claudeId,
+          VITRINE_COMPACT_SETTLE_MS: '300',
+        },
+      },
+    );
+  // The handoff from a file in the working folder; Vitrine saves it in the handoffs folder.
+  writeFileSync(
+    join(shop, 'handoff-draft.md'),
+    '# Handoff: coupon work\n\n## Next\n1. Review the pull request\n',
+  );
+  const FOCUS = 'coupon form: pull request open, review next';
+  const asked = await vitrine([
+    'compact',
+    FOCUS,
+    '--continue',
+    '--handoff-file',
+    'handoff-draft.md',
+  ]);
+  expect(asked.stdout).toContain('Handoff saved:');
+  expect(asked.stdout).toContain('Compaction scheduled');
+
+  // Beside its terminal: the compaction among the calls, by Claude, and in the Context group.
+  await page.goto(`/sessions/${session.id}`);
+  await page.locator('[data-activity-toggle]').click();
+  const panel = page.getByRole('complementary', { name: 'Activity' });
+  const entry = panel.locator('[data-compact-entry="compaction"]');
+  await expect(entry).toContainText('Compacted by Claude', { timeout: 30_000 });
+  await expect(entry).toContainText(FOCUS);
+  await expect(entry).toContainText('continued from the handoff', { timeout: 30_000 });
+  const context = panel.locator('[data-state-group="context"]');
+  await expect(context).toContainText('1 compaction');
+  await context.getByRole('button').first().click();
+  await expect(context).toContainText('by Claude, through vitrine compact');
+
+  // A phone: the panel is a sheet, the entry fits the screen, and its link opens the handoff
+  // on the session's page.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openActivityFromMenu(page);
+  const sheet = page.getByRole('dialog', { name: 'Activity' });
+  const small = sheet.locator('[data-compact-entry="compaction"]');
+  await small.scrollIntoViewIfNeeded();
+  await expect(small).toBeVisible();
+  await expect
+    .poll(() =>
+      small.evaluate((el) => {
+        const root = document.scrollingElement;
+        return (
+          (root ? root.scrollWidth <= root.clientWidth : true) &&
+          el.getBoundingClientRect().right <= window.innerWidth
+        );
+      }),
+    )
+    .toBe(true);
+  await small.getByRole('link', { name: 'Handoff' }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${claudeId}#handoffs$`));
+  const handoffs = page.getByRole('main').getByRole('region', { name: 'Handoffs' });
+  await expect(handoffs).toBeVisible();
+  const open = handoffs.getByRole('button', { name: /^Handoffs/ });
+  if ((await open.getAttribute('aria-expanded')) === 'false') await open.click();
+  await expect(handoffs.getByText('Handoff before compaction').first()).toBeVisible();
+
+  // The page's Context block, still at a phone's width: how often it was compacted, and for a
+  // session in a terminal why nobody can say what fills it.
+  const block = page.getByRole('main').getByRole('region', { name: 'Context', exact: true });
+  await expect(block).toContainText('Compacted once');
+  await expect(block).toContainText('type /context in its terminal');
+  // Start fresh from its handoff: what the new one will know and not know, then its own view.
+  await block.getByRole('button', { name: 'Start fresh from the handoff…' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Start fresh from the handoff of/ });
+  await expect(dialog).toContainText('The conversation itself');
+  await dialog.getByRole('button', { name: 'Start fresh' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/sessions\/[\w-]+/);
+  const { sessions } = (await (
+    await page.request.get('/api/hosted-sessions', { headers })
+  ).json()) as HostedSessionsResponse;
+  const made = sessions.find((s) => s.title === 'Coupon work that grew long (fresh)');
+  freshId = made?.id ?? '';
+  expect(freshId).not.toBe('');
+  expect(page.url()).toContain(freshId);
+  // The one before stays, and names the one it was continued in.
+  await page.goto(`/s/${claudeId}`);
+  await expect(page.locator('[data-continued-in]')).toContainText('(fresh)');
+  expect(problems).toEqual([]);
 });

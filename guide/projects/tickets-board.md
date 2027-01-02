@@ -36,7 +36,7 @@ Some cards say where the ticket and the work do not agree. The ticket stays in i
 | **Closed, pull request open** | The ticket is done, and a pull request of it is still open |
 | **Quiet for 3 days** | It is in work, and its session did nothing for three days |
 
-**Board** and **List** change how it is laid out. In a narrow window it is a list until you choose **Board**. **Filter the tickets** narrows it by key, title, label or session.
+**Board** and **List** change how it is laid out. In a window at least 1280 px wide up to six statuses stand side by side; when they need more room, scroll the board sideways and its first column stays in view. In a narrower window, or with more statuses than fit, it is a list until you choose **Board**. **Filter the tickets** narrows it by key, title, label or session.
 
 ## Work on a ticket
 

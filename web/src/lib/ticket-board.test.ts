@@ -6,10 +6,15 @@ import type {
   TicketBoardResponse,
   TicketBoardSource,
 } from '@shared/types';
+import { columnWidth, RAIL_WIDTH } from './column';
+import type { ColumnMode } from './columns';
 import { KEYMAP } from './keymap';
 import { parseTicketsSearch } from './route-search';
 import {
   arrowWay,
+  besideIn,
+  boardLeast,
+  COLUMN_LEAST,
   cardColumns,
   columnsOf,
   countParts,
@@ -23,7 +28,6 @@ import {
   READ_EVERY_MS,
   SHOWN,
   shownOf,
-  sideBySide,
   sourceShown,
   stepTicket,
   ticketModes,
@@ -158,17 +162,61 @@ describe('which columns are open', () => {
 });
 
 describe('side by side, the list, or stacked', () => {
-  test('columns stand side by side while every open one is a card wide, the rest narrow', () => {
+  const CARD = 232;
+  /** The board in a window: what the rail, the Sessions list and the gutters leave of it. */
+  const room = (window: number, list = columnWidth(null, window)) => ({
+    window,
+    box: window < 768 ? window - 32 : Math.min(window - RAIL_WIDTH - list - 24, 1384),
+    card: CARD,
+    least: COLUMN_LEAST,
+  });
+  const open = (n: number): ColumnMode[] => Array.from({ length: n }, () => 'open');
+
+  test('in any window while every open one is a card wide, the rest narrow', () => {
     // Two open, two folded: 2 × 232, 2 × 52, three gaps of 20.
-    expect(sideBySide(['open', 'open', 'empty', 'rail'], 628, 232)).toBe(true);
-    expect(sideBySide(['open', 'open', 'empty', 'rail'], 627, 232)).toBe(false);
+    const modes: ColumnMode[] = ['open', 'open', 'empty', 'rail'];
+    const small = { window: 900, card: CARD, least: COLUMN_LEAST };
+    expect(besideIn(modes, { ...small, box: 628 })).toBe('fit');
+    expect(besideIn(modes, { ...small, box: 627 })).toBeNull();
+  });
+
+  test('by the window’s width and how many statuses hold tickets', () => {
+    const at = (window: number) => [3, 5, 6, 9].map((n) => besideIn(open(n), room(window)));
+    expect(at(393)).toEqual([null, null, null, null]);
+    expect(at(720)).toEqual([null, null, null, null]);
+    expect(at(1279)).toEqual(['fit', null, null, null]);
+    expect(at(1280)).toEqual(['fit', 'scroll', 'scroll', null]);
+    expect(at(1440)).toEqual(['fit', 'fit', 'scroll', null]);
+    expect(at(1920)).toEqual(['fit', 'fit', 'fit', null]);
+  });
+
+  test('five statuses and a folded Done stand whole at 1440, with the Sessions list beside them', () => {
+    expect(besideIn([...open(5), 'rail'], room(1440))).toBe('fit');
+    // The list dragged as wide as it goes: the same columns, and the board scrolls in itself.
+    expect(besideIn([...open(5), 'rail'], room(1440, 416))).toBe('scroll');
+  });
+
+  test('a column without tickets, or folded, is none of the six', () => {
+    expect(besideIn([...open(6), 'empty', 'empty', 'rail'], room(1440))).toBe('scroll');
+    expect(besideIn([...open(7), 'rail'], room(1440))).toBeNull();
+  });
+
+  test('larger text makes the least column wider', () => {
+    const large = { ...room(1440), card: CARD * 1.25, least: COLUMN_LEAST * 1.25 };
+    expect(besideIn(open(5), large)).toBe('scroll');
+  });
+
+  test('a board that scrolls is as wide as its least columns, the folded ones and the gaps', () => {
+    expect(boardLeast(open(6)) * 16).toBe(6 * 176 + 5 * 20);
+    expect(boardLeast([...open(5), 'empty', 'rail']) * 16).toBe(5 * 176 + 2 * 52 + 6 * 20);
   });
 
   test('with nothing chosen the room decides; a choice stands, and the board stacks', () => {
-    expect(viewShown(undefined, true)).toEqual({ view: 'board', side: true });
-    expect(viewShown(undefined, false)).toEqual({ view: 'list', side: false });
-    expect(viewShown('board', false)).toEqual({ view: 'board', side: false });
-    expect(viewShown('list', true)).toEqual({ view: 'list', side: false });
+    expect(viewShown(undefined, 'fit')).toEqual({ view: 'board', beside: 'fit' });
+    expect(viewShown(undefined, 'scroll')).toEqual({ view: 'board', beside: 'scroll' });
+    expect(viewShown(undefined, null)).toEqual({ view: 'list', beside: null });
+    expect(viewShown('board', null)).toEqual({ view: 'board', beside: null });
+    expect(viewShown('list', 'fit')).toEqual({ view: 'list', beside: null });
   });
 
   test('a stacked column’s cards take as many to a row as fit, one at least', () => {

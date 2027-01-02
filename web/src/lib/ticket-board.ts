@@ -10,7 +10,7 @@ import type {
   TicketBoardSource,
   TicketSourceName,
 } from '@shared/types';
-import { type ColumnMode, modesFit } from './columns';
+import { type ColumnMode, modesFit, modesWidth } from './columns';
 import { ago } from './format';
 import { TICKET_BOARD } from './glossary-ticket-board';
 import { sessionName } from './names';
@@ -99,20 +99,46 @@ export function ticketModes(
 export const narrowed = (modes: readonly ColumnMode[]): ColumnMode[] =>
   modes.map((m) => (m === 'empty' ? 'rail' : m));
 
-/** Whether the columns stand side by side in `width` px, every open one at least `min` wide. */
-export const sideBySide = (modes: readonly ColumnMode[], width: number, min: number): boolean =>
-  modesFit(narrowed(modes), width, min);
+/** From this width of the window on, in px, a few statuses are a board by themselves. */
+export const BOARD_FROM = 1280;
+/** How many open columns are a few. */
+export const BOARD_MOST = 6;
+/** The least width of a column there, in px at the usual text size: a title's two lines say enough. */
+export const COLUMN_LEAST = 176;
+
+/** The columns beside each other: all within the board, or the board scrolling sideways in itself. */
+export type Beside = 'fit' | 'scroll';
 
 /**
- * What the page shows: the choice in the address, else columns while they fit side by side and the
- * list while they do not. Columns that were chosen and do not fit stand one under another.
+ * Whether the columns stand beside each other, and how; null: they do not. In any window while every
+ * open one is a whole card (`card` px) wide. From BOARD_FROM on, up to BOARD_MOST open ones get
+ * narrower first, down to `least` px, and then scroll.
+ */
+export function besideIn(
+  modes: readonly ColumnMode[],
+  room: { box: number; window: number; card: number; least: number },
+): Beside | null {
+  const drawn = narrowed(modes);
+  if (modesFit(drawn, room.box, room.card)) return 'fit';
+  const open = drawn.filter((mode) => mode === 'open').length;
+  if (room.window < BOARD_FROM || open > BOARD_MOST) return null;
+  return modesFit(drawn, room.box, room.least) ? 'fit' : 'scroll';
+}
+
+/** The least width, in rem, of a board that scrolls sideways in itself. */
+export const boardLeast = (modes: readonly ColumnMode[]): number =>
+  modesWidth(narrowed(modes), COLUMN_LEAST) / 16;
+
+/**
+ * What the page shows: the choice in the address, else columns while they stand beside each other and
+ * the list while they do not. Columns that were chosen and do not stand so go one under another.
  */
 export function viewShown(
   wanted: TicketView | undefined,
-  fits: boolean,
-): { view: TicketView; side: boolean } {
-  const view = wanted ?? (fits ? 'board' : 'list');
-  return { view, side: view === 'board' && fits };
+  beside: Beside | null,
+): { view: TicketView; beside: Beside | null } {
+  const view = wanted ?? (beside ? 'board' : 'list');
+  return { view, beside: view === 'board' ? beside : null };
 }
 
 /** How many cards of a stacked column stand beside each other. */
