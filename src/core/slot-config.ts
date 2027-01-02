@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { dropLeading, placedCommands, SHELL, shellRun, textsOf } from '../shared/shell-line.ts';
 import { readCommand } from './command-forms.ts';
-import { fileAfter, folderAfter, isListed, runsHeavyTest } from './heavy-tests.ts';
+import { fileAfter, folderAfter, isListed, onlyLists, runsHeavyTest } from './heavy-tests.ts';
 import { homeDir } from './paths.ts';
 import { MAX_FILES, packageScript, shellScript } from './repo-scripts.ts';
 import { isChoice, setsVariables, variants } from './shell-variables.ts';
@@ -458,6 +458,7 @@ export function classify(
 function classifyLine(line: string, kinds: readonly Compiled[], cwd: string | null): Heavy | null {
   const tests = kinds.some((kind) => kind.id === 'tests');
   for (const { form, file, folder } of formsOf(line, newReading(cwd, MAX_FILES))) {
+    if (form !== null && onlyLists(form)) continue;
     if (tests && folder && form !== null && runsHeavyTest(form, folder)) {
       return { kind: 'tests', phrase: KIND_NAMES.tests.phrase };
     }

@@ -232,6 +232,10 @@ function plain(program: string, args: readonly string[]): Plain | null {
     return { words: ['make', ...targets] };
   }
   if (/^(gradlew?|mvnw?)$/.test(program)) {
+    // Gradle's dry run does no task; Maven has none.
+    if (program.startsWith('gradle') && args.some((word) => /^(-m|--dry-run)$/.test(word))) {
+      return null;
+    }
     const tasks = withoutOptions(args, program.startsWith('mvn') ? 'mvn' : 'gradle');
     return { words: [program, ...tasks.map((task) => task.replace(/^.*:/, ''))] };
   }
