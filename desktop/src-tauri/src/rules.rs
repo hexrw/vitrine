@@ -840,7 +840,10 @@ mod tests {
     #[test]
     fn the_user_agent_ends_with_the_app_s_own_word() {
         let mac = user_agent("1.2.3", true);
-        assert!(mac.contains("Macintosh") && !mac.contains("Safari/"), "{mac}");
+        assert!(
+            mac.contains("Macintosh") && !mac.contains("Safari/"),
+            "{mac}"
+        );
         let linux = user_agent("1.2.3", false);
         assert!(linux.contains("X11; Linux"), "{linux}");
         for said in [mac, linux] {
