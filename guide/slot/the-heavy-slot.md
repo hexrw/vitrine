@@ -20,7 +20,7 @@ Or in a terminal: `vitrine slot on`, then `vitrine hooks install`.
 
 Before each shell command a session runs, Vitrine checks it against the **Patterns** (dev servers, test runs, builds, installs, deploys; edit them in Settings, or **Back to the defaults**). A light command goes through untouched. A heavy one gets a slot while one is free; once every slot is held, it is refused with what to do, and the session waits with `vitrine slot acquire`, in the order the sessions came. One that stops asking for half a minute leaves the queue, so it never keeps the slot from the others; `vitrine slot status` says so. A hold ends when the session releases it, after 3 hours, when its session ends, or when nothing heavy ran for five minutes: a session that runs one thing after another keeps it.
 
-It does not matter how a command is written: a tool by its path, a loop over files, `docker compose` with options, a command given to `tmux`. A package script (`npm run check`) and a shell script of your repository count by what they run, which Vitrine reads from the file. When it is wrong about one command, put `VITRINE_SLOT=light` or `VITRINE_SLOT=heavy` in front of it.
+It does not matter how a command is written: a tool by its path, a loop over files, `docker compose` with options, a command given to tmux. A package script (`npm run check`) and a shell script of your repository count by what they run, which Vitrine reads from the file. When it is wrong about one command, put `VITRINE_SLOT=light` or `VITRINE_SLOT=heavy` in front of it.
 
 ### Tests that start servers
 
