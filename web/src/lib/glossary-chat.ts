@@ -285,6 +285,8 @@ export const BOX = {
   attach: {
     action: 'Attach a file',
     hint: 'Images, PDFs and text files up to 10 MB; or paste or drop one here',
+    /** On a phone, which has nothing to drop. */
+    hintPhone: 'Images, PDFs and text files up to 10 MB',
     /** The same where images go to Claude as images (a session through the Agent SDK). */
     hintImages: 'Images up to 3.75 MB, PDFs and text files up to 10 MB; or paste or drop one here',
     /** Its own entry of the "+" sheet on a phone, there. */

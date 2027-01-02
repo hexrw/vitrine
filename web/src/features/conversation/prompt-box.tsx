@@ -1709,7 +1709,8 @@ export function PromptBox({
       <div
         className={cn(
           'relative min-w-0',
-          tall ? 'order-first basis-full' : 'flex-1',
+          // The field's edge is drawn in its first pixel: no line scrolled past prints on it.
+          tall ? 'order-first basis-full [clip-path:inset(1px_0_0)]' : 'flex-1',
           // With no "+" before it the text starts further in from the field's corner.
           !tall && plus.length === 0 && 'pl-2',
         )}
