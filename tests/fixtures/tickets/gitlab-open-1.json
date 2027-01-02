@@ -8,10 +8,7 @@
     "created_at": "2026-11-01T09:00:00.000Z",
     "updated_at": "2026-12-19T09:00:00.000Z",
     "closed_at": null,
-    "labels": [
-      "bug",
-      "search"
-    ],
+    "labels": ["bug", "search"],
     "type": "ISSUE",
     "issue_type": "issue",
     "web_url": "https://gitlab.example.com/example/web/shop/-/issues/41",

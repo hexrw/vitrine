@@ -308,6 +308,7 @@ const TICKET = {
   url: 'https://github.com/example/shop/issues/31',
   source: 'github',
   session: null,
+  kind: null,
 } as const;
 const TOTP = { algorithm: 'SHA1', digits: 6, period: 30 } as const;
 
