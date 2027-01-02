@@ -97,3 +97,9 @@ export function readScreenDialog(screen: string): ScreenDialog | null {
     escCloses: top >= 0 || (keys !== null && CLOSES.test(keys)),
   };
 }
+
+/** Why a prompt is not typed while Claude Code shows a screen of its own, in the owner's words. */
+export function screenRefusal(shows: ScreenDialog): string {
+  const what = shows.name ? `“${shows.name}”` : 'a screen of its own';
+  return `Claude Code shows ${what} in the terminal, so the message was not typed: it would go into that screen. Close it there (Esc) or answer it, then send again.`;
+}

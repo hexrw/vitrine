@@ -4,7 +4,13 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { firstWords, lastTurn, readLastTurn, WORDS_CHARS } from '../src/core/last-turn.ts';
+import {
+  endsOnReply,
+  firstWords,
+  lastTurn,
+  readLastTurn,
+  WORDS_CHARS,
+} from '../src/core/last-turn.ts';
 
 let dir = '';
 beforeAll(() => {
@@ -156,5 +162,21 @@ describe('the last turn', () => {
     expect(lastTurn(path)?.words).toBe('Second.');
     expect(lastTurn(join(dir, 'none.jsonl'))).toBeNull();
     expect(lastTurn(null)).toBeNull();
+  });
+});
+
+describe('whether the conversation ends on a reply', () => {
+  const ran = [prompt('Fix it'), calls('Bash', { command: 'bun test' }), result('ok')];
+  test('after Claude’s last words it does, whatever Claude Code notes down behind them', () => {
+    const note = { type: 'system', subtype: 'turn_duration', timestamp: AT };
+    expect(endsOnReply(file(...ran, says('Done.', 'm2'), note))).toBe(true);
+  });
+  test('in the middle of a turn, after an error and without a file it does not', () => {
+    expect(endsOnReply(file(...ran.slice(0, 2)))).toBe(false);
+    expect(endsOnReply(file(...ran))).toBe(false);
+    expect(endsOnReply(file(...ran, says('Done.', 'm2'), prompt('And now?')))).toBe(false);
+    const error = block('m3', { type: 'text', text: 'API Error: overloaded' }, '<synthetic>');
+    expect(endsOnReply(file(...ran, error))).toBe(false);
+    expect(endsOnReply(join(dir, 'none.jsonl'))).toBe(false);
   });
 });

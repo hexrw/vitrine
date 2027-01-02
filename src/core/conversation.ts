@@ -48,6 +48,7 @@ import { LivePath, type PathLine, pathLine, type Rewound } from './live-path.ts'
 import { claudeDir } from './paths.ts';
 import { clip, redact } from './redact.ts';
 import {
+  isFiller,
   lineOf,
   questionsOf,
   type TranscriptRecord,
@@ -628,6 +629,8 @@ class Builder {
   readonly orphans: string[] = [];
   mode: string | null = null;
   model: string | null = null;
+  /** What wrote the reply being read: a model, or Claude Code itself (`<synthetic>`). */
+  #writer: string | null = null;
   bytes = 0;
 
   constructor(
@@ -748,6 +751,7 @@ class Builder {
           }
           break;
         case 'assistant':
+          this.#writer = r.model;
           if (r.model && r.model !== '<synthetic>') {
             if (this.model && this.model !== r.model) {
               this.note('model', r.model, `model:${offset}`, base(sub));
@@ -756,6 +760,7 @@ class Builder {
           }
           break;
         case 'text': {
+          if (isFiller(this.#writer, r.text)) break;
           const cut = r.text.length > TEXT_CHARS;
           this.put({
             kind: 'text',

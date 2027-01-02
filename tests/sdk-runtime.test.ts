@@ -2,7 +2,7 @@
 // child and a clock moved by hand (tests/sdk-fake.ts): prompts, the ring of messages, held
 // requests, the relayed controls, its state, and every way it ends. No process and no socket.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { SDK_NO_BYPASS } from '../src/core/agent/session-options.ts';
 import {
   ABORT_MS,
@@ -165,9 +165,9 @@ describe('prompts', () => {
     runtime.push({ content: 'three' });
     expect(runtime.push({ content: 'again', uuid })).toEqual({ ok: false, why: 'queued already' });
     expect(states.at(-1)?.queued).toBe(5);
-    expect(runtime.withdraw(uuid)).toEqual({ ok: true });
+    expect(await runtime.withdraw(uuid)).toEqual({ ok: true });
     expect(states.at(-1)?.queued).toBe(4);
-    expect(runtime.withdraw(uuid).ok).toBe(false);
+    expect((await runtime.withdraw(uuid)).ok).toBe(false);
     expect(runtime.queued().map(({ content, priority }) => [content, priority])).toEqual([
       ['urgent', 'now'],
       ['urgent too', 'now'],
@@ -179,6 +179,58 @@ describe('prompts', () => {
     expect(contents(sdk)).toEqual(['hi', 'urgent', 'urgent too', 'one', 'three']);
     expect(runtime.queued()).toEqual([]);
     expect(states.at(-1)?.queued).toBe(0);
+  });
+
+  describe('one that waits in Claude Code’s own queue', () => {
+    /** The line Claude Code writes about a prompt; the SDK's types lack it. */
+    const became = (command_uuid: string, state: string): Step => ({
+      do: 'say',
+      message: { type: 'command_lifecycle', command_uuid, state } as unknown as SDKMessage,
+    });
+    const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    const waiting = (runtime: SdkRuntime) => runtime.queued().map(({ content }) => content);
+    const inTurn = async (...steps: Step[]) => {
+      const run = await started([
+        read,
+        became(crypto.randomUUID(), 'started'),
+        read,
+        read,
+        ...steps,
+      ]);
+      run.runtime.push({ content: 'first', uuid: first });
+      run.runtime.push({ content: 'second', uuid: second });
+      await settle();
+      return run;
+    };
+
+    test('is listed until Claude takes it up', async () => {
+      const { runtime, sdk, states } = await inTurn(
+        became(first, 'queued'),
+        became(second, 'queued'),
+        { do: 'interrupted' },
+        became(first, 'started'),
+      );
+      expect(contents(sdk)).toEqual(['hi', 'first', 'second']);
+      expect(waiting(runtime)).toEqual(['first', 'second']);
+      expect(states.at(-1)?.queued).toBe(2);
+      expect(runtime.push({ content: 'again', uuid: first }).ok).toBe(false);
+      await runtime.interrupt();
+      await settle();
+      expect(waiting(runtime)).toEqual(['second']);
+      expect(states.at(-1)?.queued).toBe(1);
+      expect((await runtime.withdraw(first)).ok).toBe(false);
+    });
+
+    test('is taken back by asking Claude Code, unless that was too late', async () => {
+      const { runtime, sdk, states } = await inTurn({ do: 'interrupted' });
+      sdk.control.cancelAsyncMessage = (uuid) => uuid === second;
+      expect(await runtime.withdraw(second)).toEqual({ ok: true });
+      expect(sdk.calls.at(-1)).toEqual({ method: 'cancelAsyncMessage', args: [second] });
+      expect(waiting(runtime)).toEqual(['first']);
+      expect(states.at(-1)?.queued).toBe(1);
+      expect((await runtime.withdraw(first)).ok).toBe(false);
+      expect(waiting(runtime)).toEqual(['first']);
+    });
   });
 
   test('nothing to send, an odd uuid and a session that has ended are refused', async () => {

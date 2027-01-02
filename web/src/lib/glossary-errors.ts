@@ -91,7 +91,7 @@ export const ERRORS = {
       id
         ? `The server ran into a problem (error ${id} in its log).`
         : 'The server ran into a problem.',
-    refused: (said: string) => `The server said: ${said}.`,
+    refused: (said: string) => `The server said: ${said.replace(/[.\s]+$/, '')}.`,
     gone: 'It no longer exists.',
   },
 

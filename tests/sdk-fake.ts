@@ -126,6 +126,7 @@ export class FakeSdk {
       supportedCommands: method('supportedCommands'),
       getContextUsage: method('getContextUsage'),
       rewindFiles: method('rewindFiles'),
+      cancelAsyncMessage: method('cancelAsyncMessage'),
       close: () => {
         this.calls.push({ method: 'close', args: [] });
         this.closed = true;

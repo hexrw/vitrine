@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted, listHosted } from '../src/core/hosted.ts';
+import { encodeCwd } from '../src/core/indexer.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { call, DaemonConnection, DaemonError } from '../src/daemon/client.ts';
 import { screenPath, socketPath } from '../src/daemon/paths.ts';
@@ -168,6 +169,23 @@ describe('the session daemon', () => {
     const notes = await until(() => read(join(box.root, 'notify.log')), 'a notification');
     expect(notes).toContain('"title":"Asker needs you"');
     expect(notes).toContain('"body":"permission to run Bash"');
+  });
+
+  test('a prompt is not typed into an offer Claude Code shows while it is idle', async () => {
+    const session = await call('create', { cwd: folder('offer'), title: 'Offered' });
+    await reportedId(session);
+    const { id } = session;
+    const shows = (words: string) =>
+      until(async () => (await call('read', { id })).text.includes(words), words);
+    await call('prompt', { id, text: 'offer' });
+    await shows('enter to confirm');
+    expect((await call('get', { id })).status).toBe('idle');
+    const refused = call('prompt', { id, text: 'go' });
+    await expect(refused).rejects.toThrow('Claude Code shows a screen of its own in the terminal');
+    await call('send', { id, data: 'n' });
+    await shows('offer: no');
+    await call('prompt', { id, text: 'go' });
+    await shows('reply: go');
   });
 
   test('two prompts sent at once arrive one after the other, each whole', async () => {
@@ -557,6 +575,44 @@ describe('a session through the Agent SDK', () => {
     setSettings(db, { sessionEagerResume: 0 });
   }, 60_000);
 
+  test('a turn that came to its end before the next daemon is not one that was cut off', async () => {
+    const sessions: string[] = [];
+    // What Claude wrote last: its reply, or a call whose answer never came.
+    for (const [name, last] of [
+      ['sdk-ended', { type: 'text', text: 'done' }],
+      ['sdk-cut', { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'make' } }],
+    ] as const) {
+      const session = await start(name, { prompt: 'work' });
+      const sid = await reportedId(session);
+      await until(
+        async () => (await call('get', { id: session.id })).status === 'busy',
+        'its turn',
+      );
+      const dir = join(box.claudeDir, 'projects', encodeCwd(join(box.work, name)));
+      mkdirSync(dir, { recursive: true });
+      const message = { id: 'm1', role: 'assistant', model: 'claude-test', content: [last] };
+      const timestamp = new Date().toISOString();
+      writeFileSync(
+        join(dir, `${sid}.jsonl`),
+        `${JSON.stringify({ type: 'assistant', sessionId: sid, timestamp, message })}\n`,
+      );
+      liveCache(sid, 40 * 60_000);
+      sessions.push(session.id);
+    }
+    setSettings(db, { sessionEagerResume: 2 });
+    await killDaemon();
+    daemon = await startDaemon(box);
+    const cut = (id: string) =>
+      until(async () => {
+        const now = await call('get', { id });
+        return now.restartResumedAt === null ? null : { cutBusy: now.cutBusy };
+      }, 'the resume');
+    expect(await cut(sessions[0] ?? '')).toEqual({ cutBusy: false });
+    expect(await cut(sessions[1] ?? '')).toEqual({ cutBusy: true });
+    for (const id of sessions) await call('stop', { id });
+    setSettings(db, { sessionEagerResume: 0 });
+  }, 60_000);
+
   test('its last process still ending after a forced stop, it resumes once that has ended', async () => {
     const cwd = folder('sdk-lingers');
     writeFileSync(join(cwd, '.sdk-stubborn'), '');
@@ -591,6 +647,10 @@ describe('a session through the Agent SDK', () => {
       await Bun.sleep(1000);
       expect(getHosted(db, session.id)?.state).toBe('sleeping');
       expect(daemon.log()).not.toContain('after the restart refused');
+      // A message sent meanwhile is refused with what happens, not with "close it where it runs".
+      await expect(call('prompt', { id: session.id, text: 'two' })).rejects.toThrow(
+        'Claude still finishes the turn it was in',
+      );
       process.kill(old, 'SIGKILL');
       await until(() => getHosted(db, session.id)?.state === 'running', 'the resume', 15_000);
       expect(getHosted(db, session.id)?.pid).not.toBe(old);

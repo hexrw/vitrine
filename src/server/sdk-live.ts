@@ -29,7 +29,7 @@ import {
 import { SDK_WAITS } from '../core/hosted.ts';
 import { type LimitStop, streamStop } from '../core/limit-stop.ts';
 import { clip, redact } from '../core/redact.ts';
-import { toolAction } from '../core/transcript.ts';
+import { isFiller, toolAction } from '../core/transcript.ts';
 import {
   ELICIT_ANSWER_MS,
   ELICIT_CONTENT_CHARS,
@@ -542,7 +542,8 @@ function finished(state: SdkLive, message: SDKAssistantMessage, now: number): Sd
     const type = str(block?.type);
     if (!block || !type) continue;
     if (type === 'text' && !parent) {
-      next = wholeText(next, message, str(block.text) ?? '', i, now);
+      const words = str(block.text) ?? '';
+      if (!isFiller(message.message.model, words)) next = wholeText(next, message, words, i, now);
     } else if (type === 'tool_use' || type === 'server_tool_use' || type === 'mcp_tool_use') {
       next = wholeCall(next, block, parent, now);
     }

@@ -355,6 +355,10 @@ export const SDK_FILES_FEATURE = 'sdk-files';
  * without `view: 'sdk'`, keys, `send` (except a lone Esc) and `resize`.
  */
 export const SDK_NO_TERMINAL = 'This session runs without a terminal.';
+/** After a forced stop of the daemon: why one without a terminal is not woken yet. */
+export const FINISHES_TURN =
+  'Claude still finishes the turn it was in when the session daemon was cut off. ' +
+  'The session wakes by itself once that turn has ended: send this again then.';
 
 /** Why a build whose daemon lacks SDK_FEATURE cannot run a session through the Agent SDK. */
 export const SDK_NOT_YET =

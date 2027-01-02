@@ -164,6 +164,9 @@ describe('a part of the page and an action', () => {
     expect(hint(apiError(409, 'the order changed meanwhile'))).toBe(
       'The server said: the order changed meanwhile.',
     );
+    expect(hint(apiError(409, 'Look again. Nothing was put back.'))).toBe(
+      'The server said: Look again. Nothing was put back.',
+    );
     expect(hint(apiError(404, null))).toBe('It no longer exists.');
     expect(hint(new Error('the box is gone'))).toBe('the box is gone');
   });

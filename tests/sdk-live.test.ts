@@ -280,6 +280,14 @@ describe('a reply', () => {
     expect(shown.messages.map((m) => m.text)).toEqual(['Bread rises.']);
   });
 
+  test('what Claude Code writes in its place after a turn that was cut off is none', () => {
+    const filler = whole('m1', [{ type: 'text', text: 'No response requested.' }]);
+    Object.assign(filler.message, { model: '<synthetic>' });
+    expect(run([filler]).state.messages).toEqual([]);
+    const said = whole('m2', [{ type: 'text', text: 'No response requested.' }]);
+    expect(run([said]).state.messages).toHaveLength(1);
+  });
+
   test('one cut off and asked for again leaves nothing of the first', () => {
     const { shown, sdk } = run([
       begin('msg_1'),

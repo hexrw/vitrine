@@ -43,6 +43,12 @@ describe('readScreenDialog', () => {
     expect(dialog?.escCloses).toBe(true);
   });
 
+  // The foot of the screen in Claude Code 2.1.358, after a turn in auto mode.
+  test('an offer of Claude Code’s own after a turn, which it shows while it is idle', () => {
+    const dialog = readScreenDialog(screen('auto-mode-offer'));
+    expect(dialog).toMatchObject({ kind: 'other', keys: 'enter to confirm · n to cancel' });
+  });
+
   test('the folder trust question: never Esc, which exits Claude Code', () => {
     const trust = [
       ' /w',
