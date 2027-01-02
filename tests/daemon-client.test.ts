@@ -27,13 +27,11 @@ function listener() {
       data: (socket, data) => {
         for (const frame of socket.data.push(data)) {
           if (frame.type !== FRAME_JSON) continue;
-          const message = parseMessage(frame.payload) as {
-            id: number;
-            method: string;
-            params: unknown;
-          };
-          asked.push({ method: message.method, params: message.params });
-          socket.write(jsonFrame({ t: 'result', id: message.id, ok: true, value: null } as never));
+          const message = parseMessage(frame.payload);
+          asked.push({ method: String(message?.method), params: message?.params });
+          socket.write(
+            jsonFrame({ t: 'result', id: Number(message?.id), ok: true, value: null } as never),
+          );
         }
       },
     },
