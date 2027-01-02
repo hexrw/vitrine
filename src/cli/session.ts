@@ -39,6 +39,7 @@ import { type NamedComment, namedComments, ReviewError } from '../core/reviews.t
 import { type HeldStart, newWakeId, wakeLimits } from '../core/schedule.ts';
 import { createWake, pendingInFamily } from '../core/schedule-store.ts';
 import { withSelfReasons } from '../core/self-control.ts';
+import { noteTyped, pressesEnter } from '../core/sent-from.ts';
 import {
   type Caps,
   capLine,
@@ -808,7 +809,8 @@ async function attachCommand(input: Input): Promise<void> {
   if (insideSession()) die(OWNER_ATTACHES, 1);
   const stdin = process.stdin;
   if (!stdin.isTTY || !process.stdout.isTTY) die('attach needs a terminal (stdin and stdout)', 1);
-  const row = resolveRow(open(), input.str('id'));
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
   if (!hasTerminal(row)) die(SDK_NO_TERMINAL, 1);
   const detachKey = parseDetachKey(input.str('detach-key') ?? '^\\');
   const readOnly = input.flag('read-only');
@@ -868,17 +870,22 @@ async function attachCommand(input: Input): Promise<void> {
   });
   stdin.setRawMode(true);
   stdin.resume();
+  // Typed here, not in a view of the page: its prompt hook asks where (docs/sent-from.md).
+  const typed = (keys: Uint8Array) => {
+    if (pressesEnter(keys)) noteTyped(db, row.id, { kind: 'terminal' });
+    conn.input(keys);
+  };
   stdin.on('data', (chunk: Buffer | string) => {
     const data = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
     const at = data.indexOf(detachKey);
     if (at >= 0) {
-      if (at > 0 && !readOnly) conn.input(data.subarray(0, at));
+      if (at > 0 && !readOnly) typed(data.subarray(0, at));
       note = note || `detached from ${short(row.id)}`;
       conn.send({ t: 'detach' });
       conn.close();
       return;
     }
-    if (!readOnly) conn.input(data);
+    if (!readOnly) typed(data);
   });
   const onResize = () => {
     const now = sizeOfTerminal();

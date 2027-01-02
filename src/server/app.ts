@@ -46,6 +46,7 @@ import {
   listVersions,
   RecordError,
   updateRecord,
+  type WriteOptions,
 } from '../core/records.ts';
 import { allProjectRefs } from '../core/refs.ts';
 import { removeWorkItem } from '../core/removal.ts';
@@ -178,6 +179,7 @@ import { reviewAnswer, reviewRoutes } from './review-routes.ts';
 import { savedRoutes } from './saved-routes.ts';
 import { SavedRuns } from './saved-runs.ts';
 import { sectionRoutes } from './section-routes.ts';
+import { sentFrom } from './sent-from.ts';
 import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 import { suggestionRoutes } from './suggestion-routes.ts';
@@ -1059,18 +1061,24 @@ export function createApp({
     return recordWrite(c, () => createRecord(db, id, body, 'owner'), 201);
   });
 
+  /** The owner's word on a record (its state, an answer, "Looks right"), with where they gave it. */
+  const fromHere = (c: Context, body?: Record<string, unknown> | null): WriteOptions =>
+    body && !['state', 'answer', 'ownerWord'].some((key) => key in body)
+      ? {}
+      : { internal: { sentFrom: sentFrom(c, db) } };
+
   app.patch('/api/records/:id', async (c) => {
     const id = c.req.param('id');
     if (!RECORD_ID.test(id)) return c.json({ error: 'not found' }, 404);
     const body = await readBody(c);
-    return recordWrite(c, () => updateRecord(db, id, body, 'owner'), 200);
+    return recordWrite(c, () => updateRecord(db, id, body, 'owner', fromHere(c, body)), 200);
   });
 
   app.post('/api/records/:id/close', async (c) => {
     const id = c.req.param('id');
     if (!RECORD_ID.test(id)) return c.json({ error: 'not found' }, 404);
     const body = await readBody(c);
-    return recordWrite(c, () => closeRecord(db, id, body, 'owner'), 200);
+    return recordWrite(c, () => closeRecord(db, id, body, 'owner', fromHere(c)), 200);
   });
 
   app.get('/api/records/:id/versions', (c) => {
@@ -1113,7 +1121,7 @@ export function createApp({
     ) {
       return c.json({ error: 'expected { ids: [record ids], state: done or dropped }' }, 400);
     }
-    const result = closeTodo(db, ids, state, 'owner');
+    const result = closeTodo(db, ids, state, 'owner', fromHere(c));
     if (result.sessions.length > 0) hub.notify(result.sessions);
     return c.json({ closed: result.closed, ids: result.ids } satisfies TodoCloseResponse);
   });

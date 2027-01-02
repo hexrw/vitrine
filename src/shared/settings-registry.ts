@@ -842,6 +842,19 @@ const DEFINITIONS: {
     ],
     helper: 'never',
   },
+  // One line with a prompt, only when the place changed (docs/sent-from.md; src/hooks/sent-from.ts).
+  // What is kept with the owner's messages and shown to them does not follow it.
+  tellSentFrom: {
+    group: 'sessions',
+    of: 'computer',
+    section: 'Where Vitrine runs',
+    type: 'boolean',
+    label: 'Tell sessions where I write from',
+    description:
+      'A session hears in one line when you go on from another place: your phone, the desktop app, a browser, a terminal. From a phone it keeps answers short and asks nothing that needs the computer. Said only when it changes.',
+    default: true,
+    session: 'never',
+  },
   // Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the machine's idle sleep, held
   // off by the web server (src/server/awake/). Not a session's Keep awake. Mac-only, never the
   // helper's or the master's.

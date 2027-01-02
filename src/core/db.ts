@@ -1055,7 +1055,23 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE INDEX IF NOT EXISTS blocked_events_at ON blocked_events (at);
    CREATE UNIQUE INDEX IF NOT EXISTS blocked_events_call ON blocked_events (session_id, call_id)
      WHERE call_id IS NOT NULL;`,
+  // Where the owner wrote from (src/core/sent-from.ts; docs/sent-from.md), as small JSON: on what was
+  // sent to a session, and on the answer to a blocker. Two nullable columns, added when missing;
+  // null on everything from before, which is shown as nothing. Nothing the daemon reads changes.
+  (db) => addSentFrom(db.sqlite),
 ];
+
+/** session_sends.sent_from and blockers.answer_from, added when missing. */
+function addSentFrom(sqlite: Database): void {
+  const has = (table: string, column: string) =>
+    (sqlite.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(
+      (c) => c.name === column,
+    );
+  if (!has('session_sends', 'sent_from'))
+    sqlite.exec('ALTER TABLE session_sends ADD COLUMN sent_from TEXT');
+  if (!has('blockers', 'answer_from'))
+    sqlite.exec('ALTER TABLE blockers ADD COLUMN answer_from TEXT');
+}
 
 /** sessions.sdk_at, added when missing, and set for the sessions that run through the Agent SDK. */
 function addSdkMark(sqlite: Database): void {

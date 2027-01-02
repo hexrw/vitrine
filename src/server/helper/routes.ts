@@ -19,6 +19,8 @@ export function helperRoutes(
   app: Hono,
   helper: Helper,
   body: (req: Request) => Promise<Record<string, unknown>>,
+  /** Told of each message as the owner writes it: where from is kept (src/core/sent-from.ts). */
+  wrote: (c: Context) => void = () => {},
 ): void {
   const answer = async (c: Context, run: () => HelperState | Promise<HelperState>) => {
     try {
@@ -86,6 +88,7 @@ export function helperRoutes(
     const input = await body(c.req.raw);
     const words = text(input, 'text');
     if (words === null) return c.json({ error: 'expected { text, page? }' }, 400);
+    wrote(c);
     return answer(c, () => helper.send(words, text(input, 'page'), callerOf(c)));
   });
 

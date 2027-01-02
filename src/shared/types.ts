@@ -1964,6 +1964,11 @@ export interface AppSettings {
    */
   thisComputer?: ThisComputer;
   /**
+   * Tell a session, with a prompt, where the owner writes from when that changed (docs/sent-from.md);
+   * default true. What is kept and shown to the owner does not follow it.
+   */
+  tellSentFrom?: boolean;
+  /**
    * Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the web server holds the
    * system's idle sleep off while the condition holds: never (`off`, the default), while a
    * session works, while remote access is on, either, or always. Mac-only, never the helper's.
@@ -3626,6 +3631,8 @@ interface RecordBase {
   closedAt: number | null;
   /** Who moved it to its closing state; null while open. Always sent; optional for old fixtures. */
   closedBy?: RecordAuthor | null;
+  /** Where the owner gave their word on it in Vitrine: an answer, Mark done, Looks right. */
+  sentFrom?: SentFrom;
 }
 
 export interface GoalRecord extends RecordBase {
@@ -9467,6 +9474,41 @@ export interface ChatPromptItem extends ChatItemBase {
    * owner's own, the page's, a wake-up's and the master's, and from an older server.
    */
   sentBy?: SessionSender;
+  /**
+   * Where the owner wrote it from (docs/sent-from.md); absent when nothing says: an older message,
+   * one that is not the owner's, and from an older server.
+   */
+  sentFrom?: SentFrom;
+}
+
+/**
+ * Where the owner wrote a message from, by what the server can be sure of (src/server/sent-from.ts).
+ * desktop: the desktop app; browser: a browser on this computer; here: this computer, no more is
+ * known; phone-app: the iPhone app; device: a paired device's browser; computer: a linked computer;
+ * terminal: typed in a terminal outside Vitrine, or sent by a command there.
+ */
+export type SentKind =
+  | 'desktop'
+  | 'browser'
+  | 'here'
+  | 'phone-app'
+  | 'device'
+  | 'computer'
+  | 'terminal';
+export type SentForm = 'phone' | 'tablet' | 'computer';
+export interface SentFrom {
+  kind: SentKind;
+  /** The paired device's or the linked computer's name then, as the owner named it; never its address. */
+  name?: string;
+  /** What a paired device is, when its browser says. */
+  form?: SentForm;
+  /** The page said that its screen was as narrow as a phone's: a hint, apart from the kind. */
+  narrow?: boolean;
+}
+
+/** The owner's last message, and when (`vitrine presence --json`). */
+export interface SentLast extends SentFrom {
+  at: number;
 }
 
 /** The session that sent a prompt or keys to a hosted session by command. */
@@ -14069,6 +14111,8 @@ export interface Blocker {
   clearedBy: 'session' | 'owner' | 'vitrine' | null;
   /** What the owner told the session. */
   answer: string | null;
+  /** Where they answered from; absent when nothing says. */
+  answerFrom?: SentFrom;
 }
 
 /** What a row and a card say of it. */

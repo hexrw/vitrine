@@ -17,6 +17,7 @@ import type {
   GivenAnswer,
   HumanDecision,
   QuestionRecord,
+  SentFrom,
   SessionStatus,
 } from '../shared/types.ts';
 import {
@@ -323,6 +324,7 @@ export interface ChangeInput {
   /** One per press: the same again changes nothing. */
   id: string;
   from?: AnswerFrom | null;
+  sentFrom?: SentFrom | null;
 }
 
 export interface Changed {
@@ -372,6 +374,7 @@ export function changeAnswer(db: Db, ref: string, input: ChangeInput, now = Date
             earlier: [...earlier, before],
             change: { id: input.id, at: now, why },
             answerFrom: input.from ?? null,
+            sentFrom: input.sentFrom ?? null,
             delivery: delivery(input.via, input.via === 'now' ? 'sending' : 'waiting', now),
           },
         }),

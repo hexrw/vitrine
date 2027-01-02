@@ -10,12 +10,14 @@
 // another one; it stops nothing, and a process that wants to hide can (another environment, the
 // daemon's socket, `session attach`). Of a prompt only a hash is kept, of keys only their names.
 import { readFileSync } from 'node:fs';
-import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
 import { withoutPasteMarks } from '../shared/chat.ts';
+import { readSent } from '../shared/sent-from.ts';
 import { keysWords } from '../shared/session-sends.ts';
 import { sessionTitle } from '../shared/session-title.ts';
 import type {
   ChatItem,
+  SentFrom,
   SessionSender,
   SessionSendRecord,
   SessionSendVia,
@@ -50,10 +52,20 @@ export interface Sending {
   keys?: readonly string[];
   /** The title before a rename, for the notice. */
   was?: string | null;
+  /** Where the owner wrote it from (src/core/sent-from.ts); null when it cannot be told. */
+  from?: SentFrom | null;
 }
+
+/** The owner as a sender: no session. */
+export const OWNER: Sender = { by: 'owner', sessionId: null, hostedId: null, title: null };
 
 /** How long after a send its prompt may come into the transcript. */
 export const SEND_WINDOW_MS = 60_000;
+/**
+ * The same for the owner's own: one sent while the session works waits for it, and nobody else is
+ * named by it, so it may take the length of a long step.
+ */
+export const OWNER_WINDOW_MS = 60 * 60_000;
 /** The start of a prompt that is hashed: the chat holds a very long one cut. */
 const HASHED_CHARS = 1_000;
 /** Sends read for one answer, newest first. */
@@ -128,6 +140,7 @@ export function recordSend(
       keys: sending.keys ? JSON.stringify(sending.keys) : null,
       itemId: null,
       createdAt: now,
+      sentFrom: sender.by === 'owner' && sending.from ? JSON.stringify(sending.from) : null,
     })
     .run();
   return id;
@@ -192,7 +205,7 @@ const VIAS: readonly SessionSendVia[] = [
 const NO_PROMPT: SessionSendVia[] = ['keys', 'stop', 'archive', 'rename', 'wake', 'unarchive'];
 
 /** The sends to a Claude session: by its id, or by the record of the terminal it runs in. */
-const sentTo = (db: Db, sessionId: string) => {
+export const sentTo = (db: Db, sessionId: string) => {
   const hostedIds = listHosted(db)
     .filter((r) => r.claudeSessionId === sessionId)
     .map((r) => r.id);
@@ -236,12 +249,14 @@ export interface MatchedSend {
   textHash: string | null;
   itemId: string | null;
   createdAt: number;
+  sender?: string;
 }
 
 /**
  * Which prompt of the transcript each send is, as item id → send. A send is one prompt at most: one
  * found before stays with its item; another, oldest first, takes the nearest prompt of the same
- * words from its own moment to SEND_WINDOW_MS after it that no send has, never one before it.
+ * words from its own moment to SEND_WINDOW_MS after it (OWNER_WINDOW_MS for the owner's own) that no
+ * send has, never one before it.
  */
 export function matchSends<S extends MatchedSend>(
   sends: readonly S[],
@@ -263,7 +278,7 @@ export function matchSends<S extends MatchedSend>(
         !found.has(p.id) &&
         p.hash === send.textHash &&
         p.at >= send.createdAt &&
-        p.at <= send.createdAt + SEND_WINDOW_MS,
+        p.at <= send.createdAt + (send.sender === 'owner' ? OWNER_WINDOW_MS : SEND_WINDOW_MS),
     );
     if (prompt) found.set(prompt.id, send);
   }
@@ -271,13 +286,17 @@ export function matchSends<S extends MatchedSend>(
 }
 
 /**
- * A conversation's items, each prompt a session sent by command with its sender. The first match
- * is kept with the send, so the same words typed later by the owner stay the owner's.
+ * A conversation's items, each prompt a session sent by command with its sender, each of the
+ * owner's with where they wrote it from. The first match is kept with the send, so the same words
+ * typed later by the owner stay the owner's.
  */
 export function withSenders(db: Db, sessionId: string, items: ChatItem[]): ChatItem[] {
   const prompts = items.flatMap((i) => (i.kind === 'prompt' ? [i] : []));
   if (prompts.length === 0) return items;
   const ids = prompts.map((p) => p.id);
+  // One sent long before the oldest of these is none of them: a command of Claude Code's has no line.
+  const oldest = Math.min(...prompts.map((p) => p.at ?? Number.POSITIVE_INFINITY));
+  const since = Number.isFinite(oldest) ? oldest - OWNER_WINDOW_MS : 0;
   const sends = db
     .select()
     .from(t.sessionSends)
@@ -285,7 +304,10 @@ export function withSenders(db: Db, sessionId: string, items: ChatItem[]): ChatI
       and(
         sentTo(db, sessionId),
         notInArray(t.sessionSends.via, NO_PROMPT),
-        or(isNull(t.sessionSends.itemId), inArray(t.sessionSends.itemId, ids)),
+        or(
+          and(isNull(t.sessionSends.itemId), gte(t.sessionSends.createdAt, since)),
+          inArray(t.sessionSends.itemId, ids),
+        ),
       ),
     )
     .orderBy(asc(t.sessionSends.createdAt), asc(t.sessionSends.id))
@@ -301,8 +323,10 @@ export function withSenders(db: Db, sessionId: string, items: ChatItem[]): ChatI
   }
   return items.map((item) => {
     const send = item.kind === 'prompt' ? found.get(item.id) : undefined;
-    if (item.kind !== 'prompt' || !send || send.sender === 'owner') return item;
-    return { ...item, sentBy: senderShown(db, send) };
+    if (item.kind !== 'prompt' || !send) return item;
+    if (send.sender !== 'owner') return { ...item, sentBy: senderShown(db, send) };
+    const sentFrom = readSent(send.sentFrom);
+    return sentFrom ? { ...item, sentFrom } : item;
   });
 }
 
@@ -392,7 +416,8 @@ export function carrySends(db: Db, from: CopiedConversation): number {
     .where(and(sentTo(db, from.parentId), notInArray(t.sessionSends.via, NO_PROMPT)))
     .orderBy(asc(t.sessionSends.createdAt), asc(t.sessionSends.id))
     .all();
-  if (!sends.some((s) => s.sender !== 'owner')) return 0;
+  const says = (s: Row) => s.sender !== 'owner' || readSent(s.sentFrom) !== null;
+  if (!sends.some(says)) return 0;
   // One the chat has not shown since it was sent has no item yet: it is found in the original.
   const unread = sends.some((s) => s.itemId === null);
   const found = matchSends(sends, unread ? promptsIn(from.parentPath) : []);
@@ -407,7 +432,7 @@ export function carrySends(db: Db, from: CopiedConversation): number {
   const carried = [...found].flatMap(([itemId, send]) => {
     const colon = itemId.lastIndexOf(':');
     const uuid = copied.get(itemId.slice(0, colon));
-    if (send.sender === 'owner' || !uuid) return [];
+    if (!says(send) || !uuid) return [];
     const item = `${uuid}${itemId.slice(colon)}`;
     return [{ ...send, id: newId(), hostedId: '', sessionId: from.copyId, itemId: item }];
   });

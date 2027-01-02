@@ -14,6 +14,7 @@ import {
 } from '../core/session-sends.ts';
 import { ensureSession, getSession } from '../core/store.ts';
 import { DaemonError } from '../daemon/client.ts';
+import type { SentFrom } from '../shared/types.ts';
 
 /** The caller, its session in the store so that its title and page can be shown. */
 function callerFor(db: Db, target: HostedRow): Sender {
@@ -24,6 +25,11 @@ function callerFor(db: Db, target: HostedRow): Sender {
   ensureSession(db, sender.sessionId, { cwd: own?.cwd ?? process.cwd() });
   return senderOf(db, target);
 }
+
+/** What the owner sends by a command was written in a terminal (docs/sent-from.md). */
+const FROM: SentFrom = { kind: 'terminal' };
+const said = (sending: Sending): Sending =>
+  sending.text === undefined && !sending.keys ? sending : { ...sending, from: FROM };
 
 /** No answer in time, or the connection closed: the daemon may have typed it all the same. */
 const maybeTyped = (error: unknown) => error instanceof DaemonError && error.status === 503;
@@ -36,7 +42,7 @@ export async function sendAs<T>(
   send: () => Promise<T>,
 ): Promise<T> {
   const sender = callerFor(db, target);
-  const id = recordSend(db, target, sender, sending);
+  const id = recordSend(db, target, sender, said(sending));
   let result: T;
   try {
     result = await send();
@@ -91,5 +97,5 @@ export async function archiveAs(
 export function sentFirst(db: Db, target: HostedRow, text: string | null, at: number): void {
   const sender = callerFor(db, target);
   if (!text && sender.by === 'owner') return;
-  recordSend(db, target, sender, text ? { via: 'new', text } : { via: 'start' }, at);
+  recordSend(db, target, sender, text ? said({ via: 'new', text }) : { via: 'start' }, at);
 }

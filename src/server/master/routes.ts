@@ -86,6 +86,8 @@ export function masterRoutes(
   app: Hono,
   master: Master,
   body: (req: Request) => Promise<Record<string, unknown>>,
+  /** Told of each message as the owner writes it: where from is kept (src/core/sent-from.ts). */
+  wrote: (c: Context) => void = () => {},
 ): void {
   const answer = async <
     T extends MasterState | MasterMemoryState | { versions: MasterMemoryVersion[] },
@@ -161,6 +163,7 @@ export function masterRoutes(
     if (words === null || ids === null) {
       return c.json({ error: 'expected { text, picks?: string[] }' }, 400);
     }
+    wrote(c);
     return answer(c, () => master.send(words, ids, callerOf(c)));
   });
 

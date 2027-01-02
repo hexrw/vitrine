@@ -27,9 +27,10 @@ import {
 import { sessionAsking } from '../core/calls.ts';
 import { changeAnswer, givenAnswers } from '../core/changed-answers.ts';
 import type { Db } from '../core/db.ts';
-import { hasTerminal } from '../core/hosted.ts';
+import { getHosted, hasTerminal } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
+import { noteWord, sendAsOwner } from '../core/sent-from.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSession } from '../core/store.ts';
 import { sessionsOf, todoItems } from '../core/todo.ts';
@@ -44,9 +45,11 @@ import type {
   DialogResponse,
   GivenAnswersResponse,
   QuestionRecord,
+  SentFrom,
   SessionAsking,
 } from '../shared/types.ts';
 import { callerOf } from './gate.ts';
+import { sentFrom } from './sent-from.ts';
 
 export const ANSWERS_PATH = '/api/hosted-sessions/answers';
 export const DIALOGS_PATH = '/api/hosted-sessions/dialogs';
@@ -89,9 +92,17 @@ export function answerRoutes(
   /** A session not running here whose Claude session runs in another terminal. */
   const liveElsewhere = (state: string, session: string) =>
     state !== 'running' && readLive().has(session);
+  /** Types as the owner, with where they wrote it (src/core/sent-from.ts). */
+  const asOwner = (from: SentFrom | null): PromptSender => ({
+    prompt: (id, text) => {
+      const row = getHosted(db, id);
+      const type = () => sender.prompt(id, text);
+      return row ? sendAsOwner(db, row, { via: 'answer', text, from }, type) : type();
+    },
+  });
   /** Sends an answer that is `sending` in the background; the pages hear when it ends. */
-  const send = (record: QuestionRecord) => {
-    void deliverNow(db, record.id, sender, { liveElsewhere: (id) => readLive().has(id) })
+  const send = (record: QuestionRecord, from: SentFrom | null) => {
+    void deliverNow(db, record.id, asOwner(from), { liveElsewhere: (id) => readLive().has(id) })
       .catch(() => {})
       .finally(() => notify([record.sessionId]));
   };
@@ -112,9 +123,11 @@ export function answerRoutes(
     const via = VIAS.find((v) => v === input.via);
     if (!id || !via) return c.json({ error: 'expected { question, text, via: now | next }' }, 400);
     try {
-      const record = giveAnswer(db, id, text, via, Date.now(), answerFrom(c));
+      const from = sentFrom(c, db);
+      const record = giveAnswer(db, id, text, via, Date.now(), answerFrom(c), from);
+      noteWord(db, record.sessionId, from);
       notify([record.sessionId]);
-      if (via === 'now') send(record);
+      if (via === 'now') send(record, from);
       return respond(c, record);
     } catch (error) {
       return refused(c, error);
@@ -136,6 +149,7 @@ export function answerRoutes(
     if (!via || typeof input.text !== 'string' || typeof input.id !== 'string') {
       return c.json({ error: 'expected { text, via: now | next, id, why? }' }, 400);
     }
+    const sent = sentFrom(c, db);
     try {
       const { record, first } = changeAnswer(db, c.req.param('question'), {
         text: input.text,
@@ -143,11 +157,13 @@ export function answerRoutes(
         via,
         id: input.id,
         from: answerFrom(c),
+        sentFrom: sent,
       });
       // The same press again (a retry after a lost answer) changed nothing, so nothing is sent.
       if (first) {
+        noteWord(db, record.sessionId, sent);
         notify([record.sessionId]);
-        if (via === 'now') send(record);
+        if (via === 'now') send(record, sent);
       }
       return respond(c, record);
     } catch (error) {
@@ -171,7 +187,7 @@ export function answerRoutes(
     try {
       const record = startSending(db, c.req.param('question'));
       notify([record.sessionId]);
-      send(record);
+      send(record, sentFrom(c, db));
       return respond(c, record);
     } catch (error) {
       return refused(c, error);
@@ -246,7 +262,7 @@ export function answerRoutes(
     if (!waiting && restarted) {
       if (liveElsewhere(hosted.state, session)) return open('it runs in another terminal');
       unarchive(db, [hosted.id]);
-      await sender.prompt(hosted.id, lostDialogPrompt(question, answer));
+      await asOwner(sentFrom(c, db)).prompt(hosted.id, lostDialogPrompt(question, answer));
       seen.delete(seenKey(session, callId));
       notify([session]);
       return c.json({ how: 'prompt' } satisfies DialogAnswerResponse);
@@ -257,6 +273,7 @@ export function answerRoutes(
       return open(outcome.pressed ? `${outcome.reason} (keys were pressed)` : outcome.reason);
     }
     seen.delete(seenKey(session, callId));
+    noteWord(db, session, sentFrom(c, db));
     notify([session]);
     return c.json({ how: 'dialog' } satisfies DialogAnswerResponse);
   });
